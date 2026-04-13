@@ -10,7 +10,7 @@ extends Node3D
 # --- SETTINGS ---
 var look_sensitivity := 0.15
 # Replace with your Aiven URL when you move fully online
-var api_base_url = "http://localhost/wayquest/" 
+var api_base_url = "https://wayquest.onrender.com/"
 var base_github_url = "https://raw.githubusercontent.com/MystPh/Panosphere/main/Panospheres/"
 
 # --- DATA STORAGE ---
