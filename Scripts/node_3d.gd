@@ -10,7 +10,11 @@ extends Node3D
 # --- SETTINGS ---
 var look_sensitivity := 0.15
 # Replace with your Aiven URL when you move fully online
+<<<<<<< Updated upstream
 var api_base_url = "http://localhost/wayquest/" 
+=======
+var api_base_url = "http://wayquest.onrender.com/" 
+>>>>>>> Stashed changes
 var base_github_url = "https://raw.githubusercontent.com/MystPh/Panosphere/main/Panospheres/"
 
 # --- DATA STORAGE ---
@@ -70,10 +74,21 @@ func load_location(node_id):
 	loading_node_id = int(node_id)
 	var data = nodes_data[loading_node_id]
 	
-	# Reset Camera to face "North" (0 degrees) for the new location
-	yaw = 0.0
-	pitch = 0.0
-	camera.rotation_degrees = Vector3(0, 0, 0)
+	# REMOVED: yaw = 0.0
+	# REMOVED: pitch = 0.0
+	# REMOVED: camera.rotation_degrees = Vector3(0, 0, 0)
+	
+	# Keep the camera where it is, just update the sphere and labels
+	if data.has("heading") and data["heading"] != null:
+		pano_sphere.rotation_degrees.y = -float(data["heading"])
+	else:
+		pano_sphere.rotation_degrees.y = 0
+	
+	clear_hotspots()
+	label.text = "Loading: " + data["display_name"]
+	
+	image_loader.request(base_github_url + data["photo_path"])
+	connection_loader.request(api_base_url + "get_connections.php?from_node_id=" + str(node_id))
 	
 	# Align the sphere based on its real-world heading (if North isn't center)
 	if data.has("heading") and data["heading"] != null:
@@ -89,25 +104,37 @@ func load_location(node_id):
 
 func spawn_hotspot(target_id, angle_deg):
 	var hotspot_scene = load("res://scenes/hotspot.tscn")
-	var hotspot = hotspot_scene.instantiate()
+	if not hotspot_scene: return
 	
-	# CRITICAL: Add as child of PanoSphere so it follows sphere rotation
-	pano_sphere.add_child(hotspot)
+	var hotspot = hotspot_scene.instantiate()
+	add_child(hotspot) 
 	
 	var radius = 4.5
-	var rad = deg_to_rad(float(angle_deg))
+	var angle = float(angle_deg)
 	
-	# COORDINATE MAPPING:
-	# North (0°) -> sin(0)=0, -cos(0)=-1 -> (0, -1) [Forward]
-	# East (90°) -> sin(90)=1, -cos(90)=0 -> (1, 0) [Right]
-	var x_pos = sin(rad) * radius
-	var z_pos = -cos(rad) * radius
+	# THE FLIPPED FIX:
+	# We use (angle - 90) or simply flip the signs of sin/cos
+	var rad = deg_to_rad(90.0 - angle)
+	
+	# If it was reversed, we swap the signs here:
+	# From: cos(rad), -sin(rad) 
+	# To: -cos(rad), sin(rad)
+	var x_pos = -cos(rad) * radius
+	var z_pos = sin(rad) * radius 
 	
 	hotspot.position = Vector3(x_pos, -1.2, z_pos)
 	
-	# Make the hotspot face the direction of the angle
-	hotspot.rotation.y = rad
+	# Rotation: If the arrow itself is facing the wrong way, 
+	# we add 180 degrees (PI) to its rotation
+	hotspot.rotation.y = deg_to_rad(-angle) + PI
+	
 	hotspot.set_meta("target_node_id", target_id)
+
+func clear_hotspots():
+	# Crucial: Look in the current node (Node3D) for hotspots
+	for child in get_children():
+		if child.has_meta("target_node_id"):
+			child.queue_free()
 
 # --- INPUT & INTERACTION ---
 
@@ -132,9 +159,3 @@ func check_for_hotspot_click(screen_pos):
 	var result = space_state.intersect_ray(query)
 	if result and result.collider.has_meta("target_node_id"):
 		load_location(result.collider.get_meta("target_node_id"))
-
-func clear_hotspots():
-	# Only delete nodes that are actual navigation hotspots
-	for child in pano_sphere.get_children():
-		if child.has_meta("target_node_id"):
-			child.queue_free()
