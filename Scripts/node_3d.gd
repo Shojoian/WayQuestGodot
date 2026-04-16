@@ -7,10 +7,15 @@ extends Node3D
 @onready var image_loader: HTTPRequest = $ImageDownloader
 @onready var connection_loader: HTTPRequest = $ConnectionLoader
 
+# PRELOAD the scene to avoid lag spikes
+var hotspot_scene = preload("res://scenes/hotspot.tscn")
+
+# --- CACHE SYSTEM ---
+var image_cache = {} # Stores textures so they load instantly after first download
+
 # --- SETTINGS ---
 var look_sensitivity := 0.15
-# Replace with your Aiven URL when you move fully online
-var api_base_url = "https://wayquest.onrender.com/"
+var api_base_url = "http://wayquest.onrender.com/" 
 var base_github_url = "https://raw.githubusercontent.com/MystPh/Panosphere/main/Panospheres/"
 
 # --- DATA STORAGE ---
@@ -20,19 +25,15 @@ var yaw := 0.0
 var pitch := 0.0
 
 func _ready() -> void:
-	# 1. Connect all HTTP signals
 	api_loader.request_completed.connect(_on_api_data_received)
 	image_loader.request_completed.connect(_on_image_downloaded)
 	connection_loader.request_completed.connect(_on_connections_received)
 	
-	# 2. Setup PanoSphere Material 
-	# (Ensure Scale is 1,1,1 unless your image is mirrored)
 	var mat = pano_sphere.get_active_material(0)
 	if mat is StandardMaterial3D:
 		mat.cull_mode = BaseMaterial3D.CULL_FRONT
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	
-	# 3. Initial fetch
 	api_loader.request(api_base_url + "api.php")
 
 # --- SIGNAL CALLBACKS ---
@@ -54,6 +55,10 @@ func _on_image_downloaded(_result, response_code, _headers, body):
 		
 		if error == OK:
 			var tex = ImageTexture.create_from_image(image)
+			# Save to cache so it's faster next time
+			var path = nodes_data[loading_node_id]["photo_path"]
+			image_cache[path] = tex
+			
 			pano_sphere.get_active_material(0).albedo_texture = tex
 			label.text = nodes_data[loading_node_id]["display_name"]
 
@@ -70,12 +75,7 @@ func load_location(node_id):
 	loading_node_id = int(node_id)
 	var data = nodes_data[loading_node_id]
 	
-	# Reset Camera to face "North" (0 degrees) for the new location
-	yaw = 0.0
-	pitch = 0.0
-	camera.rotation_degrees = Vector3(0, 0, 0)
-	
-	# Align the sphere based on its real-world heading (if North isn't center)
+	# Rotate sphere based on heading
 	if data.has("heading") and data["heading"] != null:
 		pano_sphere.rotation_degrees.y = -float(data["heading"])
 	else:
@@ -84,41 +84,47 @@ func load_location(node_id):
 	clear_hotspots()
 	label.text = "Loading: " + data["display_name"]
 	
-	image_loader.request(base_github_url + data["photo_path"])
+	# FAST LOADING CHECK: If image is in cache, load it immediately
+	if image_cache.has(data["photo_path"]):
+		pano_sphere.get_active_material(0).albedo_texture = image_cache[data["photo_path"]]
+		label.text = data["display_name"]
+		print("Loaded from cache: ", data["photo_path"])
+	else:
+		# If not in cache, download it
+		image_loader.request(base_github_url + data["photo_path"])
+	
 	connection_loader.request(api_base_url + "get_connections.php?from_node_id=" + str(node_id))
 
 func spawn_hotspot(target_id, angle_deg):
-	var hotspot_scene = load("res://scenes/hotspot.tscn")
-	var hotspot = hotspot_scene.instantiate()
+	if not hotspot_scene: return
 	
-	# CRITICAL: Add as child of PanoSphere so it follows sphere rotation
-	pano_sphere.add_child(hotspot)
+	var hotspot = hotspot_scene.instantiate()
+	add_child(hotspot) 
 	
 	var radius = 4.5
-	var rad = deg_to_rad(float(angle_deg))
+	var angle = float(angle_deg)
 	
-	# COORDINATE MAPPING:
-	# North (0°) -> sin(0)=0, -cos(0)=-1 -> (0, -1) [Forward]
-	# East (90°) -> sin(90)=1, -cos(90)=0 -> (1, 0) [Right]
-	var x_pos = sin(rad) * radius
-	var z_pos = -cos(rad) * radius
+	var rad = deg_to_rad(90.0 - angle)
+	var x_pos = -cos(rad) * radius
+	var z_pos = sin(rad) * radius 
 	
 	hotspot.position = Vector3(x_pos, -1.2, z_pos)
-	
-	# Make the hotspot face the direction of the angle
-	hotspot.rotation.y = rad
+	hotspot.rotation.y = deg_to_rad(-angle) + PI
 	hotspot.set_meta("target_node_id", target_id)
+
+func clear_hotspots():
+	for child in get_children():
+		if child.has_meta("target_node_id"):
+			child.queue_free()
 
 # --- INPUT & INTERACTION ---
 
 func _input(event: InputEvent) -> void:
-	# Mouse Look (Left Click + Drag)
 	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		yaw -= event.relative.x * look_sensitivity
 		pitch = clamp(pitch - event.relative.y * look_sensitivity, -85.0, 85.0)
 		camera.rotation_degrees = Vector3(pitch, yaw, 0)
 	
-	# Click Detection
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		check_for_hotspot_click(event.position)
 
@@ -132,9 +138,3 @@ func check_for_hotspot_click(screen_pos):
 	var result = space_state.intersect_ray(query)
 	if result and result.collider.has_meta("target_node_id"):
 		load_location(result.collider.get_meta("target_node_id"))
-
-func clear_hotspots():
-	# Only delete nodes that are actual navigation hotspots
-	for child in pano_sphere.get_children():
-		if child.has_meta("target_node_id"):
-			child.queue_free()
