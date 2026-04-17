@@ -8,10 +8,11 @@ extends Node3D
 @onready var connection_loader: HTTPRequest = $ConnectionLoader
 
 # PRELOAD the scene to avoid lag spikes
-var hotspot_scene = preload("res://scenes/hotspot.tscn")
+const HOTSPOT_SCENE = preload("res://scenes/hotspot.tscn")
 
 # --- CACHE SYSTEM ---
-var image_cache = {} # Stores textures so they load instantly after first download
+var image_cache = {} 
+var connection_cache = {} # NEW: Stores connection data for instant hotspot loading
 
 # --- SETTINGS ---
 var look_sensitivity := 0.15
@@ -55,7 +56,6 @@ func _on_image_downloaded(_result, response_code, _headers, body):
 		
 		if error == OK:
 			var tex = ImageTexture.create_from_image(image)
-			# Save to cache so it's faster next time
 			var path = nodes_data[loading_node_id]["photo_path"]
 			image_cache[path] = tex
 			
@@ -66,6 +66,9 @@ func _on_connections_received(_result, response_code, _headers, body):
 	if response_code == 200:
 		var connections = JSON.parse_string(body.get_string_from_utf8())
 		if connections:
+			# Save to cache
+			connection_cache[loading_node_id] = connections
+			# Display them
 			for conn in connections:
 				spawn_hotspot(conn["to_node_id"], conn["direction_angle"])
 
@@ -75,30 +78,36 @@ func load_location(node_id):
 	loading_node_id = int(node_id)
 	var data = nodes_data[loading_node_id]
 	
-	# Rotate sphere based on heading
+	# Rotate sphere immediately
 	if data.has("heading") and data["heading"] != null:
 		pano_sphere.rotation_degrees.y = -float(data["heading"])
-	else:
-		pano_sphere.rotation_degrees.y = 0
 	
 	clear_hotspots()
-	label.text = "Loading: " + data["display_name"]
 	
-	# FAST LOADING CHECK: If image is in cache, load it immediately
+	# 1. HANDLE IMAGE LOADING
 	if image_cache.has(data["photo_path"]):
 		pano_sphere.get_active_material(0).albedo_texture = image_cache[data["photo_path"]]
 		label.text = data["display_name"]
-		print("Loaded from cache: ", data["photo_path"])
 	else:
-		# If not in cache, download it
+		label.text = "Loading Texture..."
+		image_loader.cancel_request() # Stop any previous image downloads
 		image_loader.request(base_github_url + data["photo_path"])
 	
-	connection_loader.request(api_base_url + "get_connections.php?from_node_id=" + str(node_id))
+	# 2. HANDLE HOTSPOT LOADING (The Fix for the Delay)
+	if connection_cache.has(loading_node_id):
+		# LOAD INSTANTLY FROM CACHE
+		var cached_conns = connection_cache[loading_node_id]
+		for conn in cached_conns:
+			spawn_hotspot(conn["to_node_id"], conn["direction_angle"])
+		print("Hotspots loaded from cache instantly.")
+	else:
+		# DOWNLOAD IF NOT IN CACHE
+		connection_loader.cancel_request() # Stop previous connection requests
+		connection_loader.request(api_base_url + "get_connections.php?from_node_id=" + str(node_id))
 
 func spawn_hotspot(target_id, angle_deg):
-	if not hotspot_scene: return
-	
-	var hotspot = hotspot_scene.instantiate()
+	# Using the constant preloaded scene is much faster
+	var hotspot = HOTSPOT_SCENE.instantiate()
 	add_child(hotspot) 
 	
 	var radius = 4.5
