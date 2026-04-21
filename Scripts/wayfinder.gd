@@ -1,125 +1,433 @@
+class_name WayFinder
 extends Node3D
 
-@onready var camera: Camera3D = $Camera3D
-@onready var pano_sphere: MeshInstance3D = $PanoSphere
-@onready var label: Label = $UI/LocationLabel
-@onready var api_loader: HTTPRequest = $AivenLoader
-@onready var image_loader: HTTPRequest = $ImageDownloader
-@onready var connection_loader: HTTPRequest = $ConnectionLoader
+## WayFinder
+## Core navigation and data management for the WayQuest VR Experience.
 
-# PRELOAD the scene to avoid lag spikes
-const HOTSPOT_SCENE = preload("res://scenes/hotspot.tscn")
+# --- NODE REFERENCES ---
+@export_group("Required Nodes")
+@export var camera: Camera3D
+@export var pano_sphere: MeshInstance3D
+@export var pano_sphere_back: MeshInstance3D
+@export var api_loader: HTTPRequest
+@export var image_loader: HTTPRequest
+@export var connection_loader: HTTPRequest
 
-# --- CACHE SYSTEM ---
-var image_cache = {} 
-var connection_cache = {} # NEW: Stores connection data for instant hotspot loading
+@export_group("UI References")
+@export var location_label: Label
+@export var loading_indicator: Label
+@export var compass_label: Label
+@export var node_count_label: Label
+@export var map_panel: Control
+@export var map_nodes_parent: Control
+@export var current_location_pin: Label
+@export var aiven_overlay: AivenOverlay
+
+# Transition scene paths
+const SELECT_MODES = "res://scenes/selectmodes.tscn"
 
 # --- SETTINGS ---
-var look_sensitivity := 0.15
-var api_base_url = "http://wayquest.onrender.com/" 
-var base_github_url = "https://raw.githubusercontent.com/MystPh/Panosphere/main/Panospheres/"
+@export_group("Settings")
+@export var look_sensitivity := 0.15
+@export var api_base_url := "http://wayquest.onrender.com/"
+@export var base_github_url := "https://raw.githubusercontent.com/MystPh/Panosphere/main/Panospheres/"
+@export var hotspot_radius := 4.5
+@export var hotspot_height := -1.2
 
-# --- DATA STORAGE ---
-var nodes_data = {}
-var loading_node_id = -1
+# --- DATA & CACHE ---
+const HOTSPOT_SCENE = preload("res://scenes/hotspot.tscn")
+
+var nodes_data := {}           # Stores all location metadata
+var image_cache := {}          # Cache for downloaded textures
+var connection_cache := {}     # Cache for connection data
+
+# --- RUNTIME STATE ---
+var loading_node_id := -1
+var current_node_id := -1
 var yaw := 0.0
 var pitch := 0.0
+var is_dragging := false
+var map_open := false
+var map_node_buttons := {}
+
+@export_group("Damping Settings")
+@export var damping := 10.0
+var target_yaw := 0.0
+var target_pitch := 0.0
+
+var hovered_hotspot: Area3D = null
 
 func _ready() -> void:
+	_bind_nodes()
+	_initialize_material()
+	_setup_connections()
+	
+	loading_indicator.text = "Connecting..."
+	loading_indicator.visible = true
+	
+	# Initial rotation state
+	target_yaw = camera.rotation_degrees.y
+	target_pitch = camera.rotation_degrees.x
+	yaw = target_yaw
+	pitch = target_pitch
+	
+	fetch_all_nodes()
+
+func _process(delta: float) -> void:
+	# Smoothly interpolate rotation
+	yaw = lerp_angle(deg_to_rad(yaw), deg_to_rad(target_yaw), damping * delta)
+	pitch = lerp(pitch, target_pitch, damping * delta)
+	
+	yaw = rad_to_deg(yaw)
+	camera.rotation_degrees = Vector3(pitch, yaw, 0)
+	
+	_update_compass()
+	_update_hotspot_hovers()
+
+func _update_hotspot_hovers():
+	var screen_pos = get_viewport().get_mouse_position()
+	var from = camera.project_ray_origin(screen_pos)
+	var to = from + camera.project_ray_normal(screen_pos) * 50.0
+	var space_state = get_world_3d().direct_space_state
+	var query = PhysicsRayQueryParameters3D.create(from, to)
+	query.collide_with_areas = true
+	
+	var result = space_state.intersect_ray(query)
+	var current_hotspot = null
+	if result and result.collider.has_meta("target_node_id"):
+		current_hotspot = result.collider
+	
+	if current_hotspot != hovered_hotspot:
+		if hovered_hotspot:
+			_set_hotspot_highlight(hovered_hotspot, false)
+		hovered_hotspot = current_hotspot
+		if hovered_hotspot:
+			_set_hotspot_highlight(hovered_hotspot, true)
+
+func _set_hotspot_highlight(hotspot: Area3D, highlighted: bool):
+	var mesh = hotspot.get_node_or_null("ArrowMesh")
+	if mesh and mesh is MeshInstance3D:
+		var mat = mesh.get_active_material(0)
+		if mat is StandardMaterial3D:
+			var target_color = Color(0.2, 0.7, 1.0) if not highlighted else Color(0.5, 0.9, 1.0)
+			var target_energy = 1.5 if not highlighted else 3.0
+			
+			var tween = create_tween()
+			tween.set_parallel(true)
+			tween.tween_property(mat, "albedo_color", target_color, 0.2)
+			tween.tween_property(mat, "emission_energy_multiplier", target_energy, 0.2)
+	
+	var label = hotspot.get_node_or_null("Label3D")
+	if label and label is Label3D:
+		var target_scale = Vector3.ONE if not highlighted else Vector3.ONE * 1.2
+		var tween = create_tween()
+		tween.tween_property(label, "scale", target_scale, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func _bind_nodes():
+	# Internal helper to ensure all @export nodes are assigned
+	if not camera: camera = $Camera3D
+	if not pano_sphere: pano_sphere = $PanoSphere
+	if not pano_sphere_back: pano_sphere_back = $PanoSphereBack
+	if not api_loader: api_loader = $AivenLoader
+	if not image_loader: image_loader = $ImageDownloader
+	if not connection_loader: connection_loader = $ConnectionLoader
+	
+	if not location_label: location_label = $UI/HUD/BottomBar/HBoxContainer/LocationLabel
+	if not loading_indicator: loading_indicator = $UI/HUD/BottomBar/HBoxContainer/LoadingIndicator
+	if not compass_label: compass_label = $UI/HUD/TopBar/HBoxContainer/CompassLabel
+	if not node_count_label: node_count_label = $UI/HUD/TopBar/HBoxContainer/NodeCountLabel
+	if not map_panel: map_panel = $UI/MapPanel
+	if not map_nodes_parent: map_nodes_parent = $UI/MapPanel/VBoxContainer/MapScrollContainer/MapContainer/MapNodes
+	if not current_location_pin: current_location_pin = $UI/MapPanel/VBoxContainer/MapScrollContainer/MapContainer/CurrentPin
+	if not aiven_overlay: aiven_overlay = $UI/HUD/AivenOverlay
+
+func _initialize_material():
+	var mat_front = StandardMaterial3D.new()
+	mat_front.cull_mode = BaseMaterial3D.CULL_FRONT
+	mat_front.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_front.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pano_sphere.set_surface_override_material(0, mat_front)
+	
+	var mat_back = StandardMaterial3D.new()
+	mat_back.cull_mode = BaseMaterial3D.CULL_FRONT
+	mat_back.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pano_sphere_back.set_surface_override_material(0, mat_back)
+
+func _setup_connections():
 	api_loader.request_completed.connect(_on_api_data_received)
 	image_loader.request_completed.connect(_on_image_downloaded)
 	connection_loader.request_completed.connect(_on_connections_received)
 	
-	var mat = pano_sphere.get_active_material(0)
-	if mat is StandardMaterial3D:
-		mat.cull_mode = BaseMaterial3D.CULL_FRONT
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	# UI Buttons
+	var map_btn = get_node_or_null("UI/HUD/TopBar/HBoxContainer/MapButton")
+	if map_btn: map_btn.pressed.connect(toggle_map)
 	
-	api_loader.request(api_base_url + "api.php")
+	var back_btn = get_node_or_null("UI/HUD/TopBar/HBoxContainer/BackButton")
+	if back_btn: back_btn.pressed.connect(_go_back)
+	
+	var close_btn = get_node_or_null("UI/MapPanel/VBoxContainer/MapHeader/CloseMapButton")
+	if close_btn: close_btn.pressed.connect(close_map)
 
-# --- SIGNAL CALLBACKS ---
+# --- NETWORK LOGIC ---
+
+func fetch_all_nodes():
+	api_loader.request(api_base_url + "api.php")
 
 func _on_api_data_received(_result, response_code, _headers, body):
 	if response_code == 200:
 		var json = JSON.parse_string(body.get_string_from_utf8())
 		if json:
+			nodes_data.clear()
 			for node in json:
 				nodes_data[int(node["id"])] = node
-			if json.size() > 0:
-				load_location(json[0]["id"])
+			node_count_label.text = str(nodes_data.size()) + " Locations"
+			
+			if aiven_overlay:
+				aiven_overlay.set_health(1.0)
+				aiven_overlay.set_details("Sync: %d Nodes" % nodes_data.size())
+			
+			_build_map_nodes()
+			if nodes_data.size() > 0:
+				var first_id = nodes_data.keys()[0]
+				load_location(first_id)
+	else:
+		loading_indicator.text = "⚠ Connection Failed (%d)" % response_code
+		if aiven_overlay:
+			aiven_overlay.set_health(0.0)
 
 func _on_image_downloaded(_result, response_code, _headers, body):
 	if response_code == 200:
 		var image = Image.new()
 		var error = image.load_jpg_from_buffer(body)
 		if error != OK: error = image.load_png_from_buffer(body)
-		
+
 		if error == OK:
 			var tex = ImageTexture.create_from_image(image)
 			var path = nodes_data[loading_node_id]["photo_path"]
 			image_cache[path] = tex
-			
-			pano_sphere.get_active_material(0).albedo_texture = tex
-			label.text = nodes_data[loading_node_id]["display_name"]
+
+			_apply_texture(tex)
+			location_label.text = nodes_data[loading_node_id]["display_name"]
+			loading_indicator.visible = false
+			if aiven_overlay: aiven_overlay.set_health(1.0)
+		else:
+			loading_indicator.text = "⚠ Image Format Error"
+	else:
+		loading_indicator.text = "⚠ Image Failed (%d)" % response_code
+		if aiven_overlay: aiven_overlay.set_health(0.5)
+
+func _apply_texture(new_tex: Texture2D):
+	var mat_front = pano_sphere.get_active_material(0)
+	var mat_back = pano_sphere_back.get_active_material(0)
+	
+	# Current texture moves to back
+	if mat_front.albedo_texture:
+		mat_back.albedo_texture = mat_front.albedo_texture
+	
+	# New texture set to front with alpha 0
+	mat_front.albedo_texture = new_tex
+	mat_front.albedo_color.a = 0.0
+	
+	# Fade in front
+	var tween = create_tween()
+	tween.tween_property(mat_front, "albedo_color:a", 1.0, 0.8)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 func _on_connections_received(_result, response_code, _headers, body):
 	if response_code == 200:
 		var connections = JSON.parse_string(body.get_string_from_utf8())
 		if connections:
-			# Save to cache
 			connection_cache[loading_node_id] = connections
-			# Display them
 			for conn in connections:
 				spawn_hotspot(conn["to_node_id"], conn["direction_angle"])
+	else:
+		print("Hotspots failed: ", response_code)
+
+# --- MAP SYSTEM ---
+
+func _build_map_nodes():
+	# Clear old buttons
+	for child in map_nodes_parent.get_children():
+		child.queue_free()
+	map_node_buttons.clear()
+
+	# Simple grid layout based on node IDs
+	var ids = nodes_data.keys()
+	ids.sort()
+
+	var cols = max(1, ceil(sqrt(ids.size())))
+	var spacing_x = 80.0
+	var spacing_y = 60.0
+	var margin_x = 40.0
+	var margin_y = 40.0
+
+	for i in range(ids.size()):
+		var nid = ids[i]
+		var node_data = nodes_data[nid]
+		var col = i % int(cols)
+		var row = i / int(cols)
+
+		var btn = Button.new()
+		btn.text = _shorten_name(node_data.get("display_name", str(nid)))
+		btn.tooltip_text = node_data.get("display_name", "")
+		btn.size = Vector2(70, 40)
+		btn.position = Vector2(margin_x + col * spacing_x, margin_y + row * spacing_y)
+		btn.add_theme_font_size_override("font_size", 10)
+		btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+		btn.add_theme_color_override("font_hover_color", Color(1, 1, 1))
+		btn.add_theme_color_override("font_pressed_color", Color(0.3, 0.8, 1.0))
+
+		var stylebox_normal = StyleBoxFlat.new()
+		stylebox_normal.bg_color = Color(0.1, 0.15, 0.25, 0.85)
+		stylebox_normal.border_width_left = 1
+		stylebox_normal.border_width_right = 1
+		stylebox_normal.border_width_top = 1
+		stylebox_normal.border_width_bottom = 1
+		stylebox_normal.border_color = Color(0.3, 0.5, 0.8, 0.6)
+		stylebox_normal.corner_radius_top_left = 4
+		stylebox_normal.corner_radius_top_right = 4
+		stylebox_normal.corner_radius_bottom_left = 4
+		stylebox_normal.corner_radius_bottom_right = 4
+		btn.add_theme_stylebox_override("normal", stylebox_normal)
+
+		var stylebox_hover = StyleBoxFlat.new()
+		stylebox_hover.bg_color = Color(0.2, 0.35, 0.6, 0.9)
+		stylebox_hover.border_width_left = 1
+		stylebox_hover.border_width_right = 1
+		stylebox_hover.border_width_top = 1
+		stylebox_hover.border_width_bottom = 1
+		stylebox_hover.border_color = Color(0.4, 0.7, 1.0, 0.9)
+		stylebox_hover.corner_radius_top_left = 4
+		stylebox_hover.corner_radius_top_right = 4
+		stylebox_hover.corner_radius_bottom_left = 4
+		stylebox_hover.corner_radius_bottom_right = 4
+		btn.add_theme_stylebox_override("hover", stylebox_hover)
+
+		var stylebox_pressed = StyleBoxFlat.new()
+		stylebox_pressed.bg_color = Color(0.15, 0.5, 0.9, 1.0)
+		stylebox_pressed.corner_radius_top_left = 4
+		stylebox_pressed.corner_radius_top_right = 4
+		stylebox_pressed.corner_radius_bottom_left = 4
+		stylebox_pressed.corner_radius_bottom_right = 4
+		btn.add_theme_stylebox_override("pressed", stylebox_pressed)
+
+		btn.pressed.connect(_on_map_node_pressed.bind(nid))
+		map_nodes_parent.add_child(btn)
+		map_node_buttons[nid] = btn
+
+	# Set map container min size
+	var total_rows = ceil(float(ids.size()) / cols)
+	map_nodes_parent.custom_minimum_size = Vector2(
+		margin_x * 2 + cols * spacing_x,
+		margin_y * 2 + total_rows * spacing_y
+	)
+
+func _shorten_name(full_name: String) -> String:
+	if full_name.length() <= 10:
+		return full_name
+	return full_name.substr(0, 9) + "…"
+
+func _on_map_node_pressed(nid: int):
+	close_map()
+	load_location(nid)
+
+func _update_map_highlight():
+	for nid in map_node_buttons:
+		var btn = map_node_buttons[nid]
+		if nid == current_node_id:
+			var stylebox_active = StyleBoxFlat.new()
+			stylebox_active.bg_color = Color(0.15, 0.5, 0.9, 1.0)
+			stylebox_active.border_width_left = 2
+			stylebox_active.border_width_right = 2
+			stylebox_active.border_width_top = 2
+			stylebox_active.border_width_bottom = 2
+			stylebox_active.border_color = Color(0.5, 0.85, 1.0, 1.0)
+			stylebox_active.corner_radius_top_left = 4
+			stylebox_active.corner_radius_top_right = 4
+			stylebox_active.corner_radius_bottom_left = 4
+			stylebox_active.corner_radius_bottom_right = 4
+			btn.add_theme_stylebox_override("normal", stylebox_active)
+		else:
+			var stylebox_normal = StyleBoxFlat.new()
+			stylebox_normal.bg_color = Color(0.1, 0.15, 0.25, 0.85)
+			stylebox_normal.border_width_left = 1
+			stylebox_normal.border_width_right = 1
+			stylebox_normal.border_width_top = 1
+			stylebox_normal.border_width_bottom = 1
+			stylebox_normal.border_color = Color(0.3, 0.5, 0.8, 0.6)
+			stylebox_normal.corner_radius_top_left = 4
+			stylebox_normal.corner_radius_top_right = 4
+			stylebox_normal.corner_radius_bottom_left = 4
+			stylebox_normal.corner_radius_bottom_right = 4
+			btn.add_theme_stylebox_override("normal", stylebox_normal)
+
+func toggle_map():
+	if map_open:
+		close_map()
+	else:
+		open_map()
+
+func open_map():
+	map_open = true
+	map_panel.visible = true
+	_update_map_highlight()
+
+func close_map():
+	map_open = false
+	map_panel.visible = false
 
 # --- CORE LOGIC ---
 
 func load_location(node_id):
 	loading_node_id = int(node_id)
+	current_node_id = loading_node_id
 	var data = nodes_data[loading_node_id]
-	
+
 	# Rotate sphere immediately
 	if data.has("heading") and data["heading"] != null:
 		pano_sphere.rotation_degrees.y = -float(data["heading"])
-	
+
 	clear_hotspots()
-	
+
 	# 1. HANDLE IMAGE LOADING
 	if image_cache.has(data["photo_path"]):
 		pano_sphere.get_active_material(0).albedo_texture = image_cache[data["photo_path"]]
-		label.text = data["display_name"]
+		location_label.text = data["display_name"]
+		loading_indicator.visible = false
 	else:
-		label.text = "Loading Texture..."
-		image_loader.cancel_request() # Stop any previous image downloads
+		loading_indicator.text = "⟳ Loading..."
+		loading_indicator.visible = true
+		image_loader.cancel_request()
 		image_loader.request(base_github_url + data["photo_path"])
-	
-	# 2. HANDLE HOTSPOT LOADING (The Fix for the Delay)
+
+	# 2. HANDLE HOTSPOT LOADING
 	if connection_cache.has(loading_node_id):
-		# LOAD INSTANTLY FROM CACHE
 		var cached_conns = connection_cache[loading_node_id]
 		for conn in cached_conns:
 			spawn_hotspot(conn["to_node_id"], conn["direction_angle"])
-		print("Hotspots loaded from cache instantly.")
 	else:
-		# DOWNLOAD IF NOT IN CACHE
-		connection_loader.cancel_request() # Stop previous connection requests
+		connection_loader.cancel_request()
 		connection_loader.request(api_base_url + "get_connections.php?from_node_id=" + str(node_id))
 
 func spawn_hotspot(target_id, angle_deg):
-	# Using the constant preloaded scene is much faster
 	var hotspot = HOTSPOT_SCENE.instantiate()
-	add_child(hotspot) 
-	
-	var radius = 4.5
+	add_child(hotspot)
+
+	var radius = hotspot_radius
 	var angle = float(angle_deg)
-	
+
+	# Convert angle to position on circle
 	var rad = deg_to_rad(90.0 - angle)
 	var x_pos = -cos(rad) * radius
-	var z_pos = sin(rad) * radius 
-	
-	hotspot.position = Vector3(x_pos, -1.2, z_pos)
+	var z_pos = sin(rad) * radius
+
+	hotspot.position = Vector3(x_pos, hotspot_height, z_pos)
 	hotspot.rotation.y = deg_to_rad(-angle) + PI
 	hotspot.set_meta("target_node_id", target_id)
+
+	# Set label on hotspot if it has one
+	if hotspot.has_node("Label3D") and nodes_data.has(int(target_id)):
+		hotspot.get_node("Label3D").text = _shorten_name(nodes_data[int(target_id)].get("display_name", "?"))
 
 func clear_hotspots():
 	for child in get_children():
@@ -129,21 +437,61 @@ func clear_hotspots():
 # --- INPUT & INTERACTION ---
 
 func _input(event: InputEvent) -> void:
+	# Block input when map is open
+	if map_open:
+		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+			close_map()
+		return
+
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				is_dragging = false
+			else:
+				if not is_dragging:
+					check_for_hotspot_click(event.position)
+				is_dragging = false
+
 	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		yaw -= event.relative.x * look_sensitivity
-		pitch = clamp(pitch - event.relative.y * look_sensitivity, -85.0, 85.0)
-		camera.rotation_degrees = Vector3(pitch, yaw, 0)
-	
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		check_for_hotspot_click(event.position)
+		is_dragging = true
+		target_yaw -= event.relative.x * look_sensitivity
+		target_pitch = clamp(target_pitch - event.relative.y * look_sensitivity, -85.0, 85.0)
+
+	if event is InputEventKey and event.pressed:
+		match event.keycode:
+			KEY_M:
+				toggle_map()
+			KEY_ESCAPE:
+				if map_open:
+					close_map()
+				else:
+					_go_back()
+
+func _update_compass():
+	var degrees: float = rad_to_deg(camera.rotation.y)
+	var normal_angle: float = wrapf(-degrees, 0.0, 360.0)
+	var direction: String = "N"
+	if normal_angle > 22.5 and normal_angle <= 67.5: direction = "NE"
+	elif normal_angle > 67.5 and normal_angle <= 112.5: direction = "E"
+	elif normal_angle > 112.5 and normal_angle <= 157.5: direction = "SE"
+	elif normal_angle > 157.5 and normal_angle <= 202.5: direction = "S"
+	elif normal_angle > 202.5 and normal_angle <= 247.5: direction = "SW"
+	elif normal_angle > 247.5 and normal_angle <= 292.5: direction = "W"
+	elif normal_angle > 292.5 and normal_angle <= 337.5: direction = "NW"
+	compass_label.text = "⊕ " + direction + "  " + ("%.0f" % normal_angle) + "°"
 
 func check_for_hotspot_click(screen_pos):
 	var from = camera.project_ray_origin(screen_pos)
 	var to = from + camera.project_ray_normal(screen_pos) * 50.0
 	var space_state = get_world_3d().direct_space_state
 	var query = PhysicsRayQueryParameters3D.create(from, to)
-	query.collide_with_areas = true 
-	
+	query.collide_with_areas = true
+
 	var result = space_state.intersect_ray(query)
 	if result and result.collider.has_meta("target_node_id"):
 		load_location(result.collider.get_meta("target_node_id"))
+
+func _go_back():
+	var main_menu = load("res://scenes/selectmodes.tscn")
+	if main_menu:
+		get_tree().change_scene_to_packed(main_menu)
