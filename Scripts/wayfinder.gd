@@ -84,6 +84,14 @@ func _process(delta: float) -> void:
 	_update_compass()
 	_update_hotspot_hovers()
 
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("ui_back"):
+		_go_back()
+	
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			check_for_hotspot_click(event.position)
+
 func _update_hotspot_hovers():
 	var screen_pos = get_viewport().get_mouse_position()
 	var from = camera.project_ray_origin(screen_pos)
@@ -492,6 +500,5 @@ func check_for_hotspot_click(screen_pos):
 		load_location(result.collider.get_meta("target_node_id"))
 
 func _go_back():
-	var main_menu = load("res://scenes/selectmodes.tscn")
-	if main_menu:
-		get_tree().change_scene_to_packed(main_menu)
+	print("WayFinder: Navigating back to Mode Selection...")
+	get_tree().change_scene_to_file(SELECT_MODES)

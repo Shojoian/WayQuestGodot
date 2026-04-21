@@ -9,7 +9,7 @@ const MAIN_MENU = preload("res://scenes/mainmenu.tscn")
 
 # --- WAYFINDER BUTTON ---
 func _on_wayfinder_pressed() -> void:
-	print("Switching to Wayfinder...")
+	print("Transitioning to Wayfinder...")
 	get_tree().change_scene_to_packed(WAYFINDER_SCENE)
 
 func _on_start_pressed() -> void:
@@ -17,18 +17,20 @@ func _on_start_pressed() -> void:
 
 # --- SIMULATION BUTTON ---
 func _on_simulation_pressed() -> void:
-	if simulation_scene_path != "":
-		get_tree().change_scene_to_file(simulation_scene_path)
-	else:
-		# Fallback to Wayfinder if no simulation scene is specified
-		get_tree().change_scene_to_packed(WAYFINDER_SCENE)
+	print("Simulation mode placeholder: Using Wayfinder...")
+	get_tree().change_scene_to_packed(WAYFINDER_SCENE)
+
+func _on_settings_pressed() -> void:
+	_on_simulation_pressed()
 
 # --- BACK NAVIGATION ---
 func _on_back_pressed() -> void:
-	get_tree().change_scene_to_packed(MAIN_MENU)
+	print("Back to Main Menu...")
+	get_tree().change_scene_to_file("res://scenes/mainmenu.tscn")
 
 func _on_exit_pressed() -> void:
 	_on_back_pressed()
 
-func _on_settings_pressed() -> void:
-	_on_simulation_pressed()
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("ui_back"):
+		_on_back_pressed()
