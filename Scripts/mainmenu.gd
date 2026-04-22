@@ -9,6 +9,32 @@ func _ready() -> void:
 	$MenuPanel.modulate.a = 0
 	var f_tween = create_tween()
 	f_tween.tween_property($MenuPanel, "modulate:a", 1.0, 0.4).set_trans(Tween.TRANS_SINE)
+	
+	Global.register_buttons(self)
+	
+	# Start BG music (loops through menus until a mode is chosen)
+	Global.start_music()
+	
+	Global.orientation_changed.connect(_update_layout)
+	_update_layout(Global.is_portrait)
+
+func _update_layout(is_portrait: bool) -> void:
+	var panel = get_node_or_null("MenuPanel")
+	var title = get_node_or_null("Label")
+	
+	if is_portrait:
+		if panel:
+			# Make the panel wider in portrait to fit text better
+			panel.offset_left = -180
+			panel.offset_right = 180
+		if title:
+			title.offset_top = 100 # Move title down a bit
+	else:
+		if panel:
+			panel.offset_left = -160
+			panel.offset_right = 160
+		if title:
+			title.offset_top = 60
 
 	# Add micro-animations to all buttons
 	var containers = find_child("ButtonContainers")

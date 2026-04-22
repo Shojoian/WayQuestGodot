@@ -62,6 +62,11 @@ func _ready() -> void:
 	_initialize_material()
 	_setup_connections()
 	
+	Global.register_buttons(self)
+	
+	Global.orientation_changed.connect(_update_layout)
+	_update_layout(Global.is_portrait)
+	
 	loading_indicator.text = "Connecting..."
 	loading_indicator.visible = true
 	
@@ -320,6 +325,7 @@ func _build_map_nodes():
 		btn.add_theme_stylebox_override("pressed", stylebox_pressed)
 
 		btn.pressed.connect(_on_map_node_pressed.bind(nid))
+		btn.pressed.connect(Global.play_click)
 		map_nodes_parent.add_child(btn)
 		map_node_buttons[nid] = btn
 
@@ -465,6 +471,20 @@ func _input(event: InputEvent) -> void:
 		target_yaw -= event.relative.x * look_sensitivity
 		target_pitch = clamp(target_pitch - event.relative.y * look_sensitivity, -85.0, 85.0)
 
+	# --- MOBILE TOUCH SUPPORT ---
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			is_dragging = false
+		else:
+			if not is_dragging:
+				check_for_hotspot_click(event.position)
+			is_dragging = false
+
+	if event is InputEventScreenDrag:
+		is_dragging = true
+		target_yaw -= event.relative.x * look_sensitivity
+		target_pitch = clamp(target_pitch - event.relative.y * look_sensitivity, -85.0, 85.0)
+
 	if event is InputEventKey and event.pressed:
 		match event.keycode:
 			KEY_M:
@@ -502,3 +522,20 @@ func check_for_hotspot_click(screen_pos):
 func _go_back():
 	print("WayFinder: Navigating back to Mode Selection...")
 	get_tree().change_scene_to_file(SELECT_MODES)
+
+func _update_layout(is_portrait: bool) -> void:
+	var title = get_node_or_null("UI/HUD/TopBar/HBoxContainer/TitleLabel")
+	var overlay = get_node_or_null("UI/HUD/AivenOverlay")
+	
+	if is_portrait:
+		if title: title.visible = false
+		if overlay: overlay.position.y = 90
+		if map_panel:
+			map_panel.anchor_left = 0.05
+			map_panel.anchor_right = 0.95
+	else:
+		if title: title.visible = true
+		if overlay: overlay.position.y = 70
+		if map_panel:
+			map_panel.anchor_left = 0.1
+			map_panel.anchor_right = 0.9
