@@ -20,7 +20,7 @@ func _ready() -> void:
 
 func _update_layout(is_portrait: bool) -> void:
 	var panel = get_node_or_null("MenuPanel")
-	var title = get_node_or_null("Label")
+	var title = get_node_or_null("TitleLogo")
 	
 	if is_portrait:
 		if panel:
