@@ -1,7 +1,7 @@
 extends Control
 
 # Preloading these into constants makes the transition instant
-const SELECT_MODES = preload("res://scenes/selectmodes.tscn")
+const SELECT_MODES = preload("res://scenes/panoselectmodes.tscn")
 const SETTINGS_MENU = preload("res://scenes/settings.tscn")
 
 func _ready() -> void:

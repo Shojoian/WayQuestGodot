@@ -22,9 +22,10 @@ extends Node3D
 @export var map_nodes_parent: Control
 @export var current_location_pin: Label
 @export var aiven_overlay: AivenOverlay
+@export var zoom_label: Label
 
 # Transition scene paths
-const SELECT_MODES = "res://scenes/selectmodes.tscn"
+const SELECT_MODES = "res://scenes/panoselectmodes.tscn"
 
 # --- SETTINGS ---
 @export_group("Settings")
@@ -33,6 +34,13 @@ const SELECT_MODES = "res://scenes/selectmodes.tscn"
 @export var base_github_url := "https://raw.githubusercontent.com/MystPh/Panosphere/main/Panospheres/"
 @export var hotspot_radius := 4.5
 @export var hotspot_height := -1.2
+
+@export_group("Zoom Settings")
+@export var default_fov := 75.0
+@export var min_fov := 20.0
+@export var max_fov := 100.0
+@export var zoom_step := 5.0
+@export var pinch_zoom_sensitivity := 0.15
 
 # --- DATA & CACHE ---
 const HOTSPOT_SCENE = preload("res://scenes/hotspot.tscn")
@@ -57,6 +65,13 @@ var target_pitch := 0.0
 
 var hovered_hotspot: Area3D = null
 
+# Zoom state
+var target_fov := 75.0
+var touch_points := {}
+var last_pinch_distance := 0.0
+var is_pinching := false
+var zoom_controls: Control = null
+
 func _ready() -> void:
 	_bind_nodes()
 	_initialize_material()
@@ -76,6 +91,10 @@ func _ready() -> void:
 	yaw = target_yaw
 	pitch = target_pitch
 	
+	# Initialize zoom
+	target_fov = default_fov
+	camera.fov = default_fov
+	
 	fetch_all_nodes()
 
 func _process(delta: float) -> void:
@@ -85,6 +104,10 @@ func _process(delta: float) -> void:
 	
 	yaw = rad_to_deg(yaw)
 	camera.rotation_degrees = Vector3(pitch, yaw, 0)
+	
+	# Smooth zoom interpolation
+	camera.fov = lerp(camera.fov, target_fov, damping * delta)
+	_update_zoom_label()
 	
 	_update_compass()
 	_update_hotspot_hovers()
@@ -153,6 +176,8 @@ func _bind_nodes():
 	if not map_nodes_parent: map_nodes_parent = $UI/MapPanel/VBoxContainer/MapScrollContainer/MapContainer/MapNodes
 	if not current_location_pin: current_location_pin = $UI/MapPanel/VBoxContainer/MapScrollContainer/MapContainer/CurrentPin
 	if not aiven_overlay: aiven_overlay = $UI/HUD/AivenOverlay
+	if not zoom_label: zoom_label = get_node_or_null("UI/HUD/ZoomControls/ZoomLabel")
+	zoom_controls = get_node_or_null("UI/HUD/ZoomControls")
 
 func _initialize_material():
 	var mat_front = StandardMaterial3D.new()
@@ -180,6 +205,14 @@ func _setup_connections():
 	
 	var close_btn = get_node_or_null("UI/MapPanel/VBoxContainer/MapHeader/CloseMapButton")
 	if close_btn: close_btn.pressed.connect(close_map)
+	
+	# Zoom buttons
+	var zoom_in_btn = get_node_or_null("UI/HUD/ZoomControls/ZoomInButton")
+	if zoom_in_btn: zoom_in_btn.pressed.connect(zoom_in)
+	var zoom_out_btn = get_node_or_null("UI/HUD/ZoomControls/ZoomOutButton")
+	if zoom_out_btn: zoom_out_btn.pressed.connect(zoom_out)
+	var zoom_reset_btn = get_node_or_null("UI/HUD/ZoomControls/ZoomResetButton")
+	if zoom_reset_btn: zoom_reset_btn.pressed.connect(zoom_reset)
 
 # --- NETWORK LOGIC ---
 
@@ -384,11 +417,13 @@ func toggle_map():
 func open_map():
 	map_open = true
 	map_panel.visible = true
+	if zoom_controls: zoom_controls.visible = false
 	_update_map_highlight()
 
 func close_map():
 	map_open = false
 	map_panel.visible = false
+	if zoom_controls: zoom_controls.visible = true
 
 # --- CORE LOGIC ---
 
@@ -465,25 +500,48 @@ func _input(event: InputEvent) -> void:
 				if not is_dragging:
 					check_for_hotspot_click(event.position)
 				is_dragging = false
+		# PC scroll wheel zoom
+		elif event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
+			zoom_in()
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
+			zoom_out()
 
 	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		is_dragging = true
 		target_yaw -= event.relative.x * look_sensitivity
 		target_pitch = clamp(target_pitch - event.relative.y * look_sensitivity, -85.0, 85.0)
 
-	# --- MOBILE TOUCH SUPPORT ---
+	# --- MOBILE TOUCH SUPPORT (with pinch-to-zoom) ---
 	if event is InputEventScreenTouch:
 		if event.pressed:
+			touch_points[event.index] = event.position
+			if touch_points.size() == 2:
+				var keys = touch_points.keys()
+				last_pinch_distance = touch_points[keys[0]].distance_to(touch_points[keys[1]])
+				is_pinching = true
 			is_dragging = false
 		else:
-			if not is_dragging:
+			var was_pinching = is_pinching
+			touch_points.erase(event.index)
+			if touch_points.size() < 2:
+				is_pinching = false
+			if touch_points.size() == 0 and not is_dragging and not was_pinching:
 				check_for_hotspot_click(event.position)
 			is_dragging = false
 
 	if event is InputEventScreenDrag:
-		is_dragging = true
-		target_yaw -= event.relative.x * look_sensitivity
-		target_pitch = clamp(target_pitch - event.relative.y * look_sensitivity, -85.0, 85.0)
+		touch_points[event.index] = event.position
+		if is_pinching and touch_points.size() >= 2:
+			var keys = touch_points.keys()
+			var current_dist = touch_points[keys[0]].distance_to(touch_points[keys[1]])
+			if last_pinch_distance > 0:
+				var delta = current_dist - last_pinch_distance
+				target_fov = clamp(target_fov - delta * pinch_zoom_sensitivity, min_fov, max_fov)
+			last_pinch_distance = current_dist
+		elif touch_points.size() == 1 and not is_pinching:
+			is_dragging = true
+			target_yaw -= event.relative.x * look_sensitivity
+			target_pitch = clamp(target_pitch - event.relative.y * look_sensitivity, -85.0, 85.0)
 
 	if event is InputEventKey and event.pressed:
 		match event.keycode:
@@ -522,6 +580,22 @@ func check_for_hotspot_click(screen_pos):
 func _go_back():
 	print("WayFinder: Navigating back to Mode Selection...")
 	get_tree().change_scene_to_file(SELECT_MODES)
+
+# --- ZOOM FUNCTIONS ---
+
+func zoom_in():
+	target_fov = clamp(target_fov - zoom_step, min_fov, max_fov)
+
+func zoom_out():
+	target_fov = clamp(target_fov + zoom_step, min_fov, max_fov)
+
+func zoom_reset():
+	target_fov = default_fov
+
+func _update_zoom_label():
+	if zoom_label:
+		var zoom_level = default_fov / camera.fov
+		zoom_label.text = "%.1fx" % zoom_level
 
 func _update_layout(is_portrait: bool) -> void:
 	var title = get_node_or_null("UI/HUD/TopBar/HBoxContainer/TitleLabel")
