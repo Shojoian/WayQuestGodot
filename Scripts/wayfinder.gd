@@ -30,7 +30,7 @@ const SELECT_MODES = "res://scenes/panoselectmodes.tscn"
 # --- SETTINGS ---
 @export_group("Settings")
 @export var look_sensitivity := 0.15
-@export var api_base_url := "http://wayquest.onrender.com/"
+@export var api_base_url := "https://wayquest.onrender.com/"
 @export var base_github_url := "https://raw.githubusercontent.com/MystPh/Panosphere/main/Panospheres/"
 @export var hotspot_radius := 4.5
 @export var hotspot_height := -1.2
@@ -603,7 +603,8 @@ func _update_layout(is_portrait: bool) -> void:
 	
 	if is_portrait:
 		if title: title.visible = false
-		if overlay: overlay.position.y = 90
+		if overlay: overlay.position.y = 100 # Adjusted for bigger TopBar
+		target_fov = 85.0 # Wider FOV for portrait feels better
 		if map_panel:
 			map_panel.anchor_left = 0.05
 			map_panel.anchor_right = 0.95

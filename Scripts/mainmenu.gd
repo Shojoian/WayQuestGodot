@@ -65,5 +65,13 @@ func _on_settings_pressed() -> void:
 	else:
 		print("Settings scene not found!")
 
+func _on_pc_assembly_pressed() -> void:
+	get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn")
+
 func _on_exit_pressed() -> void:
 	get_tree().quit()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("ui_back"):
+		_on_exit_pressed()
+
