@@ -3,11 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d2nnucsg5rg42"
-valid=false
+path="res://.godot/imported/terminal_icon.png-543dfaebbaff1325cda858c57ccf78da.ctex"
+metadata={
+"vram_texture": false
+}
 
 [deps]
 
 source_file="res://assets/terminal_icon.png"
+dest_files=["res://.godot/imported/terminal_icon.png-543dfaebbaff1325cda858c57ccf78da.ctex"]
 
 [params]
 
@@ -32,5 +36,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=2048
 detect_3d/compress_to=1

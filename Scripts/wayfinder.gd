@@ -24,6 +24,17 @@ extends Node3D
 @export var aiven_overlay: AivenOverlay
 @export var zoom_label: Label
 
+@export_group("Search UI")
+@export var search_panel: Control
+@export var search_field: LineEdit
+@export var search_results_list: Control
+@export var search_details_panel: Control
+@export var search_landmark_name: Label
+@export var search_schedule_label: Label
+@export var search_description_label: RichTextLabel
+@export var search_view_3d_btn: Button
+@export var search_results_count_label: Label
+
 # Transition scene paths
 const SELECT_MODES = "res://scenes/panoselectmodes.tscn"
 
@@ -55,8 +66,11 @@ var current_node_id := -1
 var yaw := 0.0
 var pitch := 0.0
 var is_dragging := false
+var is_portrait := false
 var map_open := false
+var search_open := false
 var map_node_buttons := {}
+var selected_search_id := -1
 
 @export_group("Damping Settings")
 @export var damping := 10.0
@@ -77,6 +91,9 @@ func _ready() -> void:
 	_initialize_material()
 	_setup_connections()
 	
+	# Allow rotation (default portrait but sensor-based)
+	Global.set_sensor()
+	
 	Global.register_buttons(self)
 	
 	Global.orientation_changed.connect(_update_layout)
@@ -96,6 +113,11 @@ func _ready() -> void:
 	camera.fov = default_fov
 	
 	fetch_all_nodes()
+
+func _notification(what: int) -> void:
+	# Restore landscape when this scene is removed (navigating to any other scene)
+	if what == NOTIFICATION_PREDELETE:
+		Global.set_landscape()
 
 func _process(delta: float) -> void:
 	# Smoothly interpolate rotation
@@ -178,6 +200,16 @@ func _bind_nodes():
 	if not aiven_overlay: aiven_overlay = $UI/HUD/AivenOverlay
 	if not zoom_label: zoom_label = get_node_or_null("UI/HUD/ZoomControls/ZoomLabel")
 	zoom_controls = get_node_or_null("UI/HUD/ZoomControls")
+	
+	if not search_panel: search_panel = $UI/SearchPanel
+	if not search_field: search_field = $UI/SearchPanel/VBox/SearchField
+	if not search_results_list: search_results_list = $UI/SearchPanel/VBox/ResultsScroll/ResultsList
+	if not search_details_panel: search_details_panel = $UI/SearchPanel/VBox/DetailsPanel
+	if not search_landmark_name: search_landmark_name = $UI/SearchPanel/VBox/DetailsPanel/LandmarkName
+	if not search_schedule_label: search_schedule_label = $UI/SearchPanel/VBox/DetailsPanel/ScheduleLabel
+	if not search_description_label: search_description_label = $UI/SearchPanel/VBox/DetailsPanel/DescriptionLabel
+	if not search_view_3d_btn: search_view_3d_btn = $UI/SearchPanel/VBox/DetailsPanel/ViewIn3DButton
+	if not search_results_count_label: search_results_count_label = $UI/SearchPanel/VBox/ResultsLabel
 
 func _initialize_material():
 	var mat_front = StandardMaterial3D.new()
@@ -205,6 +237,16 @@ func _setup_connections():
 	
 	var close_btn = get_node_or_null("UI/MapPanel/VBoxContainer/MapHeader/CloseMapButton")
 	if close_btn: close_btn.pressed.connect(close_map)
+	
+	# Search UI
+	var search_btn = get_node_or_null("UI/HUD/TopBar/HBoxContainer/SearchButton")
+	if search_btn: search_btn.pressed.connect(toggle_search)
+	
+	var close_search_btn = get_node_or_null("UI/SearchPanel/VBox/SearchHeader/CloseSearchButton")
+	if close_search_btn: close_search_btn.pressed.connect(close_search)
+	
+	if search_field: search_field.text_changed.connect(_on_search_text_changed)
+	if search_view_3d_btn: search_view_3d_btn.pressed.connect(_on_search_view_3d_pressed)
 	
 	# Zoom buttons
 	var zoom_in_btn = get_node_or_null("UI/HUD/ZoomControls/ZoomInButton")
@@ -359,6 +401,12 @@ func _build_map_nodes():
 
 		btn.pressed.connect(_on_map_node_pressed.bind(nid))
 		btn.pressed.connect(Global.play_click)
+		
+		# Scale for portrait
+		if Global.is_portrait:
+			btn.size = Vector2(90, 50)
+			btn.add_theme_font_size_override("font_size", 13)
+		
 		map_nodes_parent.add_child(btn)
 		map_node_buttons[nid] = btn
 
@@ -425,6 +473,88 @@ func close_map():
 	map_panel.visible = false
 	if zoom_controls: zoom_controls.visible = true
 
+# --- SEARCH SYSTEM ---
+
+func toggle_search():
+	if search_open:
+		close_search()
+	else:
+		open_search()
+
+func open_search():
+	close_map()
+	search_open = true
+	search_panel.visible = true
+	if zoom_controls: zoom_controls.visible = false
+	search_field.grab_focus()
+	_update_search_results(search_field.text)
+
+func close_search():
+	search_open = false
+	search_panel.visible = false
+	if zoom_controls: zoom_controls.visible = true
+
+func _on_search_text_changed(new_text: String):
+	_update_search_results(new_text)
+
+func _update_search_results(query: String):
+	# Clear old results
+	for child in search_results_list.get_children():
+		child.queue_free()
+	
+	search_details_panel.visible = false
+	
+	if query.strip_edges() == "":
+		search_results_count_label.text = "Type to search by name, schedule, or description..."
+		return
+
+	var results = []
+	var q = query.to_lower()
+	
+	for nid in nodes_data:
+		var data = nodes_data[nid]
+		var name = data.get("display_name", "").to_lower()
+		var schedule = str(data.get("schedule", "")).to_lower()
+		var description = str(data.get("description", "")).to_lower()
+		
+		if q in name or q in schedule or q in description:
+			results.append(nid)
+	
+	search_results_count_label.text = str(results.size()) + " Results Found"
+	
+	for nid in results:
+		var data = nodes_data[nid]
+		var btn = Button.new()
+		btn.text = data.get("display_name", "Unknown Landmark")
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.custom_minimum_size.y = 56 if is_portrait else 40
+		btn.add_theme_font_size_override("font_size", 16 if is_portrait else 13)
+		btn.pressed.connect(_show_landmark_details.bind(nid))
+		btn.pressed.connect(Global.play_click)
+		
+		# Consistent styling
+		var sb = StyleBoxFlat.new()
+		sb.bg_color = Color(0.1, 0.15, 0.25, 0.6)
+		sb.set_content_margin_all(8)
+		btn.add_theme_stylebox_override("normal", sb)
+		
+		search_results_list.add_child(btn)
+
+func _show_landmark_details(nid: int):
+	selected_search_id = nid
+	var data = nodes_data[nid]
+	
+	search_landmark_name.text = data.get("display_name", "Unknown Landmark")
+	search_schedule_label.text = "📅 Schedule: " + str(data.get("schedule", "No schedule available"))
+	search_description_label.text = str(data.get("description", "No description available."))
+	
+	search_details_panel.visible = true
+
+func _on_search_view_3d_pressed():
+	if selected_search_id != -1:
+		close_search()
+		load_location(selected_search_id)
+
 # --- CORE LOGIC ---
 
 func load_location(node_id):
@@ -486,10 +616,11 @@ func clear_hotspots():
 # --- INPUT & INTERACTION ---
 
 func _input(event: InputEvent) -> void:
-	# Block input when map is open
-	if map_open:
+	# Block input when map or search is open
+	if map_open or search_open:
 		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 			close_map()
+			close_search()
 		return
 
 	if event is InputEventMouseButton:
@@ -547,9 +678,13 @@ func _input(event: InputEvent) -> void:
 		match event.keycode:
 			KEY_M:
 				toggle_map()
+			KEY_F:
+				toggle_search()
 			KEY_ESCAPE:
 				if map_open:
 					close_map()
+				elif search_open:
+					close_search()
 				else:
 					_go_back()
 
@@ -597,20 +732,70 @@ func _update_zoom_label():
 		var zoom_level = default_fov / camera.fov
 		zoom_label.text = "%.1fx" % zoom_level
 
-func _update_layout(is_portrait: bool) -> void:
-	var title = get_node_or_null("UI/HUD/TopBar/HBoxContainer/TitleLabel")
+func _update_layout(is_portrait_in: bool) -> void:
+	self.is_portrait = is_portrait_in
+	var top_bar = get_node_or_null("UI/HUD/TopBar")
+	var bottom_bar = get_node_or_null("UI/HUD/BottomBar")
+	var title_label = get_node_or_null("UI/HUD/TopBar/HBoxContainer/TitleLabel")
 	var overlay = get_node_or_null("UI/HUD/AivenOverlay")
+	# zoom_controls removed (was unused)
 	
 	if is_portrait:
-		if title: title.visible = false
-		if overlay: overlay.position.y = 100 # Adjusted for bigger TopBar
-		target_fov = 85.0 # Wider FOV for portrait feels better
+		# --- MASSIVE SCALE FOR PORTRAIT (MOBILE) ---
+		if top_bar: top_bar.custom_minimum_size.y = 110
+		if bottom_bar: bottom_bar.custom_minimum_size.y = 150
+		
+		if title_label: title_label.visible = false
+		if overlay: 
+			overlay.position.y = 130
+			overlay.scale = Vector2(1.2, 1.2) # Scale up the status overlay
+		
+		# Buttons: Large touch targets
+		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/BackButton"]:
+			var btn = get_node_or_null(btn_path)
+			if btn:
+				btn.custom_minimum_size = Vector2(130, 72)
+				btn.add_theme_font_size_override("font_size", 20)
+		
+		# Zoom Buttons: Even bigger for portrait
+		for zoom_path in ["UI/HUD/ZoomControls/ZoomInButton", "UI/HUD/ZoomControls/ZoomOutButton", "UI/HUD/ZoomControls/ZoomResetButton"]:
+			var z_btn = get_node_or_null(zoom_path)
+			if z_btn:
+				z_btn.custom_minimum_size = Vector2(80, 80)
+				z_btn.add_theme_font_size_override("font_size", 32)
+		
+		if location_label:
+			location_label.add_theme_font_size_override("font_size", 30)
+		
+		target_fov = 85.0
 		if map_panel:
 			map_panel.anchor_left = 0.05
 			map_panel.anchor_right = 0.95
+		if search_panel:
+			search_panel.anchor_left = 0.05
+			search_panel.anchor_right = 0.95
 	else:
-		if title: title.visible = true
-		if overlay: overlay.position.y = 70
+		# --- SCALE UI FOR LANDSCAPE (DESKTOP/MOBILE) ---
+		if top_bar: top_bar.custom_minimum_size.y = 64
+		if bottom_bar: bottom_bar.custom_minimum_size.y = 80
+		
+		if title_label: title_label.visible = true
+		if overlay: 
+			overlay.position.y = 70
+			overlay.scale = Vector2(1, 1)
+		
+		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/BackButton"]:
+			var btn = get_node_or_null(btn_path)
+			if btn:
+				btn.custom_minimum_size = Vector2(100, 44)
+				btn.add_theme_font_size_override("font_size", 13)
+		
+		if location_label:
+			location_label.add_theme_font_size_override("font_size", 20)
+		
 		if map_panel:
 			map_panel.anchor_left = 0.1
 			map_panel.anchor_right = 0.9
+		if search_panel:
+			search_panel.anchor_left = 0.1
+			search_panel.anchor_right = 0.9

@@ -41,8 +41,11 @@ func _update_layout(is_portrait: bool) -> void:
 	if containers:
 		for btn in containers.get_children():
 			if btn is Button:
-				btn.mouse_entered.connect(_on_button_hover.bind(btn))
-				btn.mouse_exited.connect(_on_button_unhover.bind(btn))
+				# Guard against multiple connections during layout updates
+				if not btn.mouse_entered.is_connected(_on_button_hover):
+					btn.mouse_entered.connect(_on_button_hover.bind(btn))
+				if not btn.mouse_exited.is_connected(_on_button_unhover):
+					btn.mouse_exited.connect(_on_button_unhover.bind(btn))
 				btn.pivot_offset = btn.size / 2
 	else:
 		print("Main Menu: ButtonContainers not found!")
@@ -74,4 +77,3 @@ func _on_exit_pressed() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("ui_back"):
 		_on_exit_pressed()
-

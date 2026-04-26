@@ -31,15 +31,40 @@ func _ready() -> void:
 	if bg_music_player.stream is AudioStreamMP3:
 		bg_music_player.stream.loop = true
 	
-	# Orientation detection
+	# Default to landscape on mobile
+	set_landscape()
+	
+	# Orientation detection — deferred so viewport is fully sized first
 	get_viewport().size_changed.connect(check_orientation)
-	check_orientation()
+	call_deferred("check_orientation")
 
 func check_orientation() -> void:
 	var size = get_viewport().get_visible_rect().size
 	var new_portrait = size.x < size.y
 	is_portrait = new_portrait
 	orientation_changed.emit(is_portrait)
+
+# --- ORIENTATION HELPERS ---
+
+## Forces portrait mode on mobile. No-op on desktop.
+func set_portrait() -> void:
+	if OS.has_feature("android") or OS.has_feature("ios"):
+		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_PORTRAIT)
+	is_portrait = true
+	orientation_changed.emit(true)
+
+## Restores landscape mode on mobile. No-op on desktop.
+func set_landscape() -> void:
+	if OS.has_feature("android") or OS.has_feature("ios"):
+		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_LANDSCAPE)
+	# Let check_orientation update is_portrait after the screen rotates
+	call_deferred("check_orientation")
+
+## Allows the screen to follow device rotation (Sensor mode).
+func set_sensor() -> void:
+	if OS.has_feature("android") or OS.has_feature("ios"):
+		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR)
+	call_deferred("check_orientation")
 
 func play_click() -> void:
 	if click_player:

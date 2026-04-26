@@ -150,9 +150,13 @@ func play_click():
 
 func setup_hover_effects():
 	for icon in [os_icon, net_icon, srv_icon, term_icon, bin_icon]:
+		if not is_instance_valid(icon): continue
 		icon.mouse_entered.connect(func(): create_tween().tween_property(icon, "scale", Vector2(1.1, 1.1), 0.1))
 		icon.mouse_exited.connect(func(): create_tween().tween_property(icon, "scale", Vector2(1.0, 1.0), 0.1))
-		icon.pivot_offset = icon.custom_minimum_size / 2
+		# Guard: pivot_offset needs a non-zero size to center correctly
+		var sz = icon.custom_minimum_size
+		if sz.x > 0 and sz.y > 0:
+			icon.pivot_offset = sz / 2
 
 func _on_desktop_gui_input(event):
 	if event is InputEventMouseButton:
@@ -217,11 +221,24 @@ func _on_window_gui_input(event, win):
 				drag_offset = win.global_position - get_global_mouse_position()
 				win.move_to_front()
 				play_click()
-			else: 
+			else:
 				dragging_window = null
-	
+
 	if event is InputEventMouseMotion and dragging_window == win:
 		win.global_position = get_global_mouse_position() + drag_offset
+
+	# Touch drag support for mobile
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			dragging_window = win
+			drag_offset = win.global_position - event.position
+			win.move_to_front()
+			play_click()
+		else:
+			dragging_window = null
+
+	if event is InputEventScreenDrag and dragging_window == win:
+		win.global_position = event.position + drag_offset
 
 func hide_all_windows():
 	for child in $Windows.get_children(): 
@@ -276,11 +293,36 @@ func setup_os_installer():
 	$Windows/OSInstall/DiskSetup/NextBtn.pressed.connect(_on_disk_next)
 	$Windows/OSInstall/UserSetup/FinishBtn.pressed.connect(_on_install_finish)
 
+# Track touch/mouse held state for cross-platform wire cleanup
+var _touch_held := false
+
 func _input(event):
 	if event is InputEventKey and event.pressed:
-		if event.keycode == KEY_F12 and install_stage == 0: 
+		if event.keycode == KEY_F12 and install_stage == 0:
 			play_click()
 			_go_to_install_stage(1)
+	# Track touch hold so _update_active_wire works on mobile
+	if event is InputEventScreenTouch:
+		_touch_held = event.pressed
+
+func _update_active_wire():
+	var area = ethernet_task_window.get_node("GameArea")
+	active_wire.set_point_position(1, get_global_mouse_position() - area.global_position)
+	# Release condition: mouse button released OR touch released
+	var released = not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _touch_held
+	if released:
+		var hit = false
+		var r_vbox = area.get_child(1)
+		for i in range(8):
+			var pin = r_vbox.get_child(i)
+			if pin.get_global_rect().has_point(get_global_mouse_position()):
+				active_wire.set_point_position(1, pin.global_position + pin.size/2 - area.global_position)
+				connections[i] = active_wire_id
+				hit = true
+				break
+		if not hit:
+			active_wire.queue_free()
+		active_wire = null
 
 func _go_to_install_stage(stage):
 	install_stage = stage
@@ -394,23 +436,7 @@ func _on_wire_source_input(event, src, w_id):
 		active_wire_id = w_id
 		play_click()
 
-func _update_active_wire():
-	var area = ethernet_task_window.get_node("GameArea")
-	active_wire.set_point_position(1, get_global_mouse_position() - area.global_position)
-	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		var hit = false
-		var r_vbox = area.get_child(1)
-		for i in range(8):
-			var pin = r_vbox.get_child(i)
-			if pin.get_global_rect().has_point(get_global_mouse_position()):
-				active_wire.set_point_position(1, pin.global_position + pin.size/2 - area.global_position)
-				connections[i] = active_wire_id
-				hit = true
-				break
-		
-		if not hit: 
-			active_wire.queue_free()
-		active_wire = null
+
 
 func verify_cable():
 	play_click()
@@ -443,4 +469,3 @@ func _on_pin_input(event, pin, idx): pass
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("ui_back"):
 		_on_back_pressed()
-

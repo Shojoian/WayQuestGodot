@@ -16,11 +16,10 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 
 config/name="wayquest"
 run/main_scene="uid://bt1rmfg640rav"
+config/quit_on_go_back=false
 config/features=PackedStringArray("4.6", "GL Compatibility")
 boot_splash/show_image=false
 config/icon="res://icon.svg"
-config/quit_on_go_back=false
-
 
 [autoload]
 
@@ -30,8 +29,7 @@ Global="*uid://chcpcswdkga07"
 
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
-window/handheld/orientation="sensor"
-
+window/handheld/orientation="landscape"
 window/vsync/vsync_mode=0
 
 [input_devices]
