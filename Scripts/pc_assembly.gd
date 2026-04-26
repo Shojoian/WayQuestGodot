@@ -185,6 +185,11 @@ func _recursive_map_parts(node):
 		if child is MeshInstance3D:
 			parts_map[child.name] = child
 			child.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			
+			# --- TEXTURE RECOVERY LOGIC ---
+			# The model often loses its baked texture links. We try to re-link them here.
+			_apply_baked_texture(child)
+			
 			if ("Pantalla" in child.name or "Monitor" in child.name) and child.get_mesh():
 				var aabb = child.get_mesh().get_aabb()
 				var sb = StaticBody3D.new()
@@ -198,6 +203,45 @@ func _recursive_map_parts(node):
 				if p in child.name: is_part = true; break
 			child.visible = not is_part
 		_recursive_map_parts(child)
+
+func _apply_baked_texture(mesh_node: MeshInstance3D):
+	var n = mesh_node.name.to_lower()
+	var tex_dir = "res://assets/computer-parts/source/textures/"
+	var tex_file = ""
+	
+	# Mapping mesh names to their bake textures
+	if "placa" in n or "mobo" in n: tex_file = "BakeMOBO.png"
+	elif "ram" in n: tex_file = "BakeRam.png"
+	elif "micro" in n: tex_file = "BakeMicro.png"
+	elif "disipador" in n or "cooler" in n: tex_file = "BakeDisipadorConVentilador.png"
+	elif "fuente" in n: tex_file = "BakeFuenteDePoder.png"
+	elif "hdd" in n or "ssd" in n: tex_file = "BakeHDDySSD.png"
+	elif "tapa" in n: tex_file = "BakeTapaCase.png"
+	elif "pantalla" in n or "monitor" in n: tex_file = "PantallaTexture.png"
+	elif "condensador" in n: tex_file = "BakeCondensadores.png"
+	elif "slot" in n: tex_file = "BakeSlotsConRanuras.png"
+	elif "bateria" in n: tex_file = "BakeBateria.png"
+	elif "pines" in n or "pin" in n: tex_file = "BakePines.png"
+	elif "circuiteria" in n: tex_file = "BakeElementosCircuiteria.png"
+	elif "toroide" in n: tex_file = "BakeToroides.png"
+	elif "puerto" in n: tex_file = "BakePuertosTraseros.png"
+	elif "estatico" in n: tex_file = "BakeElementosEstaticos.png"
+	
+	# Fallback: check if Bake[Name].png exists directly
+	if tex_file == "":
+		var possible_name = "Bake" + mesh_node.name + ".png"
+		if ResourceLoader.exists(tex_dir + possible_name):
+			tex_file = possible_name
+	
+	if tex_file != "" and ResourceLoader.exists(tex_dir + tex_file):
+		var tex = load(tex_dir + tex_file)
+		var mat = StandardMaterial3D.new()
+		mat.albedo_texture = tex
+		mat.roughness = 0.7
+		# Apply to all surfaces
+		if mesh_node.get_mesh():
+			for i in range(mesh_node.get_mesh().get_surface_count()):
+				mesh_node.set_surface_override_material(i, mat)
 
 # ─────────────────────────────────────────────
 func _safe_setup_audio():

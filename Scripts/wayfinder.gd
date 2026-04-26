@@ -44,7 +44,7 @@ const SELECT_MODES = "res://scenes/panoselectmodes.tscn"
 @export var api_base_url := "https://wayquest.onrender.com/"
 @export var base_github_url := "https://raw.githubusercontent.com/MystPh/Panosphere/main/Panospheres/"
 @export var hotspot_radius := 4.5
-@export var hotspot_height := -1.2
+@export var hotspot_height := -1.5
 
 @export_group("Zoom Settings")
 @export var default_fov := 75.0
@@ -85,6 +85,17 @@ var touch_points := {}
 var last_pinch_distance := 0.0
 var is_pinching := false
 var zoom_controls: Control = null
+var is_mobile := false
+
+# Room view restriction — 180° horizontal clamp when node type is "room"
+var is_room_view := false
+var room_base_yaw := 0.0
+
+# Street View transition state
+var last_click_pos := Vector3.ZERO
+var pano_orig_transform: Transform3D
+var pano_back_orig_transform: Transform3D
+var transition_tween: Tween
 
 func _ready() -> void:
 	_bind_nodes()
@@ -99,6 +110,11 @@ func _ready() -> void:
 	Global.orientation_changed.connect(_update_layout)
 	_update_layout(Global.is_portrait)
 	
+	# Detect mobile — hide zoom buttons (pinch-to-zoom replaces them)
+	is_mobile = OS.has_feature("android") or OS.has_feature("ios")
+	if is_mobile and zoom_controls:
+		zoom_controls.visible = false
+	
 	loading_indicator.text = "Connecting..."
 	loading_indicator.visible = true
 	
@@ -112,6 +128,10 @@ func _ready() -> void:
 	target_fov = default_fov
 	camera.fov = default_fov
 	
+	# Store original transforms to preserve mirrored Z-axis during transitions
+	pano_orig_transform = pano_sphere.transform
+	pano_back_orig_transform = pano_sphere_back.transform
+	
 	fetch_all_nodes()
 
 func _notification(what: int) -> void:
@@ -120,6 +140,11 @@ func _notification(what: int) -> void:
 		Global.set_landscape()
 
 func _process(delta: float) -> void:
+	# Room view: clamp to 180° horizontal before interpolation
+	if is_room_view:
+		target_yaw = clamp(target_yaw, room_base_yaw - 90.0, room_base_yaw + 90.0)
+		target_pitch = clamp(target_pitch, -60.0, 60.0)
+	
 	# Smoothly interpolate rotation
 	yaw = lerp_angle(deg_to_rad(yaw), deg_to_rad(target_yaw), damping * delta)
 	pitch = lerp(pitch, target_pitch, damping * delta)
@@ -163,23 +188,38 @@ func _update_hotspot_hovers():
 			_set_hotspot_highlight(hovered_hotspot, true)
 
 func _set_hotspot_highlight(hotspot: Area3D, highlighted: bool):
-	var mesh = hotspot.get_node_or_null("ArrowMesh")
-	if mesh and mesh is MeshInstance3D:
-		var mat = mesh.get_active_material(0)
+	var visuals = hotspot.get_node_or_null("Visuals")
+	if visuals:
+		_apply_highlight_recursive(visuals, highlighted)
+	
+	var label = hotspot.get_node_or_null("Label3D")
+	if label and label is Label3D:
+		var target_scale = Vector3.ONE if not highlighted else Vector3.ONE * 1.1
+		var tween = create_tween()
+		tween.tween_property(label, "scale", target_scale, 0.15).set_trans(Tween.TRANS_SINE)
+
+func _apply_highlight_recursive(node: Node, highlighted: bool):
+	if node is MeshInstance3D:
+		var mat = node.get_active_material(0)
 		if mat is StandardMaterial3D:
-			var target_color = Color(0.2, 0.7, 1.0) if not highlighted else Color(0.5, 0.9, 1.0)
-			var target_energy = 1.5 if not highlighted else 3.0
+			var is_ring = "Ring" in node.name
+			var base_alpha = 0.15 if is_ring else 0.7
+			var high_alpha = 0.3 if is_ring else 0.9
+			
+			var target_color = Color(1, 1, 1, base_alpha) if not highlighted else Color(0.4, 0.8, 1.0, high_alpha)
+			var target_energy = 0.0 if not highlighted else 1.5
 			
 			var tween = create_tween()
 			tween.set_parallel(true)
 			tween.tween_property(mat, "albedo_color", target_color, 0.2)
-			tween.tween_property(mat, "emission_energy_multiplier", target_energy, 0.2)
+			# Only enable emission when highlighted to avoid "white blob" look
+			mat.emission_enabled = highlighted
+			if highlighted:
+				mat.emission = Color(0.4, 0.8, 1.0)
+				tween.tween_property(mat, "emission_energy_multiplier", target_energy, 0.2)
 	
-	var label = hotspot.get_node_or_null("Label3D")
-	if label and label is Label3D:
-		var target_scale = Vector3.ONE if not highlighted else Vector3.ONE * 1.2
-		var tween = create_tween()
-		tween.tween_property(label, "scale", target_scale, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	for child in node.get_children():
+		_apply_highlight_recursive(child, highlighted)
 
 func _bind_nodes():
 	# Internal helper to ensure all @export nodes are assigned
@@ -216,11 +256,15 @@ func _initialize_material():
 	mat_front.cull_mode = BaseMaterial3D.CULL_FRONT
 	mat_front.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat_front.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_front.render_priority = -1 
+	mat_front.albedo_color = Color.BLACK # Start black to avoid white flash
 	pano_sphere.set_surface_override_material(0, mat_front)
 	
 	var mat_back = StandardMaterial3D.new()
 	mat_back.cull_mode = BaseMaterial3D.CULL_FRONT
 	mat_back.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_back.render_priority = -2 
+	mat_back.albedo_color = Color.BLACK
 	pano_sphere_back.set_surface_override_material(0, mat_back)
 
 func _setup_connections():
@@ -305,21 +349,60 @@ func _on_image_downloaded(_result, response_code, _headers, body):
 		if aiven_overlay: aiven_overlay.set_health(0.5)
 
 func _apply_texture(new_tex: Texture2D):
+	if transition_tween: transition_tween.kill()
+	
 	var mat_front = pano_sphere.get_active_material(0)
 	var mat_back = pano_sphere_back.get_active_material(0)
 	
 	# Current texture moves to back
 	if mat_front.albedo_texture:
 		mat_back.albedo_texture = mat_front.albedo_texture
+		mat_back.albedo_color = Color.WHITE
 	
 	# New texture set to front with alpha 0
 	mat_front.albedo_texture = new_tex
-	mat_front.albedo_color.a = 0.0
+	mat_front.albedo_color = Color(1, 1, 1, 0) # Reset to white but transparent
 	
-	# Fade in front
-	var tween = create_tween()
-	tween.tween_property(mat_front, "albedo_color:a", 1.0, 0.8)\
+	pano_sphere.visible = true
+	pano_sphere_back.visible = true
+	
+	# Reset to stored original transforms (preserves mirrored Z-axis)
+	pano_sphere.transform = pano_orig_transform
+	pano_sphere_back.transform = pano_back_orig_transform
+	
+	transition_tween = create_tween()
+	transition_tween.set_parallel(true)
+	
+	# Direction of movement (horizontal only)
+	var move_flat = -last_click_pos
+	move_flat.y = 0 
+	var move_dir = move_flat.normalized() * 15.0
+	if last_click_pos == Vector3.ZERO: move_dir = Vector3.ZERO
+	
+	# 1. FOV Warp (Radial Stretch "Blur")
+	var original_fov = target_fov
+	transition_tween.tween_property(self, "target_fov", original_fov + 20.0, 0.35)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	
+	# 2. High-speed fly-through (Scale and Translate)
+	var target_scale = pano_back_orig_transform.basis.get_scale() * 3.0
+	transition_tween.tween_property(pano_sphere_back, "scale", target_scale, 0.5)\
+		.set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_IN)
+	transition_tween.tween_property(pano_sphere_back, "position", move_dir, 0.5)\
+		.set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_IN)
+	
+	# 3. Fade in new panorama while settling
+	transition_tween.chain().tween_property(mat_front, "albedo_color:a", 1.0, 0.4)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	transition_tween.tween_property(self, "target_fov", original_fov, 0.5)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	
+	# Reset spheres after transition
+	transition_tween.chain().tween_callback(func(): 
+		pano_sphere_back.visible = false # Hide back sphere to avoid any artifacts
+		pano_sphere_back.transform = pano_back_orig_transform
+		pano_sphere.transform = pano_orig_transform
+	)
 
 func _on_connections_received(_result, response_code, _headers, body):
 	if response_code == 200:
@@ -465,13 +548,14 @@ func toggle_map():
 func open_map():
 	map_open = true
 	map_panel.visible = true
-	if zoom_controls: zoom_controls.visible = false
+	# Only hide zoom controls on desktop (mobile never shows them)
+	if zoom_controls and not is_mobile: zoom_controls.visible = false
 	_update_map_highlight()
 
 func close_map():
 	map_open = false
 	map_panel.visible = false
-	if zoom_controls: zoom_controls.visible = true
+	if zoom_controls and not is_mobile: zoom_controls.visible = true
 
 # --- SEARCH SYSTEM ---
 
@@ -485,14 +569,14 @@ func open_search():
 	close_map()
 	search_open = true
 	search_panel.visible = true
-	if zoom_controls: zoom_controls.visible = false
+	if zoom_controls and not is_mobile: zoom_controls.visible = false
 	search_field.grab_focus()
 	_update_search_results(search_field.text)
 
 func close_search():
 	search_open = false
 	search_panel.visible = false
-	if zoom_controls: zoom_controls.visible = true
+	if zoom_controls and not is_mobile: zoom_controls.visible = true
 
 func _on_search_text_changed(new_text: String):
 	_update_search_results(new_text)
@@ -557,7 +641,8 @@ func _on_search_view_3d_pressed():
 
 # --- CORE LOGIC ---
 
-func load_location(node_id):
+func load_location(node_id, click_pos: Vector3 = Vector3.ZERO):
+	last_click_pos = click_pos
 	loading_node_id = int(node_id)
 	current_node_id = loading_node_id
 	var data = nodes_data[loading_node_id]
@@ -566,11 +651,19 @@ func load_location(node_id):
 	if data.has("heading") and data["heading"] != null:
 		pano_sphere.rotation_degrees.y = -float(data["heading"])
 
+	# Check if this node is a room — restrict to 180° horizontal view
+	var node_type = data.get("type", data.get("node_type", "")).to_lower()
+	is_room_view = (node_type == "room")
+	if is_room_view:
+		room_base_yaw = target_yaw
+		print("WayFinder: Room node — clamping to 180° view (base yaw: ", room_base_yaw, ")")
+
 	clear_hotspots()
 
 	# 1. HANDLE IMAGE LOADING
 	if image_cache.has(data["photo_path"]):
-		pano_sphere.get_active_material(0).albedo_texture = image_cache[data["photo_path"]]
+		# Always call _apply_texture for the animated transition
+		_apply_texture(image_cache[data["photo_path"]])
 		location_label.text = data["display_name"]
 		loading_indicator.visible = false
 	else:
@@ -595,13 +688,17 @@ func spawn_hotspot(target_id, angle_deg):
 	var radius = hotspot_radius
 	var angle = float(angle_deg)
 
-	# Convert angle to position on circle
+	# Restore the placement math you preferred
 	var rad = deg_to_rad(90.0 - angle)
 	var x_pos = -cos(rad) * radius
 	var z_pos = sin(rad) * radius
 
 	hotspot.position = Vector3(x_pos, hotspot_height, z_pos)
-	hotspot.rotation.y = deg_to_rad(-angle) + PI
+	
+	# Make the arrow face away from the camera (0,0,0) towards the destination
+	var look_target = hotspot.global_position + Vector3(x_pos, 0, z_pos)
+	hotspot.look_at(look_target, Vector3.UP)
+	
 	hotspot.set_meta("target_node_id", target_id)
 
 	# Set label on hotspot if it has one
@@ -710,7 +807,7 @@ func check_for_hotspot_click(screen_pos):
 
 	var result = space_state.intersect_ray(query)
 	if result and result.collider.has_meta("target_node_id"):
-		load_location(result.collider.get_meta("target_node_id"))
+		load_location(result.collider.get_meta("target_node_id"), result.collider.global_position)
 
 func _go_back():
 	print("WayFinder: Navigating back to Mode Selection...")
@@ -757,12 +854,8 @@ func _update_layout(is_portrait_in: bool) -> void:
 				btn.custom_minimum_size = Vector2(130, 72)
 				btn.add_theme_font_size_override("font_size", 20)
 		
-		# Zoom Buttons: Even bigger for portrait
-		for zoom_path in ["UI/HUD/ZoomControls/ZoomInButton", "UI/HUD/ZoomControls/ZoomOutButton", "UI/HUD/ZoomControls/ZoomResetButton"]:
-			var z_btn = get_node_or_null(zoom_path)
-			if z_btn:
-				z_btn.custom_minimum_size = Vector2(80, 80)
-				z_btn.add_theme_font_size_override("font_size", 32)
+		# Zoom Buttons: Hidden on mobile — user uses pinch-to-zoom instead
+		if zoom_controls: zoom_controls.visible = false
 		
 		if location_label:
 			location_label.add_theme_font_size_override("font_size", 30)
