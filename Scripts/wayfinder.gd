@@ -78,6 +78,7 @@ var target_yaw := 0.0
 var target_pitch := 0.0
 
 var hovered_hotspot: Area3D = null
+var mouse_indicator: Node3D = null
 
 # Zoom state
 var target_fov := 75.0
@@ -132,6 +133,8 @@ func _ready() -> void:
 	pano_orig_transform = pano_sphere.transform
 	pano_back_orig_transform = pano_sphere_back.transform
 	
+	_setup_mouse_indicator()
+	
 	fetch_all_nodes()
 
 func _notification(what: int) -> void:
@@ -158,9 +161,10 @@ func _process(delta: float) -> void:
 	
 	_update_compass()
 	_update_hotspot_hovers()
+	_update_mouse_indicator()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("ui_back"):
+	if event.is_action_pressed("ui_cancel"):
 		_go_back()
 	
 	if event is InputEventMouseButton and event.pressed:
@@ -299,6 +303,29 @@ func _setup_connections():
 	if zoom_out_btn: zoom_out_btn.pressed.connect(zoom_out)
 	var zoom_reset_btn = get_node_or_null("UI/HUD/ZoomControls/ZoomResetButton")
 	if zoom_reset_btn: zoom_reset_btn.pressed.connect(zoom_reset)
+
+func _setup_mouse_indicator():
+	if is_mobile: return
+	
+	mouse_indicator = HOTSPOT_SCENE.instantiate()
+	add_child(mouse_indicator)
+	mouse_indicator.visible = false
+	
+	# Disable collision so it doesn't block raycasts to real hotspots
+	var col = mouse_indicator.get_node_or_null("CollisionShape3D")
+	if col: col.disabled = true
+	
+	# Hide label for the dynamic indicator
+	var label = mouse_indicator.get_node_or_null("Label3D")
+	if label: label.visible = false
+	
+	# Visual tweak to distinguish it
+	var visuals = mouse_indicator.get_node_or_null("Visuals")
+	if visuals:
+		visuals.scale = Vector3.ONE * 0.9 # Slightly larger than before
+		_apply_highlight_recursive(visuals, true)
+		# Ensure it's perfectly flat on the ground
+		visuals.rotation_degrees.x = 0
 
 # --- NETWORK LOGIC ---
 
@@ -722,11 +749,14 @@ func _input(event: InputEvent) -> void:
 
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_LEFT:
+			if not event.pressed and not is_dragging:
+				check_for_hotspot_click(event.position)
+		
+		# PC Right-click rotation
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
 			if event.pressed:
-				is_dragging = false
+				is_dragging = true
 			else:
-				if not is_dragging:
-					check_for_hotspot_click(event.position)
 				is_dragging = false
 		# PC scroll wheel zoom
 		elif event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
@@ -734,10 +764,11 @@ func _input(event: InputEvent) -> void:
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
 			zoom_out()
 
-	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		is_dragging = true
-		target_yaw -= event.relative.x * look_sensitivity
-		target_pitch = clamp(target_pitch - event.relative.y * look_sensitivity, -85.0, 85.0)
+	if event is InputEventMouseMotion:
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+			is_dragging = true
+			target_yaw -= event.relative.x * look_sensitivity
+			target_pitch = clamp(target_pitch - event.relative.y * look_sensitivity, -85.0, 85.0)
 
 	# --- MOBILE TOUCH SUPPORT (with pinch-to-zoom) ---
 	if event is InputEventScreenTouch:
@@ -808,6 +839,84 @@ func check_for_hotspot_click(screen_pos):
 	var result = space_state.intersect_ray(query)
 	if result and result.collider.has_meta("target_node_id"):
 		load_location(result.collider.get_meta("target_node_id"), result.collider.global_position)
+		return
+
+	# If no direct hit, check ground click for "anywhere" teleport
+	var from_origin = camera.project_ray_origin(screen_pos)
+	var normal = camera.project_ray_normal(screen_pos)
+	var plane = Plane(Vector3.UP, hotspot_height)
+	var intersection = plane.intersects_ray(from_origin, normal)
+	
+	if intersection:
+		var mouse_dir = intersection.normalized()
+		mouse_dir.y = 0
+		mouse_dir = mouse_dir.normalized()
+		
+		var best_hotspot = _get_nearest_hotspot(mouse_dir)
+		if best_hotspot:
+			load_location(best_hotspot.get_meta("target_node_id"), best_hotspot.global_position)
+
+func _update_mouse_indicator():
+	if not mouse_indicator or is_mobile or map_open or search_open or is_dragging:
+		if mouse_indicator: mouse_indicator.visible = false
+		return
+	
+	var screen_pos = get_viewport().get_mouse_position()
+	
+	# Don't show indicator if mouse is over UI
+	# Simplified check: if it's in the top or bottom bar areas (based on HUD size)
+	# But more robustly, we can check if the ray hits a hotspot first.
+	# If we are ALREADY hovering a hotspot, hide the dynamic indicator to avoid overlap
+	if hovered_hotspot:
+		mouse_indicator.visible = false
+		return
+
+	var from = camera.project_ray_origin(screen_pos)
+	var normal = camera.project_ray_normal(screen_pos)
+	
+	# Intersect with horizontal plane at hotspot_height
+	var plane = Plane(Vector3.UP, hotspot_height)
+	var intersection = plane.intersects_ray(from, normal)
+	
+	if intersection:
+		mouse_indicator.visible = true
+		mouse_indicator.global_position = intersection
+		
+		var mouse_dir = intersection.normalized()
+		mouse_dir.y = 0
+		mouse_dir = mouse_dir.normalized()
+		
+		var best_hotspot = _get_nearest_hotspot(mouse_dir)
+		
+		if best_hotspot:
+			var look_dir = best_hotspot.position.normalized()
+			mouse_indicator.look_at(mouse_indicator.global_position + look_dir, Vector3.UP)
+		else:
+			mouse_indicator.look_at(mouse_indicator.global_position + mouse_dir, Vector3.UP)
+	else:
+		mouse_indicator.visible = false
+
+func _get_nearest_hotspot(direction: Vector3) -> Node:
+	var best_hotspot = null
+	var max_dot = -1.0
+	
+	var check_dir = direction.normalized()
+	check_dir.y = 0
+	check_dir = check_dir.normalized()
+	
+	for child in get_children():
+		if child.has_meta("target_node_id") and child != mouse_indicator:
+			var child_dir = child.position.normalized()
+			child_dir.y = 0
+			child_dir = child_dir.normalized()
+			
+			var dot = check_dir.dot(child_dir)
+			# Minimum similarity threshold to prevent weird "snap-to-back" behavior
+			if dot > 0.5 and dot > max_dot:
+				max_dot = dot
+				best_hotspot = child
+				
+	return best_hotspot
 
 func _go_back():
 	print("WayFinder: Navigating back to Mode Selection...")

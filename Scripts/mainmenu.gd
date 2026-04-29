@@ -75,5 +75,5 @@ func _on_exit_pressed() -> void:
 	get_tree().quit()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("ui_back"):
+	if event.is_action_pressed("ui_cancel"):
 		_on_exit_pressed()

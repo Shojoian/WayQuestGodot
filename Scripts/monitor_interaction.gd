@@ -467,5 +467,5 @@ func _on_srv_toggle(toggled_on, srv_name):
 func _on_pin_input(event, pin, idx): pass
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("ui_back"):
+	if event.is_action_pressed("ui_cancel"):
 		_on_back_pressed()
