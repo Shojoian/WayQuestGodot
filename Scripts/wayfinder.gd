@@ -63,6 +63,7 @@ var connection_cache := {}     # Cache for connection data
 # --- RUNTIME STATE ---
 var loading_node_id := -1
 var current_node_id := -1
+var connection_request_node_id := -1  # Tracks which node the connection HTTP request was made for
 var yaw := 0.0
 var pitch := 0.0
 var is_dragging := false
@@ -166,10 +167,6 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		_go_back()
-	
-	if event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_LEFT:
-			check_for_hotspot_click(event.position)
 
 func _update_hotspot_hovers():
 	var screen_pos = get_viewport().get_mouse_position()
@@ -366,8 +363,6 @@ func _on_image_downloaded(_result, response_code, _headers, body):
 			image_cache[path] = tex
 
 			_apply_texture(tex)
-			location_label.text = nodes_data[loading_node_id]["display_name"]
-			loading_indicator.visible = false
 			if aiven_overlay: aiven_overlay.set_health(1.0)
 		else:
 			loading_indicator.text = "⚠ Image Format Error"
@@ -381,65 +376,109 @@ func _apply_texture(new_tex: Texture2D):
 	var mat_front = pano_sphere.get_active_material(0)
 	var mat_back = pano_sphere_back.get_active_material(0)
 	
-	# Current texture moves to back
-	if mat_front.albedo_texture:
-		mat_back.albedo_texture = mat_front.albedo_texture
-		mat_back.albedo_color = Color.WHITE
+	# Capture the target ID for the callback to avoid race conditions
+	var target_id = loading_node_id
 	
-	# New texture set to front with alpha 0
-	mat_front.albedo_texture = new_tex
-	mat_front.albedo_color = Color(1, 1, 1, 0) # Reset to white but transparent
+	# --- FIRST LOAD: no previous scene to zoom out from, just fade in ---
+	if mat_front.albedo_texture == null:
+		_finalize_navigation(target_id)
+		mat_front.albedo_texture = new_tex
+		mat_front.albedo_color = Color(1, 1, 1, 0)
+		pano_sphere.visible = true
+		pano_sphere_back.visible = false
+		
+		transition_tween = create_tween()
+		transition_tween.tween_property(mat_front, "albedo_color:a", 1.0, 0.5)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		return
 	
-	pano_sphere.visible = true
+	# --- SUBSEQUENT LOADS: sequential seamless transition ---
+	
+	# 1. Prepare back sphere with CURRENT state (old scene)
+	mat_back.albedo_texture = mat_front.albedo_texture
+	mat_back.albedo_color = Color(1, 1, 1, 1)
+	pano_sphere_back.rotation = pano_sphere.rotation
 	pano_sphere_back.visible = true
 	
-	# Reset to stored original transforms (preserves mirrored Z-axis)
-	pano_sphere.transform = pano_orig_transform
-	pano_sphere_back.transform = pano_back_orig_transform
+	# 2. Keep front sphere as it is (old scene) during zoom out
+	# but ensure it's visible and opaque
+	mat_front.albedo_color = Color(1, 1, 1, 1)
+	pano_sphere.visible = true
+	
+	var snap_fov = target_fov
+	var peak_fov = snap_fov + 22.0
 	
 	transition_tween = create_tween()
-	transition_tween.set_parallel(true)
 	
-	# Direction of movement (horizontal only)
-	var move_flat = -last_click_pos
-	move_flat.y = 0 
-	var move_dir = move_flat.normalized() * 15.0
-	if last_click_pos == Vector3.ZERO: move_dir = Vector3.ZERO
-	
-	# 1. FOV Warp (Radial Stretch "Blur")
-	var original_fov = target_fov
-	transition_tween.tween_property(self, "target_fov", original_fov + 20.0, 0.35)\
+	# Step 1: Zoom out the old scene (on mat_front/mat_back)
+	transition_tween.tween_property(self, "target_fov", peak_fov, 0.55)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	
-	# 2. High-speed fly-through (Scale and Translate)
-	var target_scale = pano_back_orig_transform.basis.get_scale() * 3.0
-	transition_tween.tween_property(pano_sphere_back, "scale", target_scale, 0.5)\
-		.set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_IN)
-	transition_tween.tween_property(pano_sphere_back, "position", move_dir, 0.5)\
-		.set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_IN)
+	# Step 2: At peak, swap the texture and state
+	transition_tween.tween_callback(func():
+		# Swap texture and hide mat_front so we see mat_back (which still has old scene)
+		mat_front.albedo_texture = new_tex
+		mat_front.albedo_color.a = 0.0
+		_finalize_navigation(target_id)
+	)
 	
-	# 3. Fade in new panorama while settling
-	transition_tween.chain().tween_property(mat_front, "albedo_color:a", 1.0, 0.4)\
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	transition_tween.tween_property(self, "target_fov", original_fov, 0.5)\
+	# Step 3: Fade in the new scene over the old one
+	transition_tween.tween_property(mat_front, "albedo_color:a", 1.0, 0.25)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	
-	# Reset spheres after transition
-	transition_tween.chain().tween_callback(func(): 
-		pano_sphere_back.visible = false # Hide back sphere to avoid any artifacts
-		pano_sphere_back.transform = pano_back_orig_transform
-		pano_sphere.transform = pano_orig_transform
+	# Step 4: Zoom back in
+	transition_tween.tween_property(self, "target_fov", snap_fov, 0.65)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	
+	# Cleanup
+	transition_tween.tween_callback(func():
+		pano_sphere_back.visible = false
 	)
+
+func _finalize_navigation(node_id: int):
+	var data = nodes_data[node_id]
+	current_node_id = node_id
+	
+	# 1. Update Rotation / Heading
+	if data.has("heading") and data["heading"] != null:
+		pano_sphere.rotation_degrees.y = -float(data["heading"])
+	
+	# 2. Update Metadata
+	var node_type = data.get("type", data.get("node_type", "")).to_lower()
+	is_room_view = (node_type == "room")
+	if is_room_view:
+		room_base_yaw = target_yaw
+	
+	# 3. Update UI
+	location_label.text = data["display_name"]
+	loading_indicator.visible = false
+	
+	# 4. Handle Hotspots
+	clear_hotspots()
+	if connection_cache.has(node_id):
+		var conns = connection_cache[node_id]
+		for conn in conns:
+			spawn_hotspot(conn["to_node_id"], conn["direction_angle"])
+	else:
+		# If connections haven't arrived yet, the loader will handle it when it returns
+		# because current_node_id is now set correctly.
+		pass
 
 func _on_connections_received(_result, response_code, _headers, body):
 	if response_code == 200:
 		var connections = JSON.parse_string(body.get_string_from_utf8())
 		if connections:
-			connection_cache[loading_node_id] = connections
-			for conn in connections:
-				spawn_hotspot(conn["to_node_id"], conn["direction_angle"])
+			# Use connection_request_node_id to avoid caching under the wrong key
+			# if loading_node_id changed while the HTTP request was in flight
+			var req_id = connection_request_node_id
+			connection_cache[req_id] = connections
+			# Only spawn hotspots if we're still on the node that was requested
+			if req_id == current_node_id:
+				for conn in connections:
+					spawn_hotspot(conn["to_node_id"], conn["direction_angle"])
 	else:
 		print("Hotspots failed: ", response_code)
+
 
 # --- MAP SYSTEM ---
 
@@ -671,28 +710,11 @@ func _on_search_view_3d_pressed():
 func load_location(node_id, click_pos: Vector3 = Vector3.ZERO):
 	last_click_pos = click_pos
 	loading_node_id = int(node_id)
-	current_node_id = loading_node_id
 	var data = nodes_data[loading_node_id]
-
-	# Rotate sphere immediately
-	if data.has("heading") and data["heading"] != null:
-		pano_sphere.rotation_degrees.y = -float(data["heading"])
-
-	# Check if this node is a room — restrict to 180° horizontal view
-	var node_type = data.get("type", data.get("node_type", "")).to_lower()
-	is_room_view = (node_type == "room")
-	if is_room_view:
-		room_base_yaw = target_yaw
-		print("WayFinder: Room node — clamping to 180° view (base yaw: ", room_base_yaw, ")")
-
-	clear_hotspots()
 
 	# 1. HANDLE IMAGE LOADING
 	if image_cache.has(data["photo_path"]):
-		# Always call _apply_texture for the animated transition
 		_apply_texture(image_cache[data["photo_path"]])
-		location_label.text = data["display_name"]
-		loading_indicator.visible = false
 	else:
 		loading_indicator.text = "⟳ Loading..."
 		loading_indicator.visible = true
@@ -700,12 +722,9 @@ func load_location(node_id, click_pos: Vector3 = Vector3.ZERO):
 		image_loader.request(base_github_url + data["photo_path"])
 
 	# 2. HANDLE HOTSPOT LOADING
-	if connection_cache.has(loading_node_id):
-		var cached_conns = connection_cache[loading_node_id]
-		for conn in cached_conns:
-			spawn_hotspot(conn["to_node_id"], conn["direction_angle"])
-	else:
+	if not connection_cache.has(loading_node_id):
 		connection_loader.cancel_request()
+		connection_request_node_id = loading_node_id
 		connection_loader.request(api_base_url + "get_connections.php?from_node_id=" + str(node_id))
 
 func spawn_hotspot(target_id, angle_deg):
