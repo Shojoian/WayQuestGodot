@@ -53,7 +53,10 @@ func _ready():
 	_load_desktop_assets()
 	
 	os_icon.pressed.connect(func(): show_window(os_install_window))
-	net_icon.pressed.connect(func(): show_window(ethernet_task_window))
+	net_icon.pressed.connect(func():
+		update_ethernet_status_ui()
+		show_window(ethernet_task_window)
+	)
 	srv_icon.pressed.connect(func(): show_window(server_manager_window))
 	$Desktop/Grid/TermIcon.pressed.connect(func(): show_window(terminal_window))
 	$Desktop.gui_input.connect(_on_desktop_gui_input)
@@ -61,7 +64,10 @@ func _ready():
 	system_button.pressed.connect(_toggle_start_menu)
 	
 	$StartMenu/VBox/OSBtn.pressed.connect(func(): show_window(os_install_window))
-	$StartMenu/VBox/NetBtn.pressed.connect(func(): show_window(ethernet_task_window))
+	$StartMenu/VBox/NetBtn.pressed.connect(func():
+		update_ethernet_status_ui()
+		show_window(ethernet_task_window)
+	)
 	$StartMenu/VBox/SrvBtn.pressed.connect(func(): show_window(server_manager_window))
 	
 	$Windows/Terminal/LineEdit.text_submitted.connect(_on_terminal_submit)
@@ -114,8 +120,6 @@ func _robust_load_texture(path: String) -> Texture2D:
 func _process(_delta):
 	var t = Time.get_time_dict_from_system()
 	clock_label.text = "%02d:%02d:%02d" % [t.hour, t.minute, t.second]
-	if active_wire: 
-		_update_active_wire()
 	if is_selecting: 
 		_update_selection_box()
 
@@ -293,36 +297,11 @@ func setup_os_installer():
 	$Windows/OSInstall/DiskSetup/NextBtn.pressed.connect(_on_disk_next)
 	$Windows/OSInstall/UserSetup/FinishBtn.pressed.connect(_on_install_finish)
 
-# Track touch/mouse held state for cross-platform wire cleanup
-var _touch_held := false
-
 func _input(event):
 	if event is InputEventKey and event.pressed:
 		if event.keycode == KEY_F12 and install_stage == 0:
 			play_click()
 			_go_to_install_stage(1)
-	# Track touch hold so _update_active_wire works on mobile
-	if event is InputEventScreenTouch:
-		_touch_held = event.pressed
-
-func _update_active_wire():
-	var area = ethernet_task_window.get_node("GameArea")
-	active_wire.set_point_position(1, get_global_mouse_position() - area.global_position)
-	# Release condition: mouse button released OR touch released
-	var released = not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _touch_held
-	if released:
-		var hit = false
-		var r_vbox = area.get_child(1)
-		for i in range(8):
-			var pin = r_vbox.get_child(i)
-			if pin.get_global_rect().has_point(get_global_mouse_position()):
-				active_wire.set_point_position(1, pin.global_position + pin.size/2 - area.global_position)
-				connections[i] = active_wire_id
-				hit = true
-				break
-		if not hit:
-			active_wire.queue_free()
-		active_wire = null
 
 func _go_to_install_stage(stage):
 	install_stage = stage
@@ -361,89 +340,103 @@ func _on_install_finish():
 	_go_to_install_stage(4)
 
 func setup_ethernet_game():
-	var game_area = Control.new()
-	game_area.name = "GameArea"
-	game_area.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	game_area.offset_top = 40
-	ethernet_task_window.add_child(game_area)
+	# Clear any old game elements or labels that might be in ethernet_task_window
+	for child in ethernet_task_window.get_children():
+		if child.name != "TitleBar" and child.name != "Title":
+			child.visible = false # hide old elements to avoid conflict
+			
+	var status_container = VBoxContainer.new()
+	status_container.name = "StatusContainer"
+	status_container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	status_container.offset_left = 30
+	status_container.offset_top = 70
+	status_container.offset_right = -30
+	status_container.offset_bottom = -20
+	ethernet_task_window.add_child(status_container)
 	
-	var l_vbox = VBoxContainer.new()
-	l_vbox.position = Vector2(50, 40)
-	game_area.add_child(l_vbox)
+	var status_lbl = Label.new()
+	status_lbl.name = "StatusLabel"
+	status_lbl.add_theme_font_size_override("font_size", 20)
+	status_container.add_child(status_lbl)
 	
-	var r_vbox = VBoxContainer.new()
-	r_vbox.position = Vector2(500, 40)
-	game_area.add_child(r_vbox)
+	var details_box = RichTextLabel.new()
+	details_box.name = "DetailsBox"
+	details_box.custom_minimum_size.y = 200
+	details_box.bbcode_enabled = true
+	status_container.add_child(details_box)
 	
-	var shuffled = wires_data.duplicate()
-	shuffled.shuffle()
+	var ping_btn = Button.new()
+	ping_btn.name = "PingBtn"
+	ping_btn.text = "Test Connection (Ping Router)"
+	ping_btn.custom_minimum_size.y = 45
+	status_container.add_child(ping_btn)
+	ping_btn.pressed.connect(_on_ping_pressed)
 	
-	for i in range(8):
-		var src = _create_point(shuffled[i])
-		src.gui_input.connect(_on_wire_source_input.bind(src, shuffled[i].id))
-		l_vbox.add_child(src)
-		
-		var pin = _create_point(null)
-		pin.gui_input.connect(_on_pin_input.bind(pin, i))
-		r_vbox.add_child(pin)
-	
-	var v_btn = Button.new()
-	v_btn.text = "VERIFY"
-	v_btn.position = Vector2(250, 360)
-	v_btn.pressed.connect(verify_cable)
-	game_area.add_child(v_btn)
-
-func _create_point(data):
-	var b = Button.new()
-	b.custom_minimum_size = Vector2(40, 30)
-	if data:
-		var s = ColorRect.new()
-		s.color = data.stripe
-		s.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		s.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(s)
-		
-		var l = ColorRect.new()
-		l.color = data.color
-		l.custom_minimum_size.y = 10
-		l.position.y = 10
-		l.anchor_right = 1.0
-		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(l)
-	else:
-		var bg = ColorRect.new()
-		bg.color = Color.GRAY
-		bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(bg)
-	return b
+	update_ethernet_status_ui()
 
 var active_wire = null
 var active_wire_id = -1
 var connections = {}
 
-func _on_wire_source_input(event, src, w_id):
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-		var area = ethernet_task_window.get_node("GameArea")
-		var line = Line2D.new()
-		line.width = 8
-		line.default_color = wires_data.filter(func(w): return w.id == w_id)[0].color
-		var start_pos = src.global_position + src.size/2 - area.global_position
-		line.add_point(start_pos)
-		line.add_point(start_pos)
-		area.add_child(line)
-		active_wire = line
-		active_wire_id = w_id
-		play_click()
+func update_ethernet_status_ui():
+	var container = ethernet_task_window.get_node_or_null("StatusContainer")
+	if not container: return
+	
+	var status_lbl = container.get_node("StatusLabel") as Label
+	var details_box = container.get_node("DetailsBox") as RichTextLabel
+	var ping_btn = container.get_node("PingBtn") as Button
+	
+	var avr_on = Global.avr_power_on
+	var eth_conn = Global.pc_ethernet_connected
+	var wire_ok = Global.rj45_cable_correct
+	
+	if avr_on and eth_conn and wire_ok:
+		status_lbl.text = "STATUS: CONNECTED"
+		status_lbl.modulate = Color.GREEN
+		details_box.text = (
+			"[color=cyan]Network Adapter Details:[/color]\n" +
+			"  Device Name: Realtek PCIe GbE Family Controller\n" +
+			"  Link Speed: 1.0 Gbps (Full Duplex)\n" +
+			"  IPv4 Address: 192.168.1.100\n" +
+			"  Subnet Mask: 255.255.255.0\n" +
+			"  Default Gateway: 192.168.1.1 (Router)\n" +
+			"  DNS Server: 8.8.8.8\n" +
+			"  Status: Network interfaces fully operational."
+		)
+		ping_btn.disabled = false
+	else:
+		status_lbl.text = "STATUS: OFFLINE"
+		status_lbl.modulate = Color.RED
+		ping_btn.disabled = true
+		
+		var diagnostics = "[color=yellow]Diagnostics Report:[/color]\n"
+		if not avr_on:
+			diagnostics += "  [color=red]● Error: No power to the network switch/AVR.[/color]\n"
+		if not eth_conn:
+			diagnostics += "  [color=red]● Error: Ethernet cable is unplugged.[/color]\n"
+		elif not wire_ok:
+			diagnostics += "  [color=red]● Error: Cable detected but failed standard handshake (wiring fault).[/color]\n"
+			
+		diagnostics += "\n[color=gray]Please inspect physical hardware connections in the classroom environment.[/color]"
+		details_box.text = diagnostics
 
+func _on_ping_pressed():
+	var container = ethernet_task_window.get_node_or_null("StatusContainer")
+	if not container: return
+	var details_box = container.get_node("DetailsBox") as RichTextLabel
+	var ping_btn = container.get_node("PingBtn") as Button
+	
+	ping_btn.disabled = true
+	details_box.text += "\n\n[color=yellow]Pinging default gateway (192.168.1.1) with 32 bytes of data...[/color]"
+	await get_tree().create_timer(0.6).timeout
+	details_box.text += "\n  Reply from 192.168.1.1: bytes=32 time=1ms TTL=64"
+	await get_tree().create_timer(0.4).timeout
+	details_box.text += "\n  Reply from 192.168.1.1: bytes=32 time=1ms TTL=64"
+	await get_tree().create_timer(0.4).timeout
+	details_box.text += "\n[color=green]Ping completed: 2 sent, 2 received, 0% loss.[/color]"
+	ping_btn.disabled = false
 
-
-func verify_cable():
-	play_click()
-	if connections.values() == [0,1,2,4,5,3,6,7]: 
-		notify("Network Up!")
-	else: 
-		notify("Wiring Fault.")
+func _on_pin_input(event, pin, idx): pass
 
 func setup_server_manager():
 	var container = $Windows/ServerManager/VBoxContainer
@@ -464,7 +457,7 @@ func _on_srv_toggle(toggled_on, srv_name):
 	var log_box = $Windows/ServerManager/VBoxContainer/SrvLog
 	log_box.text += srv_name + " " + ("Up" if toggled_on else "Down") + "\n"
 
-func _on_pin_input(event, pin, idx): pass
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
