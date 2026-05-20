@@ -19,9 +19,12 @@ var original_player_transform: Transform3D
 @onready var player_camera: Camera3D = $PlayerBody/Camera3D
 
 <<<<<<< Updated upstream
+<<<<<<< Updated upstream
 # Player spawns just inside the door, facing the room
 const SPAWN_POSITION = Vector3(-22.455854, 6.0, 49.79885) # Exact room center
 =======
+=======
+>>>>>>> Stashed changes
 var _state_manager = null
 func get_state_manager():
 	if not _state_manager:
@@ -29,11 +32,15 @@ func get_state_manager():
 		if main_loop and main_loop.root:
 			_state_manager = main_loop.root.get_node_or_null("AssemblyStateManager")
 	return _state_manager
+<<<<<<< Updated upstream
+>>>>>>> Stashed changes
+=======
 >>>>>>> Stashed changes
 
 var is_near_chair: bool = false
 @onready var chair_area: Area3D = $"hay cher"
 
+<<<<<<< Updated upstream
 <<<<<<< Updated upstream
 const GRAVITY    = -9.8
 const WALK_SPEED = 6.0
@@ -445,6 +452,90 @@ func _initialize_pc_case() -> void:
 	if not pc_scene:
 		print("ERROR: Failed to load PC GLB model at: ", glb_path)
 		return
+=======
+var spawn_positions: Array[Vector3] = [
+	Vector3(-8.5, 4.4, -11.5),
+	Vector3(-8.0, 4.4, -11.5),
+	Vector3(-7.5, 4.4, -11.5),
+	Vector3(-7.0, 4.4, -11.5),
+	Vector3(-6.5, 4.4, -11.5),
+	Vector3(-6.0, 4.4, -11.5),
+	Vector3(-5.5, 4.4, -11.5),
+	Vector3(-5.0, 4.4, -11.5)
+]
+
+func _ready() -> void:
+	# Enable mouse capture for room exploration
+	if DisplayServer.get_name() != "headless":
+		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		
+	# Set up ReturnButton
+	var return_btn = get_node_or_null("UI/ReturnButton")
+	if return_btn and return_btn is Button:
+		return_btn.pressed.connect(_on_return_button_pressed)
+		
+	_initialize_pc_case()
+	
+	# Explicitly call clear_all_holograms to disable all collision shapes initially
+	clear_all_holograms()
+	
+	if chair_area:
+		# Add a collision shape programmatically so it can detect the player
+		var col_shape = CollisionShape3D.new()
+		var box = BoxShape3D.new()
+		box.size = Vector3(2.0, 2.0, 2.0) # A 2x2x2 meter trigger area around the chair
+		col_shape.shape = box
+		chair_area.add_child(col_shape)
+		
+		# Connect signals
+		chair_area.body_entered.connect(_on_chair_body_entered)
+		chair_area.body_exited.connect(_on_chair_body_exited)
+	
+	# Automatically generate solid collisions for the room's walls and floor
+	var room_node = get_node_or_null("schoolroom1")
+	if room_node:
+		_generate_collisions_recursive(room_node)
+	
+	# Auto-populate the inventory with all parts if it is empty so the player already has them
+	var sm = get_state_manager()
+	if sm and sm.inventory.is_empty():
+		_prepopulate_inventory_for_testing()
+			
+	# In headless mode (testing), spawn all draggables right away
+	if DisplayServer.get_name() == "headless":
+		_spawn_all_draggables_for_headless()
+	update_hud()
+
+func _on_chair_body_entered(body: Node3D) -> void:
+	if body == player_body:
+		is_near_chair = true
+
+func _on_chair_body_exited(body: Node3D) -> void:
+	if body == player_body:
+		is_near_chair = false
+
+func _generate_collisions_recursive(node: Node) -> void:
+	if node is MeshInstance3D:
+		# Automatically generate static collision for the environment mesh
+		node.create_trimesh_collision()
+	for child in node.get_children():
+		_generate_collisions_recursive(child)
+
+func _get_global_scale_recursive(node: Node3D) -> Vector3:
+	var s = node.scale
+	var p = node.get_parent()
+	while p and p is Node3D:
+		s *= p.scale
+		p = p.get_parent()
+	return s
+
+func _initialize_pc_case() -> void:
+	var glb_path := "res://assets/computer-parts/source/Sketchfab_2016_09_29_11_20_37.glb"
+	var pc_scene = load(glb_path)
+	if not pc_scene:
+		print("ERROR: Failed to load PC GLB model at: ", glb_path)
+		return
+>>>>>>> Stashed changes
 		
 	var pc_model = pc_scene.instantiate()
 	
@@ -492,6 +583,7 @@ func _initialize_pc_case() -> void:
 		snap_zone.name = snap_zone_name
 		snap_zone.set_script(load("res://Scripts/SnapZone.gd"))
 		snap_zone.set("part_name", pname)
+<<<<<<< Updated upstream
 		
 		# Set specific collision settings for direct raycast targeting
 		snap_zone.collision_layer = 16 # Layer 5 (for crosshair raycasts)
@@ -506,6 +598,22 @@ func _initialize_pc_case() -> void:
 		# Calculate exact scale recursively to get accurate size in meters
 		var g_scale = _get_global_scale_recursive(part_node)
 		
+=======
+		
+		# Set specific collision settings for direct raycast targeting
+		snap_zone.collision_layer = 16 # Layer 5 (for crosshair raycasts)
+		snap_zone.collision_mask = 0
+		
+		# Align SnapZone transform with the target node's transform
+		snap_zone.transform = part_node.transform
+		
+		# Add to tree
+		parent.add_child(snap_zone)
+		
+		# Calculate exact scale recursively to get accurate size in meters
+		var g_scale = _get_global_scale_recursive(part_node)
+		
+>>>>>>> Stashed changes
 		# Calculate the AABB of the target part mesh in local space
 		var aabb = _get_aabb_recursive(part_node)
 		var center = aabb.get_center()
@@ -1017,4 +1125,7 @@ func _on_return_button_pressed() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		_on_return_button_pressed()
+<<<<<<< Updated upstream
+>>>>>>> Stashed changes
+=======
 >>>>>>> Stashed changes
