@@ -30,20 +30,7 @@ var click_player: AudioStreamPlayer
 var is_os_installed = false
 var selected_color_id = -1
 
-# Ethernet Colors
-var wires_data = [
-	{"name": "White-Orange", "id": 0, "color": Color.ORANGE, "stripe": Color.WHITE},
-	{"name": "Orange",       "id": 1, "color": Color.ORANGE, "stripe": Color.ORANGE},
-	{"name": "White-Green",  "id": 2, "color": Color.GREEN,  "stripe": Color.WHITE},
-	{"name": "Blue",        "id": 4, "color": Color.BLUE,   "stripe": Color.BLUE},
-	{"name": "White-Blue",   "id": 5, "color": Color.BLUE,   "stripe": Color.WHITE},
-	{"name": "Green",       "id": 3, "color": Color.GREEN,  "stripe": Color.GREEN},
-	{"name": "White-Brown",  "id": 6, "color": Color.SADDLE_BROWN, "stripe": Color.WHITE},
-	{"name": "Brown",       "id": 7, "color": Color.SADDLE_BROWN, "stripe": Color.SADDLE_BROWN}
-]
-
-var slots_a = [-1,-1,-1,-1,-1,-1,-1,-1]
-var slots_b = [-1,-1,-1,-1,-1,-1,-1,-1]
+# Ethernet minigame logic removed - now handled physically in 3D room
 
 func _ready():
 	hide_all_windows()
@@ -74,12 +61,19 @@ func _ready():
 	setup_click_sound()
 	setup_hover_effects()
 	setup_window_dragging()
-	setup_ethernet_game()
+	setup_ethernet_status()
 	setup_server_manager()
 	setup_os_installer()
 	
 	modulate.a = 0
-	create_tween().tween_property(self, "modulate:a", 1.0, 1.0)
+	var fade_tween = create_tween()
+	fade_tween.tween_property(self, "modulate:a", 1.0, 1.0)
+	fade_tween.tween_callback(func():
+		if Global.is_network_wired:
+			notify("Network Link: ACTIVE (eth0 @ 1 Gbps)")
+		else:
+			notify("Network Link: DISCONNECTED (Check physical cabling)")
+	)
 
 func _load_desktop_assets():
 	var bg_tex = _robust_load_texture("res://assets/monitor_bg.png")
@@ -114,8 +108,6 @@ func _robust_load_texture(path: String) -> Texture2D:
 func _process(_delta):
 	var t = Time.get_time_dict_from_system()
 	clock_label.text = "%02d:%02d:%02d" % [t.hour, t.minute, t.second]
-	if active_wire: 
-		_update_active_wire()
 	if is_selecting: 
 		_update_selection_box()
 
@@ -268,6 +260,29 @@ func _on_terminal_submit(text: String):
 			return
 		"neofetch": 
 			display.text += "WayOS 1.0\nKernel: WayQuest-6.1\n"
+		"status":
+			display.text += "--- WAYOS SYSTEM STATUS ---\n"
+			display.text += "OS Installation: Completed\n" if is_os_installed else "OS Installation: Pending\n"
+			if Global.is_network_wired:
+				display.text += "Network Interface (eth0): CONNECTED (1 Gbps Link)\n"
+			else:
+				display.text += "Network Interface (eth0): DISCONNECTED\n  [!] Verify physical RJ45 connections on classroom Network Hub.\n"
+			
+			display.text += "\nActive Services:\n"
+			var active_services = []
+			var sm_container = $Windows/ServerManager/VBoxContainer
+			for child in sm_container.get_children():
+				if child is HBoxContainer:
+					var chk = child.get_node_or_null("Check")
+					var lbl = child.get_node_or_null("Label")
+					if chk and chk.button_pressed and lbl:
+						active_services.append(lbl.text)
+			
+			if active_services.size() > 0:
+				for srv in active_services:
+					display.text += "  - " + srv + " [RUNNING]\n"
+			else:
+				display.text += "  - None active. Use Server Manager to configure.\n"
 		"exit": 
 			hide_window(terminal_window)
 		_: 
@@ -293,36 +308,11 @@ func setup_os_installer():
 	$Windows/OSInstall/DiskSetup/NextBtn.pressed.connect(_on_disk_next)
 	$Windows/OSInstall/UserSetup/FinishBtn.pressed.connect(_on_install_finish)
 
-# Track touch/mouse held state for cross-platform wire cleanup
-var _touch_held := false
-
 func _input(event):
 	if event is InputEventKey and event.pressed:
 		if event.keycode == KEY_F12 and install_stage == 0:
 			play_click()
 			_go_to_install_stage(1)
-	# Track touch hold so _update_active_wire works on mobile
-	if event is InputEventScreenTouch:
-		_touch_held = event.pressed
-
-func _update_active_wire():
-	var area = ethernet_task_window.get_node("GameArea")
-	active_wire.set_point_position(1, get_global_mouse_position() - area.global_position)
-	# Release condition: mouse button released OR touch released
-	var released = not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _touch_held
-	if released:
-		var hit = false
-		var r_vbox = area.get_child(1)
-		for i in range(8):
-			var pin = r_vbox.get_child(i)
-			if pin.get_global_rect().has_point(get_global_mouse_position()):
-				active_wire.set_point_position(1, pin.global_position + pin.size/2 - area.global_position)
-				connections[i] = active_wire_id
-				hit = true
-				break
-		if not hit:
-			active_wire.queue_free()
-		active_wire = null
 
 func _go_to_install_stage(stage):
 	install_stage = stage
@@ -360,90 +350,23 @@ func _on_install_finish():
 	play_click()
 	_go_to_install_stage(4)
 
-func setup_ethernet_game():
-	var game_area = Control.new()
-	game_area.name = "GameArea"
-	game_area.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	game_area.offset_top = 40
-	ethernet_task_window.add_child(game_area)
-	
-	var l_vbox = VBoxContainer.new()
-	l_vbox.position = Vector2(50, 40)
-	game_area.add_child(l_vbox)
-	
-	var r_vbox = VBoxContainer.new()
-	r_vbox.position = Vector2(500, 40)
-	game_area.add_child(r_vbox)
-	
-	var shuffled = wires_data.duplicate()
-	shuffled.shuffle()
-	
-	for i in range(8):
-		var src = _create_point(shuffled[i])
-		src.gui_input.connect(_on_wire_source_input.bind(src, shuffled[i].id))
-		l_vbox.add_child(src)
-		
-		var pin = _create_point(null)
-		pin.gui_input.connect(_on_pin_input.bind(pin, i))
-		r_vbox.add_child(pin)
-	
-	var v_btn = Button.new()
-	v_btn.text = "VERIFY"
-	v_btn.position = Vector2(250, 360)
-	v_btn.pressed.connect(verify_cable)
-	game_area.add_child(v_btn)
-
-func _create_point(data):
-	var b = Button.new()
-	b.custom_minimum_size = Vector2(40, 30)
-	if data:
-		var s = ColorRect.new()
-		s.color = data.stripe
-		s.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		s.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(s)
-		
-		var l = ColorRect.new()
-		l.color = data.color
-		l.custom_minimum_size.y = 10
-		l.position.y = 10
-		l.anchor_right = 1.0
-		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(l)
-	else:
-		var bg = ColorRect.new()
-		bg.color = Color.GRAY
-		bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(bg)
-	return b
-
-var active_wire = null
-var active_wire_id = -1
-var connections = {}
-
-func _on_wire_source_input(event, src, w_id):
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-		var area = ethernet_task_window.get_node("GameArea")
-		var line = Line2D.new()
-		line.width = 8
-		line.default_color = wires_data.filter(func(w): return w.id == w_id)[0].color
-		var start_pos = src.global_position + src.size/2 - area.global_position
-		line.add_point(start_pos)
-		line.add_point(start_pos)
-		area.add_child(line)
-		active_wire = line
-		active_wire_id = w_id
-		play_click()
-
-
-
-func verify_cable():
-	play_click()
-	if connections.values() == [0,1,2,4,5,3,6,7]: 
-		notify("Network Up!")
-	else: 
-		notify("Wiring Fault.")
+func setup_ethernet_status():
+	var desc = ethernet_task_window.get_node_or_null("Description")
+	if desc:
+		if Global.is_network_wired:
+			desc.text = "STATUS: Connected. Link speed: 1 Gbps."
+			desc.add_theme_color_override("font_color", Color.GREEN)
+			if is_instance_valid(net_icon):
+				var icon_node = net_icon.get_node_or_null("VBox/Icon")
+				if icon_node:
+					icon_node.modulate = Color(0.6, 1.0, 0.6) # Neon green tint
+		else:
+			desc.text = "STATUS: Cable Disconnected. Please connect the physical RJ45 cable to the Network Hub in the classroom."
+			desc.add_theme_color_override("font_color", Color.RED)
+			if is_instance_valid(net_icon):
+				var icon_node = net_icon.get_node_or_null("VBox/Icon")
+				if icon_node:
+					icon_node.modulate = Color(1.0, 0.5, 0.5) # Attention-grabbing red tint
 
 func setup_server_manager():
 	var container = $Windows/ServerManager/VBoxContainer
@@ -462,9 +385,15 @@ func setup_server_manager():
 func _on_srv_toggle(toggled_on, srv_name):
 	play_click()
 	var log_box = $Windows/ServerManager/VBoxContainer/SrvLog
-	log_box.text += srv_name + " " + ("Up" if toggled_on else "Down") + "\n"
-
-func _on_pin_input(event, pin, idx): pass
+	if not log_box: return
+	
+	if toggled_on:
+		if Global.is_network_wired:
+			log_box.text += "[SUCCESS] Started " + srv_name + " on eth0 (1 Gbps active link)\n"
+		else:
+			log_box.text += "[WARNING] Started " + srv_name + ", but network interface eth0 is DOWN!\n"
+	else:
+		log_box.text += "[INFO] Stopped " + srv_name + "\n"
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):

@@ -1,8 +1,6 @@
 # Scripts/SnapZone.gd
 extends Area3D
 
-const PCComponentData = preload("res://Scripts/PCComponentData.gd")
-
 @export var part_name: String = ""
 
 var cached_position: Vector3

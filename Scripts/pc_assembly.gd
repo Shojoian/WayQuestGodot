@@ -1,7 +1,6 @@
 # Scripts/pc_assembly.gd
 extends Node3D
 
-const PCComponentData = preload("res://Scripts/PCComponentData.gd")
 const DraggableComponent = preload("res://Scripts/DraggableComponent.gd")
 
 @export var debug_mode: bool = false

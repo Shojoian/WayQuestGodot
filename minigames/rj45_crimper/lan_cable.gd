@@ -7,7 +7,6 @@ var slots_data: Array = []
 
 var _dragging := false
 var _drag_offset := Vector2.ZERO
-var _original_parent: Node = null
 var _original_position := Vector2.ZERO
 
 func _ready():

@@ -1,8 +1,6 @@
 # Scripts/AssemblyStateManager.gd
 extends Node
 
-const PCComponentData = preload("res://Scripts/PCComponentData.gd")
-
 var inventory: Array = []
 var installed_parts: Array[String] = []
 

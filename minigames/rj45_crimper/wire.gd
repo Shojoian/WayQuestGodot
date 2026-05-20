@@ -5,6 +5,15 @@ extends Node2D
 var is_dragging = false
 var base_position: Vector2
 var tip_position: Vector2
+var tip_y_offset: float = 60.0
+var relax_offset: Vector2 = Vector2(0, -250)
+var wire_width: float = 14.0:
+	set(val):
+		wire_width = val
+		if has_node("Line2D"):
+			$Line2D.width = val
+		if has_node("Line2D/StripeLine2D"):
+			$Line2D/StripeLine2D.width = val
 
 var current_slot: Node = null
 
@@ -35,6 +44,8 @@ func _ready():
 	tip_position = base_position + Vector2(randf_range(-300, 300), -randf_range(200, 400))
 	
 	tip_handle.gui_input.connect(_on_tip_handle_gui_input)
+	line_2d.width = wire_width
+	stripe_line.width = wire_width
 	
 	# Procedurally generate a repeating slanted dash texture for the stripes
 	var img = Image.create(32, 32, false, Image.FORMAT_RGBA8)
@@ -67,10 +78,10 @@ func _process(delta):
 	if is_dragging:
 		tip_position = get_global_mouse_position()
 	elif current_slot != null:
-		tip_position = current_slot.global_position + current_slot.size / 2.0
+		tip_position = current_slot.global_position + Vector2(current_slot.size.x / 2.0, tip_y_offset)
 	else:
 		# Slowly drift towards a relaxed position floating above the base
-		var target_relax = base_position + Vector2(0, -250)
+		var target_relax = base_position + relax_offset
 		tip_position = tip_position.lerp(target_relax, 5 * delta)
 		
 	update_curve()
