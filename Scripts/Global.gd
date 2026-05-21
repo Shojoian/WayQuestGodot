@@ -9,6 +9,7 @@ var saved_camera_basis: Basis = Basis.IDENTITY
 var first_load: bool = true
 var is_portrait: bool = false
 var is_network_wired: bool = false
+var is_rj45_crimped: bool = false
 
 # --- AUDIO SYSTEM ---
 @onready var click_player: AudioStreamPlayer = AudioStreamPlayer.new()

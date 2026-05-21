@@ -1,5 +1,7 @@
 extends Control
 
+signal crimping_completed(success: bool)
+
 const TARGET_SEQUENCE = ["White_Orange", "Orange", "White_Green", "Blue", "White_Blue", "Green", "White_Brown", "Brown"]
 
 var wire_scene    = preload("res://minigames/rj45_crimper/wire.tscn")
@@ -15,8 +17,89 @@ var all_wires: Array = []
 var crimped := false
 var all_placed := false  # becomes true once all 8 wires are in slots
 
+var current_end_phase: String = "A"
+var slots_data_a: Array = []
+var slots_data_b: Array = []
+var phase_label: Label = null
+var completed_plug_a: TextureRect = null
+
+# ──────────────────────────────────────────────────────────────────────────────
+func _update_phase_title():
+	if not phase_label:
+		phase_label = Label.new()
+		phase_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		phase_label.add_theme_font_size_override("font_size", 22)
+		phase_label.add_theme_color_override("font_color", Color(0.0, 0.9, 1.0)) # Cyan glow
+		phase_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.7))
+		phase_label.add_theme_constant_override("shadow_outline_size", 5)
+		
+		var vbox = $Background/VBoxContainer
+		vbox.add_child(phase_label)
+		vbox.move_child(phase_label, 0)
+
+	if current_end_phase == "A":
+		phase_label.text = "CRIMPING END A (1 of 2)"
+		crimp_button.text = "Crimp End A"
+	else:
+		phase_label.text = "CRIMPING END B (2 of 2)"
+		crimp_button.text = "Crimp & Test Cable"
+
+# ──────────────────────────────────────────────────────────────────────────────
+func _process(_delta):
+	_update_cable_jacket_curve()
+
+# ──────────────────────────────────────────────────────────────────────────────
+func _update_cable_jacket_curve():
+	var jacket = wire_base_container.get_node_or_null("CableJacket")
+	if not jacket:
+		return
+	
+	if current_end_phase == "B" and completed_plug_a:
+		var exit_a_global = completed_plug_a.global_transform * Vector2(150, 195)
+		var local_plug_a = wire_base_container.global_transform.affine_inverse() * exit_a_global
+		
+		# Direction of exit for End A (pointing "down" relative to End A's rotation)
+		var exit_dir_a_global = (completed_plug_a.global_transform * Vector2(150, 295)) - exit_a_global
+		var exit_dir_a_local = (wire_base_container.global_transform.affine_inverse() * (exit_a_global + exit_dir_a_global)) - local_plug_a
+		
+		# Build a beautiful Bezier loop
+		var points = PackedVector2Array()
+		var steps = 15
+		var p0 = Vector2.ZERO
+		var p3 = local_plug_a
+		var p1 = p0 + Vector2(0, 250)
+		var p2 = p3 + exit_dir_a_local.normalized() * 250
+		
+		for i in range(steps + 1):
+			var t = float(i) / steps
+			var q0 = p0.lerp(p1, t)
+			var q1 = p1.lerp(p2, t)
+			var q2 = p2.lerp(p3, t)
+			var r0 = q0.lerp(q1, t)
+			var r1 = q1.lerp(q2, t)
+			points.append(r0.lerp(r1, t))
+			
+		jacket.points = points
+	else:
+		# Straight line going down off-screen
+		jacket.points = PackedVector2Array([Vector2(0, 0), Vector2(0, 800)])
+
 # ──────────────────────────────────────────────────────────────────────────────
 func _ready():
+	# Apply a frosted glass screen blur shader to the background
+	var blur_shader = Shader.new()
+	blur_shader.code = """
+shader_type canvas_item;
+uniform float lod : hint_range(0.0, 5.0) = 3.2;
+uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
+void fragment() {
+	vec4 color = textureLod(screen_texture, SCREEN_UV, lod);
+	COLOR = mix(color, vec4(0.08, 0.09, 0.12, 0.5), 0.5);
+}
+"""
+	var blur_mat = ShaderMaterial.new()
+	blur_mat.shader = blur_shader
+	$Background.material = blur_mat
 	crimp_button.pressed.connect(_on_crimp_button_pressed)
 	# Hide crimp button and zero its alpha so it fades in smoothly later
 	crimp_button.modulate.a = 0.0
@@ -26,17 +109,19 @@ func _ready():
 	if has_node("Background/VBoxContainer/MarginContainer"):
 		$Background/VBoxContainer/MarginContainer.hide()
 
+	_update_phase_title()
+
 	# ── Phase 1: RJ45 connector is hidden; show only the slot placeholders ──
-	plug_visual.modulate.a = 0.0   # invisible but occupies layout space
+	plug_visual.self_modulate.a = 0.0   # invisible but occupies layout space
 	# Defer pivot_offset and slot positioning until layout has resolved the node's size
 	await get_tree().process_frame
 	plug_visual.pivot_offset = plug_visual.size / 2.0
 
-	# Number each slot placeholder (1–8) and style them in a wide-spaced layout (45px spacing)
-	# so it's incredibly easy to drag/drop the thick wires into them on the first screen.
+	# Number each slot placeholder (1–8) and style them in a compressed layout (30px spacing)
+	# so they are closer together and align better with the fanning wires.
 	var idx = 1
 	var center_x = plug_visual.size.x / 2.0
-	var wide_spacing = 45.0
+	var wide_spacing = 30.0
 	var slots = slot_container.get_children()
 	for i in range(slots.size()):
 		var slot = slots[i]
@@ -64,7 +149,7 @@ func _ready():
 		wire.color_id = color_id
 		wire_base_container.add_child(wire)
 		wire.position = Vector2(0, 0)
-		wire.relax_offset = Vector2((i - 3.5) * 35, -250)
+		wire.relax_offset = Vector2((i - 3.5) * 24, -250)
 		wire.set_texture_and_color(
 			load("res://assets/RJ45 Assets/" + color_id + ".png"),
 			color_id
@@ -147,7 +232,7 @@ func _entrance_rj45_plug():
 	plug_visual.pivot_offset = plug_visual.size / 2.0
 
 	var entrance = create_tween().set_parallel(true)
-	entrance.tween_property(plug_visual, "modulate:a", 1.0, 0.4)\
+	entrance.tween_property(plug_visual, "self_modulate:a", 1.0, 0.4)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	entrance.tween_property(plug_visual, "scale", Vector2(1.15, 1.15), 0.5)\
 		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -267,28 +352,176 @@ func _on_crimp_button_pressed():
 	for slot in slot_container.get_children():
 		slot_order.append(slot.current_wire.color_id if slot.has_wire() else "")
 
-	# Enable dragging on the combined LAN cable (PlugVisual)
-	plug_visual.slots_data = slot_order
-	plug_visual.enable_drag()
+	if current_end_phase == "A":
+		slots_data_a = slot_order
+		await get_tree().create_timer(0.5).timeout
+		_transition_to_end_b()
+	else:
+		slots_data_b = slot_order
+		
+		# Reparent completed_plug_a under plug_visual so it drags along
+		if completed_plug_a:
+			if completed_plug_a.get_parent():
+				completed_plug_a.get_parent().remove_child(completed_plug_a)
+			plug_visual.add_child(completed_plug_a)
+			completed_plug_a.scale = Vector2.ONE
+			completed_plug_a.position = Vector2(-150, 220)
+			completed_plug_a.rotation_degrees = -45.0
 
-	# ── Stage 3: Spawn LAN Tester on the right ────────────────────────────
-	var tester = tester_scene.instantiate()
-	$Background.add_child(tester)
+		# Enable dragging on the combined LAN cable (PlugVisual) and pass both slot sequences
+		plug_visual.slots_data_a = slots_data_a
+		plug_visual.slots_data_b = slots_data_b
+		plug_visual.enable_drag()
 
-	await get_tree().process_frame
+		# ── Stage 3: Spawn LAN Tester on the right ────────────────────────────
+		var tester = tester_scene.instantiate()
+		$Background.add_child(tester)
 
-	var viewport_size = get_viewport_rect().size
-	tester.position = Vector2(viewport_size.x - tester.size.x - 40,
-		viewport_size.y / 2.0 - tester.size.y / 2.0)
+		await get_tree().process_frame
 
-	tester.test_completed.connect(_on_test_completed)
+		var viewport_size = get_viewport_rect().size
+		tester.position = Vector2(viewport_size.x - tester.size.x - 40,
+			viewport_size.y / 2.0 - tester.size.y / 2.0)
+
+		tester.test_completed.connect(_on_test_completed)
+
+
+func _transition_to_end_b():
+	current_end_phase = "B"
+	_update_phase_title()
+	
+	var vp_size = get_viewport_rect().size
+	
+	# Duplicate the completed plug A visual with all its wires!
+	completed_plug_a = plug_visual.duplicate()
+	completed_plug_a.name = "CompletedPlugA"
+	$Background.add_child(completed_plug_a)
+	_make_static_visual(completed_plug_a)
+	
+	# Remove the jacket from the completed plug A duplicate
+	var copy_jacket = completed_plug_a.get_node_or_null("WireBaseContainer/CableJacket")
+	if copy_jacket:
+		copy_jacket.queue_free()
+		
+	completed_plug_a.pivot_offset = completed_plug_a.size / 2.0
+	
+	# Fade out the original plug and wires, while sliding/scaling completed_plug_a to the bottom-left
+	var transition_tween = create_tween().set_parallel(true)
+	transition_tween.tween_property(plug_visual, "self_modulate:a", 0.0, 0.5)
+	transition_tween.tween_property(wire_base_container, "modulate:a", 0.0, 0.5)
+	
+	# Zoom camera back in to 1.6
+	var cam = get_node_or_null("ZoomCamera")
+	if cam:
+		transition_tween.tween_property(cam, "zoom", Vector2(1.6, 1.6), 0.6)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		transition_tween.tween_property(cam, "position", Vector2(vp_size.x / 2.0, vp_size.y / 2.0 + 40), 0.6)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	
+	# Slide completed_plug_a to its target global position (aligned with zoomed camera space)
+	var target_pos = Vector2(vp_size.x * 0.25 - 75, vp_size.y - 180)
+	transition_tween.tween_property(completed_plug_a, "global_position", target_pos, 0.6)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	transition_tween.tween_property(completed_plug_a, "scale", Vector2(0.5, 0.5), 0.6)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	transition_tween.tween_property(completed_plug_a, "rotation_degrees", -35.0, 0.6)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		
+	await transition_tween.finished
+	
+	# Clean up the old wires
+	for wire in all_wires:
+		wire.queue_free()
+	all_wires.clear()
+	
+	# Reset slots
+	for slot in slot_container.get_children():
+		slot.remove_wire()
+		slot.show_placeholder()
+		# Restore slot position to wide_spacing (30px)
+		var i = slot.get_index()
+		var center_x = plug_visual.size.x / 2.0
+		slot.position = Vector2(center_x + (i - 3.5) * 30.0 - 14.0, 133.0)
+	
+	# Reparent wire_base_container back to Background
+	if wire_base_container.get_parent() != $Background:
+		wire_base_container.get_parent().remove_child(wire_base_container)
+		$Background.add_child(wire_base_container)
+	wire_base_container.show_behind_parent = false
+	
+	# Reset anchors and offsets for wire_base_container to default layout
+	wire_base_container.anchor_left = 0.5
+	wire_base_container.anchor_right = 0.5
+	wire_base_container.anchor_top = 1.0
+	wire_base_container.anchor_bottom = 1.0
+	wire_base_container.offset_left = 0.0
+	wire_base_container.offset_right = 0.0
+	wire_base_container.offset_top = -100.0
+	wire_base_container.offset_bottom = -100.0
+	
+	wire_base_container.modulate.a = 1.0
+	
+	# Reset plug visual properties
+	plug_visual.self_modulate.a = 0.0
+	plug_visual.scale = Vector2.ONE
+	var wide_tex_path = "res://assets/RJ45 Assets/rj45_wide.png"
+	if ResourceLoader.exists(wide_tex_path):
+		plug_visual.texture = load(wide_tex_path)
+	else:
+		plug_visual.texture = load("res://assets/RJ45 Assets/rj45.png")
+	
+	# Spawn a fresh randomized set of wires
+	var colors = TARGET_SEQUENCE.duplicate()
+	colors.shuffle()
+	for i in range(colors.size()):
+		var color_id = colors[i]
+		var wire = wire_scene.instantiate()
+		wire.color_id = color_id
+		wire_base_container.add_child(wire)
+		wire.position = Vector2(0, 0)
+		wire.relax_offset = Vector2((i - 3.5) * 24, -250)
+		wire.set_texture_and_color(
+			load("res://assets/RJ45 Assets/" + color_id + ".png"),
+			color_id
+		)
+		wire.wire_dropped.connect(_on_wire_dropped)
+		all_wires.append(wire)
+	
+	# Put jacket back to bottom depth
+	var jacket = wire_base_container.get_node_or_null("CableJacket")
+	if jacket:
+		wire_base_container.move_child(jacket, 0)
+	
+	# Restore UI elements visibility/state
+	inventory_margin.modulate.a = 1.0
+	crimp_button.modulate.a = 0.0
+	crimp_button.hide()
+	crimp_button.disabled = false
+	crimped = false
+	all_placed = false
 
 
 func _on_test_completed(success: bool):
 	if success:
 		print("Minigame Complete! SUCCESS!")
-		# TODO: emit a signal to the parent scene to award XP / progress story
+		crimping_completed.emit(true)
 	else:
 		print("Minigame Failed! Resetting…")
-		await get_tree().create_timer(2.5).timeout
-		get_tree().reload_current_scene()
+		crimping_completed.emit(false)
+
+
+func _make_static_visual(node: Node):
+	if node.has_method("set_process"): node.set_process(false)
+	if node.has_method("set_physics_process"): node.set_physics_process(false)
+	if node.has_method("set_process_internal"): node.set_process_internal(false)
+	if node.has_method("set_process_input"): node.set_process_input(false)
+	if node.has_method("set_process_unhandled_input"): node.set_process_unhandled_input(false)
+	if node.has_method("set_process_unhandled_key_input"): node.set_process_unhandled_key_input(false)
+	
+	if node is Control:
+		node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	
+	node.set_script(null)
+	
+	for child in node.get_children():
+		_make_static_visual(child)

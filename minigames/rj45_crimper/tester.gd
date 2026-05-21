@@ -21,7 +21,34 @@ var _test_started := false
 func _ready():
 	add_to_group("lan_tester")
 
-	# Build 8 numbered LED rows
+	# Build header row for the columns (End A & End B)
+	var header = HBoxContainer.new()
+	header.alignment = BoxContainer.ALIGNMENT_CENTER
+	header.add_theme_constant_override("separation", 8)
+
+	var empty_lbl = Control.new()
+	empty_lbl.custom_minimum_size = Vector2(20, 0)
+	header.add_child(empty_lbl)
+
+	var lbl_a = Label.new()
+	lbl_a.text = "A"
+	lbl_a.add_theme_font_size_override("font_size", 11)
+	lbl_a.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+	lbl_a.custom_minimum_size = Vector2(35, 0)
+	lbl_a.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header.add_child(lbl_a)
+
+	var lbl_b = Label.new()
+	lbl_b.text = "B"
+	lbl_b.add_theme_font_size_override("font_size", 11)
+	lbl_b.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+	lbl_b.custom_minimum_size = Vector2(35, 0)
+	lbl_b.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header.add_child(lbl_b)
+
+	led_container.add_child(header)
+
+	# Build 8 numbered LED rows, each containing a Master (End A) and Remote (End B) LED
 	for i in range(8):
 		var row = HBoxContainer.new()
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -32,14 +59,20 @@ func _ready():
 		num.add_theme_font_size_override("font_size", 14)
 		num.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6, 1))
 		num.custom_minimum_size = Vector2(20, 0)
+		num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		row.add_child(num)
 
-		var led = ColorRect.new()
-		led.custom_minimum_size = Vector2(30, 18)
-		led.color = C_IDLE
-		row.add_child(led)
+		var led_a = ColorRect.new()
+		led_a.custom_minimum_size = Vector2(35, 18)
+		led_a.color = C_IDLE
+		row.add_child(led_a)
 
-		_leds.append(led)
+		var led_b = ColorRect.new()
+		led_b.custom_minimum_size = Vector2(35, 18)
+		led_b.color = C_IDLE
+		row.add_child(led_b)
+
+		_leds.append({"a": led_a, "b": led_b})
 		led_container.add_child(row)
 
 
@@ -64,7 +97,7 @@ func get_port_snap_position(cable_size: Vector2) -> Vector2:
 
 # ── Test sequence ───────────────────────────────────────────────────────────
 
-func start_test(slots_data: Array) -> void:
+func start_test(slots_data_a: Array, slots_data_b: Array) -> void:
 	if _test_started:
 		return
 	_test_started = true
@@ -74,23 +107,36 @@ func start_test(slots_data: Array) -> void:
 	port_label.add_theme_color_override("font_color", C_PASS)
 
 	await get_tree().create_timer(0.5).timeout
-	await _run_sequence(slots_data)
+	await _run_sequence(slots_data_a, slots_data_b)
 
 
-func _run_sequence(slots_data: Array) -> void:
+func _run_sequence(slots_data_a: Array, slots_data_b: Array) -> void:
 	var all_correct := true
 
 	for i in range(8):
-		var led: ColorRect = _leds[i]
+		var leds_dict = _leds[i]
+		var led_a: ColorRect = leds_dict.a
+		var led_b: ColorRect = leds_dict.b
 
-		led.color = C_TESTING
+		led_a.color = C_TESTING
+		led_b.color = C_TESTING
 		await get_tree().create_timer(0.35).timeout
 
-		if i >= slots_data.size() or slots_data[i] != TARGET_SEQUENCE[i]:
-			led.color = C_FAIL
-			all_correct = false
+		# Validate End A
+		var correct_a = i < slots_data_a.size() and slots_data_a[i] == TARGET_SEQUENCE[i]
+		if correct_a:
+			led_a.color = C_PASS
 		else:
-			led.color = C_PASS
+			led_a.color = C_FAIL
+			all_correct = false
+
+		# Validate End B
+		var correct_b = i < slots_data_b.size() and slots_data_b[i] == TARGET_SEQUENCE[i]
+		if correct_b:
+			led_b.color = C_PASS
+		else:
+			led_b.color = C_FAIL
+			all_correct = false
 
 		await get_tree().create_timer(0.15).timeout
 
@@ -98,15 +144,23 @@ func _run_sequence(slots_data: Array) -> void:
 
 	if all_correct:
 		for _i in range(4):
-			for led in _leds: led.color = C_IDLE
+			for row in _leds:
+				row.a.color = C_IDLE
+				row.b.color = C_IDLE
 			await get_tree().create_timer(0.18).timeout
-			for led in _leds: led.color = C_PASS
+			for row in _leds:
+				row.a.color = C_PASS
+				row.b.color = C_PASS
 			await get_tree().create_timer(0.18).timeout
 		test_completed.emit(true)
 	else:
 		for _i in range(4):
-			for led in _leds: led.color = C_IDLE
+			for row in _leds:
+				row.a.color = C_IDLE
+				row.b.color = C_IDLE
 			await get_tree().create_timer(0.18).timeout
-			for led in _leds: led.color = C_FAIL
+			for row in _leds:
+				row.a.color = C_FAIL
+				row.b.color = C_FAIL
 			await get_tree().create_timer(0.18).timeout
 		test_completed.emit(false)

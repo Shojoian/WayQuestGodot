@@ -6,21 +6,7 @@ var current_wire: Node = null
 @onready var number_label: Label = $NumberLabel
 
 func _ready():
-	# Style the placeholder panel dynamically to look super premium (glassmorphism/glow border)
-	if placeholder:
-		var style = StyleBoxFlat.new()
-		style.bg_color = Color(1.0, 1.0, 1.0, 0.05) # very subtle glass background
-		style.border_width_left = 1
-		style.border_width_top = 1
-		style.border_width_right = 1
-		style.border_width_bottom = 1
-		style.border_color = Color(0.0, 0.8, 1.0, 0.45) # glowing cyan border
-		style.corner_radius_top_left = 6
-		style.corner_radius_top_right = 6
-		style.corner_radius_bottom_right = 6
-		style.corner_radius_bottom_left = 6
-		placeholder.add_theme_stylebox_override("panel", style)
-		placeholder.show()
+	_update_placeholder_style()
 
 	# Style the number label to look like a glowing cyan digital guide
 	if number_label:
@@ -33,18 +19,41 @@ func _ready():
 func has_wire() -> bool:
 	return current_wire != null
 
+func _update_placeholder_style():
+	if not placeholder:
+		return
+	var style = StyleBoxFlat.new()
+	style.corner_radius_top_left = 6
+	style.corner_radius_top_right = 6
+	style.corner_radius_bottom_right = 6
+	style.corner_radius_bottom_left = 6
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	
+	if has_wire():
+		# Soft glass background with glowing green border for slotted wire
+		style.bg_color = Color(1.0, 1.0, 1.0, 0.05)
+		style.border_color = Color(0.0, 1.0, 0.4, 0.6)
+	else:
+		# Glowing cyan border when empty
+		style.bg_color = Color(1.0, 1.0, 1.0, 0.05)
+		style.border_color = Color(0.0, 0.8, 1.0, 0.45)
+		
+	placeholder.add_theme_stylebox_override("panel", style)
+	placeholder.show()
+
 func assign_wire(wire: Node):
 	current_wire = wire
 	wire.current_slot = self
-	if placeholder:
-		placeholder.hide()
+	_update_placeholder_style()
 
 func remove_wire():
 	if current_wire != null:
 		current_wire.current_slot = null
 	current_wire = null
-	if placeholder:
-		placeholder.show()
+	_update_placeholder_style()
 
 func hide_placeholder():
 	# Smoothly fade out the placeholder and number label when compressing
@@ -57,8 +66,7 @@ func hide_placeholder():
 func show_placeholder():
 	if placeholder:
 		placeholder.modulate.a = 1.0
-		if current_wire == null:
-			placeholder.show()
+		_update_placeholder_style()
 	if number_label:
 		number_label.modulate.a = 1.0
 		number_label.show()

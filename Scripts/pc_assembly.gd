@@ -28,6 +28,11 @@ func get_state_manager():
 var is_near_chair: bool = false
 @onready var chair_area: Area3D = $"hay cher"
 
+var is_near_rj45: bool = false
+var is_crimping_mode: bool = false
+var active_crimping_game: Node = null
+@onready var rj45_area: Area3D = $rj45
+
 var spawn_positions: Array[Vector3] = [
 	Vector3(-8.5, 4.4, -11.5),
 	Vector3(-8.0, 4.4, -11.5),
@@ -65,6 +70,10 @@ func _ready() -> void:
 		# Connect signals
 		chair_area.body_entered.connect(_on_chair_body_entered)
 		chair_area.body_exited.connect(_on_chair_body_exited)
+
+	if rj45_area:
+		rj45_area.body_entered.connect(_on_rj45_body_entered)
+		rj45_area.body_exited.connect(_on_rj45_body_exited)
 	
 	# Automatically generate solid collisions for the room's walls and floor
 	var room_node = get_node_or_null("schoolroom1")
@@ -550,8 +559,98 @@ func update_hud() -> void:
 		else:
 			status_label.text = "All parts installed successfully!"
 
+func _on_rj45_body_entered(body: Node3D) -> void:
+	if body == player_body:
+		is_near_rj45 = true
+
+func _on_rj45_body_exited(body: Node3D) -> void:
+	if body == player_body:
+		is_near_rj45 = false
+
+func enter_crimping_mode() -> void:
+	is_crimping_mode = true
+	player_body.velocity = Vector3.ZERO
+	original_player_transform = player_body.global_transform
+	original_camera_transform = player_camera.transform
+
+	# Lower the player's Y by ~0.6 units from their current standing position
+	var sit_pos = player_body.global_position + Vector3(0, -0.6, 0)
+
+	# Target rotation around Y to face positive X axis (-PI / 2 radians)
+	var target_y_rot = -PI / 2
+	# Ensure the angle wraps to take the shortest path
+	target_y_rot = player_body.rotation.y + wrapf(target_y_rot - player_body.rotation.y, -PI, PI)
+
+	var tween = create_tween().set_parallel(true)
+	
+	# 1. Look towards positive X axis (starts immediately, duration 0.6s)
+	tween.tween_property(player_body, "rotation:y", target_y_rot, 0.6)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		
+	# 2. Lower height (sit down) (starts at 0.25s, duration 0.6s)
+	tween.tween_property(player_body, "global_position", sit_pos, 0.6)\
+		.set_delay(0.25)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		
+	# 3. Look down more (starts at 0.5s, duration 0.5s)
+	tween.tween_property(player_camera, "rotation:x", -1.15, 0.5)\
+		.set_delay(0.5)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	await tween.finished
+
+	# Make mouse cursor visible so player can drag/crimp wires
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	$UI.hide()
+
+	# Instantiate the crimping game scene and add it as an overlay
+	active_crimping_game = load("res://minigames/rj45_crimper/crimping_game.tscn").instantiate()
+	add_child(active_crimping_game)
+	active_crimping_game.crimping_completed.connect(_on_crimping_completed)
+
+func exit_crimping_mode() -> void:
+	is_crimping_mode = false
+	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
+	# Stand up back to original standing height and rotation
+	var tween = create_tween().set_parallel(true)
+	tween.tween_property(player_body, "global_position", original_player_transform.origin, 0.5)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tween.tween_property(player_body, "global_transform:basis", original_player_transform.basis, 0.5)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tween.tween_property(player_camera, "transform", original_camera_transform, 0.5)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	await tween.finished
+
+	if active_crimping_game:
+		active_crimping_game.queue_free()
+		active_crimping_game = null
+
+	$UI.show()
+	update_hud()
+
+func _on_crimping_completed(success: bool) -> void:
+	if success:
+		Global.is_rj45_crimped = true
+		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+		if status_label:
+			status_label.text = "RJ45 Cable Crimped Successfully!"
+		exit_crimping_mode()
+	else:
+		# Fail: wait 2.5 seconds, then recreate overlay
+		await get_tree().create_timer(2.5).timeout
+		if is_crimping_mode:
+			if active_crimping_game:
+				active_crimping_game.queue_free()
+				active_crimping_game = null
+			
+			active_crimping_game = load("res://minigames/rj45_crimper/crimping_game.tscn").instantiate()
+			add_child(active_crimping_game)
+			active_crimping_game.crimping_completed.connect(_on_crimping_completed)
+
 func _physics_process(delta: float) -> void:
-	if is_assembly_mode or DisplayServer.get_name() == "headless":
+	if is_assembly_mode or is_crimping_mode or DisplayServer.get_name() == "headless":
 		return
 		
 	# Keyboard movement controls (WASD/Arrows)
@@ -582,6 +681,8 @@ func _physics_process(delta: float) -> void:
 	if status_label:
 		if is_near_chair:
 			status_label.text = "Press [E] to Sit Down and Assemble PC"
+		elif is_near_rj45 and not Global.is_rj45_crimped:
+			status_label.text = "Press [E] to Sit Down and Crimp RJ45 Cable"
 		else:
 			status_label.text = "Approach the chair to assemble the PC"
 
@@ -650,7 +751,7 @@ func _equip_part_by_index(index: int) -> void:
 	_spawn_single_draggable(data)
 
 func _input(event: InputEvent) -> void:
-	if DisplayServer.get_name() == "headless":
+	if DisplayServer.get_name() == "headless" or is_crimping_mode:
 		return
 		
 	# Mouse look: always enabled if captured, in both walking and assembly mode
@@ -665,10 +766,14 @@ func _input(event: InputEvent) -> void:
 				Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			elif is_near_chair:
 				enter_assembly_mode()
+			elif is_near_rj45 and not Global.is_rj45_crimped:
+				enter_crimping_mode()
 				
 		if event is InputEventKey and event.pressed and event.keycode == KEY_E:
 			if is_near_chair:
 				enter_assembly_mode()
+			elif is_near_rj45 and not Global.is_rj45_crimped:
+				enter_crimping_mode()
 	else:
 		# Hotkeys for equipping parts in assembly mode
 		if event is InputEventKey and event.pressed:
@@ -687,4 +792,7 @@ func _on_return_button_pressed() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
-		_on_return_button_pressed()
+		if is_crimping_mode:
+			exit_crimping_mode()
+		else:
+			_on_return_button_pressed()

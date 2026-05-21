@@ -3,7 +3,8 @@ extends TextureRect
 
 var is_crimped := false
 var is_plugged_in := false
-var slots_data: Array = []
+var slots_data_a: Array = []
+var slots_data_b: Array = []
 
 var _dragging := false
 var _drag_offset := Vector2.ZERO
@@ -50,5 +51,5 @@ func _try_plug_into_tester() -> void:
 			snap_tween.tween_property(self, "global_position", snap_pos, 0.25) \
 				.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 			await snap_tween.finished
-			tester.start_test(slots_data)
+			tester.start_test(slots_data_a, slots_data_b)
 			return
