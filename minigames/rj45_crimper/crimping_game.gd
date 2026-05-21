@@ -51,38 +51,22 @@ func _process(_delta):
 # ──────────────────────────────────────────────────────────────────────────────
 func _update_cable_jacket_curve():
 	var jacket = wire_base_container.get_node_or_null("CableJacket")
-	if not jacket:
-		return
-	
-	if current_end_phase == "B" and completed_plug_a:
-		var exit_a_global = completed_plug_a.global_transform * Vector2(150, 195)
-		var local_plug_a = wire_base_container.global_transform.affine_inverse() * exit_a_global
-		
-		# Direction of exit for End A (pointing "down" relative to End A's rotation)
-		var exit_dir_a_global = (completed_plug_a.global_transform * Vector2(150, 295)) - exit_a_global
-		var exit_dir_a_local = (wire_base_container.global_transform.affine_inverse() * (exit_a_global + exit_dir_a_global)) - local_plug_a
-		
-		# Build a beautiful Bezier loop
-		var points = PackedVector2Array()
-		var steps = 15
-		var p0 = Vector2.ZERO
-		var p3 = local_plug_a
-		var p1 = p0 + Vector2(0, 250)
-		var p2 = p3 + exit_dir_a_local.normalized() * 250
-		
-		for i in range(steps + 1):
-			var t = float(i) / steps
-			var q0 = p0.lerp(p1, t)
-			var q1 = p1.lerp(p2, t)
-			var q2 = p2.lerp(p3, t)
-			var r0 = q0.lerp(q1, t)
-			var r1 = q1.lerp(q2, t)
-			points.append(r0.lerp(r1, t))
-			
-		jacket.points = points
-	else:
-		# Straight line going down off-screen
+	if jacket:
+		# Active end (End B or End A): cable body goes straight down off-screen
 		jacket.points = PackedVector2Array([Vector2(0, 0), Vector2(0, 800)])
+	
+	# If End A is completed and visible, keep its own jacket tracking it downward
+	if current_end_phase == "B" and completed_plug_a:
+		var jacket_a = $Background.get_node_or_null("CableJacketA")
+		if jacket_a:
+			# Anchor to WireBaseContainer inside completed_plug_a — same logic as End B
+			var wbc = completed_plug_a.get_node_or_null("WireBaseContainer")
+			if wbc:
+				jacket_a.global_position = wbc.global_position
+			else:
+				var plug_size: Vector2 = completed_plug_a.size * completed_plug_a.scale
+				jacket_a.global_position = completed_plug_a.global_position + Vector2(plug_size.x * 0.5, plug_size.y)
+			jacket_a.points = PackedVector2Array([Vector2(0, 0), Vector2(0, 2000)])
 
 # ──────────────────────────────────────────────────────────────────────────────
 func _ready():
@@ -359,19 +343,28 @@ func _on_crimp_button_pressed():
 	else:
 		slots_data_b = slot_order
 		
-		# Reparent completed_plug_a under plug_visual so it drags along
+		# Both ends stay separate — enable drag on each independently
 		if completed_plug_a:
-			if completed_plug_a.get_parent():
-				completed_plug_a.get_parent().remove_child(completed_plug_a)
-			plug_visual.add_child(completed_plug_a)
+			# Reset transform — it was left at scale 0.5 / rotation -35° from the transition
+			var vp_size = get_viewport_rect().size
 			completed_plug_a.scale = Vector2.ONE
-			completed_plug_a.position = Vector2(-150, 220)
-			completed_plug_a.rotation_degrees = -45.0
+			completed_plug_a.rotation_degrees = 0.0
+			completed_plug_a.global_position = Vector2(vp_size.x * 0.18, vp_size.y * 0.5 - completed_plug_a.size.y * 0.5)
+			# Fade End A back in now that End B is also done
+			var fade_a = create_tween()
+			fade_a.tween_property(completed_plug_a, "modulate:a", 1.0, 0.4).set_trans(Tween.TRANS_SINE)
+			completed_plug_a.enable_drag()
+			_attach_cable_tag(completed_plug_a, "A")
 
-		# Enable dragging on the combined LAN cable (PlugVisual) and pass both slot sequences
+		# Enable dragging on End B (PlugVisual) and attach its tag
 		plug_visual.slots_data_a = slots_data_a
 		plug_visual.slots_data_b = slots_data_b
 		plug_visual.enable_drag()
+		_attach_cable_tag(plug_visual, "B")
+
+		# Hide the phase label — no more instructions needed
+		if phase_label:
+			phase_label.hide()
 
 		# ── Stage 3: Spawn LAN Tester on the right ────────────────────────────
 		var tester = tester_scene.instantiate()
@@ -396,12 +389,24 @@ func _transition_to_end_b():
 	completed_plug_a = plug_visual.duplicate()
 	completed_plug_a.name = "CompletedPlugA"
 	$Background.add_child(completed_plug_a)
-	_make_static_visual(completed_plug_a)
+	# Only freeze children — keep completed_plug_a's lan_cable.gd script alive for dragging
+	for child in completed_plug_a.get_children():
+		_make_static_visual(child)
 	
-	# Remove the jacket from the completed plug A duplicate
+	# Remove the duplicated jacket from the completed plug A copy
 	var copy_jacket = completed_plug_a.get_node_or_null("WireBaseContainer/CableJacket")
 	if copy_jacket:
 		copy_jacket.queue_free()
+	
+	# Create a dedicated jacket for End A that goes straight down off-screen
+	var jacket_a = Line2D.new()
+	jacket_a.name = "CableJacketA"
+	jacket_a.width = 45.0
+	jacket_a.default_color = Color(0.15, 0.4, 0.8)
+	jacket_a.z_index = -1
+	jacket_a.add_point(Vector2(0, 0))
+	jacket_a.add_point(Vector2(0, 2000))
+	$Background.add_child(jacket_a)
 		
 	completed_plug_a.pivot_offset = completed_plug_a.size / 2.0
 	
@@ -428,6 +433,9 @@ func _transition_to_end_b():
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		
 	await transition_tween.finished
+	
+	# Hide completed_plug_a during End B wiring — reveal it only after End B is crimped
+	completed_plug_a.modulate.a = 0.0
 	
 	# Clean up the old wires
 	for wire in all_wires:
@@ -525,3 +533,52 @@ func _make_static_visual(node: Node):
 	
 	for child in node.get_children():
 		_make_static_visual(child)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+func _attach_cable_tag(plug: Control, end_label: String) -> void:
+	# Remove any existing tag first
+	var existing = plug.get_node_or_null("CableTag")
+	if existing:
+		existing.queue_free()
+
+	# Outer container — positions relative to plug
+	var tag = Control.new()
+	tag.name = "CableTag"
+	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	# Tag background (white label with colored border)
+	var bg = ColorRect.new()
+	bg.color = Color(0.97, 0.97, 0.92)  # off-white paper color
+	bg.size = Vector2(52, 28)
+	tag.add_child(bg)
+
+	# Colored left-side stripe (End A = cyan, End B = orange)
+	var stripe = ColorRect.new()
+	stripe.color = Color(0.0, 0.85, 1.0) if end_label == "A" else Color(1.0, 0.55, 0.1)
+	stripe.size = Vector2(8, 28)
+	stripe.position = Vector2(0, 0)
+	tag.add_child(stripe)
+
+	# Label text
+	var lbl = Label.new()
+	lbl.text = "END " + end_label
+	lbl.add_theme_font_size_override("font_size", 9)
+	lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	lbl.position = Vector2(11, 6)
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tag.add_child(lbl)
+
+	# Small tie/string line above the tag
+	var tie = Line2D.new()
+	tie.add_point(Vector2(26, -18))
+	tie.add_point(Vector2(26, 0))
+	tie.default_color = Color(0.3, 0.3, 0.3)
+	tie.width = 2.0
+	tag.add_child(tie)
+
+	# Position tag below the plug (below its bottom edge, centered)
+	await plug.get_tree().process_frame
+	tag.position = Vector2(plug.size.x * 0.5 - 26, plug.size.y + 10)
+	tag.z_index = 10
+	plug.add_child(tag)
