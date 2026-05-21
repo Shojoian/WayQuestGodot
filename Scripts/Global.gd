@@ -11,6 +11,19 @@ var is_portrait: bool = false
 var is_network_wired: bool = false
 var is_rj45_crimped: bool = false
 
+# --- PC SIMULATOR STATE VARIABLES ---
+var pc_assembled_parts: Array = []
+var rj45_cable_built: bool = false
+var rj45_cable_sequence: Array = [-1, -1, -1, -1, -1, -1, -1, -1]
+var rj45_cable_correct: bool = false
+var rj45_cable_tested: bool = false
+var pc_ethernet_connected: bool = false
+var avr_power_on: bool = false
+var tutorial_step: int = 0
+var view_mode: String = ""
+var player_position: Vector3 = Vector3.ZERO
+
+
 # --- AUDIO SYSTEM ---
 @onready var click_player: AudioStreamPlayer = AudioStreamPlayer.new()
 @onready var bg_music_player: AudioStreamPlayer = AudioStreamPlayer.new()
