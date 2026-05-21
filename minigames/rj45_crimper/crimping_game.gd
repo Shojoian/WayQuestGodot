@@ -112,13 +112,19 @@ func _check_all_slots_filled():
 
 	# All 8 filled!
 	all_placed = true
-	_phase2_zoom_out()
+	
+	# Show the crimp button and fade it in
+	crimp_button.modulate.a = 0.0
+	crimp_button.show()
+	var btn_fade = create_tween()
+	btn_fade.tween_property(crimp_button, "modulate:a", 1.0, 0.4)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
-# Phase 2 – Zoom out; then sequentially compress wires tightly together
+# Animations triggered on Crimp button click
 # ──────────────────────────────────────────────────────────────────────────────
-func _phase2_zoom_out():
+func _zoom_out_camera():
 	var cam = get_node_or_null("ZoomCamera")
 	if cam:
 		var vp_size = get_viewport_rect().size
@@ -129,6 +135,27 @@ func _phase2_zoom_out():
 			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		await zoom_anim.finished
 
+
+func _entrance_rj45_plug():
+	# Try to load the wide-open texture if the user supplied it
+	var wide_tex_path = "res://assets/RJ45 Assets/rj45_wide.png"
+	if ResourceLoader.exists(wide_tex_path):
+		plug_visual.texture = load(wide_tex_path)
+
+	# Start slightly scaled down — then pop into place
+	plug_visual.scale = Vector2(0.6, 0.6)
+	plug_visual.pivot_offset = plug_visual.size / 2.0
+
+	var entrance = create_tween().set_parallel(true)
+	entrance.tween_property(plug_visual, "modulate:a", 1.0, 0.4)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	entrance.tween_property(plug_visual, "scale", Vector2(1.15, 1.15), 0.5)\
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+	await entrance.finished
+
+
+func _compress_wires():
 	# ── Sequential wire compression animation (one by one) ───────────────────
 	# Tightly draw the slot coordinates closer together (8.5px spacing)
 	# so they perfectly line up and fit inside the RJ45 tracks.
@@ -159,41 +186,6 @@ func _phase2_zoom_out():
 
 	# Wait for the staggered zipping animation to complete
 	await get_tree().create_timer(slots.size() * 0.12 + 0.5).timeout
-	_phase3_rj45_entrance()
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Phase 3 – RJ45 connector fades/scales in; crimp button appears
-# ──────────────────────────────────────────────────────────────────────────────
-func _phase3_rj45_entrance():
-	# Hide all slot number labels (they're inside the connector now)
-	for slot in slot_container.get_children():
-		if slot.has_method("hide_placeholder"):
-			slot.hide_placeholder()
-
-	# Try to load the wide-open texture if the user supplied it
-	var wide_tex_path = "res://assets/RJ45 Assets/rj45_wide.png"
-	if ResourceLoader.exists(wide_tex_path):
-		plug_visual.texture = load(wide_tex_path)
-
-	# Start slightly scaled down — then pop into place
-	plug_visual.scale = Vector2(0.6, 0.6)
-	plug_visual.pivot_offset = plug_visual.size / 2.0
-
-	var entrance = create_tween().set_parallel(true)
-	entrance.tween_property(plug_visual, "modulate:a", 1.0, 0.4)\
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	entrance.tween_property(plug_visual, "scale", Vector2(1.15, 1.15), 0.5)\
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-
-	await entrance.finished
-
-	# Show the crimp button and fade it in
-	crimp_button.modulate.a = 0.0
-	crimp_button.show()
-	var btn_fade = create_tween()
-	btn_fade.tween_property(crimp_button, "modulate:a", 1.0, 0.4)\
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -213,6 +205,15 @@ func _on_crimp_button_pressed():
 	# Lock wire tips during animation
 	for wire in all_wires:
 		wire.tip_handle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	# 1. Zoom out the camera
+	await _zoom_out_camera()
+
+	# 2. Fade/scale in the RJ45 plug
+	await _entrance_rj45_plug()
+
+	# 3. Run the sequential wire compression animation first!
+	await _compress_wires()
 
 	# Reparent wire base under the plug immediately so they render behind the plug and scale/move with it.
 	var saved_gpos = wire_base_container.global_position

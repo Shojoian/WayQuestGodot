@@ -590,22 +590,28 @@ func enter_assembly_mode() -> void:
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	original_camera_transform = player_camera.transform
 	original_player_transform = player_body.global_transform
-	
-	# Tween the player to "sit" on the chair and look at the table
+
 	if chair_area:
-		var tween = create_tween().set_parallel(true)
-		# Sit position: chair's X/Z, slightly above chair's Y
-		var sit_pos = chair_area.global_position + Vector3(0, 0.5, 0)
-		tween.tween_property(player_body, "global_position", sit_pos, 0.5).set_trans(Tween.TRANS_SINE)
-		
-		# Rotate camera to look at the assembly area
+		# Lower the player's Y by ~0.6 units from their current standing position
+		# to simulate a seated (shorter) height. Using the player's own position
+		# ensures the camera always drops down, not toward the chair area's world origin.
+		var sit_pos = player_body.global_position + Vector3(0, -0.6, 0)
+
+		# Rotate body to face the assembly table
 		var target_look = $AssemblyArea.global_position
 		var look_dir = (target_look - sit_pos).normalized()
 		var target_y_rot = atan2(-look_dir.x, -look_dir.z)
-		
-		tween.tween_property(player_body, "rotation:y", target_y_rot, 0.5).set_trans(Tween.TRANS_SINE)
-		tween.tween_property(player_camera, "rotation:x", -0.2, 0.5).set_trans(Tween.TRANS_SINE) # Look slightly down
-	
+
+		var tween = create_tween().set_parallel(true)
+		tween.tween_property(player_body, "global_position", sit_pos, 0.5)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		tween.tween_property(player_body, "rotation:y", target_y_rot, 0.5)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		tween.tween_property(player_camera, "rotation:x", -0.2, 0.5)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+		await tween.finished
+
 	if DisplayServer.get_name() == "headless":
 		_spawn_all_draggables_for_headless()
 	update_hud()
