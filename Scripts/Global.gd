@@ -11,6 +11,9 @@ var is_portrait: bool = false
 var is_network_wired: bool = false
 var is_rj45_crimped: bool = false
 
+enum CableState { UNCRIMPED, CRIMPED, INSERTED, TESTING }
+var cable_state: CableState = CableState.UNCRIMPED
+
 # --- PC SIMULATOR STATE VARIABLES ---
 var pc_assembled_parts: Array = []
 var rj45_cable_built: bool = false

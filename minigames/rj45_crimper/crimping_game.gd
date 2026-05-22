@@ -55,20 +55,30 @@ func _update_cable_jacket_curve():
 		return
 	
 	if current_end_phase == "B" and completed_plug_a:
-		var exit_a_global = completed_plug_a.global_transform * Vector2(150, 195)
-		var local_plug_a = wire_base_container.global_transform.affine_inverse() * exit_a_global
+		# Use get_global_transform() method (available on all CanvasItems, including Controls)
+		# — it correctly accounts for pivot_offset, rotation, and scale.
+		var plug_a_xform = completed_plug_a.get_global_transform()
+		var wire_base_xform = wire_base_container.get_global_transform()
+		
+		# Target: bottom-center of End A plug (slightly past 300 to overshoot into the socket)
+		var exit_a_global = plug_a_xform * Vector2(150, 310)
+		var local_plug_a = wire_base_xform.affine_inverse() * exit_a_global
 		
 		# Direction of exit for End A (pointing "down" relative to End A's rotation)
-		var exit_dir_a_global = (completed_plug_a.global_transform * Vector2(150, 295)) - exit_a_global
-		var exit_dir_a_local = (wire_base_container.global_transform.affine_inverse() * (exit_a_global + exit_dir_a_global)) - local_plug_a
+		var exit_dir_a_global = (plug_a_xform * Vector2(150, 410)) - exit_a_global
+		var exit_dir_a_local = (wire_base_xform.affine_inverse() * (exit_a_global + exit_dir_a_global)) - local_plug_a
+		
+		# Scale control point strength based on actual distance between start and end
+		var dist = local_plug_a.length()
+		var cp_strength = max(dist * 0.6, 150.0)
 		
 		# Build a beautiful Bezier loop
 		var points = PackedVector2Array()
-		var steps = 15
+		var steps = 20
 		var p0 = Vector2.ZERO
 		var p3 = local_plug_a
-		var p1 = p0 + Vector2(0, 250)
-		var p2 = p3 + exit_dir_a_local.normalized() * 250
+		var p1 = p0 + Vector2(0, cp_strength)
+		var p2 = p3 + exit_dir_a_local.normalized() * cp_strength
 		
 		for i in range(steps + 1):
 			var t = float(i) / steps
@@ -104,6 +114,8 @@ void fragment() {
 	# Hide crimp button and zero its alpha so it fades in smoothly later
 	crimp_button.modulate.a = 0.0
 	crimp_button.hide()
+	
+	Global.cable_state = Global.CableState.UNCRIMPED
 
 	# Hide old single-tester-visuals row if it exists in the tscn
 	if has_node("Background/VBoxContainer/MarginContainer"):
@@ -358,32 +370,71 @@ func _on_crimp_button_pressed():
 		_transition_to_end_b()
 	else:
 		slots_data_b = slot_order
-		
-		# Reparent completed_plug_a under plug_visual so it drags along
-		if completed_plug_a:
-			if completed_plug_a.get_parent():
-				completed_plug_a.get_parent().remove_child(completed_plug_a)
-			plug_visual.add_child(completed_plug_a)
-			completed_plug_a.scale = Vector2.ONE
-			completed_plug_a.position = Vector2(-150, 220)
-			completed_plug_a.rotation_degrees = -45.0
 
-		# Enable dragging on the combined LAN cable (PlugVisual) and pass both slot sequences
-		plug_visual.slots_data_a = slots_data_a
-		plug_visual.slots_data_b = slots_data_b
-		plug_visual.enable_drag()
+		# Hide wires and slots in the completed End B plug (clean crimped look)
+		for child in wire_base_container.get_children():
+			if child.name != "CableJacket":
+				child.hide()
+		slot_container.hide()
 
-		# ── Stage 3: Spawn LAN Tester on the right ────────────────────────────
-		var tester = tester_scene.instantiate()
-		$Background.add_child(tester)
+		Global.cable_state = Global.CableState.CRIMPED
+		await get_tree().create_timer(0.8).timeout
 
-		await get_tree().process_frame
+		# Show "Cable Test" button on the left side of the screen
+		_show_cable_test_button()
 
-		var viewport_size = get_viewport_rect().size
-		tester.position = Vector2(viewport_size.x - tester.size.x - 40,
-			viewport_size.y / 2.0 - tester.size.y / 2.0)
 
-		tester.test_completed.connect(_on_test_completed)
+func _show_cable_test_button():
+	var test_btn = Button.new()
+	test_btn.name = "CableTestButton"
+	test_btn.text = "  Cable Test  "
+	test_btn.custom_minimum_size = Vector2(200, 55)
+	test_btn.add_theme_font_size_override("font_size", 22)
+
+	var vp = get_viewport_rect().size
+	test_btn.position = Vector2(40, vp.y / 2.0 - 28)
+	$Background.add_child(test_btn)
+
+	# Fade in with a nice animation
+	test_btn.modulate.a = 0.0
+	var fade = create_tween()
+	fade.tween_property(test_btn, "modulate:a", 1.0, 0.4) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+	test_btn.pressed.connect(func():
+		test_btn.queue_free()
+		_start_cable_test()
+	)
+
+
+func _start_cable_test():
+	# ── Fade out all crimping UI elements ──
+	var fade_out = create_tween().set_parallel(true)
+	fade_out.tween_property(plug_visual, "modulate:a", 0.0, 0.5)
+	fade_out.tween_property(wire_base_container, "modulate:a", 0.0, 0.5)
+	if completed_plug_a:
+		fade_out.tween_property(completed_plug_a, "modulate:a", 0.0, 0.5)
+	if phase_label:
+		fade_out.tween_property(phase_label, "modulate:a", 0.0, 0.3)
+
+	# Reset camera to default (no zoom)
+	var cam = get_node_or_null("ZoomCamera")
+	if cam:
+		var vp_size = get_viewport_rect().size
+		fade_out.tween_property(cam, "zoom", Vector2(1.0, 1.0), 0.6) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		fade_out.tween_property(cam, "position", Vector2(vp_size.x / 2.0, vp_size.y / 2.0), 0.6) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	await fade_out.finished
+
+	# ── Spawn the new tester UI ──
+	var tester = tester_scene.instantiate()
+	tester.slots_data_a = slots_data_a
+	tester.slots_data_b = slots_data_b
+	$Background.add_child(tester)
+
+	tester.test_completed.connect(_on_test_completed)
 
 
 func _transition_to_end_b():
@@ -398,10 +449,14 @@ func _transition_to_end_b():
 	$Background.add_child(completed_plug_a)
 	_make_static_visual(completed_plug_a)
 	
-	# Remove the jacket from the completed plug A duplicate
-	var copy_jacket = completed_plug_a.get_node_or_null("WireBaseContainer/CableJacket")
-	if copy_jacket:
-		copy_jacket.queue_free()
+	# Remove the jacket and hide all wires/slots from the completed plug A duplicate
+	# so it looks like a cleanly crimped connector (only the RJ45 texture remains)
+	var copy_wire_base = completed_plug_a.get_node_or_null("WireBaseContainer")
+	if copy_wire_base:
+		copy_wire_base.hide()
+	var copy_slots = completed_plug_a.get_node_or_null("SlotContainer")
+	if copy_slots:
+		copy_slots.hide()
 		
 	completed_plug_a.pivot_offset = completed_plug_a.size / 2.0
 	
