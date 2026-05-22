@@ -443,48 +443,19 @@ func _transition_to_end_b():
 	
 	var vp_size = get_viewport_rect().size
 	
-	# Duplicate the completed plug A visual with all its wires!
-	completed_plug_a = plug_visual.duplicate()
-	completed_plug_a.name = "CompletedPlugA"
-	$Background.add_child(completed_plug_a)
-	_make_static_visual(completed_plug_a)
-	
-	# Remove the jacket and hide all wires/slots from the completed plug A duplicate
-	# so it looks like a cleanly crimped connector (only the RJ45 texture remains)
-	var copy_wire_base = completed_plug_a.get_node_or_null("WireBaseContainer")
-	if copy_wire_base:
-		copy_wire_base.hide()
-	var copy_slots = completed_plug_a.get_node_or_null("SlotContainer")
-	if copy_slots:
-		copy_slots.hide()
-		
-	completed_plug_a.pivot_offset = completed_plug_a.size / 2.0
-	
-	# Fade out the original plug and wires, while sliding/scaling completed_plug_a to the bottom-left
-	var transition_tween = create_tween().set_parallel(true)
-	transition_tween.tween_property(plug_visual, "self_modulate:a", 0.0, 0.5)
-	transition_tween.tween_property(wire_base_container, "modulate:a", 0.0, 0.5)
-	
-	# Zoom camera back in to 1.6
-	var cam = get_node_or_null("ZoomCamera")
-	if cam:
-		transition_tween.tween_property(cam, "zoom", Vector2(1.6, 1.6), 0.6)\
-			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-		transition_tween.tween_property(cam, "position", Vector2(vp_size.x / 2.0, vp_size.y / 2.0 + 40), 0.6)\
-			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	
-	# Slide completed_plug_a to its target global position (aligned with zoomed camera space)
-	var target_pos = Vector2(vp_size.x * 0.25 - 75, vp_size.y - 180)
-	transition_tween.tween_property(completed_plug_a, "global_position", target_pos, 0.6)\
+	# ── Fade EVERYTHING out cleanly before starting End B ──────────────────────
+	var fade_out = create_tween().set_parallel(true)
+	fade_out.tween_property(plug_visual, "self_modulate:a", 0.0, 0.5)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	transition_tween.tween_property(completed_plug_a, "scale", Vector2(0.5, 0.5), 0.6)\
+	fade_out.tween_property(wire_base_container, "modulate:a", 0.0, 0.5)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	transition_tween.tween_property(completed_plug_a, "rotation_degrees", -35.0, 0.6)\
+	fade_out.tween_property(inventory_margin, "modulate:a", 0.0, 0.35)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-		
-	await transition_tween.finished
 	
-	# Clean up the old wires
+	await fade_out.finished
+	await get_tree().create_timer(0.25).timeout  # brief pause between cables
+	
+	# ── Clean up End A ──────────────────────────────────────────────────────────
 	for wire in all_wires:
 		wire.queue_free()
 	all_wires.clear()
@@ -493,39 +464,46 @@ func _transition_to_end_b():
 	for slot in slot_container.get_children():
 		slot.remove_wire()
 		slot.show_placeholder()
-		# Restore slot position to wide_spacing (30px)
-		var i = slot.get_index()
 		var center_x = plug_visual.size.x / 2.0
+		var i = slot.get_index()
 		slot.position = Vector2(center_x + (i - 3.5) * 30.0 - 14.0, 133.0)
 	
-	# Reparent wire_base_container back to Background
+	# Reparent wire_base_container back to Background if it was moved
 	if wire_base_container.get_parent() != $Background:
 		wire_base_container.get_parent().remove_child(wire_base_container)
 		$Background.add_child(wire_base_container)
 	wire_base_container.show_behind_parent = false
-	
-	# Reset anchors and offsets for wire_base_container to default layout
-	wire_base_container.anchor_left = 0.5
-	wire_base_container.anchor_right = 0.5
-	wire_base_container.anchor_top = 1.0
+	wire_base_container.anchor_left   = 0.5
+	wire_base_container.anchor_right  = 0.5
+	wire_base_container.anchor_top    = 1.0
 	wire_base_container.anchor_bottom = 1.0
-	wire_base_container.offset_left = 0.0
-	wire_base_container.offset_right = 0.0
-	wire_base_container.offset_top = -100.0
+	wire_base_container.offset_left   = 0.0
+	wire_base_container.offset_right  = 0.0
+	wire_base_container.offset_top    = -100.0
 	wire_base_container.offset_bottom = -100.0
+	wire_base_container.modulate.a    = 0.0   # keep invisible until fade-in below
 	
-	wire_base_container.modulate.a = 1.0
+	# Remove old jacket and spawn fresh one for End B
+	var old_jacket = wire_base_container.get_node_or_null("CableJacket")
+	if old_jacket:
+		old_jacket.queue_free()
+	var new_jacket = Line2D.new()
+	new_jacket.name = "CableJacket"
+	new_jacket.width = 45.0
+	new_jacket.default_color = Color(0.15, 0.4, 0.8)
+	new_jacket.add_point(Vector2(0, 0))
+	new_jacket.add_point(Vector2(0, 800))
+	wire_base_container.add_child(new_jacket)
+	wire_base_container.move_child(new_jacket, 0)
 	
-	# Reset plug visual properties
+	# Reset plug visual
 	plug_visual.self_modulate.a = 0.0
 	plug_visual.scale = Vector2.ONE
 	var wide_tex_path = "res://assets/RJ45 Assets/rj45_wide.png"
-	if ResourceLoader.exists(wide_tex_path):
-		plug_visual.texture = load(wide_tex_path)
-	else:
-		plug_visual.texture = load("res://assets/RJ45 Assets/rj45.png")
+	plug_visual.texture = load(wide_tex_path) if ResourceLoader.exists(wide_tex_path) \
+		else load("res://assets/RJ45 Assets/rj45.png")
 	
-	# Spawn a fresh randomized set of wires
+	# ── Spawn fresh End B wires (invisible until fade-in) ──────────────────────
 	var colors = TARGET_SEQUENCE.duplicate()
 	colors.shuffle()
 	for i in range(colors.size()):
@@ -542,18 +520,31 @@ func _transition_to_end_b():
 		wire.wire_dropped.connect(_on_wire_dropped)
 		all_wires.append(wire)
 	
-	# Put jacket back to bottom depth
+	# Keep jacket at the back
 	var jacket = wire_base_container.get_node_or_null("CableJacket")
 	if jacket:
 		wire_base_container.move_child(jacket, 0)
 	
-	# Restore UI elements visibility/state
-	inventory_margin.modulate.a = 1.0
-	crimp_button.modulate.a = 0.0
+	# Reset camera zoom
+	var cam = get_node_or_null("ZoomCamera")
+	if cam:
+		cam.zoom     = Vector2(1.6, 1.6)
+		cam.position = Vector2(vp_size.x / 2.0, vp_size.y / 2.0 + 40)
+	
+	# ── Fade End B elements in ─────────────────────────────────────────────────
+	inventory_margin.modulate.a = 0.0
+	crimp_button.modulate.a     = 0.0
 	crimp_button.hide()
 	crimp_button.disabled = false
-	crimped = false
+	crimped    = false
 	all_placed = false
+	
+	var fade_in = create_tween().set_parallel(true)
+	fade_in.tween_property(wire_base_container, "modulate:a", 1.0, 0.5)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	fade_in.tween_property(inventory_margin, "modulate:a", 1.0, 0.5)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	await fade_in.finished
 
 
 func _on_test_completed(success: bool):
