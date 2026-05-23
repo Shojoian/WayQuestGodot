@@ -23,6 +23,7 @@ extends Node3D
 @export var current_location_pin: Label
 @export var aiven_overlay: AivenOverlay
 @export var zoom_label: Label
+@export var mini_map: Control # MiniMap instance
 
 @export_group("Search UI")
 @export var search_panel: Control
@@ -63,6 +64,7 @@ var connection_cache := {}     # Cache for connection data
 # --- RUNTIME STATE ---
 var loading_node_id := -1
 var current_node_id := -1
+var connection_request_node_id := -1  # Tracks which node the connection HTTP request was made for
 var yaw := 0.0
 var pitch := 0.0
 var is_dragging := false
@@ -155,6 +157,9 @@ func _process(delta: float) -> void:
 	yaw = rad_to_deg(yaw)
 	camera.rotation_degrees = Vector3(pitch, yaw, 0)
 	
+	if mini_map:
+		mini_map.update_rotation(yaw)
+	
 	# Smooth zoom interpolation
 	camera.fov = lerp(camera.fov, target_fov, damping * delta)
 	_update_zoom_label()
@@ -166,10 +171,6 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		_go_back()
-	
-	if event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_LEFT:
-			check_for_hotspot_click(event.position)
 
 func _update_hotspot_hovers():
 	var screen_pos = get_viewport().get_mouse_position()
@@ -239,8 +240,8 @@ func _bind_nodes():
 	if not compass_label: compass_label = $UI/HUD/TopBar/HBoxContainer/CompassLabel
 	if not node_count_label: node_count_label = $UI/HUD/TopBar/HBoxContainer/NodeCountLabel
 	if not map_panel: map_panel = $UI/MapPanel
-	if not map_nodes_parent: map_nodes_parent = $UI/MapPanel/VBoxContainer/MapScrollContainer/MapContainer/MapNodes
-	if not current_location_pin: current_location_pin = $UI/MapPanel/VBoxContainer/MapScrollContainer/MapContainer/CurrentPin
+	if not map_nodes_parent: map_nodes_parent = $UI/MapPanel/VBoxContainer/MapScrollContainer/MapAspectRatio/MapTexture/MapNodes
+	if not current_location_pin: current_location_pin = $UI/MapPanel/VBoxContainer/MapScrollContainer/MapAspectRatio/MapTexture/CurrentPin
 	if not aiven_overlay: aiven_overlay = $UI/HUD/AivenOverlay
 	if not zoom_label: zoom_label = get_node_or_null("UI/HUD/ZoomControls/ZoomLabel")
 	zoom_controls = get_node_or_null("UI/HUD/ZoomControls")
@@ -338,14 +339,17 @@ func _on_api_data_received(_result, response_code, _headers, body):
 		if json:
 			nodes_data.clear()
 			for node in json:
-				nodes_data[int(node["id"])] = node
+				var nid = int(node["id"])
+				nodes_data[nid] = node
+				
 			node_count_label.text = str(nodes_data.size()) + " Locations"
 			
 			if aiven_overlay:
 				aiven_overlay.set_health(1.0)
 				aiven_overlay.set_details("Sync: %d Nodes" % nodes_data.size())
 			
-			_build_map_nodes()
+			if map_panel and map_panel.visible:
+				_spawn_map_nodes()
 			if nodes_data.size() > 0:
 				var first_id = nodes_data.keys()[0]
 				load_location(first_id)
@@ -366,8 +370,6 @@ func _on_image_downloaded(_result, response_code, _headers, body):
 			image_cache[path] = tex
 
 			_apply_texture(tex)
-			location_label.text = nodes_data[loading_node_id]["display_name"]
-			loading_indicator.visible = false
 			if aiven_overlay: aiven_overlay.set_health(1.0)
 		else:
 			loading_indicator.text = "⚠ Image Format Error"
@@ -381,160 +383,124 @@ func _apply_texture(new_tex: Texture2D):
 	var mat_front = pano_sphere.get_active_material(0)
 	var mat_back = pano_sphere_back.get_active_material(0)
 	
-	# Current texture moves to back
-	if mat_front.albedo_texture:
-		mat_back.albedo_texture = mat_front.albedo_texture
-		mat_back.albedo_color = Color.WHITE
+	# Capture the target ID for the callback to avoid race conditions
+	var target_id = loading_node_id
 	
-	# New texture set to front with alpha 0
-	mat_front.albedo_texture = new_tex
-	mat_front.albedo_color = Color(1, 1, 1, 0) # Reset to white but transparent
+	# --- FIRST LOAD: no previous scene to zoom out from, just fade in ---
+	if mat_front.albedo_texture == null:
+		_finalize_navigation(target_id)
+		mat_front.albedo_texture = new_tex
+		mat_front.albedo_color = Color(1, 1, 1, 0)
+		pano_sphere.visible = true
+		pano_sphere_back.visible = false
+		
+		transition_tween = create_tween()
+		transition_tween.tween_property(mat_front, "albedo_color:a", 1.0, 0.5)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		return
 	
-	pano_sphere.visible = true
+	# --- SUBSEQUENT LOADS: sequential seamless transition ---
+	
+	# 1. Prepare back sphere with CURRENT state (old scene)
+	mat_back.albedo_texture = mat_front.albedo_texture
+	mat_back.albedo_color = Color(1, 1, 1, 1)
+	pano_sphere_back.rotation = pano_sphere.rotation
 	pano_sphere_back.visible = true
 	
-	# Reset to stored original transforms (preserves mirrored Z-axis)
-	pano_sphere.transform = pano_orig_transform
-	pano_sphere_back.transform = pano_back_orig_transform
+	# 2. Keep front sphere as it is (old scene) during zoom out
+	# but ensure it's visible and opaque
+	mat_front.albedo_color = Color(1, 1, 1, 1)
+	pano_sphere.visible = true
+	
+	var snap_fov = target_fov
+	var peak_fov = snap_fov + 22.0
 	
 	transition_tween = create_tween()
-	transition_tween.set_parallel(true)
 	
-	# Direction of movement (horizontal only)
-	var move_flat = -last_click_pos
-	move_flat.y = 0 
-	var move_dir = move_flat.normalized() * 15.0
-	if last_click_pos == Vector3.ZERO: move_dir = Vector3.ZERO
-	
-	# 1. FOV Warp (Radial Stretch "Blur")
-	var original_fov = target_fov
-	transition_tween.tween_property(self, "target_fov", original_fov + 20.0, 0.35)\
+	# Step 1: Zoom out the old scene (on mat_front/mat_back)
+	transition_tween.tween_property(self, "target_fov", peak_fov, 0.55)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	
-	# 2. High-speed fly-through (Scale and Translate)
-	var target_scale = pano_back_orig_transform.basis.get_scale() * 3.0
-	transition_tween.tween_property(pano_sphere_back, "scale", target_scale, 0.5)\
-		.set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_IN)
-	transition_tween.tween_property(pano_sphere_back, "position", move_dir, 0.5)\
-		.set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_IN)
+	# Step 2: At peak, swap the texture and state
+	transition_tween.tween_callback(func():
+		# Swap texture and hide mat_front so we see mat_back (which still has old scene)
+		mat_front.albedo_texture = new_tex
+		mat_front.albedo_color.a = 0.0
+		_finalize_navigation(target_id)
+	)
 	
-	# 3. Fade in new panorama while settling
-	transition_tween.chain().tween_property(mat_front, "albedo_color:a", 1.0, 0.4)\
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	transition_tween.tween_property(self, "target_fov", original_fov, 0.5)\
+	# Step 3: Fade in the new scene over the old one
+	transition_tween.tween_property(mat_front, "albedo_color:a", 1.0, 0.25)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	
-	# Reset spheres after transition
-	transition_tween.chain().tween_callback(func(): 
-		pano_sphere_back.visible = false # Hide back sphere to avoid any artifacts
-		pano_sphere_back.transform = pano_back_orig_transform
-		pano_sphere.transform = pano_orig_transform
+	# Step 4: Zoom back in
+	transition_tween.tween_property(self, "target_fov", snap_fov, 0.65)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	
+	# Cleanup
+	transition_tween.tween_callback(func():
+		pano_sphere_back.visible = false
 	)
+
+func _finalize_navigation(node_id: int):
+	var data = nodes_data[node_id]
+	current_node_id = node_id
+	
+	# 1. Update Rotation / Heading
+	if data.has("heading") and data["heading"] != null:
+		pano_sphere.rotation_degrees.y = -float(data["heading"])
+	
+	# 2. Update Metadata
+	var node_type = data.get("type", data.get("node_type", "")).to_lower()
+	is_room_view = (node_type == "room")
+	if is_room_view:
+		room_base_yaw = target_yaw
+	
+	# 3. Update UI
+	location_label.text = data["display_name"]
+	loading_indicator.visible = false
+	
+	# Update MiniMap
+	if mini_map:
+		var mx = float(data.get("map_x", 0))
+		var my = float(data.get("map_y", 0))
+		print("DEBUG: Navigating to Node ", node_id, " | Map Coords: (", mx, ", ", my, ")")
+		mini_map.update_player_position(mx, my)
+	
+	# 4. Handle Hotspots
+	clear_hotspots()
+	if connection_cache.has(node_id):
+		var conns = connection_cache[node_id]
+		for conn in conns:
+			spawn_hotspot(conn["to_node_id"], conn["direction_angle"])
+	else:
+		# If connections haven't arrived yet, the loader will handle it when it returns
+		# because current_node_id is now set correctly.
+		pass
 
 func _on_connections_received(_result, response_code, _headers, body):
 	if response_code == 200:
 		var connections = JSON.parse_string(body.get_string_from_utf8())
 		if connections:
-			connection_cache[loading_node_id] = connections
-			for conn in connections:
-				spawn_hotspot(conn["to_node_id"], conn["direction_angle"])
+			# Use connection_request_node_id to avoid caching under the wrong key
+			# if loading_node_id changed while the HTTP request was in flight
+			var req_id = connection_request_node_id
+			connection_cache[req_id] = connections
+			# Only spawn hotspots if we're still on the node that was requested
+			if req_id == current_node_id:
+				for conn in connections:
+					spawn_hotspot(conn["to_node_id"], conn["direction_angle"])
 	else:
 		print("Hotspots failed: ", response_code)
 
+
 # --- MAP SYSTEM ---
-
-func _build_map_nodes():
-	# Clear old buttons
-	for child in map_nodes_parent.get_children():
-		child.queue_free()
-	map_node_buttons.clear()
-
-	# Simple grid layout based on node IDs
-	var ids = nodes_data.keys()
-	ids.sort()
-
-	var cols = max(1, ceil(sqrt(ids.size())))
-	var spacing_x = 80.0
-	var spacing_y = 60.0
-	var margin_x = 40.0
-	var margin_y = 40.0
-
-	for i in range(ids.size()):
-		var nid = ids[i]
-		var node_data = nodes_data[nid]
-		var col = i % int(cols)
-		var row = i / int(cols)
-
-		var btn = Button.new()
-		btn.text = _shorten_name(node_data.get("display_name", str(nid)))
-		btn.tooltip_text = node_data.get("display_name", "")
-		btn.size = Vector2(70, 40)
-		btn.position = Vector2(margin_x + col * spacing_x, margin_y + row * spacing_y)
-		btn.add_theme_font_size_override("font_size", 10)
-		btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
-		btn.add_theme_color_override("font_hover_color", Color(1, 1, 1))
-		btn.add_theme_color_override("font_pressed_color", Color(0.3, 0.8, 1.0))
-
-		var stylebox_normal = StyleBoxFlat.new()
-		stylebox_normal.bg_color = Color(0.1, 0.15, 0.25, 0.85)
-		stylebox_normal.border_width_left = 1
-		stylebox_normal.border_width_right = 1
-		stylebox_normal.border_width_top = 1
-		stylebox_normal.border_width_bottom = 1
-		stylebox_normal.border_color = Color(0.3, 0.5, 0.8, 0.6)
-		stylebox_normal.corner_radius_top_left = 4
-		stylebox_normal.corner_radius_top_right = 4
-		stylebox_normal.corner_radius_bottom_left = 4
-		stylebox_normal.corner_radius_bottom_right = 4
-		btn.add_theme_stylebox_override("normal", stylebox_normal)
-
-		var stylebox_hover = StyleBoxFlat.new()
-		stylebox_hover.bg_color = Color(0.2, 0.35, 0.6, 0.9)
-		stylebox_hover.border_width_left = 1
-		stylebox_hover.border_width_right = 1
-		stylebox_hover.border_width_top = 1
-		stylebox_hover.border_width_bottom = 1
-		stylebox_hover.border_color = Color(0.4, 0.7, 1.0, 0.9)
-		stylebox_hover.corner_radius_top_left = 4
-		stylebox_hover.corner_radius_top_right = 4
-		stylebox_hover.corner_radius_bottom_left = 4
-		stylebox_hover.corner_radius_bottom_right = 4
-		btn.add_theme_stylebox_override("hover", stylebox_hover)
-
-		var stylebox_pressed = StyleBoxFlat.new()
-		stylebox_pressed.bg_color = Color(0.15, 0.5, 0.9, 1.0)
-		stylebox_pressed.corner_radius_top_left = 4
-		stylebox_pressed.corner_radius_top_right = 4
-		stylebox_pressed.corner_radius_bottom_left = 4
-		stylebox_pressed.corner_radius_bottom_right = 4
-		btn.add_theme_stylebox_override("pressed", stylebox_pressed)
-
-		btn.pressed.connect(_on_map_node_pressed.bind(nid))
-		btn.pressed.connect(Global.play_click)
-		
-		# Scale for portrait
-		if Global.is_portrait:
-			btn.size = Vector2(90, 50)
-			btn.add_theme_font_size_override("font_size", 13)
-		
-		map_nodes_parent.add_child(btn)
-		map_node_buttons[nid] = btn
-
-	# Set map container min size
-	var total_rows = ceil(float(ids.size()) / cols)
-	map_nodes_parent.custom_minimum_size = Vector2(
-		margin_x * 2 + cols * spacing_x,
-		margin_y * 2 + total_rows * spacing_y
-	)
 
 func _shorten_name(full_name: String) -> String:
 	if full_name.length() <= 10:
 		return full_name
 	return full_name.substr(0, 9) + "…"
 
-func _on_map_node_pressed(nid: int):
-	close_map()
-	load_location(nid)
 
 func _update_map_highlight():
 	for nid in map_node_buttons:
@@ -575,9 +541,9 @@ func toggle_map():
 func open_map():
 	map_open = true
 	map_panel.visible = true
-	# Only hide zoom controls on desktop (mobile never shows them)
 	if zoom_controls and not is_mobile: zoom_controls.visible = false
-	_update_map_highlight()
+	_spawn_map_nodes()
+	_update_map_pin()
 
 func close_map():
 	map_open = false
@@ -671,28 +637,11 @@ func _on_search_view_3d_pressed():
 func load_location(node_id, click_pos: Vector3 = Vector3.ZERO):
 	last_click_pos = click_pos
 	loading_node_id = int(node_id)
-	current_node_id = loading_node_id
 	var data = nodes_data[loading_node_id]
-
-	# Rotate sphere immediately
-	if data.has("heading") and data["heading"] != null:
-		pano_sphere.rotation_degrees.y = -float(data["heading"])
-
-	# Check if this node is a room — restrict to 180° horizontal view
-	var node_type = data.get("type", data.get("node_type", "")).to_lower()
-	is_room_view = (node_type == "room")
-	if is_room_view:
-		room_base_yaw = target_yaw
-		print("WayFinder: Room node — clamping to 180° view (base yaw: ", room_base_yaw, ")")
-
-	clear_hotspots()
 
 	# 1. HANDLE IMAGE LOADING
 	if image_cache.has(data["photo_path"]):
-		# Always call _apply_texture for the animated transition
 		_apply_texture(image_cache[data["photo_path"]])
-		location_label.text = data["display_name"]
-		loading_indicator.visible = false
 	else:
 		loading_indicator.text = "⟳ Loading..."
 		loading_indicator.visible = true
@@ -700,12 +649,9 @@ func load_location(node_id, click_pos: Vector3 = Vector3.ZERO):
 		image_loader.request(base_github_url + data["photo_path"])
 
 	# 2. HANDLE HOTSPOT LOADING
-	if connection_cache.has(loading_node_id):
-		var cached_conns = connection_cache[loading_node_id]
-		for conn in cached_conns:
-			spawn_hotspot(conn["to_node_id"], conn["direction_angle"])
-	else:
+	if not connection_cache.has(loading_node_id):
 		connection_loader.cancel_request()
+		connection_request_node_id = loading_node_id
 		connection_loader.request(api_base_url + "get_connections.php?from_node_id=" + str(node_id))
 
 func spawn_hotspot(target_id, angle_deg):
@@ -1001,3 +947,98 @@ func _update_layout(is_portrait_in: bool) -> void:
 		if search_panel:
 			search_panel.anchor_left = 0.1
 			search_panel.anchor_right = 0.9
+
+# ------------------------------------------------------------------------------
+# INTERACTIVE MAP LOGIC
+# ------------------------------------------------------------------------------
+
+
+func _spawn_map_nodes():
+	if not map_nodes_parent: return
+	
+	# Wait for UI layout to finish
+	await get_tree().process_frame
+	
+	# Sync Aspect Ratio
+	var map_texture_node = get_node_or_null("%MapTexture")
+	var map_aspect_ratio = get_node_or_null("%MapAspectRatio")
+	if map_texture_node and map_texture_node.texture and map_aspect_ratio:
+		var tex_size = map_texture_node.texture.get_size()
+		map_aspect_ratio.ratio = tex_size.x / tex_size.y
+	
+	for child in map_nodes_parent.get_children():
+		child.queue_free()
+	map_node_buttons.clear()
+	
+	# Ensure size is updated after ratio change
+	await get_tree().process_frame
+	
+	var map_size = map_nodes_parent.size
+	var svg_size = Vector2(2000, 2000)
+	if mini_map and mini_map.map_texture:
+		svg_size = mini_map.map_texture.get_size()
+		
+	for nid in nodes_data:
+		var data = nodes_data[nid]
+		var mx = float(data.get("map_x", 0))
+		var my = float(data.get("map_y", 0))
+		
+		if mx != 0 or my != 0:
+			var nx = mx / svg_size.x
+			var ny = my / svg_size.y
+			
+			var dot = Button.new()
+			dot.custom_minimum_size = Vector2(14, 14)
+			
+			# High-visibility style
+			var style = StyleBoxFlat.new()
+			style.bg_color = Color(0.0, 0.7, 1.0, 0.9)
+			style.corner_radius_top_left = 7
+			style.corner_radius_top_right = 7
+			style.corner_radius_bottom_left = 7
+			style.corner_radius_bottom_right = 7
+			style.border_width_left = 1
+			style.border_width_top = 1
+			style.border_width_right = 1
+			style.border_width_bottom = 1
+			style.border_color = Color(1, 1, 1, 1)
+			
+			dot.add_theme_stylebox_override("normal", style)
+			dot.add_theme_stylebox_override("hover", style.duplicate())
+			dot.get_theme_stylebox("hover").bg_color = Color(1, 1, 1, 1)
+			dot.add_theme_stylebox_override("pressed", style)
+			
+			map_nodes_parent.add_child(dot)
+			dot.position = Vector2(nx * map_size.x - 7, ny * map_size.y - 7)
+			dot.tooltip_text = data["display_name"]
+			
+			map_node_buttons[nid] = dot
+			dot.pressed.connect(_on_map_node_pressed.bind(nid))
+
+func _on_map_node_pressed(node_id: int):
+	close_map()
+	load_location(node_id)
+
+func _update_map_pin():
+	if not current_location_pin or not current_node_id: return
+	if not nodes_data.has(current_node_id): return
+	
+	var data = nodes_data[current_node_id]
+	var mx = float(data.get("map_x", 0))
+	var my = float(data.get("map_y", 0))
+	
+	if mx == 0 and my == 0:
+		current_location_pin.visible = false
+	else:
+		current_location_pin.visible = true
+		var map_size = map_nodes_parent.size
+		var svg_size = Vector2(2000, 2000)
+		if mini_map and mini_map.map_texture:
+			svg_size = mini_map.map_texture.get_size()
+			
+		var nx = mx / svg_size.x
+		var ny = my / svg_size.y
+		# With 32x32 size and Bottom-Center alignment:
+		# nx - 16 centers it horizontally
+		# ny - 32 puts the bottom tip at the coordinate
+		current_location_pin.position = Vector2(nx * map_size.x - 16, ny * map_size.y - 32)

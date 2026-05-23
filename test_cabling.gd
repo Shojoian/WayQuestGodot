@@ -107,7 +107,7 @@ func _ready() -> void:
 		return
 		
 	# Verify cable segments rendered (stretching)
-	if cm.get("cable_segments").size() != 24:
+	if cm.get("cable_segments").size() != 12:
 		print("ERROR: Cable segments not dynamically rendered between Router and camera hand! Count: ", cm.get("cable_segments").size())
 		get_tree().quit(1)
 		return
@@ -183,7 +183,7 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 		
-	if cm2.get("cable_segments").size() != 24:
+	if cm2.get("cable_segments").size() != 12:
 		print("ERROR: Sagging 3D cable was not drawn on persistence startup!")
 		get_tree().quit(1)
 		return

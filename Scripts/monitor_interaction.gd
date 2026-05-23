@@ -27,25 +27,40 @@ extends Control
 var click_sound_path = "res://Sounds/universfield-computer-mouse-click-02-383961.mp3"
 var click_player: AudioStreamPlayer
 
-var is_os_installed = false
-var selected_color_id = -1
+# Ethernet minigame logic removed - now handled physically in 3D room
 
-# Ethernet Colors
-var wires_data = [
-	{"name": "White-Orange", "id": 0, "color": Color.ORANGE, "stripe": Color.WHITE},
-	{"name": "Orange",       "id": 1, "color": Color.ORANGE, "stripe": Color.ORANGE},
-	{"name": "White-Green",  "id": 2, "color": Color.GREEN,  "stripe": Color.WHITE},
-	{"name": "Blue",        "id": 4, "color": Color.BLUE,   "stripe": Color.BLUE},
-	{"name": "White-Blue",   "id": 5, "color": Color.BLUE,   "stripe": Color.WHITE},
-	{"name": "Green",       "id": 3, "color": Color.GREEN,  "stripe": Color.GREEN},
-	{"name": "White-Brown",  "id": 6, "color": Color.SADDLE_BROWN, "stripe": Color.WHITE},
-	{"name": "Brown",       "id": 7, "color": Color.SADDLE_BROWN, "stripe": Color.SADDLE_BROWN}
-]
+# OS Simulator UI Overlay references
+var boot_overlay: Control = null
+var boot_bg: TextureRect = null
+var boot_label: Label = null
+var center_message: Label = null
+var loading_spinner: Label = null
 
-var slots_a = [-1,-1,-1,-1,-1,-1,-1,-1]
-var slots_b = [-1,-1,-1,-1,-1,-1,-1,-1]
+var bios_container: VBoxContainer = null
+var bios_item_list: ItemList = null
+
+var install_container: VBoxContainer = null
+var disk_selection_list: ItemList = null
+var install_button: Button = null
+var progress_bar: ProgressBar = null
+var progress_label: Label = null
+var restart_button: Button = null
+
+var welcome_container: VBoxContainer = null
+var username_input: LineEdit = null
+var enter_button: Button = null
+var welcome_title: Label = null
+var fade_rect: ColorRect = null
+
+enum SIM_STAGE { NONE, BOOT, BIOS, INSTALL_SELECT, WELCOME, RESTARTING, MAIN }
+var sim_stage = SIM_STAGE.NONE
+
+var spinner_chars = ["|", "/", "-", "\\"]
+var spinner_index = 0
+var spinner_time = 0.0
 
 func _ready():
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	hide_all_windows()
 	os_install_window.visible = true
 	context_menu.visible = false
@@ -63,6 +78,15 @@ func _ready():
 	$StartMenu/VBox/OSBtn.pressed.connect(func(): show_window(os_install_window))
 	$StartMenu/VBox/NetBtn.pressed.connect(func(): show_window(ethernet_task_window))
 	$StartMenu/VBox/SrvBtn.pressed.connect(func(): show_window(server_manager_window))
+	$StartMenu/VBox/ShutdownBtn.pressed.connect(_on_start_menu_shutdown_pressed)
+	
+	# Programmatically add a Restart button to the Start Menu
+	var restart_btn = Button.new()
+	restart_btn.text = "Restart"
+	restart_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	$StartMenu/VBox.add_child(restart_btn)
+	$StartMenu/VBox.move_child(restart_btn, $StartMenu/VBox/ShutdownBtn.get_index())
+	restart_btn.pressed.connect(_on_start_menu_restart_pressed)
 	
 	$Windows/Terminal/LineEdit.text_submitted.connect(_on_terminal_submit)
 	
@@ -74,12 +98,22 @@ func _ready():
 	setup_click_sound()
 	setup_hover_effects()
 	setup_window_dragging()
-	setup_ethernet_game()
+	setup_ethernet_status()
 	setup_server_manager()
 	setup_os_installer()
 	
 	modulate.a = 0
-	create_tween().tween_property(self, "modulate:a", 1.0, 1.0)
+	var fade_tween = create_tween()
+	fade_tween.tween_property(self, "modulate:a", 1.0, 1.0)
+	fade_tween.tween_callback(func():
+		if Global.is_network_wired:
+			notify("Network Link: ACTIVE (eth0 @ 1 Gbps)")
+		else:
+			notify("Network Link: DISCONNECTED (Check physical cabling)")
+	)
+
+	# Programmatically setup the Boot & OS simulation overlay
+	_setup_boot_simulation()
 
 func _load_desktop_assets():
 	var bg_tex = _robust_load_texture("res://assets/monitor_bg.png")
@@ -114,10 +148,15 @@ func _robust_load_texture(path: String) -> Texture2D:
 func _process(_delta):
 	var t = Time.get_time_dict_from_system()
 	clock_label.text = "%02d:%02d:%02d" % [t.hour, t.minute, t.second]
-	if active_wire: 
-		_update_active_wire()
 	if is_selecting: 
 		_update_selection_box()
+
+	if loading_spinner and loading_spinner.visible:
+		spinner_time += _delta
+		if spinner_time >= 0.1:
+			spinner_time = 0.0
+			spinner_index = (spinner_index + 1) % spinner_chars.size()
+			loading_spinner.text = spinner_chars[spinner_index]
 
 func notify(text: String):
 	var panel = PanelContainer.new()
@@ -268,8 +307,43 @@ func _on_terminal_submit(text: String):
 			return
 		"neofetch": 
 			display.text += "WayOS 1.0\nKernel: WayQuest-6.1\n"
+		"status":
+			display.text += "--- WAYOS SYSTEM STATUS ---\n"
+			display.text += "OS Installation: Completed\n" if Global.is_os_installed else "OS Installation: Pending\n"
+			if Global.is_network_wired:
+				display.text += "Network Interface (eth0): CONNECTED (1 Gbps Link)\n"
+			else:
+				display.text += "Network Interface (eth0): DISCONNECTED\n  [!] Verify physical RJ45 connections on classroom Network Hub.\n"
+			
+			display.text += "\nActive Services:\n"
+			var active_services = []
+			var sm_container = $Windows/ServerManager/VBoxContainer
+			for child in sm_container.get_children():
+				if child is HBoxContainer:
+					var chk = child.get_node_or_null("Check")
+					var lbl = child.get_node_or_null("Label")
+					if chk and chk.button_pressed and lbl:
+						active_services.append(lbl.text)
+			
+			if active_services.size() > 0:
+				for srv in active_services:
+					display.text += "  - " + srv + " [RUNNING]\n"
+			else:
+				display.text += "  - None active. Use Server Manager to configure.\n"
 		"exit": 
 			hide_window(terminal_window)
+		"poweroff", "shutdown":
+			display.text += "Shutting down system...\n"
+			# Add a black ColorRect overlay to turn screen off
+			var black_rect = ColorRect.new()
+			black_rect.color = Color.BLACK
+			black_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			add_child(black_rect)
+			
+			var t = create_tween()
+			t.tween_interval(1.2)
+			t.tween_callback(func(): get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn"))
+			return
 		_: 
 			display.text += "Unknown command.\n"
 	
@@ -293,36 +367,7 @@ func setup_os_installer():
 	$Windows/OSInstall/DiskSetup/NextBtn.pressed.connect(_on_disk_next)
 	$Windows/OSInstall/UserSetup/FinishBtn.pressed.connect(_on_install_finish)
 
-# Track touch/mouse held state for cross-platform wire cleanup
-var _touch_held := false
 
-func _input(event):
-	if event is InputEventKey and event.pressed:
-		if event.keycode == KEY_F12 and install_stage == 0:
-			play_click()
-			_go_to_install_stage(1)
-	# Track touch hold so _update_active_wire works on mobile
-	if event is InputEventScreenTouch:
-		_touch_held = event.pressed
-
-func _update_active_wire():
-	var area = ethernet_task_window.get_node("GameArea")
-	active_wire.set_point_position(1, get_global_mouse_position() - area.global_position)
-	# Release condition: mouse button released OR touch released
-	var released = not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _touch_held
-	if released:
-		var hit = false
-		var r_vbox = area.get_child(1)
-		for i in range(8):
-			var pin = r_vbox.get_child(i)
-			if pin.get_global_rect().has_point(get_global_mouse_position()):
-				active_wire.set_point_position(1, pin.global_position + pin.size/2 - area.global_position)
-				connections[i] = active_wire_id
-				hit = true
-				break
-		if not hit:
-			active_wire.queue_free()
-		active_wire = null
 
 func _go_to_install_stage(stage):
 	install_stage = stage
@@ -339,7 +384,7 @@ func _go_to_install_stage(stage):
 		3: os_install_window.get_node("UserSetup").visible = true
 		4: 
 			hide_window(os_install_window)
-			is_os_installed = true
+			Global.is_os_installed = true
 			notify("System Ready.")
 
 func _on_format_disk(): 
@@ -360,90 +405,23 @@ func _on_install_finish():
 	play_click()
 	_go_to_install_stage(4)
 
-func setup_ethernet_game():
-	var game_area = Control.new()
-	game_area.name = "GameArea"
-	game_area.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	game_area.offset_top = 40
-	ethernet_task_window.add_child(game_area)
-	
-	var l_vbox = VBoxContainer.new()
-	l_vbox.position = Vector2(50, 40)
-	game_area.add_child(l_vbox)
-	
-	var r_vbox = VBoxContainer.new()
-	r_vbox.position = Vector2(500, 40)
-	game_area.add_child(r_vbox)
-	
-	var shuffled = wires_data.duplicate()
-	shuffled.shuffle()
-	
-	for i in range(8):
-		var src = _create_point(shuffled[i])
-		src.gui_input.connect(_on_wire_source_input.bind(src, shuffled[i].id))
-		l_vbox.add_child(src)
-		
-		var pin = _create_point(null)
-		pin.gui_input.connect(_on_pin_input.bind(pin, i))
-		r_vbox.add_child(pin)
-	
-	var v_btn = Button.new()
-	v_btn.text = "VERIFY"
-	v_btn.position = Vector2(250, 360)
-	v_btn.pressed.connect(verify_cable)
-	game_area.add_child(v_btn)
-
-func _create_point(data):
-	var b = Button.new()
-	b.custom_minimum_size = Vector2(40, 30)
-	if data:
-		var s = ColorRect.new()
-		s.color = data.stripe
-		s.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		s.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(s)
-		
-		var l = ColorRect.new()
-		l.color = data.color
-		l.custom_minimum_size.y = 10
-		l.position.y = 10
-		l.anchor_right = 1.0
-		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(l)
-	else:
-		var bg = ColorRect.new()
-		bg.color = Color.GRAY
-		bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(bg)
-	return b
-
-var active_wire = null
-var active_wire_id = -1
-var connections = {}
-
-func _on_wire_source_input(event, src, w_id):
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-		var area = ethernet_task_window.get_node("GameArea")
-		var line = Line2D.new()
-		line.width = 8
-		line.default_color = wires_data.filter(func(w): return w.id == w_id)[0].color
-		var start_pos = src.global_position + src.size/2 - area.global_position
-		line.add_point(start_pos)
-		line.add_point(start_pos)
-		area.add_child(line)
-		active_wire = line
-		active_wire_id = w_id
-		play_click()
-
-
-
-func verify_cable():
-	play_click()
-	if connections.values() == [0,1,2,4,5,3,6,7]: 
-		notify("Network Up!")
-	else: 
-		notify("Wiring Fault.")
+func setup_ethernet_status():
+	var desc = ethernet_task_window.get_node_or_null("Description")
+	if desc:
+		if Global.is_network_wired:
+			desc.text = "STATUS: Connected. Link speed: 1 Gbps."
+			desc.add_theme_color_override("font_color", Color.GREEN)
+			if is_instance_valid(net_icon):
+				var icon_node = net_icon.get_node_or_null("VBox/Icon")
+				if icon_node:
+					icon_node.modulate = Color(0.6, 1.0, 0.6) # Neon green tint
+		else:
+			desc.text = "STATUS: Cable Disconnected. Please connect the physical RJ45 cable to the Network Hub in the classroom."
+			desc.add_theme_color_override("font_color", Color.RED)
+			if is_instance_valid(net_icon):
+				var icon_node = net_icon.get_node_or_null("VBox/Icon")
+				if icon_node:
+					icon_node.modulate = Color(1.0, 0.5, 0.5) # Attention-grabbing red tint
 
 func setup_server_manager():
 	var container = $Windows/ServerManager/VBoxContainer
@@ -462,10 +440,527 @@ func setup_server_manager():
 func _on_srv_toggle(toggled_on, srv_name):
 	play_click()
 	var log_box = $Windows/ServerManager/VBoxContainer/SrvLog
-	log_box.text += srv_name + " " + ("Up" if toggled_on else "Down") + "\n"
-
-func _on_pin_input(event, pin, idx): pass
+	if not log_box: return
+	
+	if toggled_on:
+		if Global.is_network_wired:
+			log_box.text += "[SUCCESS] Started " + srv_name + " on eth0 (1 Gbps active link)\n"
+		else:
+			log_box.text += "[WARNING] Started " + srv_name + ", but network interface eth0 is DOWN!\n"
+	else:
+		log_box.text += "[INFO] Stopped " + srv_name + "\n"
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		_on_back_pressed()
+
+func _setup_boot_simulation() -> void:
+	# Hide normal windows at startup
+	hide_all_windows()
+	$Desktop.visible = false
+	$Taskbar.visible = false
+	$StartMenu.visible = false
+	
+	# Create full screen overlay
+	boot_overlay = Control.new()
+	boot_overlay.name = "OS_Boot_Overlay"
+	boot_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(boot_overlay)
+	boot_overlay.move_to_front()
+	
+	# Background
+	boot_bg = TextureRect.new()
+	boot_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	boot_bg.stretch_mode = TextureRect.STRETCH_SCALE
+	boot_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	boot_overlay.add_child(boot_bg)
+	
+	# Full screen black rect for transitions
+	fade_rect = ColorRect.new()
+	fade_rect.name = "FadeOverlay"
+	fade_rect.color = Color(0, 0, 0, 0) # Start fully transparent
+	fade_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boot_overlay.add_child(fade_rect)
+	
+	# Enable mouse clicks to trigger BIOS if USB is inserted
+	boot_bg.gui_input.connect(func(ev):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			if sim_stage == SIM_STAGE.BOOT and Global.usb_quest_state == 3:
+				play_click()
+				_transition_to_stage(SIM_STAGE.BIOS)
+	)
+	
+	# Bottom center label for Boot Screen prompts
+	boot_label = Label.new()
+	boot_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	boot_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	boot_label.offset_top = -120
+	boot_label.offset_bottom = -70
+	boot_label.add_theme_font_size_override("font_size", 24)
+	boot_label.add_theme_color_override("font_color", Color.WHITE)
+	boot_overlay.add_child(boot_label)
+	
+	# General center message label
+	center_message = Label.new()
+	center_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	center_message.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	center_message.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	center_message.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	center_message.grow_vertical = Control.GROW_DIRECTION_BOTH
+	center_message.add_theme_font_size_override("font_size", 28)
+	center_message.add_theme_color_override("font_color", Color.WHITE)
+	boot_overlay.add_child(center_message)
+	
+	# Spinner label
+	loading_spinner = Label.new()
+	loading_spinner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	loading_spinner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	loading_spinner.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	loading_spinner.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	loading_spinner.grow_vertical = Control.GROW_DIRECTION_BOTH
+	loading_spinner.offset_top = 80
+	loading_spinner.add_theme_font_size_override("font_size", 48)
+	loading_spinner.add_theme_color_override("font_color", Color.WHITE)
+	boot_overlay.add_child(loading_spinner)
+	loading_spinner.visible = false
+	
+	# Setup sub-components programmatically
+	_create_bios_ui()
+	_create_install_ui()
+	_create_welcome_ui()
+	
+	# Initial Boot State
+	if not Global.is_os_installed:
+		_transition_to_stage(SIM_STAGE.BOOT)
+	else:
+		_transition_to_stage(SIM_STAGE.RESTARTING)
+
+func _create_bios_ui() -> void:
+	bios_container = VBoxContainer.new()
+	bios_container.alignment = BoxContainer.ALIGNMENT_CENTER
+	bios_container.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	bios_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bios_container.grow_vertical = Control.GROW_DIRECTION_BOTH
+	bios_container.custom_minimum_size = Vector2(400, 300)
+	boot_overlay.add_child(bios_container)
+	bios_container.visible = false
+	
+	var panel = PanelContainer.new()
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.05, 0.1, 0.85)
+	style.border_width_left = 2
+	style.border_width_right = 2
+	style.border_width_top = 2
+	style.border_width_bottom = 2
+	style.border_color = Color.DARK_SLATE_BLUE
+	style.corner_radius_top_left = 12
+	style.corner_radius_top_right = 12
+	style.corner_radius_bottom_left = 12
+	style.corner_radius_bottom_right = 12
+	panel.add_theme_stylebox_override("panel", style)
+	bios_container.add_child(panel)
+	
+	var inner_vbox = VBoxContainer.new()
+	inner_vbox.add_theme_constant_override("separation", 15)
+	panel.add_child(inner_vbox)
+	
+	var title = Label.new()
+	title.text = "BIOS BOOT MANAGER"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_color_override("font_color", Color.CYAN)
+	inner_vbox.add_child(title)
+	
+	var subtitle = Label.new()
+	subtitle.text = "Select Boot Priority Device:"
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	inner_vbox.add_child(subtitle)
+	
+	bios_item_list = ItemList.new()
+	bios_item_list.custom_minimum_size = Vector2(300, 120)
+	bios_item_list.add_item("USB")
+	bios_item_list.add_item("SSD 128GB")
+	bios_item_list.add_item("HDD 552GB")
+	bios_item_list.select(1) # SSD 128GB default
+	inner_vbox.add_child(bios_item_list)
+	
+	var save_btn = Button.new()
+	save_btn.name = "BIOS_Save_Button"
+	save_btn.text = " SAVE & EXIT (F10) "
+	save_btn.custom_minimum_size = Vector2(160, 40)
+	save_btn.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	save_btn.offset_right = -40
+	save_btn.offset_top = 40
+	var btn_style = StyleBoxFlat.new()
+	btn_style.bg_color = Color(0.1, 0.4, 0.1, 0.9)
+	btn_style.corner_radius_top_left = 6
+	btn_style.corner_radius_top_right = 6
+	btn_style.corner_radius_bottom_left = 6
+	btn_style.corner_radius_bottom_right = 6
+	save_btn.add_theme_stylebox_override("normal", btn_style)
+	boot_overlay.add_child(save_btn)
+	save_btn.visible = false
+	
+	save_btn.pressed.connect(_on_bios_save_pressed)
+
+func _create_install_ui() -> void:
+	install_container = VBoxContainer.new()
+	install_container.alignment = BoxContainer.ALIGNMENT_CENTER
+	install_container.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	install_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	install_container.grow_vertical = Control.GROW_DIRECTION_BOTH
+	install_container.custom_minimum_size = Vector2(400, 300)
+	boot_overlay.add_child(install_container)
+	install_container.visible = false
+	
+	var panel = PanelContainer.new()
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.05, 0.05, 0.85)
+	style.border_width_left = 2
+	style.border_width_right = 2
+	style.border_width_top = 2
+	style.border_width_bottom = 2
+	style.border_color = Color.DIM_GRAY
+	style.corner_radius_top_left = 12
+	style.corner_radius_top_right = 12
+	style.corner_radius_bottom_left = 12
+	style.corner_radius_bottom_right = 12
+	panel.add_theme_stylebox_override("panel", style)
+	install_container.add_child(panel)
+	
+	var inner_vbox = VBoxContainer.new()
+	inner_vbox.add_theme_constant_override("separation", 15)
+	panel.add_child(inner_vbox)
+	
+	var title = Label.new()
+	title.text = "Select a Location"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	inner_vbox.add_child(title)
+	
+	disk_selection_list = ItemList.new()
+	disk_selection_list.custom_minimum_size = Vector2(300, 80)
+	disk_selection_list.add_item("SSD (Fast, 128GB)")
+	disk_selection_list.add_item("HDD (Slower, 552GB)")
+	disk_selection_list.select(0) # SSD default
+	inner_vbox.add_child(disk_selection_list)
+	
+	install_button = Button.new()
+	install_button.text = "Install OS"
+	install_button.custom_minimum_size = Vector2(200, 45)
+	inner_vbox.add_child(install_button)
+	install_button.pressed.connect(_on_install_os_pressed)
+	
+	progress_bar = ProgressBar.new()
+	progress_bar.custom_minimum_size = Vector2(300, 30)
+	progress_bar.visible = false
+	inner_vbox.add_child(progress_bar)
+	
+	progress_label = Label.new()
+	progress_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	progress_label.visible = false
+	inner_vbox.add_child(progress_label)
+	
+	restart_button = Button.new()
+	restart_button.text = "Restart"
+	restart_button.custom_minimum_size = Vector2(200, 45)
+	restart_button.visible = false
+	inner_vbox.add_child(restart_button)
+	restart_button.pressed.connect(_on_install_restart_pressed)
+
+func _create_welcome_ui() -> void:
+	welcome_container = VBoxContainer.new()
+	welcome_container.alignment = BoxContainer.ALIGNMENT_CENTER
+	welcome_container.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	welcome_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	welcome_container.grow_vertical = Control.GROW_DIRECTION_BOTH
+	welcome_container.custom_minimum_size = Vector2(400, 250)
+	boot_overlay.add_child(welcome_container)
+	welcome_container.visible = false
+	
+	var panel = PanelContainer.new()
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.1, 0.1, 0.1, 0.75)
+	style.corner_radius_top_left = 12
+	style.corner_radius_top_right = 12
+	style.corner_radius_bottom_left = 12
+	style.corner_radius_bottom_right = 12
+	panel.add_theme_stylebox_override("panel", style)
+	welcome_container.add_child(panel)
+	
+	var inner_vbox = VBoxContainer.new()
+	inner_vbox.add_theme_constant_override("separation", 15)
+	panel.add_child(inner_vbox)
+	
+	var title = Label.new()
+	title.name = "WelcomeTitle"
+	title.text = "Welcome"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 24)
+	inner_vbox.add_child(title)
+	welcome_title = title
+	
+	username_input = LineEdit.new()
+	username_input.placeholder_text = "Enter your name"
+	username_input.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	username_input.custom_minimum_size = Vector2(250, 40)
+	inner_vbox.add_child(username_input)
+	
+	enter_button = Button.new()
+	enter_button.text = "Enter"
+	enter_button.custom_minimum_size = Vector2(150, 40)
+	inner_vbox.add_child(enter_button)
+	enter_button.pressed.connect(_on_welcome_enter_pressed)
+
+func _input(event):
+	if event is InputEventKey and event.pressed:
+		if sim_stage == SIM_STAGE.BOOT and Global.usb_quest_state == 3:
+			if event.keycode == KEY_F12 or event.keycode == KEY_DELETE:
+				play_click()
+				_transition_to_stage(SIM_STAGE.BIOS)
+		elif sim_stage == SIM_STAGE.BIOS:
+			if event.keycode == KEY_F10:
+				_on_bios_save_pressed()
+
+func _transition_to_stage(stage: int) -> void:
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	
+	if is_instance_valid(fade_rect):
+		fade_rect.mouse_filter = Control.MOUSE_FILTER_STOP
+		fade_rect.move_to_front()
+		
+		var tween = create_tween()
+		tween.tween_property(fade_rect, "color:a", 1.0, 0.25)
+		tween.tween_callback(func():
+			_perform_stage_switch(stage)
+		)
+		tween.tween_property(fade_rect, "color:a", 0.0, 0.25)
+		tween.tween_callback(func():
+			fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		)
+	else:
+		_perform_stage_switch(stage)
+
+func _perform_stage_switch(stage: int) -> void:
+	sim_stage = stage
+	
+	bios_container.visible = false
+	var save_btn = boot_overlay.get_node_or_null("BIOS_Save_Button")
+	if save_btn: save_btn.visible = false
+	install_container.visible = false
+	welcome_container.visible = false
+	loading_spinner.visible = false
+	center_message.text = ""
+	boot_label.text = ""
+	
+	match stage:
+		SIM_STAGE.BOOT:
+			boot_bg.texture = load("res://assets/Screens/BOOT SCREEN.png")
+			if Global.usb_quest_state != 3:
+				boot_label.text = "Please insert the bootable USB."
+			else:
+				boot_label.text = "F12 / DEL BIOS"
+				
+		SIM_STAGE.BIOS:
+			boot_bg.texture = load("res://assets/Screens/BIOS SCREEN.png")
+			bios_container.visible = true
+			if save_btn: save_btn.visible = true
+			
+		SIM_STAGE.INSTALL_SELECT:
+			boot_bg.texture = load("res://assets/Screens/LOADING SCREEN.png")
+			install_container.visible = true
+			install_button.visible = true
+			disk_selection_list.visible = true
+			progress_bar.visible = false
+			progress_label.visible = false
+			restart_button.visible = false
+			
+		SIM_STAGE.WELCOME:
+			boot_bg.texture = load("res://assets/Screens/WELCOME SCREEN.png")
+			welcome_container.visible = true
+			
+			if welcome_title:
+				if Global.player_name != "":
+					welcome_title.text = "Welcome " + Global.player_name
+					username_input.visible = false
+					enter_button.visible = false
+					
+					# HDD delay factor
+					var delay = 1.0
+					if Global.os_installed_disk == "HDD":
+						delay += 1.0
+						
+					var t = create_tween()
+					t.tween_interval(delay)
+					t.tween_callback(func(): _transition_to_stage(SIM_STAGE.MAIN))
+				else:
+					welcome_title.text = "Welcome"
+					username_input.visible = true
+					username_input.text = ""
+					enter_button.visible = true
+					
+					# Focus on welcome input automatically
+					username_input.grab_focus()
+				
+		SIM_STAGE.RESTARTING:
+			# Start by showing the BOOT SCREEN for 2 seconds
+			boot_bg.texture = load("res://assets/Screens/BOOT SCREEN.png")
+			boot_label.text = "F12 / DEL BIOS"
+			center_message.text = ""
+			loading_spinner.visible = false
+			
+			var boot_delay = 2.0
+			var load_delay = 3.0
+			# Add HDD latency factor if operating system is on mechanical drive
+			if Global.os_installed_disk == "HDD":
+				boot_delay += 1.0
+				load_delay += 1.0
+				
+			var t = create_tween()
+			t.tween_interval(boot_delay) # Wait 2 seconds on Boot Screen
+			t.tween_callback(func():
+				# Next, show the LOADING SCREEN for 3 seconds, saying "Starting"
+				boot_bg.texture = load("res://assets/Screens/LOADING SCREEN.png")
+				boot_label.text = ""
+				center_message.text = "Starting"
+				loading_spinner.visible = true
+			)
+			t.tween_interval(load_delay) # Wait 3 seconds on Loading Screen
+			t.tween_callback(func():
+				# Then transition to the Welcome Screen
+				_transition_to_stage(SIM_STAGE.WELCOME)
+			)
+			
+		SIM_STAGE.MAIN:
+			Global.is_os_installed = true
+			boot_overlay.visible = false
+			$Desktop.visible = true
+			$Taskbar.visible = true
+			
+			var main_tex = load("res://assets/Screens/MAIN SCREEN.png")
+			if main_tex:
+				$Wallpaper.texture = main_tex
+				
+			Global.os_installed_completed.emit()
+
+func _on_bios_save_pressed() -> void:
+	play_click()
+	var selected_items = bios_item_list.get_selected_items()
+	if selected_items.size() > 0:
+		var index = selected_items[0]
+		var item_text = bios_item_list.get_item_text(index)
+		Global.bios_boot_device = item_text
+		print("[BIOS] Saved boot device: ", item_text)
+		
+		if item_text == "USB":
+			_transition_to_stage(SIM_STAGE.INSTALL_SELECT)
+		else:
+			_transition_to_stage(SIM_STAGE.BOOT)
+
+func _on_install_os_pressed() -> void:
+	play_click()
+	
+	var selected_items = disk_selection_list.get_selected_items()
+	if selected_items.size() > 0:
+		var index = selected_items[0]
+		var drive_text = disk_selection_list.get_item_text(index)
+		if "SSD" in drive_text:
+			Global.os_installed_disk = "SSD"
+		else:
+			Global.os_installed_disk = "HDD"
+			
+	install_button.visible = false
+	disk_selection_list.visible = false
+	progress_bar.visible = true
+	progress_label.visible = true
+	progress_bar.value = 0
+	progress_label.text = "Copying system files... 0%"
+	
+	var tween = create_tween()
+	tween.tween_property(progress_bar, "value", 100.0, 3.0)\
+		.set_trans(Tween.TRANS_LINEAR).set_ease(Tween.EASE_IN_OUT)
+		
+	for i in range(1, 101):
+		var t = float(i) / 100.0 * 3.0
+		tween.parallel().tween_callback(func():
+			progress_label.text = "Installing WayOS... %d%%" % int(progress_bar.value)
+		).set_delay(t)
+		
+	tween.chain().tween_callback(func():
+		progress_label.text = "Install Successfully"
+		restart_button.visible = true
+	)
+
+func _on_install_restart_pressed() -> void:
+	play_click()
+	_transition_to_stage(SIM_STAGE.RESTARTING)
+
+func _on_welcome_enter_pressed() -> void:
+	play_click()
+	var entered_name = username_input.text.strip_edges()
+	if entered_name == "":
+		entered_name = "User"
+	Global.player_name = entered_name
+	
+	welcome_container.visible = false
+	center_message.text = "Loading profile..."
+	loading_spinner.visible = true
+	
+	var delay = 2.0
+	if Global.os_installed_disk == "HDD":
+		delay += 1.0
+		
+	var t = create_tween()
+	t.tween_interval(delay)
+	t.tween_callback(func():
+		_transition_to_stage(SIM_STAGE.MAIN)
+	)
+
+func _on_start_menu_shutdown_pressed() -> void:
+	play_click()
+	$StartMenu.visible = false
+	
+	boot_overlay.visible = true
+	boot_overlay.move_to_front()
+	boot_bg.texture = load("res://assets/Screens/LOADING SCREEN.png")
+	center_message.text = "Shutting down..."
+	loading_spinner.visible = true
+	
+	var delay = 2.0
+	if Global.os_installed_disk == "HDD":
+		delay += 1.0
+		
+	var t = create_tween()
+	t.tween_interval(delay)
+	t.tween_callback(func():
+		center_message.text = ""
+		loading_spinner.visible = false
+		boot_bg.texture = null
+		
+		var black_color = ColorRect.new()
+		black_color.color = Color.BLACK
+		black_color.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		boot_overlay.add_child(black_color)
+		
+		Global.is_pc_power_on = false
+		
+		var disconnect_btn = Button.new()
+		disconnect_btn.text = " DISCONNECT FROM TERMINAL "
+		disconnect_btn.custom_minimum_size = Vector2(250, 50)
+		disconnect_btn.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+		boot_overlay.add_child(disconnect_btn)
+		disconnect_btn.pressed.connect(func():
+			play_click()
+			get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn")
+		)
+	)
+
+func _on_start_menu_restart_pressed() -> void:
+	play_click()
+	$StartMenu.visible = false
+	
+	boot_overlay.visible = true
+	boot_overlay.move_to_front()
+	_transition_to_stage(SIM_STAGE.RESTARTING)

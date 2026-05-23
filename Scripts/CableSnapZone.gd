@@ -79,9 +79,9 @@ func try_snap_component(body: Node3D) -> bool:
 			
 		var out_dir = global_transform.basis.z.normalized()
 		connector_instance.global_position = global_position - out_dir * 0.08
-		connector_instance.global_transform.basis = global_transform.basis
-		# Standard realistic scale
-		connector_instance.scale = Vector3(1.5, 1.5, 1.5)
+		# Align horizontally by rotating 90 degrees around Z axis
+		connector_instance.global_transform.basis = global_transform.basis.rotated(out_dir, deg_to_rad(90))
+		connector_instance.scale = Vector3(4.5, 4.5, 4.5)
 	else:
 		printerr("[CableSnapZone] Failed to load RJ45 GLB model!")
 		

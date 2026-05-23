@@ -26,8 +26,15 @@ var cable_segments: Array[MeshInstance3D] = []
 
 # Cable settings
 const CABLE_COLOR = Color(0.12, 0.18, 0.36) # Premium deep-blue rubber
-const CABLE_RADIUS = 0.008 # Realistic LAN cable radius (8mm)
-const SEGMENT_COUNT = 24
+const CABLE_RADIUS = 0.008 # Realistic LAN cable radius (8mm/16mm diameter)
+const SEGMENT_COUNT = 12
+
+# Verlet Physics Variables
+var node_positions: Array[Vector3] = []
+var node_prev_positions: Array[Vector3] = []
+const SLACK_FACTOR = 1.50 # 20% increase from a base of 1.25 for a realistic 'loop' effect
+const DAMPING = 0.95      # Damping force to prevent jittering and ensure it settles
+const GRAVITY = 0.0
 
 func _ready() -> void:
 	parent_scene = get_parent()
@@ -161,7 +168,7 @@ func _spawn_held_connector() -> void:
 		# Bottom right of view, pointing slightly forward
 		held_connector.position = Vector3(0.18, -0.22, -0.45)
 		held_connector.rotation_degrees = Vector3(10.0, -160.0, 15.0)
-		held_connector.scale = Vector3(1.2, 1.2, 1.2)
+		held_connector.scale = Vector3(3.0, 3.0, 3.0)
 
 func _clear_held_connector() -> void:
 	if is_instance_valid(held_connector):
@@ -182,8 +189,9 @@ func _spawn_anchored_connector_router() -> void:
 		# Shift the plug connector back (deeper into the socket) by 0.08m to look fully plugged in
 		var router_out_dir = router_snap.global_transform.basis.z.normalized()
 		anchored_connector_router.global_position = router_snap.global_position - router_out_dir * 0.08
-		anchored_connector_router.global_transform.basis = router_snap.global_transform.basis
-		anchored_connector_router.scale = Vector3(1.5, 1.5, 1.5)
+		# Align horizontally by rotating 90 degrees around Z axis
+		anchored_connector_router.global_transform.basis = router_snap.global_transform.basis.rotated(router_out_dir, deg_to_rad(90))
+		anchored_connector_router.scale = Vector3(4.5, 4.5, 4.5)
 
 func _spawn_anchored_connector_pc() -> void:
 	if is_instance_valid(anchored_connector_pc):
@@ -198,8 +206,9 @@ func _spawn_anchored_connector_pc() -> void:
 		# Shift the plug connector back (deeper into the socket) by 0.08m to look fully plugged in
 		var pc_out_dir = pc_port_node.global_transform.basis.z.normalized()
 		anchored_connector_pc.global_position = pc_port_node.global_position - pc_out_dir * 0.08
-		anchored_connector_pc.global_transform.basis = pc_port_node.global_transform.basis
-		anchored_connector_pc.scale = Vector3(1.5, 1.5, 1.5)
+		# Align horizontally by rotating 90 degrees around Z axis
+		anchored_connector_pc.global_transform.basis = pc_port_node.global_transform.basis.rotated(pc_out_dir, deg_to_rad(90))
+		anchored_connector_pc.scale = Vector3(4.5, 4.5, 4.5)
 
 func _make_single_plug(connector: Node3D) -> void:
 	if not is_instance_valid(connector):
@@ -211,87 +220,46 @@ func _make_single_plug(connector: Node3D) -> void:
 	if plug2:
 		plug2.visible = false
 
-func _draw_stretching_cable() -> void:
+func _initialize_catenary_nodes(start_pos: Vector3, end_pos: Vector3, length: float) -> void:
+	node_positions.clear()
+	node_prev_positions.clear()
+	var points = _calculate_catenary_points(start_pos, end_pos, length, SEGMENT_COUNT)
+	for pt in points:
+		node_positions.append(pt)
+		node_prev_positions.append(pt)
+
+func _calculate_catenary_points(pos_a: Vector3, pos_b: Vector3, length: float, num_segments: int) -> Array[Vector3]:
+	var points: Array[Vector3] = []
+	points.resize(num_segments + 1)
+	
+	var p0 = pos_a
+	var p3 = pos_b
+	
+	var p1 = p0
+	var p2 = p3
+	
 	var router_snap = parent_scene.get("snap_zone_router") if parent_scene else null
-	if not router_snap or not is_instance_valid(held_connector):
-		return
+	var router_out_dir = router_snap.global_transform.basis.z.normalized() if router_snap else Vector3.FORWARD
+	var pc_out_dir = pc_port_node.global_transform.basis.z.normalized() if pc_port_node else Vector3.FORWARD
+	
+	if current_state == CableState.CONNECTED_ROUTER:
+		p1 = p0 + router_out_dir * 0.4
+		p2 = p3 + Vector3(0, -0.6, 0)
+	elif current_state == CableState.CONNECTED_BOTH:
+		# Anchor points set to the same height as the ports, creating a horizontal bridge
+		p1 = p0 + router_out_dir * 0.5
+		p2 = p3 + pc_out_dir * 0.5
+	else:
+		p1 = p0 + Vector3(0, -0.3, 0)
+		p2 = p3 + Vector3(0, -0.3, 0)
 		
-	# Router out direction (points straight out from router socket)
-	var router_out_dir = router_snap.global_transform.basis.z.normalized()
-	
-	# Start wire at the back of the plugged-in RJ45 connector
-	# (Since the plug is pushed back by 0.08m, its back aligns exactly with the socket mouth/origin)
-	var start_pos = router_snap.global_position
-	# Find global position of held connector in hand
-	var end_pos = held_connector.global_position
-	
-	# Cable comes straight out of the router by 0.4 meters, then dips naturally to player's hand
-	var p0 = start_pos
-	var p3 = end_pos
-	var p1 = p0 + router_out_dir * 0.4
-	var p2 = p3 + Vector3(0, -0.6, 0)
-	
-	_render_cable_bezier(p0, p1, p2, p3)
+	for i in range(num_segments + 1):
+		var t = float(i) / num_segments
+		points[i] = _evaluate_bezier_interpolate(p0, p1, p2, p3, t)
+		
+	return points
 
-func _draw_static_sag_cable() -> void:
-	var router_snap = parent_scene.get("snap_zone_router") if parent_scene else null
-	if not router_snap or not pc_port_node:
-		return
-		
-	var router_out_dir = router_snap.global_transform.basis.z.normalized()
-	var pc_out_dir = pc_port_node.global_transform.basis.z.normalized()
-	
-	# Start and end wire at the back of both plugged-in RJ45 connectors
-	# (Since both plugs are pushed back by 0.08m, their backs align exactly with the socket mouths/origins)
-	var start_pos = router_snap.global_position
-	var end_pos = pc_port_node.global_position
-	
-	var p0 = start_pos
-	var p3 = end_pos
-	
-	# Push control points straight out from the sockets to prevent clipping and add a beautiful natural sag dip
-	var p1 = p0 + router_out_dir * 0.5 + Vector3(0, -0.3, 0)
-	var p2 = p3 + pc_out_dir * 0.5 + Vector3(0, -0.3, 0)
-	
-	_render_cable_bezier(p0, p1, p2, p3)
-
-func _render_cable_bezier(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3) -> void:
-	# Clear old segment meshes
-	for segment in cable_segments:
-		if is_instance_valid(segment):
-			segment.queue_free()
-	cable_segments.clear()
-	
-	var points = []
-	for i in range(SEGMENT_COUNT + 1):
-		var t = float(i) / SEGMENT_COUNT
-		var pt = _evaluate_bezier(p0, p1, p2, p3, t)
-		points.append(pt)
-		
-	# Draw segments
-	for i in range(SEGMENT_COUNT):
-		var seg_start = points[i]
-		var seg_end = points[i+1]
-		
-		var mesh_instance = MeshInstance3D.new()
-		var cyl_mesh = CylinderMesh.new()
-		cyl_mesh.radial_segments = 8
-		cyl_mesh.rings = 1
-		mesh_instance.mesh = cyl_mesh
-		
-		# Vibrant solid blue rubber material override
-		var mat = StandardMaterial3D.new()
-		mat.albedo_color = CABLE_COLOR
-		mat.roughness = 0.3
-		mat.metallic = 0.1
-		mesh_instance.set_material_override(mat)
-		
-		add_child(mesh_instance)
-		cable_segments.append(mesh_instance)
-		
-		_align_cylinder(mesh_instance, seg_start, seg_end, CABLE_RADIUS)
-
-func _evaluate_bezier(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: float) -> Vector3:
+func _evaluate_bezier_interpolate(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: float) -> Vector3:
 	var u = 1.0 - t
 	var tt = t * t
 	var uu = u * u
@@ -303,6 +271,94 @@ func _evaluate_bezier(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: flo
 	p += 3.0 * tt * u * p2
 	p += ttt * p3
 	return p
+
+func _draw_stretching_cable() -> void:
+	var router_snap = parent_scene.get("snap_zone_router") if parent_scene else null
+	if not router_snap or not is_instance_valid(held_connector):
+		return
+	var router_out_dir = router_snap.global_transform.basis.z.normalized()
+	var default_router_pos = router_snap.global_position - router_out_dir * 0.02
+	var start_pos = _get_cable_anchor_pos(anchored_connector_router, router_node, default_router_pos)
+	var end_pos = _get_cable_anchor_pos(held_connector, player_camera, held_connector.global_position)
+	var dist = start_pos.distance_to(end_pos)
+	var target_length = dist * SLACK_FACTOR
+	
+	_initialize_catenary_nodes(start_pos, end_pos, target_length)
+	_render_cable_from_nodes()
+
+func _draw_static_sag_cable() -> void:
+	var router_snap = parent_scene.get("snap_zone_router") if parent_scene else null
+	if not router_snap or not pc_port_node:
+		return
+	var router_out_dir = router_snap.global_transform.basis.z.normalized()
+	var pc_out_dir = pc_port_node.global_transform.basis.z.normalized()
+	var default_router_pos = router_snap.global_position - router_out_dir * 0.02
+	var default_pc_pos = pc_port_node.global_position - pc_out_dir * 0.02
+	var start_pos = _get_cable_anchor_pos(anchored_connector_router, router_node, default_router_pos)
+	var end_pos = _get_cable_anchor_pos(anchored_connector_pc, pc_port_node, default_pc_pos)
+	var dist = start_pos.distance_to(end_pos)
+	var target_length = dist * SLACK_FACTOR
+	
+	_initialize_catenary_nodes(start_pos, end_pos, target_length)
+	_render_cable_from_nodes()
+
+func _physics_process(_delta: float) -> void:
+	if current_state != CableState.CONNECTED_ROUTER and current_state != CableState.CONNECTED_BOTH:
+		_clear_cable()
+		return
+		
+	var start_pos = Vector3.ZERO
+	var end_pos = Vector3.ZERO
+	
+	var router_snap = parent_scene.get("snap_zone_router") if parent_scene else null
+	var router_out_dir = router_snap.global_transform.basis.z.normalized() if router_snap else Vector3.FORWARD
+	var default_router_pos = router_snap.global_position - router_out_dir * 0.02 if router_snap else Vector3.ZERO
+	
+	if current_state == CableState.CONNECTED_ROUTER:
+		if not router_snap or not is_instance_valid(held_connector):
+			return
+		start_pos = _get_cable_anchor_pos(anchored_connector_router, router_node, default_router_pos)
+		end_pos = _get_cable_anchor_pos(held_connector, player_camera, held_connector.global_position)
+	elif current_state == CableState.CONNECTED_BOTH:
+		if not router_snap or not pc_port_node:
+			return
+		var pc_out_dir = pc_port_node.global_transform.basis.z.normalized()
+		var default_pc_pos = pc_port_node.global_position - pc_out_dir * 0.02
+		start_pos = _get_cable_anchor_pos(anchored_connector_router, router_node, default_router_pos)
+		end_pos = _get_cable_anchor_pos(anchored_connector_pc, pc_port_node, default_pc_pos)
+		
+	var dist = start_pos.distance_to(end_pos)
+	var target_length = dist * SLACK_FACTOR
+	
+	node_positions = _calculate_catenary_points(start_pos, end_pos, target_length, SEGMENT_COUNT)
+	
+	# Render the cable mesh based on node positions
+	_render_cable_from_nodes()
+
+func _render_cable_from_nodes() -> void:
+	if cable_segments.size() != SEGMENT_COUNT:
+		_clear_cable()
+		for i in range(SEGMENT_COUNT):
+			var mesh_instance = MeshInstance3D.new()
+			var cyl_mesh = CylinderMesh.new()
+			cyl_mesh.radial_segments = 8
+			cyl_mesh.rings = 1
+			mesh_instance.mesh = cyl_mesh
+			
+			var mat = StandardMaterial3D.new()
+			mat.albedo_color = CABLE_COLOR
+			mat.roughness = 0.3
+			mat.metallic = 0.1
+			mesh_instance.set_material_override(mat)
+			
+			add_child(mesh_instance)
+			cable_segments.append(mesh_instance)
+			
+	for i in range(SEGMENT_COUNT):
+		var seg_start = node_positions[i]
+		var seg_end = node_positions[i+1]
+		var segment = cable_segments[i]
+		_align_cylinder(segment, seg_start, seg_end, CABLE_RADIUS)
 
 func _align_cylinder(mesh_instance: MeshInstance3D, pos_a: Vector3, pos_b: Vector3, radius: float) -> void:
 	var direction = pos_b - pos_a
@@ -350,3 +406,29 @@ func _clear_cable() -> void:
 		if is_instance_valid(segment):
 			segment.queue_free()
 	cable_segments.clear()
+
+func _find_cable_start_node(root_node: Node) -> Node3D:
+	if not root_node:
+		return null
+	if root_node is Node3D:
+		var name_clean = root_node.name.to_upper().replace("_", " ").replace("-", " ").strip_edges()
+		if name_clean == "CABLE START":
+			return root_node
+	for child in root_node.get_children():
+		var found = _find_cable_start_node(child)
+		if found:
+			return found
+	return null
+
+func _get_cable_anchor_pos(primary_node: Node, fallback_node: Node, default_pos: Vector3) -> Vector3:
+	var node = _find_cable_start_node(primary_node)
+	if node:
+		return node.global_position
+	node = _find_cable_start_node(fallback_node)
+	if node:
+		return node.global_position
+	if fallback_node:
+		node = _find_cable_start_node(fallback_node.get_parent())
+		if node:
+			return node.global_position
+	return default_pos

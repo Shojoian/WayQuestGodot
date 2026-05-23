@@ -61,9 +61,9 @@ func _on_start_pressed() -> void:
 
 # --- SIMULATION BUTTON ---
 func _on_simulation_pressed() -> void:
-	print("Simulation mode placeholder: Using Wayfinder...")
+	print("Transitioning to PC Assembly Simulation...")
 	Global.stop_music()
-	get_tree().change_scene_to_packed(WAYFINDER_SCENE)
+	get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn")
 
 func _on_settings_pressed() -> void:
 	_on_simulation_pressed()
