@@ -16,6 +16,10 @@ enum Step {
 	INTRO_WALK_CRIMP,
 	CRIMPING_EXPLAIN,
 	CRIMPING_T568B_ORDER,
+	CRIMPING_FAIL,
+	CRIMPING_USE_TESTER,
+	CRIMPING_PLUG_TESTER,
+	CRIMPING_TESTER_TURN_ON,
 	CRIMPING_SUCCESS,
 	CRIMPING_PICKUP_CABLE,
 	WALK_TO_ASSEMBLY,
@@ -161,6 +165,9 @@ func _reset_tutorial_state() -> void:
 func _input(event: InputEvent) -> void:
 	# Let ESC (ui_cancel) bypass dialogue and exit the tutorial safely at any time
 	if event.is_action_pressed("ui_cancel"):
+		if is_assembly_mode or is_crimping_mode:
+			# Prevent accidentally exiting the tutorial when trying to stand up
+			return
 		var vp = get_viewport()
 		if vp: vp.set_input_as_handled()
 		exit_tutorial()
@@ -232,6 +239,8 @@ func _start_step(step: Step) -> void:
 		Step.INTRO_WELCOME,
 		Step.INTRO_GOALS,
 		Step.CRIMPING_EXPLAIN,
+		Step.CRIMPING_FAIL,
+		Step.CRIMPING_SUCCESS,
 		Step.ASSEMBLY_WELCOME,
 		Step.ASSEMBLY_COMPLETE,
 		Step.OS_COMPLETED,
@@ -286,6 +295,39 @@ func _start_step(step: Step) -> void:
 				"thats_it"
 			)
 			_set_status_label("Objective: Drag wires into T-568B order and click Crimp.")
+			
+		Step.CRIMPING_FAIL:
+			_teacher_ui.display_message(
+				"Oops! That doesn't look like the correct T-568B sequence. The correct order is [color=orange]White-Orange, Orange[/color], [color=green]White-Green[/color], [color=blue]Blue, White-Blue[/color], [color=green]Green[/color], [color=brown]White-Brown, Brown[/color]. Let's try again!",
+				"hmm"
+			)
+			
+		Step.CRIMPING_USE_TESTER:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			_teacher_ui.display_message(
+				"Both ends are now crimped! Let's verify our work. Click the [color=cyan]Cable Test[/color] button to see if the signals pass correctly from pins 1 to 8.",
+				"happy"
+			)
+			_set_status_label("Objective: Click the Cable Test button to test your cable.")
+			
+		Step.CRIMPING_PLUG_TESTER:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			_teacher_ui.display_message(
+				"Click on the cable to plug it on the tester and test it.",
+				"default"
+			)
+			_set_status_label("Objective: Click on the cable to plug it on the tester.")
+
+		Step.CRIMPING_TESTER_TURN_ON:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			_teacher_ui.display_message(
+				"Now, click the [color=cyan]ON[/color] button on the Master tester to run the diagnostics test!",
+				"happy"
+			)
+			_set_status_label("Objective: Click on the ON button on the tester.")
 			
 		Step.CRIMPING_SUCCESS:
 			_teacher_ui.display_message(
@@ -497,6 +539,14 @@ func _on_dialogue_advanced() -> void:
 			_start_step(Step.INTRO_WALK_CRIMP)
 		Step.CRIMPING_EXPLAIN:
 			_start_step(Step.CRIMPING_T568B_ORDER)
+		Step.CRIMPING_FAIL:
+			_start_step(Step.CRIMPING_T568B_ORDER)
+		Step.CRIMPING_SUCCESS:
+			# Dialogue dismissed — player now needs to press E / Stand Up
+			# The passive trigger (_check_passive_step_triggers) will advance
+			# to CRIMPING_PICKUP_CABLE once is_crimping_mode becomes false.
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		Step.ASSEMBLY_WELCOME:
 			_start_step(Step.ASSEMBLY_MOTHERBOARD)
 		Step.ASSEMBLY_COMPLETE:
@@ -514,6 +564,10 @@ func _check_passive_step_triggers() -> void:
 				_start_step(Step.CRIMPING_EXPLAIN)
 				
 		Step.CRIMPING_T568B_ORDER:
+			# Skip CRIMPING_SUCCESS trigger here, it's handled automatically by crimping_completed
+			pass
+				
+		Step.CRIMPING_TESTER_TURN_ON:
 			if Global.is_rj45_crimped:
 				_start_step(Step.CRIMPING_SUCCESS)
 				
@@ -597,6 +651,27 @@ func _on_part_snapped(part_name: String) -> void:
 		"CasePanel":
 			if current_step == Step.ASSEMBLY_PANEL:
 				_start_step(Step.ASSEMBLY_COMPLETE)
+
+func _on_crimping_completed(success: bool) -> void:
+	if not success:
+		_start_step(Step.CRIMPING_FAIL)
+	else:
+		_start_step(Step.CRIMPING_SUCCESS)
+	super(success)
+
+func _on_cable_ready_for_test() -> void:
+	_start_step(Step.CRIMPING_USE_TESTER)
+	if active_crimping_game:
+		if active_crimping_game.has_signal("cable_test_started"):
+			active_crimping_game.cable_test_started.connect(_on_cable_test_started)
+		if active_crimping_game.has_signal("tester_plugs_inserted"):
+			active_crimping_game.tester_plugs_inserted.connect(_on_tester_plugs_inserted)
+
+func _on_cable_test_started() -> void:
+	_start_step(Step.CRIMPING_PLUG_TESTER)
+
+func _on_tester_plugs_inserted() -> void:
+	_start_step(Step.CRIMPING_TESTER_TURN_ON)
 
 # --- SCENE TRANSITION AND CLEANUP ---
 

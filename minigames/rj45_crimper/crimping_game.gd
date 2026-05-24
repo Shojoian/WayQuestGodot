@@ -1,6 +1,9 @@
 extends Control
 
 signal crimping_completed(success: bool)
+signal cable_ready_for_test
+signal cable_test_started
+signal tester_plugs_inserted
 
 const TARGET_SEQUENCE = ["White_Orange", "Orange", "White_Green", "Blue", "White_Blue", "Green", "White_Brown", "Brown"]
 
@@ -9,7 +12,7 @@ var tester_scene  = preload("res://minigames/rj45_crimper/tester.tscn")
 
 @onready var plug_visual         = $Background/VBoxContainer/CenterContainer/PlugVisual
 @onready var slot_container      = $Background/VBoxContainer/CenterContainer/PlugVisual/SlotContainer
-@onready var crimp_button        = $Background/VBoxContainer/ButtonContainer/CrimpButton
+@onready var crimp_button        = $UILayer/CrimpButton
 @onready var wire_base_container = $Background/WireBaseContainer
 @onready var inventory_margin    = $Background/VBoxContainer/MarginContainer2
 
@@ -33,9 +36,16 @@ func _update_phase_title():
 		phase_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.7))
 		phase_label.add_theme_constant_override("shadow_outline_size", 5)
 		
-		var vbox = $Background/VBoxContainer
-		vbox.add_child(phase_label)
-		vbox.move_child(phase_label, 0)
+		var ui_layer = get_node_or_null("UILayer")
+		if ui_layer:
+			ui_layer.add_child(phase_label)
+			phase_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+			phase_label.offset_top = 40
+			phase_label.offset_bottom = 80
+		else:
+			var vbox = $Background/VBoxContainer
+			vbox.add_child(phase_label)
+			vbox.move_child(phase_label, 0)
 
 	if current_end_phase == "A":
 		phase_label.text = "CRIMPING END A (1 of 2)"
@@ -381,6 +391,8 @@ func _on_crimp_button_pressed():
 
 		Global.cable_state = Global.CableState.CRIMPED
 		await get_tree().create_timer(0.8).timeout
+		
+		cable_ready_for_test.emit()
 
 		# Show "Cable Test" button on the left side of the screen
 		_show_cable_test_button()
@@ -395,7 +407,11 @@ func _show_cable_test_button():
 
 	var vp = get_viewport_rect().size
 	test_btn.position = Vector2(40, vp.y / 2.0 - 28)
-	$Background.add_child(test_btn)
+	var ui_layer = get_node_or_null("UILayer")
+	if ui_layer:
+		ui_layer.add_child(test_btn)
+	else:
+		$Background.add_child(test_btn)
 
 	# Fade in with a nice animation
 	test_btn.modulate.a = 0.0
@@ -410,6 +426,7 @@ func _show_cable_test_button():
 
 
 func _start_cable_test():
+	cable_test_started.emit()
 	# ── Fade out all crimping UI elements ──
 	var fade_out = create_tween().set_parallel(true)
 	fade_out.tween_property(plug_visual, "modulate:a", 0.0, 0.5)
@@ -437,6 +454,8 @@ func _start_cable_test():
 	$Background.add_child(tester)
 
 	tester.test_completed.connect(_on_test_completed)
+	if tester.has_signal("plugs_inserted"):
+		tester.plugs_inserted.connect(func(): tester_plugs_inserted.emit())
 
 
 func _transition_to_end_b():
@@ -636,7 +655,11 @@ func _add_bypass_button() -> void:
 	# Position at top-left corner with 30px margins
 	btn.pivot_offset = Vector2(110, 22.5)
 	btn.position = Vector2(30, 30)
-	add_child(btn)
+	var ui_layer = get_node_or_null("UILayer")
+	if ui_layer:
+		ui_layer.add_child(btn)
+	else:
+		add_child(btn)
 	
 	btn.pressed.connect(func():
 		Global.play_click()
@@ -647,7 +670,7 @@ func _add_bypass_button() -> void:
 func _add_stand_up_button() -> void:
 	var btn = Button.new()
 	btn.name = "StandUpButton"
-	btn.text = "Stand Up"
+	btn.text = "[E] Stand Up"
 	
 	# Styling
 	btn.custom_minimum_size = Vector2(200, 45)
@@ -706,7 +729,11 @@ func _add_stand_up_button() -> void:
 	var vp = get_viewport_rect().size
 	btn.pivot_offset = Vector2(100, 22.5)
 	btn.position = Vector2(vp.x - 230, 30)
-	add_child(btn)
+	var ui_layer = get_node_or_null("UILayer")
+	if ui_layer:
+		ui_layer.add_child(btn)
+	else:
+		add_child(btn)
 	
 	btn.pressed.connect(func():
 		Global.play_click()

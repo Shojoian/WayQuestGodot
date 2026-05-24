@@ -920,8 +920,8 @@ func _setup_quest_marker() -> void:
 
 func _update_quest_marker(data: Dictionary) -> void:
 	if not quest_marker_btn: return
-	var is_quest = data.get("is_quest", 0)
-	var quest_enabled = (is_quest == 1 or is_quest == "1" or is_quest == true)
+	var is_quest_str = str(data.get("is_quest", 0)).to_lower()
+	var quest_enabled = (is_quest_str == "1" or is_quest_str == "true")
 	quest_marker_btn.visible = quest_enabled
 	if quest_enabled:
 		current_quest_node_data = data

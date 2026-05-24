@@ -786,6 +786,8 @@ func enter_crimping_mode() -> void:
 	active_crimping_game = load("res://minigames/rj45_crimper/crimping_game.tscn").instantiate()
 	add_child(active_crimping_game)
 	active_crimping_game.crimping_completed.connect(_on_crimping_completed)
+	if active_crimping_game.has_signal("cable_ready_for_test"):
+		active_crimping_game.cable_ready_for_test.connect(_on_cable_ready_for_test)
 
 func exit_crimping_mode() -> void:
 	is_crimping_mode = false
@@ -827,6 +829,11 @@ func _on_crimping_completed(success: bool) -> void:
 			active_crimping_game = load("res://minigames/rj45_crimper/crimping_game.tscn").instantiate()
 			add_child(active_crimping_game)
 			active_crimping_game.crimping_completed.connect(_on_crimping_completed)
+			if active_crimping_game.has_signal("cable_ready_for_test"):
+				active_crimping_game.cable_ready_for_test.connect(_on_cable_ready_for_test)
+
+func _on_cable_ready_for_test() -> void:
+	pass # Overridden in tutorial.gd
 
 func _physics_process(delta: float) -> void:
 	if is_assembly_mode or is_crimping_mode or DisplayServer.get_name() == "headless":
@@ -891,7 +898,7 @@ func enter_assembly_mode() -> void:
 	
 	var return_btn = get_node_or_null("UI/ReturnButton")
 	if return_btn and return_btn is Button:
-		return_btn.text = "Stand Up"
+		return_btn.text = "[E] Stand Up"
 
 	original_camera_transform = player_camera.transform
 	original_player_transform = player_body.global_transform

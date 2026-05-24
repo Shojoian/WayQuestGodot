@@ -6,6 +6,7 @@ extends Control
 # ═══════════════════════════════════════════════════════════════════════════════
 
 signal test_completed(success: bool)
+signal plugs_inserted
 
 const TARGET_SEQUENCE = [
 	"White_Orange", "Orange", "White_Green", "Blue",
@@ -559,6 +560,8 @@ func _check_both_inserted():
 	pulse.tween_property(highlight, "color", Color(0.0, 1.0, 0.3, 0.0), 0.5) \
 		.set_trans(Tween.TRANS_SINE)
 
+	plugs_inserted.emit()
+
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # POWER BUTTON & TEST SEQUENCE
@@ -678,7 +681,7 @@ func _run_test_sequence():
 	await get_tree().create_timer(0.5).timeout
 	
 	if all_correct:
-		_show_test_finished_button()
+		test_completed.emit(true)
 	else:
 		test_completed.emit(false)
 

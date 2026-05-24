@@ -2,15 +2,12 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cg63qt8p726nf"
+uid="uid://cubhmgv3snogm"
 path.s3tc="res://.godot/imported/schoolroom1_chartables_2.jpg-0443c11a87469df65eb1114817f2c08c.s3tc.ctex"
 path.etc2="res://.godot/imported/schoolroom1_chartables_2.jpg-0443c11a87469df65eb1114817f2c08c.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
-}
-generator_parameters={
-"md5": "4e2307e3db01d75932712c3e250c2cb1"
 }
 
 [deps]
