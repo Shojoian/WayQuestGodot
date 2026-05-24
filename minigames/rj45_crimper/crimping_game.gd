@@ -123,6 +123,7 @@ void fragment() {
 
 	_update_phase_title()
 	_add_bypass_button()
+	_add_stand_up_button()
 
 	# ── Phase 1: RJ45 connector is hidden; show only the slot placeholders ──
 	plug_visual.self_modulate.a = 0.0   # invisible but occupies layout space
@@ -641,4 +642,75 @@ func _add_bypass_button() -> void:
 		Global.play_click()
 		print("[Cabling] RJ45 minigame bypassed by player.")
 		crimping_completed.emit(true)
+	)
+
+func _add_stand_up_button() -> void:
+	var btn = Button.new()
+	btn.name = "StandUpButton"
+	btn.text = "Stand Up"
+	
+	# Styling
+	btn.custom_minimum_size = Vector2(200, 45)
+	btn.add_theme_font_size_override("font_size", 16)
+	
+	var style_normal = StyleBoxFlat.new()
+	style_normal.bg_color = Color(0.33, 0.18, 0.18, 0.75) # Slate red-ish
+	style_normal.corner_radius_top_left = 8
+	style_normal.corner_radius_top_right = 8
+	style_normal.corner_radius_bottom_left = 8
+	style_normal.corner_radius_bottom_right = 8
+	style_normal.border_width_left = 1
+	style_normal.border_width_top = 1
+	style_normal.border_width_right = 1
+	style_normal.border_width_bottom = 1
+	style_normal.border_color = Color(1.0, 1.0, 1.0, 0.15)
+	style_normal.shadow_color = Color(1.0, 0.3, 0.3, 0.15) # Red-ish glow
+	style_normal.shadow_size = 6
+	btn.add_theme_stylebox_override("normal", style_normal)
+	
+	var style_hover = StyleBoxFlat.new()
+	style_hover.bg_color = Color(0.44, 0.22, 0.22, 0.85)
+	style_hover.corner_radius_top_left = 8
+	style_hover.corner_radius_top_right = 8
+	style_hover.corner_radius_bottom_left = 8
+	style_hover.corner_radius_bottom_right = 8
+	style_hover.border_width_left = 1
+	style_hover.border_width_top = 1
+	style_hover.border_width_right = 1
+	style_hover.border_width_bottom = 1
+	style_hover.border_color = Color(1.0, 1.0, 1.0, 0.3)
+	style_hover.shadow_color = Color(1.0, 0.3, 0.3, 0.3)
+	style_hover.shadow_size = 10
+	btn.add_theme_stylebox_override("hover", style_hover)
+	
+	var style_pressed = StyleBoxFlat.new()
+	style_pressed.bg_color = Color(0.24, 0.12, 0.12, 0.8)
+	style_pressed.corner_radius_top_left = 8
+	style_pressed.corner_radius_top_right = 8
+	style_pressed.corner_radius_bottom_left = 8
+	style_pressed.corner_radius_bottom_right = 8
+	style_pressed.shadow_size = 2
+	btn.add_theme_stylebox_override("pressed", style_pressed)
+	
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.mouse_entered.connect(func():
+		var t = create_tween()
+		t.tween_property(btn, "scale", Vector2(1.04, 1.04), 0.12).set_trans(Tween.TRANS_SINE)
+	)
+	btn.mouse_exited.connect(func():
+		var t = create_tween()
+		t.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.12).set_trans(Tween.TRANS_SINE)
+	)
+	
+	# Position at top-right corner
+	var vp = get_viewport_rect().size
+	btn.pivot_offset = Vector2(100, 22.5)
+	btn.position = Vector2(vp.x - 230, 30)
+	add_child(btn)
+	
+	btn.pressed.connect(func():
+		Global.play_click()
+		var parent = get_parent()
+		if parent and parent.has_method("exit_crimping_mode"):
+			parent.exit_crimping_mode()
 	)

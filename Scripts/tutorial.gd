@@ -1,0 +1,860 @@
+# Scripts/tutorial.gd
+extends "res://Scripts/pc_assembly.gd"
+
+# Backup data dictionaries
+var backup_global: Dictionary = {}
+var backup_asm_mgr: Dictionary = {}
+
+# Teacher UI Reference
+var _teacher_ui: CanvasLayer = null
+var is_dialogue_active: bool = false
+
+enum Step {
+	INTRO_APPROACH_TEACHER,
+	INTRO_WELCOME,
+	INTRO_GOALS,
+	INTRO_WALK_CRIMP,
+	CRIMPING_EXPLAIN,
+	CRIMPING_T568B_ORDER,
+	CRIMPING_SUCCESS,
+	CRIMPING_PICKUP_CABLE,
+	WALK_TO_ASSEMBLY,
+	ASSEMBLY_WELCOME,
+	ASSEMBLY_MOTHERBOARD,
+	ASSEMBLY_CPU,
+	ASSEMBLY_COOLER,
+	ASSEMBLY_RAM,
+	ASSEMBLY_PSU,
+	ASSEMBLY_STORAGE,
+	ASSEMBLY_PANEL,
+	ASSEMBLY_COMPLETE,
+	ASSEMBLY_STANDUP,
+	CONNECT_ETHERNET_ROUTER,
+	CONNECT_ETHERNET_PC,
+	PICKUP_USB,
+	INSERT_USB,
+	PRESS_POWER,
+	GO_TO_MONITOR,
+	OS_INSTALLING, # Handled when they go to monitor
+	OS_COMPLETED,  # Returning from monitor
+	OUTRO_CONGRATS
+}
+
+# 3D Teacher & Path Guide variables
+var teacher_3d: Node3D = null
+var is_near_teacher: bool = false
+var teacher_area: Area3D = null
+
+var path_dots: Array[MeshInstance3D] = []
+var path_target: Vector3 = Vector3.ZERO
+var path_active: bool = false
+var path_flow_offset: float = 0.0
+
+var current_step: Step = Step.INTRO_WELCOME
+
+func _ready() -> void:
+	# 1. Back up Global and AssemblyStateManager data to protect player's main game progress
+	_backup_player_state()
+	
+	# 2. Reset states for a fresh tutorial run
+	_reset_tutorial_state()
+	
+	# 3. Call base class initialization to build the room, case, collisions, inventory, etc.
+	super()
+	
+	# Set tutorial flag
+	Global.is_tutorial_mode = true
+	
+	# Hide default StatusPanel to prevent overlap with Dialogue Box
+	var status_panel = get_node_or_null("UI/StatusPanel")
+	if status_panel:
+		status_panel.visible = false
+	
+	# 4. Instantiate the Teacher UI overlay
+	var ui_scene = load("res://scenes/tutorial_teacher_ui.tscn")
+	if ui_scene:
+		_teacher_ui = ui_scene.instantiate()
+		add_child(_teacher_ui)
+		_teacher_ui.dialogue_advanced.connect(_on_dialogue_advanced)
+		print("[Tutorial] Teacher UI overlay initialized.")
+	else:
+		printerr("[Tutorial] Failed to load teacher UI scene!")
+		
+	# 5. Start the tutorial intro sequence after a short delay
+	get_tree().create_timer(0.5).timeout.connect(func():
+		_spawn_3d_teacher()
+		if Global.is_os_installed:
+			_start_step(Step.OS_COMPLETED)
+		else:
+			_start_step(Step.INTRO_APPROACH_TEACHER)
+	)
+
+func _backup_player_state() -> void:
+	# Global variables
+	backup_global = {
+		"is_rj45_crimped": Global.is_rj45_crimped,
+		"rj45_cable_built": Global.rj45_cable_built,
+		"rj45_cable_sequence": Global.rj45_cable_sequence.duplicate(),
+		"rj45_cable_correct": Global.rj45_cable_correct,
+		"rj45_cable_tested": Global.rj45_cable_tested,
+		"pc_ethernet_connected": Global.pc_ethernet_connected,
+		"is_network_wired": Global.is_network_wired,
+		"is_pc_power_on": Global.is_pc_power_on,
+		"usb_quest_state": Global.usb_quest_state,
+		"is_os_installed": Global.is_os_installed,
+		"os_installed_disk": Global.os_installed_disk,
+		"player_name": Global.player_name,
+		"bios_boot_device": Global.bios_boot_device
+	}
+	
+	# AssemblyStateManager autoload state
+	var asm_mgr = get_state_manager()
+	if asm_mgr:
+		backup_asm_mgr = {
+			"inventory": asm_mgr.inventory.duplicate(),
+			"installed_parts": asm_mgr.installed_parts.duplicate()
+		}
+	print("[Tutorial] Backup of player state complete.")
+
+func _restore_player_state() -> void:
+	# Restore Global variables
+	for key in backup_global:
+		Global.set(key, backup_global[key])
+		
+	# Restore AssemblyStateManager variables
+	var asm_mgr = get_state_manager()
+	if asm_mgr:
+		asm_mgr.inventory = backup_asm_mgr.get("inventory", [])
+		asm_mgr.installed_parts = backup_asm_mgr.get("installed_parts", [] as Array[String])
+	
+	Global.is_tutorial_mode = false
+	print("[Tutorial] Player state successfully restored.")
+
+func _reset_tutorial_state() -> void:
+	# Reset Global states
+	Global.is_rj45_crimped = false
+	Global.rj45_cable_built = false
+	Global.rj45_cable_sequence = [-1, -1, -1, -1, -1, -1, -1, -1]
+	Global.rj45_cable_correct = false
+	Global.rj45_cable_tested = false
+	Global.pc_ethernet_connected = false
+	Global.is_network_wired = false
+	Global.is_pc_power_on = false
+	Global.usb_quest_state = 0
+	Global.is_os_installed = false
+	Global.os_installed_disk = ""
+	Global.player_name = ""
+	Global.bios_boot_device = "SSD 128GB"
+	
+	# Reset AssemblyStateManager
+	var asm_mgr = get_state_manager()
+	if asm_mgr:
+		asm_mgr.installed_parts.clear()
+		asm_mgr.inventory.clear()
+	
+	# If OS was completed, reset the signal connection
+	if Global.is_connected("os_installed_completed", _on_os_installed_completed):
+		Global.os_installed_completed.disconnect(_on_os_installed_completed)
+
+# --- OVERRIDES FOR PLAYER BLOCKING & DIALOG ADVANCEMENT ---
+
+func _input(event: InputEvent) -> void:
+	# Let ESC (ui_cancel) bypass dialogue and exit the tutorial safely at any time
+	if event.is_action_pressed("ui_cancel"):
+		var vp = get_viewport()
+		if vp: vp.set_input_as_handled()
+		exit_tutorial()
+		return
+		
+	if is_dialogue_active:
+		# Accept input to advance dialogue (Space, Enter, Left Click, or E key)
+		if event.is_action_pressed("ui_accept") or \
+		   (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) or \
+		   (event is InputEventKey and event.pressed and event.keycode == KEY_E):
+			if _teacher_ui:
+				var vp = get_viewport()
+				if vp: vp.set_input_as_handled()
+				_teacher_ui.advance()
+		# Block other interactive inputs
+		return
+		
+	# Handle standard input
+	super(event)
+
+func _physics_process(delta: float) -> void:
+	if is_dialogue_active:
+		# Block player movement, but still apply gravity if falling
+		if not player_body.is_on_floor():
+			player_body.velocity.y -= 9.8 * delta
+			player_body.move_and_slide()
+		return
+		
+	# Handle standard physics movement
+	super(delta)
+	
+	# Override status label for teacher interaction or current step objective
+	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+	if status_label:
+		if is_near_teacher and current_step == Step.INTRO_APPROACH_TEACHER:
+			status_label.text = "Press E to Talk to Ms. Sophie"
+			status_label.modulate = Color(1.0, 0.8, 0.2)
+		elif current_step == Step.INTRO_APPROACH_TEACHER:
+			status_label.text = "Walk to Ms. Sophie and press E to talk."
+			status_label.modulate = Color.WHITE
+
+func _process(delta: float) -> void:
+	super(delta)
+	# Check for passive state changes in tutorial steps
+	_check_passive_step_triggers()
+	
+	# Control status panel visibility dynamically to prevent dialogue overlap
+	var status_panel = get_node_or_null("UI/StatusPanel")
+	if status_panel:
+		status_panel.visible = not is_dialogue_active
+		
+	# Animate the guide path dots
+	_animate_path(delta)
+
+# --- TUTORIAL STATE MACHINE ---
+
+func _start_step(step: Step) -> void:
+	current_step = step
+	is_dialogue_active = true
+	
+	# Release mouse captures for dialog menus if needed
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	
+	# Clear path guides
+	_clear_path()
+	
+	# Configure dialogue skip capabilities based on whether it is dialogue-only
+	var dialogue_only = [
+		Step.INTRO_WELCOME,
+		Step.INTRO_GOALS,
+		Step.CRIMPING_EXPLAIN,
+		Step.ASSEMBLY_WELCOME,
+		Step.ASSEMBLY_COMPLETE,
+		Step.OS_COMPLETED,
+		Step.OUTRO_CONGRATS
+	]
+	var can_adv = step in dialogue_only
+	if _teacher_ui:
+		_teacher_ui.set_can_advance(can_adv)
+	
+	match current_step:
+		Step.INTRO_APPROACH_TEACHER:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			if _teacher_ui:
+				_teacher_ui.show_ui(false)
+			_set_status_label("Objective: Walk to Ms. Sophie and press E to talk.")
+			if teacher_3d:
+				_draw_path_to(teacher_3d.global_position)
+				
+		Step.INTRO_WELCOME:
+			_teacher_ui.display_message(
+				"Hello there, trainee! Welcome to the IT Hardware Lab. I am [color=cyan]Ms. Sophie[/color], your guide and technical instructor today!",
+				"hello"
+			)
+		Step.INTRO_GOALS:
+			_teacher_ui.display_message(
+				"We are going to learn three essential IT skills: [color=cyan]RJ45 ethernet cabling[/color], assembling hardware components ([color=cyan]PC building[/color]), and installing an operating system ([color=cyan]OS installation[/color])!",
+				"default"
+			)
+		Step.INTRO_WALK_CRIMP:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			_teacher_ui.display_message(
+				"First, let's prepare our network connection. Walk over to the table and press [color=yellow][E][/color] at the RJ45 area to sit down and begin crimping.",
+				"thats_it"
+			)
+			_set_status_label("Objective: Approach the crimping chair and press E to sit down.")
+			var rj45_node = get_node_or_null("rj45")
+			if rj45_node:
+				_draw_path_to(rj45_node.global_position)
+			
+		Step.CRIMPING_EXPLAIN:
+			_teacher_ui.display_message(
+				"Welcome to the Cable Crimping desk! To build a functional LAN cable, we must align the inner copper wires of the ethernet line according to the [color=cyan]T-568B[/color] networking standard.",
+				"hmm"
+			)
+		Step.CRIMPING_T568B_ORDER:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			_teacher_ui.display_message(
+				"Arrange the wires from left to right: [color=orange]White-Orange, Orange[/color], [color=green]White-Green[/color], [color=blue]Blue, White-Blue[/color], [color=green]Green[/color], [color=brown]White-Brown, Brown[/color]. Drag them into slot, then click [color=cyan]Crimp[/color]!",
+				"thats_it"
+			)
+			_set_status_label("Objective: Drag wires into T-568B order and click Crimp.")
+			
+		Step.CRIMPING_SUCCESS:
+			_teacher_ui.display_message(
+				"Fantastic! You arranged the wires perfectly and crimped the RJ45 plug connector. Now, press [color=yellow][E][/color] or click the [color=cyan]Stand Up[/color] button to stand up.",
+				"good_job"
+			)
+			_set_status_label("Objective: Press E or click Stand Up to stand up.")
+			
+		Step.CRIMPING_PICKUP_CABLE:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			_teacher_ui.display_message(
+				"Look at the newly crimped RJ45 cable lying on the table and press [color=yellow][E][/color] (or click it) to pick it up and place it in your inventory.",
+				"default_body"
+			)
+			_set_status_label("Objective: Press E to pick up the RJ45 cable.")
+			var cables_node = get_node_or_null("cables")
+			if cables_node:
+				_draw_path_to(cables_node.global_position)
+			
+		Step.WALK_TO_ASSEMBLY:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			_teacher_ui.display_message(
+				"Now, let's assemble our workstation! Approach the main chair at the desk next to the computer chassis, and press [color=yellow][E][/color] to sit down.",
+				"thats_it"
+			)
+			_set_status_label("Objective: Sit down at the main assembly chair.")
+			var chair = get_node_or_null("hay cher")
+			if chair:
+				_draw_path_to(chair.global_position)
+			
+		Step.ASSEMBLY_WELCOME:
+			_teacher_ui.display_message(
+				"Welcome to the PC assembly workbench! Here, you'll install all the necessary hardware components into the chassis. Select a part from the left menu panel, then click its hologram slot in the case to install it.",
+				"default"
+			)
+		Step.ASSEMBLY_MOTHERBOARD:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			_teacher_ui.display_message(
+				"Select the [color=cyan]Motherboard[/color] from the left panel (or press [color=yellow][1][/color]), then left-click its glowing blue hologram in the case. The motherboard links all hardware together!",
+				"default_body"
+			)
+			_set_status_label("Objective: Select Motherboard (1) and snap it into the chassis.")
+			
+		Step.ASSEMBLY_CPU:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			_teacher_ui.display_message(
+				"Next, let's install the [color=cyan]CPU[/color] (Central Processing Unit) in the center socket. Select it (or press [color=yellow][2][/color]). It serves as the brain of our system!",
+				"hmm"
+			)
+			_set_status_label("Objective: Select CPU (2) and snap it into the socket.")
+			
+		Step.ASSEMBLY_COOLER:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			_teacher_ui.display_message(
+				"Now install the [color=cyan]CPU Cooler[/color] over the CPU by selecting it (or pressing [color=yellow][3][/color]). This fan disperses heat. (In real life, never forget thermal paste!)",
+				"default"
+			)
+			_set_status_label("Objective: Select CPU Cooler (3) and snap it over the CPU.")
+			
+		Step.ASSEMBLY_RAM:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			_teacher_ui.display_message(
+				"Install both [color=cyan]RAM sticks[/color] into their slots by selecting them (or pressing [color=yellow][4][/color] and [color=yellow][5][/color]). RAM provides high-speed temporary memory for running applications.",
+				"default_body"
+			)
+			_set_status_label("Objective: Select and snap RAM stick 1 (4) and RAM stick 2 (5).")
+			
+		Step.ASSEMBLY_PSU:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			_teacher_ui.display_message(
+				"Select the [color=cyan]PSU[/color] (Power Supply Unit) (or press [color=yellow][6][/color]) and snap it in. It converts outlet electricity into safe power for our computer.",
+				"default"
+			)
+			_set_status_label("Objective: Select PSU (6) and snap it into the bottom of the case.")
+			
+		Step.ASSEMBLY_STORAGE:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			_teacher_ui.display_message(
+				"Install the storage drives by selecting the [color=cyan]SSD[/color] (or press [color=yellow][7][/color]) and [color=cyan]HDD[/color] (or press [color=yellow][8][/color]). The SSD stores the OS, while the HDD holds files.",
+				"hmm"
+			)
+			_set_status_label("Objective: Select and snap SSD (7) and HDD (8).")
+			
+		Step.ASSEMBLY_PANEL:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			_teacher_ui.display_message(
+				"Finally, seal the computer by selecting the [color=cyan]Case Panel[/color] (or pressing [color=yellow][9][/color]) to attach the outer panel. This keeps out dust and maintains airflow.",
+				"default_body"
+			)
+			_set_status_label("Objective: Select Case Panel (9) and snap it onto the side.")
+			
+		Step.ASSEMBLY_COMPLETE:
+			_teacher_ui.display_message(
+				"Wonderful job! The hardware assembly is fully complete. Every component is securely placed inside the tower cabinet.",
+				"happy"
+			)
+		Step.ASSEMBLY_STANDUP:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			_teacher_ui.display_message(
+				"Now, let's stand up. Press [color=yellow][E][/color] or click the [color=cyan]Stand Up[/color] button to return to room exploration mode.",
+				"default"
+			)
+			_set_status_label("Objective: Press E or click Stand Up to exit assembly view.")
+			
+		Step.CONNECT_ETHERNET_ROUTER:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			_teacher_ui.display_message(
+				"Let's wire our network. We are holding one end of our blue RJ45 cable. Walk to the [color=cyan]Router[/color] on the table shelf and press [color=yellow][E][/color] to plug it in.",
+				"thats_it"
+			)
+			_set_status_label("Objective: Walk to the Router and press E to plug in the cable.")
+			var router_node = get_node_or_null("Router")
+			if router_node:
+				_draw_path_to(router_node.global_position)
+			
+		Step.CONNECT_ETHERNET_PC:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			_teacher_ui.display_message(
+				"Awesome. Now, walk to the [color=cyan]back of our PC tower[/color] and press [color=yellow][E][/color] to plug in the other end of the cable to complete the connection.",
+				"default_body"
+			)
+			_set_status_label("Objective: Walk to the PC back port and press E to plug in the cable.")
+			var pc_port = get_node_or_null("SnapZone_EthernetPort")
+			if pc_port:
+				_draw_path_to(pc_port.global_position)
+			
+		Step.PICKUP_USB:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			_teacher_ui.display_message(
+				"Before we can boot, we need operating system installer files. Find the [color=cyan]USB Flash Drive[/color] on the desk and press [color=yellow][E][/color] to pick it up.",
+				"thats_it"
+			)
+			_set_status_label("Objective: Walk to the USB drive and press E to pick it up.")
+			var usb = get_node_or_null("AssemblyArea/USB")
+			if usb:
+				_draw_path_to(usb.global_position)
+			
+		Step.INSERT_USB:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			_teacher_ui.display_message(
+				"Now plug the USB installer into the PC. Approach the front/top of the PC case and press [color=yellow][E][/color] at the USB slot.",
+				"default"
+			)
+			_set_status_label("Objective: Walk to the PC USB slot and press E to plug in the USB drive.")
+			var usb_insert = get_node_or_null("AssemblyArea/USB/USB INSERT")
+			if usb_insert:
+				_draw_path_to(usb_insert.global_position)
+			
+		Step.PRESS_POWER:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			_teacher_ui.display_message(
+				"All set! Let's power it up. Approach the glowing red [color=cyan]Power Button[/color] on the PC case and press [color=yellow][E][/color] to turn the computer on.",
+				"thats_it"
+			)
+			_set_status_label("Objective: Press E on the PC Power Button.")
+			var power_btn = get_node_or_null("AssemblyArea/POWER BUTTON")
+			if power_btn:
+				_draw_path_to(power_btn.global_position)
+			
+		Step.GO_TO_MONITOR:
+			is_dialogue_active = false
+			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			_teacher_ui.display_message(
+				"The system is powered! Look at the [color=cyan]Monitor screen[/color] and press [color=yellow][E][/color] to enter the OS simulation interface.",
+				"happy"
+			)
+			_set_status_label("Objective: Walk to the Monitor and press E to interact.")
+			if monitor_area:
+				_draw_path_to(monitor_area.global_position)
+			
+		Step.OS_INSTALLING:
+			# Dialogue hidden while player interacts with the monitor UI
+			_teacher_ui.show_ui(false)
+			is_dialogue_active = false
+			
+		Step.OS_COMPLETED:
+			_teacher_ui.display_message(
+				"Outstanding! You successfully configured the BIOS, partitioned the SSD, installed the OS files, and set up your user account!",
+				"good_job"
+			)
+		Step.OUTRO_CONGRATS:
+			_teacher_ui.display_message(
+				"You've completed all segments of the tutorial! You are now ready to tackle the main Waysimulator mode. Keep up the excellent work!",
+				"happy"
+			)
+
+func _on_dialogue_advanced() -> void:
+	match current_step:
+		Step.INTRO_APPROACH_TEACHER:
+			_start_step(Step.INTRO_WELCOME)
+		Step.INTRO_WELCOME:
+			_start_step(Step.INTRO_GOALS)
+		Step.INTRO_GOALS:
+			_start_step(Step.INTRO_WALK_CRIMP)
+		Step.CRIMPING_EXPLAIN:
+			_start_step(Step.CRIMPING_T568B_ORDER)
+		Step.ASSEMBLY_WELCOME:
+			_start_step(Step.ASSEMBLY_MOTHERBOARD)
+		Step.ASSEMBLY_COMPLETE:
+			_start_step(Step.ASSEMBLY_STANDUP)
+		Step.OS_COMPLETED:
+			_start_step(Step.OUTRO_CONGRATS)
+		Step.OUTRO_CONGRATS:
+			exit_tutorial()
+
+func _check_passive_step_triggers() -> void:
+	# Check progress states to advance the guide dialogues
+	match current_step:
+		Step.INTRO_WALK_CRIMP:
+			if is_crimping_mode:
+				_start_step(Step.CRIMPING_EXPLAIN)
+				
+		Step.CRIMPING_T568B_ORDER:
+			if Global.is_rj45_crimped:
+				_start_step(Step.CRIMPING_SUCCESS)
+				
+		Step.CRIMPING_SUCCESS:
+			if not is_crimping_mode:
+				_start_step(Step.CRIMPING_PICKUP_CABLE)
+				
+		Step.CRIMPING_PICKUP_CABLE:
+			if Global.rj45_cable_built:
+				_start_step(Step.WALK_TO_ASSEMBLY)
+				
+		Step.WALK_TO_ASSEMBLY:
+			if is_assembly_mode:
+				_start_step(Step.ASSEMBLY_WELCOME)
+				
+		Step.ASSEMBLY_STANDUP:
+			if not is_assembly_mode:
+				_start_step(Step.CONNECT_ETHERNET_ROUTER)
+				
+		Step.CONNECT_ETHERNET_ROUTER:
+			# Check if Router is connected
+			var cm = get_node_or_null("CableManager")
+			if cm and cm.get("current_state") >= 2: # CONNECTED_ROUTER or CONNECTED_BOTH
+				_start_step(Step.CONNECT_ETHERNET_PC)
+				
+		Step.CONNECT_ETHERNET_PC:
+			# Check if both are connected
+			if Global.pc_ethernet_connected:
+				_start_step(Step.PICKUP_USB)
+				
+		Step.PICKUP_USB:
+			if Global.usb_quest_state >= 1: # HAS_USB
+				_start_step(Step.INSERT_USB)
+				
+		Step.INSERT_USB:
+			if Global.usb_quest_state >= 3: # INSERTED
+				_start_step(Step.PRESS_POWER)
+				
+		Step.PRESS_POWER:
+			if Global.is_pc_power_on:
+				_start_step(Step.GO_TO_MONITOR)
+
+func _on_part_snapped(part_name: String) -> void:
+	# Call standard behaviour
+	super(part_name)
+	
+	# Hook to progress dialogue steps based on parts snapped
+	match part_name:
+		"Motherboard":
+			if current_step == Step.ASSEMBLY_MOTHERBOARD or current_step == Step.ASSEMBLY_WELCOME:
+				_start_step(Step.ASSEMBLY_CPU)
+		"CPU":
+			if current_step == Step.ASSEMBLY_CPU:
+				_start_step(Step.ASSEMBLY_COOLER)
+		"CPUCooler":
+			if current_step == Step.ASSEMBLY_COOLER:
+				_start_step(Step.ASSEMBLY_RAM)
+		"RAM_000":
+			var sm = get_state_manager()
+			if sm and current_step == Step.ASSEMBLY_RAM:
+				if sm.is_part_installed("RAM_001"):
+					_start_step(Step.ASSEMBLY_PSU)
+		"RAM_001":
+			var sm = get_state_manager()
+			if sm and current_step == Step.ASSEMBLY_RAM:
+				if sm.is_part_installed("RAM_000"):
+					_start_step(Step.ASSEMBLY_PSU)
+		"PSU":
+			if current_step == Step.ASSEMBLY_PSU:
+				_start_step(Step.ASSEMBLY_STORAGE)
+		"SSD":
+			var sm = get_state_manager()
+			if sm and current_step == Step.ASSEMBLY_STORAGE:
+				if sm.is_part_installed("HDD"):
+					_start_step(Step.ASSEMBLY_PANEL)
+		"HDD":
+			var sm = get_state_manager()
+			if sm and current_step == Step.ASSEMBLY_STORAGE:
+				if sm.is_part_installed("SSD"):
+					_start_step(Step.ASSEMBLY_PANEL)
+		"CasePanel":
+			if current_step == Step.ASSEMBLY_PANEL:
+				_start_step(Step.ASSEMBLY_COMPLETE)
+
+# --- SCENE TRANSITION AND CLEANUP ---
+
+func _on_return_button_pressed() -> void:
+	if is_assembly_mode:
+		exit_assembly_mode()
+	else:
+		exit_tutorial()
+
+func exit_tutorial() -> void:
+	# Hide UI
+	if _teacher_ui:
+		_teacher_ui.show_ui(false)
+		
+	# Restore player state
+	_restore_player_state()
+	
+	# Release mouse captures
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	
+	# Change back to modes selection
+	get_tree().change_scene_to_file("res://scenes/selectmodes.tscn")
+
+# Helper to override base HUD text labels
+func _set_status_label(text: String) -> void:
+	var label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+	if label:
+		label.text = text
+		label.modulate = Color.WHITE
+
+func _handle_interact() -> void:
+	if is_near_teacher:
+		if current_step == Step.INTRO_APPROACH_TEACHER:
+			_clear_path()
+			_start_step(Step.INTRO_WELCOME)
+			return
+		elif is_dialogue_active:
+			if _teacher_ui:
+				_teacher_ui.advance()
+			return
+		else:
+			# Proximity reminder for current walkthrough objective
+			is_dialogue_active = true
+			if _teacher_ui:
+				_teacher_ui.set_can_advance(false)
+				_start_step(current_step)
+			return
+			
+	if current_step == Step.INTRO_APPROACH_TEACHER or is_dialogue_active:
+		# Block all interactions during intro walk or active dialogue
+		return
+		
+	# Enforce step order for desk and chair seating
+	if is_near_rj45 and not Global.is_rj45_crimped:
+		if current_step != Step.INTRO_WALK_CRIMP:
+			return
+	if is_near_chair:
+		if current_step != Step.WALK_TO_ASSEMBLY:
+			return
+			
+	# Enforce step order for manual RJ45 cable pickup
+	if current_step == Step.CRIMPING_PICKUP_CABLE:
+		if is_near_rj45:
+			# Pick up the cable manually!
+			var cm = get_node_or_null("CableManager")
+			if cm:
+				cm.transition_to_state(1) # CableState.CABLE_HELD
+			return
+		else:
+			return
+	elif current_step < Step.CRIMPING_PICKUP_CABLE:
+		# Block picking up cable early
+		return
+
+	# Enforce step order for USB pickup and insertion
+	if is_near_usb:
+		if current_step != Step.PICKUP_USB:
+			return
+	if is_near_usb_insert:
+		if current_step != Step.INSERT_USB:
+			return
+			
+	# Enforce step order for PC Power button and monitor
+	if is_near_power_button:
+		if current_step != Step.PRESS_POWER:
+			return
+	if is_near_monitor:
+		if current_step != Step.GO_TO_MONITOR:
+			return
+			
+	super()
+
+func enter_assembly_mode() -> void:
+	if current_step == Step.WALK_TO_ASSEMBLY:
+		super()
+	else:
+		print("[Tutorial] Blocked entering assembly mode: current step is ", current_step)
+
+func enter_crimping_mode() -> void:
+	if current_step == Step.INTRO_WALK_CRIMP:
+		super()
+	else:
+		print("[Tutorial] Blocked entering crimping mode: current step is ", current_step)
+
+func _spawn_single_draggable(data: PCComponentData) -> void:
+	if is_part_allowed_in_tutorial(data.part_name):
+		super(data)
+	else:
+		print("[Tutorial] Blocked spawning single draggable: ", data.part_name)
+
+func _equip_part_by_index(index: int) -> void:
+	var sm = get_state_manager()
+	if sm and index >= 0 and index < sm.inventory.size():
+		var data = sm.inventory[index]
+		if not is_part_allowed_in_tutorial(data.part_name):
+			print("[Tutorial] Blocked equipping part: ", data.part_name)
+			return
+	super(index)
+
+func is_part_allowed_in_tutorial(part_name: String) -> bool:
+	match current_step:
+		Step.ASSEMBLY_MOTHERBOARD:
+			return part_name == "Motherboard"
+		Step.ASSEMBLY_CPU:
+			return part_name == "CPU"
+		Step.ASSEMBLY_COOLER:
+			return part_name == "CPUCooler"
+		Step.ASSEMBLY_RAM:
+			return part_name == "RAM_000" or part_name == "RAM_001"
+		Step.ASSEMBLY_PSU:
+			return part_name == "PSU"
+		Step.ASSEMBLY_STORAGE:
+			return part_name == "SSD" or part_name == "HDD"
+		Step.ASSEMBLY_PANEL:
+			return part_name == "CasePanel"
+	return false
+
+func _spawn_3d_teacher() -> void:
+	var path = "res://assets/TutorialPoses/teacher tutorial.glb"
+	var scene = load(path)
+	if not scene:
+		printerr("[Tutorial] Failed to load 3D teacher model: ", path)
+		return
+		
+	teacher_3d = scene.instantiate()
+	teacher_3d.name = "Teacher3D"
+	add_child(teacher_3d)
+	
+	# Set position and rotation AFTER adding to scene tree for correct global calculations
+	var spawn_y = player_body.global_position.y - 0.85
+	teacher_3d.global_position = Vector3(-2.15, spawn_y, 16.0)
+	teacher_3d.look_at(Vector3(-2.15, spawn_y, 19.71), Vector3.UP)
+	
+	# Add interaction Area3D
+	teacher_area = Area3D.new()
+	teacher_area.name = "TeacherInteractionArea"
+	teacher_3d.add_child(teacher_area)
+	
+	var col = CollisionShape3D.new()
+	var shape = BoxShape3D.new()
+	shape.size = Vector3(2.5, 2.5, 2.5) # 2.5 meter interaction radius
+	col.shape = shape
+	teacher_area.add_child(col)
+	
+	teacher_area.body_entered.connect(func(body):
+		if body == player_body:
+			is_near_teacher = true
+	)
+	teacher_area.body_exited.connect(func(body):
+		if body == player_body:
+			is_near_teacher = false
+	)
+
+func _draw_path_to(target: Vector3) -> void:
+	_clear_path()
+	path_target = target
+	path_active = true
+	path_flow_offset = 0.0
+	
+	var start = player_body.global_position
+	start.y = player_body.global_position.y - 0.85 # slightly above floor
+	
+	var end = target
+	end.y = start.y # keep flat on floor
+	
+	var dir = end - start
+	var dist = dir.length()
+	if dist < 1.0:
+		return
+		
+	var dir_norm = dir.normalized()
+	var step_dist = 0.8 # spacing between dots
+	var num_dots = int(dist / step_dist)
+	
+	var mat = StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.0, 0.75, 1.0, 0.8) # Premium Cyan glow
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	
+	var sphere = SphereMesh.new()
+	sphere.radius = 0.05
+	sphere.height = 0.1
+	sphere.material = mat
+	
+	for i in range(num_dots):
+		var mesh_inst = MeshInstance3D.new()
+		mesh_inst.mesh = sphere
+		add_child(mesh_inst)
+		var pos = start + dir_norm * (i * step_dist)
+		mesh_inst.global_position = pos
+		path_dots.append(mesh_inst)
+
+func _clear_path() -> void:
+	path_active = false
+	for dot in path_dots:
+		if is_instance_valid(dot):
+			dot.queue_free()
+	path_dots.clear()
+
+func _animate_path(delta: float) -> void:
+	if not path_active or path_dots.is_empty():
+		return
+		
+	path_flow_offset += delta * 1.5 # Flow speed
+	if path_flow_offset >= 0.8:
+		path_flow_offset = 0.0
+		
+	var start = player_body.global_position
+	start.y = player_body.global_position.y - 0.85
+	
+	var end = path_target
+	end.y = start.y
+	
+	var dir = end - start
+	var dist = dir.length()
+	var dir_norm = dir.normalized()
+	var step_dist = 0.8
+	
+	for i in range(path_dots.size()):
+		var dot = path_dots[i]
+		if is_instance_valid(dot):
+			var current_dist = (i * step_dist) + path_flow_offset
+			var fade = 1.0
+			if current_dist < 1.0:
+				fade = current_dist
+			elif current_dist > dist - 1.0:
+				fade = (dist - current_dist)
+			fade = clamp(fade, 0.0, 1.0)
+			
+			var mat = dot.mesh.material as StandardMaterial3D
+			if mat:
+				mat.albedo_color.a = 0.8 * fade
+				
+			dot.global_position = start + dir_norm * current_dist
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		_clear_path()
+		# Double check state restoration on premature destruction
+		if Global.is_tutorial_mode:
+			_restore_player_state()

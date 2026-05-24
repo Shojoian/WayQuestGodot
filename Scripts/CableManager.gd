@@ -72,19 +72,29 @@ func _process(_delta: float) -> void:
 		CableState.WAITING_CRIMP:
 			# Check if tester passed
 			if Global.is_rj45_crimped:
-				transition_to_state(CableState.CABLE_HELD)
+				if not Global.is_tutorial_mode:
+					transition_to_state(CableState.CABLE_HELD)
 				
 		CableState.CABLE_HELD:
 			# Check distance to Router
 			if player_body and router_node:
 				var dist = player_body.global_position.distance_to(router_node.global_position)
 				if dist < 5.0:
-					_set_prompt("Press [E] to plug cable into Router")
-					if (InputMap.has_action("interact") and Input.is_action_just_pressed("interact")) or Input.is_key_pressed(KEY_E):
-						_play_placing_sound()
-						transition_to_state(CableState.CONNECTED_ROUTER)
+					var can_interact = true
+					if Global.is_tutorial_mode:
+						can_interact = (parent_scene.get("current_step") == 19) # Step.CONNECT_ETHERNET_ROUTER
+					if can_interact:
+						_set_prompt("Press [E] to plug cable into Router")
+						if (InputMap.has_action("interact") and Input.is_action_just_pressed("interact")) or Input.is_key_pressed(KEY_E):
+							_play_placing_sound()
+							transition_to_state(CableState.CONNECTED_ROUTER)
+					else:
+						_set_prompt("Wait for Ms. Sophie's instruction to wire the router.")
 				else:
-					_set_prompt("Walk to the Router with the RJ45 Cable")
+					if Global.is_tutorial_mode and parent_scene.get("current_step") != 19:
+						_set_prompt("Follow Ms. Sophie's instructions")
+					else:
+						_set_prompt("Walk to the Router with the RJ45 Cable")
 					
 		CableState.CONNECTED_ROUTER:
 			# Draw the dynamic stretching cable from Router to player's hand
@@ -94,12 +104,21 @@ func _process(_delta: float) -> void:
 			if player_body and pc_port_node:
 				var dist = player_body.global_position.distance_to(pc_port_node.global_position)
 				if dist < 5.0:
-					_set_prompt("Press [E] to plug cable into Motherboard")
-					if (InputMap.has_action("interact") and Input.is_action_just_pressed("interact")) or Input.is_key_pressed(KEY_E):
-						_play_placing_sound()
-						transition_to_state(CableState.CONNECTED_BOTH)
+					var can_interact = true
+					if Global.is_tutorial_mode:
+						can_interact = (parent_scene.get("current_step") == 20) # Step.CONNECT_ETHERNET_PC
+					if can_interact:
+						_set_prompt("Press [E] to plug cable into Motherboard")
+						if (InputMap.has_action("interact") and Input.is_action_just_pressed("interact")) or Input.is_key_pressed(KEY_E):
+							_play_placing_sound()
+							transition_to_state(CableState.CONNECTED_BOTH)
+					else:
+						_set_prompt("Wait for Ms. Sophie's instruction to wire the PC.")
 				else:
-					_set_prompt("Walk to the Motherboard to plug in the other end")
+					if Global.is_tutorial_mode and parent_scene.get("current_step") != 20:
+						_set_prompt("Follow Ms. Sophie's instructions")
+					else:
+						_set_prompt("Walk to the Motherboard to plug in the other end")
 					
 		CableState.CONNECTED_BOTH:
 			# Clear prompts once successfully wired

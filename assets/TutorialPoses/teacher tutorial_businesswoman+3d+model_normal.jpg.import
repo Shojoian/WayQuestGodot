@@ -1,0 +1,45 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://b3781pga2xf3v"
+path.s3tc="res://.godot/imported/teacher tutorial_businesswoman+3d+model_normal.jpg-c1cf3b5ccaa44b8ef5483fc1a526a6dc.s3tc.ctex"
+path.etc2="res://.godot/imported/teacher tutorial_businesswoman+3d+model_normal.jpg-c1cf3b5ccaa44b8ef5483fc1a526a6dc.etc2.ctex"
+metadata={
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
+}
+generator_parameters={
+"md5": "390d8228153b4cf44c4343700ab1ca9a"
+}
+
+[deps]
+
+source_file="res://assets/TutorialPoses/teacher tutorial_businesswoman+3d+model_normal.jpg"
+dest_files=["res://.godot/imported/teacher tutorial_businesswoman+3d+model_normal.jpg-c1cf3b5ccaa44b8ef5483fc1a526a6dc.s3tc.ctex", "res://.godot/imported/teacher tutorial_businesswoman+3d+model_normal.jpg-c1cf3b5ccaa44b8ef5483fc1a526a6dc.etc2.ctex"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/uastc_level=0
+compress/rdo_quality_loss=0.0
+compress/hdr_compression=1
+compress/normal_map=1
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=1
+roughness/src_normal="res://assets/TutorialPoses/teacher tutorial_businesswoman+3d+model_normal.jpg"
+process/channel_remap/red=0
+process/channel_remap/green=1
+process/channel_remap/blue=2
+process/channel_remap/alpha=3
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=0

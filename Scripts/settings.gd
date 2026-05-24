@@ -23,6 +23,13 @@ func _ready() -> void:
 	music_slider.value_changed.connect(_on_music_volume_changed)
 	sfx_slider.value_changed.connect(_on_sfx_volume_changed)
 	
+	# Initialize graphics quality slider
+	var graphics_slider = $MenuPanel/MarginContainer/VBoxContainer/GraphicsRow/GraphicsSlider
+	if graphics_slider:
+		graphics_slider.value = Global.graphics_quality
+		_update_graphics_label(Global.graphics_quality)
+		graphics_slider.value_changed.connect(_on_graphics_quality_changed)
+	
 	# Add micro-animations to buttons
 	var back_btn = $MenuPanel/MarginContainer/VBoxContainer/BackButton
 	if back_btn:
@@ -79,3 +86,18 @@ func _on_back_pressed() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		_on_back_pressed()
+
+func _on_graphics_quality_changed(value: float) -> void:
+	var level = int(value)
+	Global.apply_graphics_settings(level)
+	_update_graphics_label(level)
+	Global.play_click()
+
+func _update_graphics_label(level: int) -> void:
+	var pct = $MenuPanel/MarginContainer/VBoxContainer/GraphicsRow/GraphicsPercent
+	if pct:
+		match level:
+			0: pct.text = "LOW"
+			1: pct.text = "MEDIUM"
+			2: pct.text = "HIGH"
+			3: pct.text = "ULTRA"

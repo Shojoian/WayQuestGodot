@@ -290,7 +290,10 @@ func _toggle_start_menu():
 		start_menu.move_to_front()
 
 func _on_back_pressed():
-	get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn")
+	if Global.is_tutorial_mode:
+		get_tree().change_scene_to_file("res://scenes/tutorial.tscn")
+	else:
+		get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn")
 
 func _on_terminal_submit(text: String):
 	var display = $Windows/Terminal/Display
@@ -342,7 +345,12 @@ func _on_terminal_submit(text: String):
 			
 			var t = create_tween()
 			t.tween_interval(1.2)
-			t.tween_callback(func(): get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn"))
+			t.tween_callback(func():
+				if Global.is_tutorial_mode:
+					get_tree().change_scene_to_file("res://scenes/tutorial.tscn")
+				else:
+					get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn")
+			)
 			return
 		_: 
 			display.text += "Unknown command.\n"
@@ -467,6 +475,12 @@ func _setup_boot_simulation() -> void:
 	boot_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(boot_overlay)
 	boot_overlay.move_to_front()
+	
+	# Solid black background behind textures
+	var solid_bg = ColorRect.new()
+	solid_bg.color = Color.BLACK
+	solid_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	boot_overlay.add_child(solid_bg)
 	
 	# Background
 	boot_bg = TextureRect.new()
@@ -754,14 +768,20 @@ func _perform_stage_switch(stage: int) -> void:
 	loading_spinner.visible = false
 	center_message.text = ""
 	boot_label.text = ""
+	boot_label.add_theme_color_override("font_color", Color.WHITE)
 	
 	match stage:
 		SIM_STAGE.BOOT:
-			boot_bg.texture = load("res://assets/Screens/BOOT SCREEN.png")
 			if Global.usb_quest_state != 3:
-				boot_label.text = "Please insert the bootable USB."
+				boot_bg.texture = null
+				center_message.text = "pc assembly insert bootable device"
+				boot_label.text = "No bootable device found. Please insert a bootable USB drive."
+				boot_label.add_theme_color_override("font_color", Color.RED)
 			else:
+				boot_bg.texture = load("res://assets/Screens/BOOT SCREEN.png")
+				center_message.text = ""
 				boot_label.text = "F12 / DEL BIOS"
+				boot_label.add_theme_color_override("font_color", Color.WHITE)
 				
 		SIM_STAGE.BIOS:
 			boot_bg.texture = load("res://assets/Screens/BIOS SCREEN.png")
@@ -953,7 +973,10 @@ func _on_start_menu_shutdown_pressed() -> void:
 		boot_overlay.add_child(disconnect_btn)
 		disconnect_btn.pressed.connect(func():
 			play_click()
-			get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn")
+			if Global.is_tutorial_mode:
+				get_tree().change_scene_to_file("res://scenes/tutorial.tscn")
+			else:
+				get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn")
 		)
 	)
 

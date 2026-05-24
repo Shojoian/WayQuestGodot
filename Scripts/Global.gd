@@ -10,6 +10,7 @@ var first_load: bool = true
 var is_portrait: bool = false
 var is_network_wired: bool = false
 var is_rj45_crimped: bool = false
+var is_tutorial_mode: bool = false
 
 enum CableState { UNCRIMPED, CRIMPED, INSERTED, TESTING }
 var cable_state: CableState = CableState.UNCRIMPED
@@ -34,6 +35,41 @@ var is_os_installed: bool = false
 var os_installed_disk: String = "" # "SSD" or "HDD"
 var player_name: String = ""
 var bios_boot_device: String = "SSD 128GB" # Default boot device
+var graphics_quality: int = 2 # 0: Low, 1: Medium, 2: High, 3: Ultra
+
+# --- WAYSIMULATOR STATE VARIABLES ---
+var is_simulator_mode: bool = false
+var simulator_quest_type: String = "" # "rj45", "assembly", or "os"
+var simulator_best_times: Dictionary = {} # Keys: quest type strings, Values: float seconds
+
+func get_best_time_str(quest_type: String) -> String:
+	if not simulator_best_times.has(quest_type):
+		return "--:--"
+	var secs = simulator_best_times[quest_type]
+	var minutes = int(secs) / 60
+	var seconds = fmod(secs, 60.0)
+	return "%02d:%05.2f" % [minutes, seconds]
+
+func update_best_time(quest_type: String, elapsed: float) -> bool:
+	## Returns true if this is a new record
+	if not simulator_best_times.has(quest_type) or elapsed < simulator_best_times[quest_type]:
+		simulator_best_times[quest_type] = elapsed
+		_save_best_times()
+		return true
+	return false
+
+func _save_best_times() -> void:
+	var f = FileAccess.open("user://simulator_best_times.dat", FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(simulator_best_times))
+
+func _load_best_times() -> void:
+	if not FileAccess.file_exists("user://simulator_best_times.dat"): return
+	var f = FileAccess.open("user://simulator_best_times.dat", FileAccess.READ)
+	if f:
+		var parsed = JSON.parse_string(f.get_as_text())
+		if parsed is Dictionary:
+			simulator_best_times = parsed
 
 
 # --- AUDIO SYSTEM ---
@@ -64,6 +100,8 @@ func _ready() -> void:
 	# Orientation detection — deferred so viewport is fully sized first
 	get_viewport().size_changed.connect(check_orientation)
 	call_deferred("check_orientation")
+	call_deferred("apply_graphics_settings", graphics_quality)
+	call_deferred("_load_best_times")
 
 func check_orientation() -> void:
 	var size = get_viewport().get_visible_rect().size
@@ -116,3 +154,31 @@ func register_buttons(root: Node) -> void:
 				child.pressed.connect(play_click)
 		if child.get_child_count() > 0:
 			register_buttons(child)
+
+func apply_graphics_settings(level: int) -> void:
+	graphics_quality = level
+	var vp = get_viewport()
+	if not vp: return
+	
+	match level:
+		0: # Low
+			vp.scaling_3d_scale = 0.50
+			vp.msaa_3d = Viewport.MSAA_DISABLED
+			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+			vp.use_debanding = false
+		1: # Medium
+			vp.scaling_3d_scale = 0.75
+			vp.msaa_3d = Viewport.MSAA_DISABLED
+			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+			vp.use_debanding = true
+		2: # High
+			vp.scaling_3d_scale = 1.00
+			vp.msaa_3d = Viewport.MSAA_4X
+			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+			vp.use_debanding = true
+		3: # Ultra
+			vp.scaling_3d_scale = 1.00
+			vp.msaa_3d = Viewport.MSAA_8X
+			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+			vp.use_debanding = true
+	print("[Graphics] Applied quality level: ", level)

@@ -58,6 +58,14 @@ var is_near_monitor: bool = false
 var power_button_area: Area3D = null
 var monitor_area: Area3D = null
 
+# Mobile Touch Controls
+var mobile_up: Button = null
+var mobile_down: Button = null
+var mobile_left: Button = null
+var mobile_right: Button = null
+var mobile_interact: Button = null
+var mobile_controls_container: Control = null
+
 
 var spawn_positions: Array[Vector3] = [
 	Vector3(-8.5, 4.4, -11.5),
@@ -79,6 +87,11 @@ func _ready() -> void:
 	var return_btn = get_node_or_null("UI/ReturnButton")
 	if return_btn and return_btn is Button:
 		return_btn.pressed.connect(_on_return_button_pressed)
+		
+	# Mobile Touch Controls
+	var is_mobile = OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("mobile")
+	if is_mobile and DisplayServer.get_name() != "headless":
+		_setup_mobile_controls()
 		
 	_initialize_pc_case()
 	
@@ -828,6 +841,13 @@ func _physics_process(delta: float) -> void:
 		if Input.is_key_pressed(KEY_D): x += 1.0
 		if Input.is_key_pressed(KEY_W): z -= 1.0
 		if Input.is_key_pressed(KEY_S): z += 1.0
+		
+		# Check mobile DPad button presses
+		if mobile_up and mobile_up.is_pressed(): z -= 1.0
+		if mobile_down and mobile_down.is_pressed(): z += 1.0
+		if mobile_left and mobile_left.is_pressed(): x -= 1.0
+		if mobile_right and mobile_right.is_pressed(): x += 1.0
+		
 		input_dir = Vector2(x, z).normalized()
 
 	var direction := (player_body.transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
@@ -868,6 +888,11 @@ func _physics_process(delta: float) -> void:
 func enter_assembly_mode() -> void:
 	is_assembly_mode = true
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	
+	var return_btn = get_node_or_null("UI/ReturnButton")
+	if return_btn and return_btn is Button:
+		return_btn.text = "Stand Up"
+
 	original_camera_transform = player_camera.transform
 	original_player_transform = player_body.global_transform
 
@@ -899,6 +924,10 @@ func enter_assembly_mode() -> void:
 func exit_assembly_mode() -> void:
 	is_assembly_mode = false
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	
+	var return_btn = get_node_or_null("UI/ReturnButton")
+	if return_btn and return_btn is Button:
+		return_btn.text = "Back"
 	
 	# Restore player and camera transforms
 	player_body.global_transform = original_player_transform
@@ -937,12 +966,18 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			target_fov = clamp(target_fov - ZOOM_SPEED, MIN_FOV, MAX_FOV)
-			get_viewport().set_input_as_handled()
+			var vp = get_viewport()
+			if vp: vp.set_input_as_handled()
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			target_fov = clamp(target_fov + ZOOM_SPEED, MIN_FOV, MAX_FOV)
-			get_viewport().set_input_as_handled()
+			var vp = get_viewport()
+			if vp: vp.set_input_as_handled()
 			
 	if is_crimping_mode:
+		if event is InputEventKey and event.pressed and event.keycode == KEY_E:
+			exit_crimping_mode()
+			var vp = get_viewport()
+			if vp: vp.set_input_as_handled()
 		return
 		
 	# Mouse look: always enabled if captured, in both walking and assembly mode
@@ -961,58 +996,194 @@ func _input(event: InputEvent) -> void:
 				enter_crimping_mode()
 				
 		if event is InputEventKey and event.pressed and event.keycode == KEY_E:
-			if usb_quest_state == USBQuestState.NOT_STARTED and is_near_usb:
-				# Pick up USB
-				usb_quest_state = USBQuestState.HAS_USB
-				Global.usb_quest_state = 1
-				if usb_node:
-					usb_node.visible = false
-				
-				# Free the pickup trigger area
-				if usb_detection_area:
-					usb_detection_area.queue_free()
-					usb_detection_area = null
-				is_near_usb = false
-				
-				# Play pickup sound
-				var pickup_sfx = load("res://Sounds/pickupitem.mp3")
-				if pickup_sfx:
-					var ap = AudioStreamPlayer.new()
-					ap.stream = pickup_sfx
-					add_child(ap)
-					ap.play()
-					ap.finished.connect(ap.queue_free)
-					
-				# Update status message immediately
-				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
-				if status_label:
-					status_label.text = "USB picked up! Find the USB INSERT slot."
-					status_label.modulate = Color(0.3, 0.8, 1.0)
-					
-			elif usb_quest_state == USBQuestState.HAS_USB and is_near_usb_insert:
-				_insert_usb()
-				
-			elif is_near_monitor and Global.is_pc_power_on:
-				# Go to monitor screen
-				get_tree().change_scene_to_file("res://scenes/monitor_interaction.tscn")
-				
-			elif is_near_power_button:
-				_press_power_button()
-				
-			elif is_near_chair:
-				enter_assembly_mode()
-			elif is_near_rj45 and not Global.is_rj45_crimped:
-				enter_crimping_mode()
-
+			_handle_interact()
+			var vp = get_viewport()
+			if vp: vp.set_input_as_handled()
+			
+		if event is InputEventScreenDrag:
+			player_body.rotate_y(-event.relative.x * sensitivity * 0.5)
+			player_camera.rotate_x(-event.relative.y * sensitivity * 0.5)
+			player_camera.rotation.x = clamp(player_camera.rotation.x, -deg_to_rad(90), deg_to_rad(90))
 	else:
 		# Hotkeys for equipping parts in assembly mode
 		if event is InputEventKey and event.pressed:
+			if event.keycode == KEY_E:
+				_handle_interact()
+				var vp = get_viewport()
+				if vp: vp.set_input_as_handled()
+				return
+				
 			var key_idx = -1
 			if event.keycode >= KEY_1 and event.keycode <= KEY_9:
 				key_idx = event.keycode - KEY_1
 				
 			if key_idx >= 0:
 				_equip_part_by_index(key_idx)
+
+func _handle_interact() -> void:
+	if is_assembly_mode:
+		exit_assembly_mode()
+	elif is_crimping_mode:
+		exit_crimping_mode()
+	else:
+		if usb_quest_state == USBQuestState.NOT_STARTED and is_near_usb:
+			# Pick up USB
+			usb_quest_state = USBQuestState.HAS_USB
+			Global.usb_quest_state = 1
+			if usb_node:
+				usb_node.visible = false
+			
+			# Free the pickup trigger area
+			if usb_detection_area:
+				usb_detection_area.queue_free()
+				usb_detection_area = null
+			is_near_usb = false
+			
+			# Play pickup sound
+			var pickup_sfx = load("res://Sounds/pickupitem.mp3")
+			if pickup_sfx:
+				var ap = AudioStreamPlayer.new()
+				ap.stream = pickup_sfx
+				add_child(ap)
+				ap.play()
+				ap.finished.connect(ap.queue_free)
+				
+			# Update status message immediately
+			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+			if status_label:
+				status_label.text = "USB picked up! Find the USB INSERT slot."
+				status_label.modulate = Color(0.3, 0.8, 1.0)
+				
+		elif usb_quest_state == USBQuestState.HAS_USB and is_near_usb_insert:
+			_insert_usb()
+			
+		elif is_near_monitor and Global.is_pc_power_on:
+			# Go to monitor screen
+			get_tree().change_scene_to_file("res://scenes/monitor_interaction.tscn")
+			
+		elif is_near_power_button:
+			_press_power_button()
+			
+		elif is_near_chair:
+			enter_assembly_mode()
+		elif is_near_rj45 and not Global.is_rj45_crimped:
+			enter_crimping_mode()
+
+func _setup_mobile_controls() -> void:
+	var ui = get_node_or_null("UI")
+	if not ui:
+		return
+		
+	# Create a main container for mobile controls
+	mobile_controls_container = Control.new()
+	mobile_controls_container.name = "MobileControls"
+	mobile_controls_container.anchors_preset = 15 # Full rect
+	mobile_controls_container.anchor_right = 1.0
+	mobile_controls_container.anchor_bottom = 1.0
+	mobile_controls_container.grow_horizontal = 2
+	mobile_controls_container.grow_vertical = 2
+	mobile_controls_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(mobile_controls_container)
+	
+	# Create D-Pad panel on the left (middle-left)
+	var dpad = Control.new()
+	dpad.name = "DPad"
+	dpad.position = Vector2(50, 180) # Middle-left, above teacher sprite
+	dpad.custom_minimum_size = Vector2(160, 160)
+	dpad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mobile_controls_container.add_child(dpad)
+	
+	# Style for DPad buttons
+	var style_normal = StyleBoxFlat.new()
+	style_normal.bg_color = Color(0.18, 0.22, 0.33, 0.6) # Sleek transparent dark blue
+	style_normal.corner_radius_top_left = 12
+	style_normal.corner_radius_top_right = 12
+	style_normal.corner_radius_bottom_left = 12
+	style_normal.corner_radius_bottom_right = 12
+	style_normal.border_width_left = 1
+	style_normal.border_width_top = 1
+	style_normal.border_width_right = 1
+	style_normal.border_width_bottom = 1
+	style_normal.border_color = Color(1.0, 1.0, 1.0, 0.15)
+	
+	var style_pressed = StyleBoxFlat.new()
+	style_pressed.bg_color = Color(0.0, 0.55, 1.0, 0.8) # Glowing cyan
+	style_pressed.corner_radius_top_left = 12
+	style_pressed.corner_radius_top_right = 12
+	style_pressed.corner_radius_bottom_left = 12
+	style_pressed.corner_radius_bottom_right = 12
+	style_pressed.border_width_left = 1
+	style_pressed.border_width_top = 1
+	style_pressed.border_width_right = 1
+	style_pressed.border_width_bottom = 1
+	style_pressed.border_color = Color(1.0, 1.0, 1.0, 0.3)
+	style_pressed.shadow_color = Color(0.0, 0.55, 1.0, 0.4)
+	style_pressed.shadow_size = 6
+	
+	# Helper to create D-Pad button
+	var create_dpad_btn = func(btn_name: String, text: String, pos: Vector2) -> Button:
+		var btn = Button.new()
+		btn.name = btn_name
+		btn.text = text
+		btn.position = pos
+		btn.custom_minimum_size = Vector2(50, 50)
+		btn.add_theme_stylebox_override("normal", style_normal)
+		btn.add_theme_stylebox_override("hover", style_normal)
+		btn.add_theme_stylebox_override("pressed", style_pressed)
+		btn.add_theme_font_size_override("font_size", 20)
+		btn.focus_mode = Control.FOCUS_NONE
+		dpad.add_child(btn)
+		return btn
+		
+	mobile_up = create_dpad_btn.call("UpButton", "▲", Vector2(55, 0))
+	mobile_down = create_dpad_btn.call("DownButton", "▼", Vector2(55, 110))
+	mobile_left = create_dpad_btn.call("LeftButton", "◀", Vector2(0, 55))
+	mobile_right = create_dpad_btn.call("RightButton", "▶", Vector2(110, 55))
+	
+	# Create Interact Button on the right (middle-right, above dialogue box)
+	mobile_interact = Button.new()
+	mobile_interact.name = "InteractButton"
+	mobile_interact.text = "[E] Interact"
+	mobile_interact.position = Vector2(950, 235) # Middle-right
+	mobile_interact.custom_minimum_size = Vector2(140, 60)
+	mobile_interact.focus_mode = Control.FOCUS_NONE
+	
+	# Style for Interact button (amber theme)
+	var style_interact_normal = StyleBoxFlat.new()
+	style_interact_normal.bg_color = Color(0.35, 0.28, 0.08, 0.6) # Amber transparent
+	style_interact_normal.corner_radius_top_left = 16
+	style_interact_normal.corner_radius_top_right = 16
+	style_interact_normal.corner_radius_bottom_left = 16
+	style_interact_normal.corner_radius_bottom_right = 16
+	style_interact_normal.border_width_left = 2
+	style_interact_normal.border_width_top = 2
+	style_interact_normal.border_width_right = 2
+	style_interact_normal.border_width_bottom = 2
+	style_interact_normal.border_color = Color(1.0, 0.8, 0.2, 0.4)
+	style_interact_normal.shadow_color = Color(0.0, 0.0, 0.0, 0.2)
+	style_interact_normal.shadow_size = 4
+	
+	var style_interact_pressed = StyleBoxFlat.new()
+	style_interact_pressed.bg_color = Color(1.0, 0.8, 0.2, 0.85) # Amber glow
+	style_interact_pressed.corner_radius_top_left = 16
+	style_interact_pressed.corner_radius_top_right = 16
+	style_interact_pressed.corner_radius_bottom_left = 16
+	style_interact_pressed.corner_radius_bottom_right = 16
+	style_interact_pressed.border_width_left = 2
+	style_interact_pressed.border_width_top = 2
+	style_interact_pressed.border_width_right = 2
+	style_interact_pressed.border_width_bottom = 2
+	style_interact_pressed.border_color = Color(1.0, 1.0, 1.0, 0.6)
+	style_interact_pressed.shadow_color = Color(1.0, 0.8, 0.2, 0.5)
+	style_interact_pressed.shadow_size = 8
+	
+	mobile_interact.add_theme_stylebox_override("normal", style_interact_normal)
+	mobile_interact.add_theme_stylebox_override("hover", style_interact_normal)
+	mobile_interact.add_theme_stylebox_override("pressed", style_interact_pressed)
+	mobile_interact.add_theme_font_size_override("font_size", 18)
+	
+	mobile_controls_container.add_child(mobile_interact)
+	mobile_interact.pressed.connect(_handle_interact)
 
 func _insert_usb() -> void:
 	usb_quest_state = USBQuestState.INSERTING
@@ -1108,16 +1279,26 @@ func _set_pc_power_visuals(on: bool) -> void:
 			
 		# Turn screen on and display BOOT SCREEN (or MAIN SCREEN if OS is installed)
 		if screen_material:
-			screen_material.albedo_color = Color(1, 1, 1, 1)
-			var tex: Texture2D = null
 			if Global.is_os_installed:
-				tex = _load_rotated_texture("res://assets/Screens/MAIN SCREEN.png")
+				screen_material.albedo_color = Color(1, 1, 1, 1)
+				var tex = _load_rotated_texture("res://assets/Screens/MAIN SCREEN.png")
+				screen_material.albedo_texture = tex
+				screen_material.emission_enabled = true
+				screen_material.emission = Color(1, 1, 1, 1)
+				screen_material.emission_texture = tex
+			elif Global.usb_quest_state == 3:
+				screen_material.albedo_color = Color(1, 1, 1, 1)
+				var tex = _load_rotated_texture("res://assets/Screens/BOOT SCREEN.png")
+				screen_material.albedo_texture = tex
+				screen_material.emission_enabled = true
+				screen_material.emission = Color(1, 1, 1, 1)
+				screen_material.emission_texture = tex
 			else:
-				tex = _load_rotated_texture("res://assets/Screens/BOOT SCREEN.png")
-			screen_material.albedo_texture = tex
-			screen_material.emission_enabled = true
-			screen_material.emission = Color(1, 1, 1, 1)
-			screen_material.emission_texture = tex
+				# Show a dark/black screen when no bootable device is found in 3D
+				screen_material.albedo_color = Color(0.1, 0.1, 0.1, 1) # Dark gray powered-on screen
+				screen_material.albedo_texture = null
+				screen_material.emission_enabled = false
+				screen_material.emission_texture = null
 	else:
 		if p_btn_light:
 			p_btn_light.visible = false
@@ -1164,14 +1345,18 @@ func _on_return_button_pressed() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
-		if is_crimping_mode:
-			exit_crimping_mode()
-		else:
+		if not is_assembly_mode and not is_crimping_mode:
 			_on_return_button_pressed()
 
 func _process(delta: float) -> void:
 	if player_camera and DisplayServer.get_name() != "headless":
 		player_camera.fov = lerp(player_camera.fov, target_fov, 10.0 * delta)
+		
+	if mobile_controls_container:
+		var show_controls = not is_assembly_mode and not is_crimping_mode
+		if get("is_dialogue_active") != null and get("is_dialogue_active") == true:
+			show_controls = false
+		mobile_controls_container.visible = show_controls
 
 
 # ==========================================

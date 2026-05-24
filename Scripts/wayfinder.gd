@@ -100,6 +100,11 @@ var pano_orig_transform: Transform3D
 var pano_back_orig_transform: Transform3D
 var transition_tween: Tween
 
+# --- QUEST MARKER STATE ---
+var quest_marker_btn: Button = null
+var quest_dialog: PanelContainer = null
+var current_quest_node_data: Dictionary = {}
+
 func _ready() -> void:
 	_bind_nodes()
 	_initialize_material()
@@ -136,6 +141,7 @@ func _ready() -> void:
 	pano_back_orig_transform = pano_sphere_back.transform
 	
 	_setup_mouse_indicator()
+	_setup_quest_marker()
 	
 	fetch_all_nodes()
 
@@ -477,6 +483,9 @@ func _finalize_navigation(node_id: int):
 		# If connections haven't arrived yet, the loader will handle it when it returns
 		# because current_node_id is now set correctly.
 		pass
+	
+	# 5. Update Quest Marker
+	_update_quest_marker(data)
 
 func _on_connections_received(_result, response_code, _headers, body):
 	if response_code == 200:
@@ -863,6 +872,210 @@ func _get_nearest_hotspot(direction: Vector3) -> Node:
 				best_hotspot = child
 				
 	return best_hotspot
+
+# --- QUEST MARKER SYSTEM ---
+
+func _setup_quest_marker() -> void:
+	var hud = get_node_or_null("UI/HUD")
+	if not hud: return
+	
+	quest_marker_btn = Button.new()
+	quest_marker_btn.name = "QuestMarkerBtn"
+	quest_marker_btn.text = "❓"
+	quest_marker_btn.visible = false
+	quest_marker_btn.tooltip_text = "A quest is available here!"
+	
+	# Styling — large, golden, pulsing
+	var font_size = 52 if not is_mobile else 72
+	quest_marker_btn.add_theme_font_size_override("font_size", font_size)
+	quest_marker_btn.custom_minimum_size = Vector2(100, 100) if not is_mobile else Vector2(140, 140)
+	
+	var sb = StyleBoxFlat.new()
+	sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+	sb.border_width_left = 0
+	sb.border_width_right = 0
+	sb.border_width_top = 0
+	sb.border_width_bottom = 0
+	quest_marker_btn.add_theme_stylebox_override("normal", sb)
+	quest_marker_btn.add_theme_stylebox_override("hover", sb.duplicate())
+	quest_marker_btn.add_theme_stylebox_override("pressed", sb.duplicate())
+	
+	# Anchor center-bottom of screen
+	quest_marker_btn.anchor_left = 0.5
+	quest_marker_btn.anchor_right = 0.5
+	quest_marker_btn.anchor_top = 0.5
+	quest_marker_btn.anchor_bottom = 0.5
+	quest_marker_btn.offset_left = -60
+	quest_marker_btn.offset_right = 60
+	quest_marker_btn.offset_top = 40
+	quest_marker_btn.offset_bottom = 140
+	
+	hud.add_child(quest_marker_btn)
+	quest_marker_btn.pressed.connect(_on_quest_marker_pressed)
+	
+	# Pulse animation
+	var tween = create_tween().set_loops()
+	tween.tween_property(quest_marker_btn, "scale", Vector2(1.15, 1.15), 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tween.tween_property(quest_marker_btn, "scale", Vector2(1.0, 1.0), 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _update_quest_marker(data: Dictionary) -> void:
+	if not quest_marker_btn: return
+	var is_quest = data.get("is_quest", 0)
+	var quest_enabled = (is_quest == 1 or is_quest == "1" or is_quest == true)
+	quest_marker_btn.visible = quest_enabled
+	if quest_enabled:
+		current_quest_node_data = data
+
+func _on_quest_marker_pressed() -> void:
+	Global.play_click()
+	_show_quest_dialog()
+
+func _show_quest_dialog() -> void:
+	# Remove old dialog if it exists
+	if quest_dialog and is_instance_valid(quest_dialog):
+		quest_dialog.queue_free()
+	
+	var overlay = ColorRect.new()
+	overlay.color = Color(0, 0, 0, 0.6)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	
+	quest_dialog = PanelContainer.new()
+	quest_dialog.name = "QuestDialog"
+	
+	# Panel style
+	var panel_style = StyleBoxFlat.new()
+	panel_style.bg_color = Color(0.06, 0.06, 0.14, 0.97)
+	panel_style.border_width_left = 2
+	panel_style.border_width_right = 2
+	panel_style.border_width_top = 2
+	panel_style.border_width_bottom = 2
+	panel_style.border_color = Color(1.0, 0.82, 0.0, 0.9)
+	panel_style.corner_radius_top_left = 16
+	panel_style.corner_radius_top_right = 16
+	panel_style.corner_radius_bottom_left = 16
+	panel_style.corner_radius_bottom_right = 16
+	panel_style.shadow_color = Color(0, 0, 0, 0.5)
+	panel_style.shadow_size = 12
+	quest_dialog.add_theme_stylebox_override("panel", panel_style)
+	
+	# Center the dialog
+	quest_dialog.anchor_left = 0.5
+	quest_dialog.anchor_right = 0.5
+	quest_dialog.anchor_top = 0.5
+	quest_dialog.anchor_bottom = 0.5
+	var dlg_w = 420 if not is_portrait else 560
+	quest_dialog.offset_left = -dlg_w / 2
+	quest_dialog.offset_right = dlg_w / 2
+	quest_dialog.offset_top = -240
+	quest_dialog.offset_bottom = 240
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 16)
+	vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	
+	# Title
+	var title = Label.new()
+	title.text = "🎮  Choose Your Quest"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 26 if not is_portrait else 32)
+	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.1))
+	vbox.add_child(title)
+	
+	# Subtitle
+	var loc_name = current_quest_node_data.get("display_name", "this location")
+	var subtitle = Label.new()
+	subtitle.text = "📍 " + loc_name
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle.add_theme_font_size_override("font_size", 14 if not is_portrait else 18)
+	subtitle.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
+	vbox.add_child(subtitle)
+	
+	# Separator
+	var sep = HSeparator.new()
+	vbox.add_child(sep)
+	
+	# Quest buttons
+	var quests = [
+		{"type": "rj45", "icon": "🔌", "label": "Make RJ45 Cable", "desc": "Crimp an Ethernet cable using the T568B standard"},
+		{"type": "assembly", "icon": "🖥️", "label": "Assemble a PC", "desc": "Build a computer by installing all components"},
+		{"type": "os", "icon": "💿", "label": "Install an OS", "desc": "Boot from USB and install the operating system"}
+	]
+	
+	for q in quests:
+		var qbox = VBoxContainer.new()
+		qbox.add_theme_constant_override("separation", 2)
+		
+		var qbtn = Button.new()
+		var best = Global.get_best_time_str(q["type"])
+		qbtn.text = q["icon"] + "  " + q["label"] + "   ⏱ " + best
+		qbtn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		qbtn.add_theme_font_size_override("font_size", 18 if not is_portrait else 22)
+		qbtn.custom_minimum_size.y = 60 if not is_portrait else 80
+		
+		var qstyle = StyleBoxFlat.new()
+		qstyle.bg_color = Color(0.1, 0.15, 0.3, 0.9)
+		qstyle.corner_radius_top_left = 10
+		qstyle.corner_radius_top_right = 10
+		qstyle.corner_radius_bottom_left = 10
+		qstyle.corner_radius_bottom_right = 10
+		qstyle.set_content_margin_all(12)
+		var qstyle_hover = qstyle.duplicate()
+		qstyle_hover.bg_color = Color(0.2, 0.35, 0.7, 0.95)
+		qbtn.add_theme_stylebox_override("normal", qstyle)
+		qbtn.add_theme_stylebox_override("hover", qstyle_hover)
+		qbtn.add_theme_stylebox_override("pressed", qstyle)
+		
+		var qdesc = Label.new()
+		qdesc.text = q["desc"]
+		qdesc.add_theme_font_size_override("font_size", 12 if not is_portrait else 15)
+		qdesc.add_theme_color_override("font_color", Color(0.6, 0.65, 0.75))
+		qdesc.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		
+		qbox.add_child(qbtn)
+		qbox.add_child(qdesc)
+		vbox.add_child(qbox)
+		
+		var qt = q["type"]
+		qbtn.pressed.connect(func(): _launch_quest(qt))
+		qbtn.pressed.connect(Global.play_click)
+	
+	# Separator
+	var sep2 = HSeparator.new()
+	vbox.add_child(sep2)
+	
+	# Close button
+	var close_btn = Button.new()
+	close_btn.text = "✕  Cancel"
+	close_btn.add_theme_font_size_override("font_size", 14 if not is_portrait else 18)
+	close_btn.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+	var close_style = StyleBoxFlat.new()
+	close_style.bg_color = Color(0.15, 0.1, 0.1, 0.7)
+	close_style.corner_radius_top_left = 8
+	close_style.corner_radius_top_right = 8
+	close_style.corner_radius_bottom_left = 8
+	close_style.corner_radius_bottom_right = 8
+	close_btn.add_theme_stylebox_override("normal", close_style)
+	close_btn.pressed.connect(func():
+		Global.play_click()
+		overlay.queue_free()
+	)
+	vbox.add_child(close_btn)
+	
+	quest_dialog.add_child(vbox)
+	overlay.add_child(quest_dialog)
+	
+	var hud = get_node_or_null("UI/HUD")
+	if hud:
+		hud.add_child(overlay)
+	else:
+		add_child(overlay)
+
+func _launch_quest(quest_type: String) -> void:
+	print("[WayFinder] Launching WaySimulator with quest type: ", quest_type)
+	Global.simulator_quest_type = quest_type
+	Global.is_simulator_mode = true
+	get_tree().change_scene_to_file("res://scenes/waysimulator.tscn")
 
 func _go_back():
 	print("WayFinder: Navigating back to Mode Selection...")
