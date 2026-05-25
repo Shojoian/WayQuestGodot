@@ -35,6 +35,10 @@ var is_os_installed: bool = false
 var os_installed_disk: String = "" # "SSD" or "HDD"
 var player_name: String = ""
 var bios_boot_device: String = "SSD 128GB" # Default boot device
+var seen_blue_screen_loop: bool = false
+var shown_sophie_usb_dialog: bool = false
+var saved_player_transform: Transform3D = Transform3D.IDENTITY
+var has_saved_player_transform: bool = false
 var graphics_quality: int = 2 # 0: Low, 1: Medium, 2: High, 3: Ultra
 
 # --- WAYSIMULATOR STATE VARIABLES ---

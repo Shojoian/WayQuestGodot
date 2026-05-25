@@ -19,6 +19,10 @@ var pointed_ram_name: String = ""
 var quest_board_ui: CanvasLayer = null
 var inventory_ui: CanvasLayer = null
 
+var selected_part_name: String = ""
+var has_replaced_ram: bool = false
+var ram_being_replaced: String = ""
+
 # Current speaker name shown in dialogue
 var _speaker_name: String = "John"
 
@@ -65,6 +69,72 @@ const ITEM_DETAILS = {
 			"Manufacturing defect or component degradation over time.",
 			"Incorrect voltage configuration in BIOS."
 		]
+	},
+	"Motherboard": {
+		"name": "Premium ATX Motherboard",
+		"image": "res://assets/IMAGE IN INVENTORY/MOTHERBOARD.png",
+		"description": "High-performance ATX motherboard providing critical interconnectivity between the CPU, RAM modules, graphics card, power supply, and storage drives.",
+		"causes": [
+			"Blown capacitors or electrostatic discharge (ESD) damage.",
+			"Bent pins inside the CPU LGA socket.",
+			"Corrupted UEFI/BIOS firmware.",
+			"Damaged copper traces or chipset overheating."
+		]
+	},
+	"PSU": {
+		"name": "750W Modular Power Supply (PSU)",
+		"image": "res://assets/IMAGE IN INVENTORY/PSU.png",
+		"description": "High-efficiency modular power supply unit delivering clean, regulated DC voltage to the motherboard, processor, and peripheral components.",
+		"causes": [
+			"Degraded internal capacitors or fuse blown by a power surge.",
+			"Cooling fan bearing seizure causing thermal overload.",
+			"Internal short-circuit or loose modular cables.",
+			"Overloaded rails beyond the maximum rated wattage."
+		]
+	},
+	"SSD": {
+		"name": "High-Speed 512GB M.2 NVMe SSD",
+		"image": "res://assets/IMAGE IN INVENTORY/SSD.png",
+		"description": "Ultra-fast solid-state drive utilized for high-speed boot times, operating system files, and daily software application loading.",
+		"causes": [
+			"NAND flash wear-out from exceeding write endurance limits.",
+			"Controller chip failure due to extreme heat.",
+			"Sudden power interruption leading to file system corruption.",
+			"Outdated or corrupted storage controller firmware."
+		]
+	},
+	"HDD": {
+		"name": "1TB SATA III Mechanical Hard Drive (HDD)",
+		"image": "res://assets/IMAGE IN INVENTORY/HDD.png",
+		"description": "High-capacity mechanical hard drive with spinning platters. Used for large volume media files and data backups.",
+		"causes": [
+			"Mechanical head crash causing physical platter scratches.",
+			"Spindle motor failure or internal platter seizure.",
+			"Bad sectors resulting from physical shock, bumps, or vibration.",
+			"SATA data or power cable connection failure."
+		]
+	},
+	"CPU": {
+		"name": "Intel Core i7 Processor (CPU)",
+		"image": "res://assets/IMAGE IN INVENTORY/CPU.png",
+		"description": "High-speed multi-core central processing unit. The computational brain of the entire computer workstation.",
+		"causes": [
+			"Overheating due to dried thermal paste or cooler failure.",
+			"Bent pins or bad contact in the motherboard socket.",
+			"Unstable overclocking settings or voltage spikes.",
+			"Silicon degradation over years of heavy computing."
+		]
+	},
+	"CPUCooler": {
+		"name": "High-Performance Air CPU Cooler",
+		"image": "res://assets/IMAGE IN INVENTORY/CPU COOLER.png",
+		"description": "A heavy duty heat sink and fan assembly designed to rapidly conduct and dissipate heat away from the processor.",
+		"causes": [
+			"Cooling fan bearing wear or complete motor failure.",
+			"Incorrect mounting bracket pressure or loose screws.",
+			"Dried out or insufficient thermal paste interface.",
+			"Excessive dust buildup blocking critical heatsink fin airflow."
+		]
 	}
 }
 
@@ -73,8 +143,8 @@ func _ready() -> void:
 	Global.is_simulator_mode = true
 	Global.is_tutorial_mode = false
 	
-	if Global.active_simulator_quest == 2 and Global.is_os_installed:
-		# Don't reset states on returning from monitor for Quest 2 completion
+	if Global.active_simulator_quest > 0:
+		# Don't reset states when returning from the monitor for an active quest
 		pass
 	else:
 		Global.is_pc_power_on = false
@@ -106,31 +176,59 @@ func _ready() -> void:
 	# 5. Spawn 3D Board and 3D Inventory
 	_spawn_3d_boards()
 	
-	# 6. Check if we are returning from a completed Quest 2
-	if Global.active_simulator_quest == 2 and Global.is_os_installed:
-		get_tree().create_timer(1.0).timeout.connect(func():
-			show_quest_elements()
-			_show_dialogue(
-				"Incredible work! You successfully recovered the workstation from the Blue Screen. The OS has been reinstalled from the USB drive and the system is fully operational again. Quest 2 complete!",
-				"res://assets/QUEST 2/HAPPY.png", "Marie"
+	# 5b. Setup design-only static PCs (PC_1 to PC_4)
+	_setup_design_pcs()
+	
+	# 6. Check scene return states for Quest 2
+	if Global.active_simulator_quest == 2:
+		if Global.is_os_installed:
+			get_tree().create_timer(1.0).timeout.connect(func():
+				show_quest_elements()
+				_show_dialogue(
+					"Thank you.",
+					"res://assets/QUEST 2/HAPPY.png", "Marie"
+				)
 			)
-			_complete_active_quest()
-		)
+		elif Global.seen_blue_screen_loop and not Global.shown_sophie_usb_dialog:
+			Global.shown_sophie_usb_dialog = true
+			get_tree().create_timer(1.0).timeout.connect(func():
+				show_quest_elements()
+				_show_dialogue(
+					"That looks like a corrupted operating system or boot manager. Open the System Inventory by pressing [Tab] or [I] and click 'Use Component' on the bootable USB drive, then insert it into the workstation's front USB port.",
+					"res://assets/TutorialPoses/hmm-pose.png", "Sophie"
+				)
+			)
 
 	# 7. Add persistent Inventory button to HUD
 	call_deferred("_add_inventory_hud_button")
 
 func _spawn_3d_boards() -> void:
-	# Board.glb spawn
-	var board_scene = load("res://assets/BOARD.glb")
-	if board_scene:
-		board_instance = board_scene.instantiate()
-		board_instance.position = Vector3(-2.15, 5.6, 15.0)
-		board_instance.rotation_degrees = Vector3(0, 180, 0)
-		add_child(board_instance)
-		print("[Quest] Spawned BOARD.glb at ", board_instance.position)
-		
-		# Create detection Area3D
+	# 1. Search for pre-existing BOARD node in the scene tree
+	var existing_board = get_node_or_null("BOARD")
+	if not existing_board:
+		for child in get_children():
+			if child.name.to_upper() == "BOARD":
+				existing_board = child
+				break
+				
+	if existing_board:
+		board_instance = existing_board
+		board_instance.visible = true
+		print("[Quest] Found pre-existing BOARD node in scene tree: ", board_instance.name)
+	else:
+		# Fallback: Spawn BOARD.glb dynamically
+		var board_scene = load("res://assets/BOARD.glb")
+		if board_scene:
+			board_instance = board_scene.instantiate()
+			board_instance.position = Vector3(-2.15, 5.6, 15.0)
+			board_instance.rotation_degrees = Vector3(0, 180, 0)
+			add_child(board_instance)
+			print("[Quest] Spawned BOARD.glb fallback at ", board_instance.position)
+		else:
+			printerr("[Quest] Failed to load BOARD.glb")
+			
+	if board_instance:
+		# Create detection Area3D for Board interaction
 		board_area = Area3D.new()
 		var col = CollisionShape3D.new()
 		var sphere = SphereShape3D.new()
@@ -138,7 +236,7 @@ func _spawn_3d_boards() -> void:
 		col.shape = sphere
 		board_area.add_child(col)
 		add_child(board_area)
-		board_area.position = board_instance.position
+		board_area.global_position = board_instance.global_position
 		
 		board_area.body_entered.connect(func(body):
 			if body == player_body:
@@ -148,19 +246,33 @@ func _spawn_3d_boards() -> void:
 			if body == player_body:
 				is_near_board = false
 		)
+
+	# 2. Search for pre-existing Inventory node in the scene tree
+	var existing_inventory = get_node_or_null("Inventory")
+	if not existing_inventory:
+		for child in get_children():
+			if child.name.to_upper() == "INVENTORY":
+				existing_inventory = child
+				break
+				
+	if existing_inventory:
+		inventory_instance = existing_inventory
+		inventory_instance.visible = true
+		print("[Quest] Found pre-existing Inventory node in scene tree: ", inventory_instance.name)
 	else:
-		printerr("[Quest] Failed to load BOARD.glb")
-		
-	# Inventory.glb spawn
-	var inv_scene = load("res://assets/Inventory.glb")
-	if inv_scene:
-		inventory_instance = inv_scene.instantiate()
-		inventory_instance.position = Vector3(-5.0, 5.6, 15.0)
-		inventory_instance.rotation_degrees = Vector3(0, 180, 0)
-		add_child(inventory_instance)
-		print("[Quest] Spawned Inventory.glb at ", inventory_instance.position)
-		
-		# Create detection Area3D
+		# Fallback: Spawn Inventory.glb dynamically
+		var inv_scene = load("res://assets/Inventory.glb")
+		if inv_scene:
+			inventory_instance = inv_scene.instantiate()
+			inventory_instance.position = Vector3(-5.0, 5.6, 15.0)
+			inventory_instance.rotation_degrees = Vector3(0, 180, 0)
+			add_child(inventory_instance)
+			print("[Quest] Spawned Inventory.glb fallback at ", inventory_instance.position)
+		else:
+			printerr("[Quest] Failed to load Inventory.glb")
+			
+	if inventory_instance:
+		# Create detection Area3D for Inventory interaction
 		inventory_area = Area3D.new()
 		var col = CollisionShape3D.new()
 		var sphere = SphereShape3D.new()
@@ -168,7 +280,7 @@ func _spawn_3d_boards() -> void:
 		col.shape = sphere
 		inventory_area.add_child(col)
 		add_child(inventory_area)
-		inventory_area.position = inventory_instance.position
+		inventory_area.global_position = inventory_instance.global_position
 		
 		inventory_area.body_entered.connect(func(body):
 			if body == player_body:
@@ -178,8 +290,6 @@ func _spawn_3d_boards() -> void:
 			if body == player_body:
 				is_near_inventory_board = false
 		)
-	else:
-		printerr("[Quest] Failed to load Inventory.glb")
 
 func hide_quest_elements() -> void:
 	$AssemblyArea.visible = false
@@ -380,12 +490,21 @@ func _input(event: InputEvent) -> void:
 				_close_inventory()
 		return
 		
-	# Any installed part removal key handler in Quest 1 diagnosis mode
-	if is_assembly_mode and Global.active_simulator_quest == 1 and can_remove_ram and pointed_ram_name != "":
-		if event.is_action_pressed("interact") or (event is InputEventKey and event.pressed and event.keycode == KEY_E):
-			get_viewport().set_input_as_handled()
-			_remove_part_for_diagnosis(pointed_ram_name)
-			return
+	# Numbered parts selection and interaction handler in Quest 1 diagnosis mode
+	if is_assembly_mode and Global.active_simulator_quest == 1:
+		if event is InputEventKey and event.pressed:
+			if event.keycode >= KEY_1 and event.keycode <= KEY_9:
+				var index = event.keycode - KEY_1
+				var sm = get_state_manager()
+				if sm and index >= 0 and index < sm.inventory.size():
+					get_viewport().set_input_as_handled()
+					_select_part_for_diagnosis(sm.inventory[index].part_name)
+					return
+					
+			if event.keycode == KEY_E and selected_part_name != "":
+				get_viewport().set_input_as_handled()
+				_trigger_interact_selected_part()
+				return
 			
 	# Interact key (E) handler for physical boards
 	if event is InputEventKey and event.pressed and event.keycode == KEY_E:
@@ -408,26 +527,20 @@ func _handle_interact() -> void:
 		_open_inventory()
 		return
 		
-	# Handle USB pickup in Quest 2 specifically to add it to inventory
-	if Global.active_simulator_quest == 2 and usb_quest_state == USBQuestState.NOT_STARTED and is_near_usb:
-		super()
-		var sm = get_state_manager()
-		if sm:
-			var data = PCComponentData.new()
-			data.part_name = "USB Bootable Drive"
-			data.part_type = "USB"
-			sm.add_to_inventory(data)
-		return
-		
 	# Handle USB insertion in Quest 2 specifically to remove it from inventory
 	if Global.active_simulator_quest == 2 and usb_quest_state == USBQuestState.HAS_USB and is_near_usb_insert:
+		# Call super to run the insertion animation and update the state
 		super()
+		_clear_held_draggable()
+		if selected_part_name == "USB Bootable Drive":
+			selected_part_name = ""
 		var sm = get_state_manager()
 		if sm:
 			for item in sm.inventory:
 				if item.part_name == "USB Bootable Drive":
 					sm.remove_from_inventory(item)
 					break
+		update_hud()
 		return
 		
 	super()
@@ -435,39 +548,59 @@ func _handle_interact() -> void:
 func _press_power_button() -> void:
 	if Global.active_simulator_quest == 1:
 		var sm = get_state_manager()
-		# PC refuses to turn on if CasePanel is installed (sealed PC, need to open/diagnose first)
-		# OR if both RAM sticks are still installed (hardware fault)
-		if sm and sm.is_part_installed("RAM_000") and sm.is_part_installed("RAM_001"):
-			var click_sfx = load("res://Sounds/placing.mp3")
-			if click_sfx:
-				var ap = AudioStreamPlayer.new()
-				ap.stream = click_sfx
-				add_child(ap)
-				ap.play()
-				ap.finished.connect(ap.queue_free)
-			
-			_show_dialogue(
-				"The power button clicks, but nothing starts. No fan spin, no LED, no POST beep. This hardware malfunction is stopping the PC from booting. Sit down at the desk and use the Parts List to remove components and find the faulty part.",
-				"res://assets/QUEST 1/PROBLEM.png", "John"
-			)
-			return
-		elif sm and not sm.is_part_installed("RAM_000") or (sm and not sm.is_part_installed("RAM_001")):
-			# One RAM removed — power on works! Quest complete
-			super()
-			get_tree().create_timer(0.6).timeout.connect(func():
-				_show_dialogue(
-					"It works! Removing that RAM stick fixed the POST failure. The system is now booting normally. Excellent diagnosis work!",
-					"res://assets/QUEST 1/HAPPY.png", "John"
+		if sm:
+			# If the player has successfully replaced the RAM and both RAM sticks are reinstalled
+			if has_replaced_ram and sm.is_part_installed("RAM_000") and sm.is_part_installed("RAM_001"):
+				super()
+				get_tree().create_timer(0.6).timeout.connect(func():
+					_show_dialogue(
+						"Thank you, the PC is working now.",
+						"res://assets/QUEST 1/HAPPY.png", "John"
+					)
 				)
-				_complete_active_quest()
-			)
-			return
+				return
+			else:
+				var click_sfx = load("res://Sounds/placing.mp3")
+				if click_sfx:
+					var ap = AudioStreamPlayer.new()
+					ap.stream = click_sfx
+					add_child(ap)
+					ap.play()
+					ap.finished.connect(ap.queue_free)
+				
+				_show_dialogue(
+					"The power button clicks, fans spin and LEDs glow, but there is no display on the monitor because the issue is faulty RAM. Sit down at the desk, remove the CasePanel, and select the RAM sticks to remove and inspect them.",
+					"res://assets/QUEST 1/PROBLEM.png", "John"
+				)
+				return
 	super()
+
+func _set_pc_power_visuals(on: bool) -> void:
+	super(on)
+	if on and Global.active_simulator_quest == 1 and has_replaced_ram:
+		if screen_material:
+			screen_material.albedo_color = Color(1, 1, 1, 1)
+			var tex = _load_rotated_texture("res://assets/Screens/BOOT SCREEN.png")
+			screen_material.albedo_texture = tex
+			screen_material.emission_enabled = true
+			screen_material.emission = Color(1, 1, 1, 1)
+			screen_material.emission_texture = tex
 
 func _on_dialogue_advanced() -> void:
 	is_dialogue_active = false
 	if _teacher_ui:
 		_teacher_ui.show_ui(false)
+		
+	# If Quest 1 is successfully completed and John's dialogue finished, trigger the success popup!
+	if Global.active_simulator_quest == 1 and has_replaced_ram and get_state_manager() and get_state_manager().is_part_installed("RAM_000") and get_state_manager().is_part_installed("RAM_001"):
+		_show_good_job_popup()
+		return
+		
+	# If Quest 2 is successfully completed and Marie's dialogue finished, trigger the success popup!
+	if Global.active_simulator_quest == 2 and Global.is_os_installed:
+		_show_good_job_popup()
+		return
+		
 	if not quest_board_ui and not inventory_ui:
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
@@ -727,9 +860,13 @@ func _open_inventory() -> void:
 	detail_vbox.add_theme_constant_override("separation", 15)
 	right_margin.add_child(detail_vbox)
 	
-	# Populate items from StateManager inventory
+	# Populate items from StateManager inventory (excluding side panel/CasePanel)
 	var sm = get_state_manager()
-	var inventory_items = sm.inventory if sm else []
+	var inventory_items = []
+	if sm:
+		for item in sm.inventory:
+			if item.part_name != "CasePanel":
+				inventory_items.append(item)
 	
 	if inventory_items.is_empty():
 		var empty_label = Label.new()
@@ -788,18 +925,42 @@ func _show_item_details(item_name: String, container: VBoxContainer) -> void:
 	container.add_child(main_hbox)
 	
 	# --- Image (left column) ---
+	var img_panel = PanelContainer.new()
+	img_panel.custom_minimum_size = Vector2(200, 200)
+	img_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	
+	var img_style = StyleBoxFlat.new()
+	img_style.bg_color = Color(0.1, 0.12, 0.18, 0.5) # Translucent dark background
+	img_style.corner_radius_top_left = 12
+	img_style.corner_radius_top_right = 12
+	img_style.corner_radius_bottom_left = 12
+	img_style.corner_radius_bottom_right = 12
+	img_style.border_width_left = 1
+	img_style.border_width_top = 1
+	img_style.border_width_right = 1
+	img_style.border_width_bottom = 1
+	img_style.border_color = Color(0.2, 0.3, 0.4, 0.3)
+	img_panel.add_theme_stylebox_override("panel", img_style)
+	main_hbox.add_child(img_panel)
+	
+	var img_margin = MarginContainer.new()
+	img_margin.add_theme_constant_override("margin_left", 10)
+	img_margin.add_theme_constant_override("margin_top", 10)
+	img_margin.add_theme_constant_override("margin_right", 10)
+	img_margin.add_theme_constant_override("margin_bottom", 10)
+	img_panel.add_child(img_margin)
+	
 	var texture_rect = TextureRect.new()
-	texture_rect.custom_minimum_size = Vector2(180, 180)
-	# FIT_WIDTH_PROPORTIONAL expands into available space without collapsing
-	texture_rect.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
+	texture_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	texture_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	texture_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	texture_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	texture_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var img_path: String = details["image"]
 	if ResourceLoader.exists(img_path):
 		var tex = load(img_path)
 		if tex:
 			texture_rect.texture = tex
-	main_hbox.add_child(texture_rect)
+	img_margin.add_child(texture_rect)
 	
 	# --- Text column (right) ---
 	var desc_vbox = VBoxContainer.new()
@@ -846,6 +1007,49 @@ func _show_item_details(item_name: String, container: VBoxContainer) -> void:
 		causes_text += "• " + cause + "\n"
 	causes_lbl.text = causes_text
 	desc_vbox.add_child(causes_lbl)
+	
+	# Add Use Button if part is NOT currently installed (so player can use/equip it) and player is currently in an active quest!
+	var sm = get_state_manager()
+	var is_installed = sm.is_part_installed(item_name) if sm else false
+	var is_in_quest = Global.active_simulator_quest > 0
+	var can_use_item = false
+	if is_in_quest and not is_installed:
+		if Global.active_simulator_quest == 1 and (item_name == "RAM_000" or item_name == "RAM_001"):
+			can_use_item = true
+		elif Global.active_simulator_quest == 2 and item_name == "USB Bootable Drive":
+			can_use_item = true
+			
+	if can_use_item:
+		var use_btn = Button.new()
+		use_btn.text = "Use Component"
+		use_btn.custom_minimum_size = Vector2(180, 42)
+		use_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		
+		# Premium glowing green style for Use button
+		var use_style = StyleBoxFlat.new()
+		use_style.bg_color = Color(0.08, 0.35, 0.2, 0.95)
+		use_style.border_width_left = 2
+		use_style.border_width_top = 2
+		use_style.border_width_right = 2
+		use_style.border_width_bottom = 2
+		use_style.border_color = Color(0.0, 1.0, 0.5, 0.9) # Neon green border
+		use_style.corner_radius_top_left = 10
+		use_style.corner_radius_top_right = 10
+		use_style.corner_radius_bottom_left = 10
+		use_style.corner_radius_bottom_right = 10
+		use_btn.add_theme_stylebox_override("normal", use_style)
+		use_btn.add_theme_stylebox_override("hover", use_style)
+		
+		var pressed_style = use_style.duplicate() as StyleBoxFlat
+		pressed_style.bg_color = Color(0.12, 0.5, 0.28, 0.95)
+		use_btn.add_theme_stylebox_override("pressed", pressed_style)
+		use_btn.add_theme_color_override("font_color", Color(0.8, 1.0, 0.9))
+		use_btn.add_theme_font_size_override("font_size", 15)
+		
+		desc_vbox.add_child(use_btn)
+		use_btn.pressed.connect(func():
+			_use_part_from_inventory(item_name)
+		)
 
 
 func _close_inventory() -> void:
@@ -894,25 +1098,30 @@ func _start_quest(quest_id: int) -> void:
 		_play_chime()
 		
 		_show_dialogue(
-			"Hey! This workstation is fully assembled but won't power on at all. Sit down at the desk and try the power button. Then use the Parts List on the left to remove and test individual components.",
+			"This workstation turns on, but there is no display on the monitor because the issue is faulty RAM. Sit at the desk, try turning it on, and use the Parts List to remove the RAM stick and replace it.",
 			"res://assets/QUEST 1/THINKING.png", "John"
 		)
 		
 	elif quest_id == 2:
 		if sm:
 			sm.installed_parts = ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD", "CasePanel"] as Array[String]
+			# Pre-populate the player inventory with the USB drive
+			var data = PCComponentData.new()
+			data.part_name = "USB Bootable Drive"
+			data.part_type = "USB"
+			sm.add_to_inventory(data)
 			
-		Global.is_pc_power_on = true
+		Global.is_pc_power_on = false
 		
 		show_quest_elements()
 		
 		for pname in parts_map:
 			parts_map[pname].visible = true
 			
-		_set_pc_power_visuals(true)
+		_set_pc_power_visuals(false)
 		
 		if usb_node:
-			usb_node.visible = true
+			usb_node.visible = false
 			usb_quest_state = USBQuestState.NOT_STARTED
 			Global.usb_quest_state = 0
 			_setup_usb_detection_area()
@@ -920,7 +1129,7 @@ func _start_quest(quest_id: int) -> void:
 		_play_chime()
 		
 		_show_dialogue(
-			"This workstation keeps crashing with a Blue Screen of Death! The OS is corrupted beyond repair. We need to do a clean reinstall. Look for the recovery USB drive on the desk and use it to boot and restore the system.",
+			"My PC keeps getting a blue screen.",
 			"res://assets/QUEST 2/PROBLEM.png", "Marie"
 		)
 
@@ -1009,6 +1218,13 @@ func _reinstall_part_in_diagnosis(pname: String) -> void:
 		ap.play()
 		ap.finished.connect(ap.queue_free)
 		
+	# Clear the held draggable component from hand
+	_clear_held_draggable()
+	
+	# Clear selection if we just installed it
+	if selected_part_name == pname:
+		selected_part_name = ""
+		
 	update_hud()
 
 func update_hud() -> void:
@@ -1028,40 +1244,75 @@ func _update_hud_diagnosis_mode() -> void:
 		for child in parts_list.get_children():
 			child.queue_free()
 
+		var index := 1
 		for data in sm.inventory:
 			var pname = data.part_name
 			var is_installed = sm.is_part_installed(pname)
 
 			var btn = Button.new()
 			btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			if is_installed:
-				btn.text = "✓ %s" % pname
-				btn.modulate = Color(1.0, 0.4, 0.4) # Red = removable
-				btn.disabled = false
-				btn.pressed.connect(func():
-					_remove_part_for_diagnosis(pname)
-				)
+			
+			var prefix = ""
+			if selected_part_name == pname:
+				prefix = "> "
+				
+			var is_green = false
+			if pname == "RAM_000" or pname == "RAM_001":
+				is_green = is_installed and has_replaced_ram
 			else:
-				btn.text = "↑ %s (Install)" % pname
-				btn.modulate = Color(0.4, 1.0, 0.6) # Green = installable
-				btn.disabled = false
-				btn.pressed.connect(func():
-					_reinstall_part_in_diagnosis(pname)
-				)
+				is_green = is_installed
+				
+			if is_installed:
+				btn.text = "%s✓ %d. %s" % [prefix, index, pname]
+			else:
+				btn.text = "%s↑ %d. %s (Install)" % [prefix, index, pname]
+				
+			if selected_part_name == pname:
+				btn.modulate = Color(1.0, 0.8, 0.2) # Glowing gold for selection
+			elif is_green:
+				btn.modulate = Color(0.4, 1.0, 0.6) # Green = successfully installed
+			else:
+				btn.modulate = Color(1.0, 0.4, 0.4) # Red = faulty/uninstalled
+					
+			btn.disabled = false
+			btn.pressed.connect(func():
+				_select_part_for_diagnosis(pname)
+			)
 			parts_list.add_child(btn)
+			index += 1
 
 	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if status_label:
-		var removed = []
-		for data in sm.inventory:
-			if not sm.is_part_installed(data.part_name):
-				removed.append(data.part_name)
-		if removed.is_empty():
-			status_label.text = "All parts installed — try powering on"
-			status_label.modulate = Color(0.6, 0.8, 1.0)
+		if selected_part_name == "":
+			status_label.text = "Press [1-9] or click a component to select"
+			status_label.modulate = Color.WHITE
 		else:
-			status_label.text = "Removed: %s — try power on or reinstall" % ", ".join(removed)
-			status_label.modulate = Color(1.0, 0.7, 0.3)
+			var is_installed = sm.is_part_installed(selected_part_name)
+			if is_installed:
+				var check = can_remove_part(selected_part_name)
+				if check["allowed"]:
+					status_label.text = "Press [E] to REMOVE %s" % selected_part_name
+					status_label.modulate = Color(1.0, 0.4, 0.4) # Warning red
+				else:
+					status_label.text = "Cannot remove: %s" % check["reason"]
+					status_label.modulate = Color(0.6, 0.6, 0.6) # Grayed out
+			else:
+				# Check install dependencies
+				if selected_part_name == "CasePanel" and not has_replaced_ram:
+					status_label.text = "Cannot install: Replace faulty RAM first"
+					status_label.modulate = Color(0.6, 0.6, 0.6)
+				else:
+					var deps = []
+					for data in sm.inventory:
+						if data.part_name == selected_part_name:
+							deps = data.required_dependencies
+							break
+					if sm.are_dependencies_met(deps):
+						status_label.text = "Press [E] to INSTALL %s" % selected_part_name
+						status_label.modulate = Color(0.4, 1.0, 0.6) # Positive green
+					else:
+						status_label.text = "Cannot install: Missing dependencies"
+						status_label.modulate = Color(0.6, 0.6, 0.6)
 
 func _remove_ram_stick(ram_name: String) -> void:
 	_remove_part_for_diagnosis(ram_name)
@@ -1086,3 +1337,313 @@ func _play_chime() -> void:
 		add_child(ap)
 		ap.play()
 		ap.finished.connect(ap.queue_free)
+
+func _setup_design_pcs() -> void:
+	var pc_scene_path := "res://assets/computer-parts/source/Sketchfab_2016_09_29_11_20_37.glb"
+	var pc_scene = load(pc_scene_path)
+	if not pc_scene:
+		printerr("[Quest] Failed to load design PC model at: ", pc_scene_path)
+		return
+		
+	# Store the original screen_material of the main workstation monitor
+	var original_screen_mat = screen_material
+		
+	var pc_node_names = ["PC_1", "PC_2", "PC_3", "PC_4"]
+	for node_name in pc_node_names:
+		var parent_node = get_node_or_null(node_name)
+		if parent_node:
+			# Prevent double-instantiation
+			if parent_node.get_child_count() > 0:
+				continue
+				
+			var pc_instance = pc_scene.instantiate()
+			pc_instance.scale = Vector3(0.12, 0.12, 0.12)
+			# Apply textures programmatically to all submeshes
+			_apply_textures(pc_instance)
+			parent_node.add_child(pc_instance)
+			print("[Quest] Instantiated design PC model in ", node_name)
+			
+	# Restore the main workstation monitor's screen_material reference
+	screen_material = original_screen_mat
+
+func _select_part_for_diagnosis(pname: String) -> void:
+	selected_part_name = pname
+	print("[Quest] Selected part for diagnosis: ", pname)
+	update_hud()
+
+func _trigger_interact_selected_part() -> void:
+	if selected_part_name == "":
+		return
+		
+	var sm = get_state_manager()
+	if not sm:
+		return
+		
+	var is_installed = sm.is_part_installed(selected_part_name)
+	if is_installed:
+		var check = can_remove_part(selected_part_name)
+		if check["allowed"]:
+			_remove_part_for_diagnosis(selected_part_name)
+			
+			if selected_part_name == "RAM_000" or selected_part_name == "RAM_001":
+				_show_dialogue(
+					"You removed the %s. Open your System Inventory [I] or [Tab] to inspect the RAM stick and use the replacement." % selected_part_name,
+					"res://assets/QUEST 1/THINKING.png", "John"
+				)
+			update_hud()
+	else:
+		# If they want to install CasePanel, we must verify that the RAM has been replaced first!
+		if selected_part_name == "CasePanel" and not has_replaced_ram:
+			_show_dialogue(
+				"You cannot reinstall the side panel yet. You must first replace the faulty RAM stick and install the working one.",
+				"res://assets/QUEST 1/THINKING.png", "John"
+			)
+			return
+			
+		var deps = []
+		for data in sm.inventory:
+			if data.part_name == selected_part_name:
+				deps = data.required_dependencies
+				break
+		if sm.are_dependencies_met(deps):
+			_reinstall_part_in_diagnosis(selected_part_name)
+			
+			# Any reinstall of an uninstalled RAM stick counts as a successful replacement!
+			if selected_part_name == "RAM_000" or selected_part_name == "RAM_001":
+				has_replaced_ram = true
+				ram_being_replaced = ""
+				print("[Quest] RAM has been successfully replaced!")
+				
+			update_hud()
+
+func can_remove_part(pname: String) -> Dictionary:
+	var sm = get_state_manager()
+	if not sm:
+		return {"allowed": false, "reason": "No State Manager"}
+		
+	# In Quest 1 specifically, only CasePanel, RAM_000, and RAM_001 can be removed!
+	if pname != "CasePanel" and pname != "RAM_000" and pname != "RAM_001":
+		return {"allowed": false, "reason": "This component is not faulty"}
+		
+	# 1. Before removing anything else, the CasePanel must be removed first!
+	if pname != "CasePanel" and sm.is_part_installed("CasePanel"):
+		return {"allowed": false, "reason": "Must remove CasePanel first"}
+		
+	return {"allowed": true, "reason": ""}
+
+func _use_part_from_inventory(item_name: String) -> void:
+	print("[Quest] Using part from inventory: ", item_name)
+	
+	# 1. Close inventory
+	_close_inventory()
+	
+	# 2. Make sure player is seated in assembly mode (only for non-USB parts!)
+	if item_name != "USB Bootable Drive":
+		if not is_assembly_mode:
+			enter_assembly_mode()
+		
+	# 3. Auto-select the part slot in the HUD menu
+	selected_part_name = item_name
+	
+	if item_name == "USB Bootable Drive":
+		usb_quest_state = USBQuestState.HAS_USB
+		Global.usb_quest_state = 1
+		if usb_node:
+			usb_node.visible = false
+	
+	# 4. Spawn the 3D draggable held component
+	var sm = get_state_manager()
+	if sm:
+		var target_data = null
+		for item in sm.inventory:
+			if item.part_name == item_name:
+				target_data = item
+				break
+		if target_data:
+			_spawn_single_draggable(target_data)
+			if item_name != "USB Bootable Drive":
+				ram_being_replaced = item_name
+			else:
+				ram_being_replaced = ""
+			print("[Quest] Spawning draggable for holding: ", item_name)
+			
+	update_hud()
+
+func _on_part_snapped(part_name: String) -> void:
+	super(part_name)
+	if part_name == "RAM_000" or part_name == "RAM_001":
+		has_replaced_ram = true
+		ram_being_replaced = ""
+		print("[Quest] RAM snapped back and successfully replaced!")
+	if selected_part_name == part_name:
+		selected_part_name = ""
+	_clear_held_draggable()
+	update_hud()
+
+func _clear_held_draggable() -> void:
+	for child in get_children():
+		if child is DraggableComponent:
+			child.queue_free()
+
+func _show_good_job_popup() -> void:
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	var popup_layer = CanvasLayer.new()
+	popup_layer.layer = 100 # Draw on top of everything
+	add_child(popup_layer)
+	
+	var root_ctrl = Control.new()
+	root_ctrl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	popup_layer.add_child(root_ctrl)
+	
+	# Translucent dark backdrop
+	var bg = ColorRect.new()
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.02, 0.03, 0.06, 0.85)
+	root_ctrl.add_child(bg)
+	
+	var center = CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root_ctrl.add_child(center)
+	
+	var panel = PanelContainer.new()
+	panel.custom_minimum_size = Vector2(450, 250)
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.08, 0.1, 0.15, 0.95)
+	style.border_width_left = 3
+	style.border_width_top = 3
+	style.border_width_right = 3
+	style.border_width_bottom = 3
+	style.border_color = Color(0.0, 1.0, 0.5, 0.9) # Glowing neon green
+	style.corner_radius_top_left = 16
+	style.corner_radius_top_right = 16
+	style.corner_radius_bottom_left = 16
+	style.corner_radius_bottom_right = 16
+	panel.add_theme_stylebox_override("panel", style)
+	center.add_child(panel)
+	
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 30)
+	margin.add_theme_constant_override("margin_top", 30)
+	margin.add_theme_constant_override("margin_right", 30)
+	margin.add_theme_constant_override("margin_bottom", 30)
+	panel.add_child(margin)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 20)
+	margin.add_child(vbox)
+	
+	var active_q = Global.active_simulator_quest
+
+	var title = Label.new()
+	title.text = "Good Job"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 36)
+	title.add_theme_color_override("font_color", Color(0.0, 1.0, 0.5))
+	vbox.add_child(title)
+	
+	var subtitle = Label.new()
+	if active_q == 2:
+		subtitle.text = "You successfully reformatted and restored the PC!"
+	else:
+		subtitle.text = "You successfully diagnosed and repaired the PC!"
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	subtitle.add_theme_font_size_override("font_size", 16)
+	subtitle.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
+	vbox.add_child(subtitle)
+	
+	var button_hbox = HBoxContainer.new()
+	button_hbox.add_theme_constant_override("separation", 20)
+	button_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_child(button_hbox)
+	
+	var btn_style = StyleBoxFlat.new()
+	btn_style.bg_color = Color(0.12, 0.16, 0.24, 0.9)
+	btn_style.border_width_left = 2
+	btn_style.border_width_top = 2
+	btn_style.border_width_right = 2
+	btn_style.border_width_bottom = 2
+	btn_style.border_color = Color(0.0, 1.0, 0.5, 0.8)
+	btn_style.corner_radius_top_left = 8
+	btn_style.corner_radius_top_right = 8
+	btn_style.corner_radius_bottom_left = 8
+	btn_style.corner_radius_bottom_right = 8
+	
+	var restart_btn = Button.new()
+	restart_btn.text = "Restart"
+	restart_btn.custom_minimum_size = Vector2(140, 45)
+	restart_btn.add_theme_stylebox_override("normal", btn_style)
+	restart_btn.add_theme_stylebox_override("hover", btn_style)
+	restart_btn.add_theme_font_size_override("font_size", 16)
+	restart_btn.add_theme_color_override("font_color", Color(0.7, 1.0, 0.8))
+	button_hbox.add_child(restart_btn)
+	restart_btn.pressed.connect(func():
+		# 1. Close popup
+		popup_layer.queue_free()
+		# 2. Reset quest states
+		has_replaced_ram = false
+		ram_being_replaced = ""
+		selected_part_name = ""
+		
+		# Reset all quest-specific globals
+		Global.is_os_installed = false
+		Global.is_pc_power_on = false
+		Global.usb_quest_state = 0
+		Global.bios_boot_device = "SSD 128GB"
+		Global.player_name = ""
+		Global.seen_blue_screen_loop = false
+		Global.shown_sophie_usb_dialog = false
+		
+		# 3. Restart the specific quest
+		_start_quest(active_q)
+	)
+	
+	var exit_btn = Button.new()
+	exit_btn.text = "Exit"
+	exit_btn.custom_minimum_size = Vector2(140, 45)
+	var exit_style = btn_style.duplicate() as StyleBoxFlat
+	exit_style.border_color = Color(1.0, 0.4, 0.4, 0.8)
+	exit_btn.add_theme_stylebox_override("normal", exit_style)
+	exit_btn.add_theme_stylebox_override("hover", exit_style)
+	exit_btn.add_theme_font_size_override("font_size", 16)
+	exit_btn.add_theme_color_override("font_color", Color(1.0, 0.8, 0.8))
+	button_hbox.add_child(exit_btn)
+	exit_btn.pressed.connect(func():
+		# 1. Close success popup
+		popup_layer.queue_free()
+		
+		# 2. Reset quest states for Quest 1 and Quest 2
+		has_replaced_ram = false
+		ram_being_replaced = ""
+		selected_part_name = ""
+		
+		# Reset all quest-specific globals so subsequent attempts start fresh
+		Global.is_os_installed = false
+		Global.is_pc_power_on = false
+		Global.usb_quest_state = 0
+		Global.bios_boot_device = "SSD 128GB"
+		Global.player_name = ""
+		Global.seen_blue_screen_loop = false
+		Global.shown_sophie_usb_dialog = false
+		Global.active_simulator_quest = 0
+		
+		# 3. Clean up assembly mode if player was seated
+		if is_assembly_mode:
+			exit_assembly_mode()
+			
+		# 4. Hide all active simulator components
+		hide_quest_elements()
+		
+		# 5. Position player standing in front of the Quest Board
+		if board_instance and player_body:
+			var board_forward = -board_instance.global_transform.basis.z.normalized()
+			player_body.global_position = board_instance.global_position + (board_forward * 2.0)
+			player_body.global_position.y = 7.1399336 # Keep standing height Y
+			
+			var look_dir = (board_instance.global_position - player_body.global_position).normalized()
+			player_body.rotation.y = atan2(-look_dir.x, -look_dir.z)
+			
+		# 6. Open the Quest Board UI automatically
+		_open_quest_board()
+	)

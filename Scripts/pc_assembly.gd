@@ -261,6 +261,11 @@ func _ready() -> void:
 	# If PC is already powered on (e.g. returning from monitor), restore power state
 	if Global.is_pc_power_on:
 		call_deferred("_set_pc_power_visuals", true)
+		
+	# Restore player transform so they remain standing exactly in front of the monitor
+	if Global.has_saved_player_transform and player_body:
+		player_body.global_transform = Global.saved_player_transform
+		Global.has_saved_player_transform = false
 
 
 func _on_chair_body_entered(body: Node3D) -> void:
@@ -580,6 +585,8 @@ func _spawn_single_draggable(data: PCComponentData) -> void:
 	
 	# Duplicate visual mesh
 	var target_node = parts_map.get(data.part_name)
+	if not target_node and data.part_name == "USB Bootable Drive":
+		target_node = usb_node
 	if target_node:
 		var mesh_dup = target_node.duplicate()
 		_set_visible_recursive(mesh_dup, true)
@@ -1073,6 +1080,10 @@ func _handle_interact() -> void:
 			_insert_usb()
 			
 		elif is_near_monitor and Global.is_pc_power_on:
+			# Save player transform so they remain in front of the monitor on return
+			if player_body:
+				Global.saved_player_transform = player_body.global_transform
+				Global.has_saved_player_transform = true
 			# Go to monitor screen
 			get_tree().change_scene_to_file("res://scenes/monitor_interaction.tscn")
 			

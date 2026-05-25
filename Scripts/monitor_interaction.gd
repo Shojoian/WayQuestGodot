@@ -51,9 +51,14 @@ var username_input: LineEdit = null
 var enter_button: Button = null
 var welcome_title: Label = null
 var fade_rect: ColorRect = null
+var bsod_tween: Tween = null
+var is_ssd_formatted: bool = false
+var format_btn: Button = null
+var install_status_lbl: Label = null
 
 enum SIM_STAGE { NONE, BOOT, BIOS, INSTALL_SELECT, WELCOME, RESTARTING, MAIN }
 var sim_stage = SIM_STAGE.NONE
+var is_in_boot_phase: bool = false
 
 var spinner_chars = ["|", "/", "-", "\\"]
 var spinner_index = 0
@@ -132,18 +137,31 @@ func _load_desktop_assets():
 	term_icon.get_node("VBox/Icon").texture = _robust_load_texture("res://assets/terminal_icon.png")
 
 func _robust_load_texture(path: String) -> Texture2D:
-	if ResourceLoader.exists(path):
+	if not path.is_empty() and (FileAccess.file_exists(path) or ResourceLoader.exists(path)):
 		var res = load(path)
 		if res is Texture2D: 
 			return res
 	
 	var global_path = ProjectSettings.globalize_path(path)
 	if FileAccess.file_exists(global_path):
-		var img = Image.load_from_file(global_path)
-		if img: 
-			return ImageTexture.create_from_image(img)
+		# Open as raw bytes first to avoid throwing engine-level hard errors in the console
+		var file = FileAccess.open(global_path, FileAccess.READ)
+		if file:
+			var bytes = file.get_buffer(file.get_length())
+			var img = Image.new()
+			var err = OK
+			if path.to_lower().ends_with(".png"):
+				err = img.load_png_from_buffer(bytes)
+			elif path.to_lower().ends_with(".jpg") or path.to_lower().ends_with(".jpeg"):
+				err = img.load_jpg_from_buffer(bytes)
+			else:
+				err = img.load(global_path)
+			
+			if err == OK:
+				return ImageTexture.create_from_image(img)
 	
 	return null
+
 
 func _process(_delta):
 	var t = Time.get_time_dict_from_system()
@@ -477,6 +495,7 @@ func _setup_boot_simulation() -> void:
 	boot_overlay = Control.new()
 	boot_overlay.name = "OS_Boot_Overlay"
 	boot_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	boot_overlay.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(boot_overlay)
 	boot_overlay.move_to_front()
 	
@@ -484,6 +503,7 @@ func _setup_boot_simulation() -> void:
 	var solid_bg = ColorRect.new()
 	solid_bg.color = Color.BLACK
 	solid_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	solid_bg.mouse_filter = Control.MOUSE_FILTER_PASS
 	boot_overlay.add_child(solid_bg)
 	
 	# Background
@@ -491,6 +511,7 @@ func _setup_boot_simulation() -> void:
 	boot_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	boot_bg.stretch_mode = TextureRect.STRETCH_SCALE
 	boot_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	boot_bg.mouse_filter = Control.MOUSE_FILTER_STOP # Must be STOP to capture gui_input clicks!
 	boot_overlay.add_child(boot_bg)
 	
 	# Full screen black rect for transitions
@@ -501,10 +522,11 @@ func _setup_boot_simulation() -> void:
 	fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	boot_overlay.add_child(fade_rect)
 	
-	# Enable mouse clicks to trigger BIOS if USB is inserted
+	# Enable mouse clicks to trigger BIOS
 	boot_bg.gui_input.connect(func(ev):
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-			if sim_stage == SIM_STAGE.BOOT and Global.usb_quest_state == 3:
+			if sim_stage == SIM_STAGE.BOOT and is_in_boot_phase:
+				print("[Monitor Interaction] Left mouse click on boot background, entering BIOS")
 				play_click()
 				_transition_to_stage(SIM_STAGE.BIOS)
 	)
@@ -561,6 +583,8 @@ func _create_bios_ui() -> void:
 	bios_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	bios_container.grow_vertical = Control.GROW_DIRECTION_BOTH
 	bios_container.custom_minimum_size = Vector2(400, 300)
+	bios_container.offset_top += 100
+	bios_container.offset_bottom += 100
 	boot_overlay.add_child(bios_container)
 	bios_container.visible = false
 	
@@ -628,7 +652,9 @@ func _create_install_ui() -> void:
 	install_container.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	install_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	install_container.grow_vertical = Control.GROW_DIRECTION_BOTH
-	install_container.custom_minimum_size = Vector2(400, 300)
+	install_container.custom_minimum_size = Vector2(400, 320)
+	install_container.offset_top += 100
+	install_container.offset_bottom += 100
 	boot_overlay.add_child(install_container)
 	install_container.visible = false
 	
@@ -659,15 +685,31 @@ func _create_install_ui() -> void:
 	inner_vbox.add_child(title)
 	
 	disk_selection_list = ItemList.new()
-	disk_selection_list.custom_minimum_size = Vector2(300, 80)
-	disk_selection_list.add_item("SSD (Fast, 128GB)")
-	disk_selection_list.add_item("HDD (Slower, 552GB)")
+	disk_selection_list.custom_minimum_size = Vector2(300, 100)
+	disk_selection_list.add_item("SSD (128GB) - Corrupted")
+	disk_selection_list.add_item("HDD (552GB) - Active")
+	disk_selection_list.add_item("USB Drive (16GB) - Bootable")
 	disk_selection_list.select(0) # SSD default
 	inner_vbox.add_child(disk_selection_list)
+	
+	install_status_lbl = Label.new()
+	install_status_lbl.text = "Please select the SSD and click Format to prepare it."
+	install_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	install_status_lbl.add_theme_font_size_override("font_size", 12)
+	install_status_lbl.add_theme_color_override("font_color", Color.YELLOW)
+	install_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	inner_vbox.add_child(install_status_lbl)
+	
+	format_btn = Button.new()
+	format_btn.text = "Format SSD"
+	format_btn.custom_minimum_size = Vector2(200, 45)
+	inner_vbox.add_child(format_btn)
+	format_btn.pressed.connect(_on_format_pressed)
 	
 	install_button = Button.new()
 	install_button.text = "Install OS"
 	install_button.custom_minimum_size = Vector2(200, 45)
+	install_button.visible = false
 	inner_vbox.add_child(install_button)
 	install_button.pressed.connect(_on_install_os_pressed)
 	
@@ -695,6 +737,8 @@ func _create_welcome_ui() -> void:
 	welcome_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	welcome_container.grow_vertical = Control.GROW_DIRECTION_BOTH
 	welcome_container.custom_minimum_size = Vector2(400, 250)
+	welcome_container.offset_top += 100
+	welcome_container.offset_bottom += 100
 	boot_overlay.add_child(welcome_container)
 	welcome_container.visible = false
 	
@@ -734,12 +778,45 @@ func _create_welcome_ui() -> void:
 
 func _input(event):
 	if event is InputEventKey and event.pressed:
-		if sim_stage == SIM_STAGE.BOOT and Global.usb_quest_state == 3:
-			if event.keycode == KEY_F12 or event.keycode == KEY_DELETE:
+		print("[Monitor Interaction Input] Key pressed: keycode=", event.keycode, 
+			" (", OS.get_keycode_string(event.keycode), ") physical_keycode=", event.physical_keycode, 
+			" (", OS.get_keycode_string(event.physical_keycode), ") sim_stage=", sim_stage)
+			
+		# Exiting the monitor view on pressing E (remain standing exactly in front of desk)
+		if event.keycode == KEY_E or event.physical_keycode == KEY_E:
+			if username_input and username_input.has_focus() and username_input.text.strip_edges() != "":
+				# If typing the name (e.g. typing the 'e' in 'Marie'), let it type normally instead of exiting!
+				pass
+			else:
+				print("[Monitor Interaction] E pressed. Exiting monitor view...")
+				_on_back_pressed()
+				return
+			
+		if sim_stage == SIM_STAGE.BOOT:
+			if not is_in_boot_phase:
+				print("[Monitor Interaction] BIOS key ignored: not in boot loading screen phase.")
+				return
+				
+			# Very generous key check: support F12, DEL, B, Enter, Space, F2, F8, F10, F11, ESC, Tab, Backspace
+			var is_bios_key = event.keycode == KEY_F12 or event.keycode == KEY_DELETE or \
+				event.physical_keycode == KEY_F12 or event.physical_keycode == KEY_DELETE or \
+				event.keycode == KEY_B or event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER or \
+				event.keycode == KEY_SPACE or event.keycode == KEY_F2 or event.keycode == KEY_F8 or \
+				event.keycode == KEY_F10 or event.keycode == KEY_F11 or event.keycode == KEY_ESCAPE or \
+				event.keycode == KEY_TAB or event.keycode == KEY_BACKSPACE or \
+				event.physical_keycode == KEY_F2 or event.physical_keycode == KEY_F8 or \
+				event.physical_keycode == KEY_F10 or event.physical_keycode == KEY_F11 or \
+				event.physical_keycode == KEY_ESCAPE or event.physical_keycode == KEY_TAB or \
+				event.physical_keycode == KEY_BACKSPACE
+				
+			if is_bios_key:
+				print("[Monitor Interaction] BIOS access key matched. Transitioning to BIOS...")
 				play_click()
 				_transition_to_stage(SIM_STAGE.BIOS)
+				
 		elif sim_stage == SIM_STAGE.BIOS:
-			if event.keycode == KEY_F10:
+			if event.keycode == KEY_F10 or event.physical_keycode == KEY_F10:
+				print("[Monitor Interaction] F10 pressed inside BIOS. Saving and exiting BIOS...")
 				_on_bios_save_pressed()
 
 func _transition_to_stage(stage: int) -> void:
@@ -764,6 +841,16 @@ func _transition_to_stage(stage: int) -> void:
 func _perform_stage_switch(stage: int) -> void:
 	sim_stage = stage
 	
+	if bsod_tween:
+		bsod_tween.kill()
+		bsod_tween = null
+		
+	# Reset background color in case it was set to blue by BSOD
+	if is_instance_valid(boot_overlay):
+		for child in boot_overlay.get_children():
+			if child is ColorRect and child.name != "FadeOverlay":
+				child.color = Color.BLACK
+	
 	bios_container.visible = false
 	var save_btn = boot_overlay.get_node_or_null("BIOS_Save_Button")
 	if save_btn: save_btn.visible = false
@@ -778,20 +865,20 @@ func _perform_stage_switch(stage: int) -> void:
 		SIM_STAGE.BOOT:
 			if Global.is_simulator_mode and Global.active_simulator_quest == 2 and not Global.is_os_installed:
 				if Global.bios_boot_device != "USB":
-					boot_bg.texture = null
-					center_message.text = "CRITICAL ERROR: Operating System Corrupted\nMissing core system files."
-					boot_label.text = "Press F12 / DEL to enter BIOS Setup."
-					boot_label.add_theme_color_override("font_color", Color.RED)
+					Global.seen_blue_screen_loop = true
+					_run_bsod_loop()
 					return
 			if Global.usb_quest_state != 3:
+				is_in_boot_phase = false
 				boot_bg.texture = null
 				center_message.text = "pc assembly insert bootable device"
 				boot_label.text = "No bootable device found. Please insert a bootable USB drive."
 				boot_label.add_theme_color_override("font_color", Color.RED)
 			else:
+				is_in_boot_phase = true
 				boot_bg.texture = load("res://assets/Screens/BOOT SCREEN.png")
 				center_message.text = ""
-				boot_label.text = "F12 / DEL BIOS"
+				boot_label.text = "F12/DEL BIOS"
 				boot_label.add_theme_color_override("font_color", Color.WHITE)
 				
 		SIM_STAGE.BIOS:
@@ -799,14 +886,42 @@ func _perform_stage_switch(stage: int) -> void:
 			bios_container.visible = true
 			if save_btn: save_btn.visible = true
 			
+			# Dynamically populate boot devices based on whether USB is actually inserted!
+			if bios_item_list:
+				bios_item_list.clear()
+				if Global.usb_quest_state == 3:
+					bios_item_list.add_item("USB")
+				bios_item_list.add_item("SSD 128GB")
+				bios_item_list.add_item("HDD 552GB")
+				
+				# Default selection is SSD 128GB
+				if Global.usb_quest_state == 3:
+					bios_item_list.select(1) # SSD is index 1 when USB is present
+				else:
+					bios_item_list.select(0) # SSD is index 0 when USB is absent
+			
 		SIM_STAGE.INSTALL_SELECT:
 			boot_bg.texture = load("res://assets/Screens/LOADING SCREEN.png")
 			install_container.visible = true
-			install_button.visible = true
 			disk_selection_list.visible = true
+			if install_status_lbl:
+				install_status_lbl.visible = true
+				install_status_lbl.text = "Please select the SSD and click Format to prepare it."
+				install_status_lbl.add_theme_color_override("font_color", Color.YELLOW)
+			if format_btn:
+				format_btn.visible = true
+				format_btn.disabled = false
+			install_button.visible = false
 			progress_bar.visible = false
 			progress_label.visible = false
 			restart_button.visible = false
+			is_ssd_formatted = false
+			
+			disk_selection_list.clear()
+			disk_selection_list.add_item("SSD (128GB) - Corrupted")
+			disk_selection_list.add_item("HDD (552GB) - Active")
+			disk_selection_list.add_item("USB Drive (16GB) - Bootable")
+			disk_selection_list.select(0)
 			
 		SIM_STAGE.WELCOME:
 			boot_bg.texture = load("res://assets/Screens/WELCOME SCREEN.png")
@@ -838,7 +953,10 @@ func _perform_stage_switch(stage: int) -> void:
 		SIM_STAGE.RESTARTING:
 			# Start by showing the BOOT SCREEN for 2 seconds
 			boot_bg.texture = load("res://assets/Screens/BOOT SCREEN.png")
-			boot_label.text = "F12 / DEL BIOS"
+			if Global.is_os_installed:
+				boot_label.text = ""
+			else:
+				boot_label.text = "F12/DEL BIOS"
 			center_message.text = ""
 			loading_spinner.visible = false
 			
@@ -886,9 +1004,63 @@ func _on_bios_save_pressed() -> void:
 		print("[BIOS] Saved boot device: ", item_text)
 		
 		if item_text == "USB":
-			_transition_to_stage(SIM_STAGE.INSTALL_SELECT)
+			bios_container.visible = false
+			var save_btn = boot_overlay.get_node_or_null("BIOS_Save_Button")
+			if save_btn: save_btn.visible = false
+			
+			is_in_boot_phase = true
+			boot_bg.texture = load("res://assets/Screens/BOOT SCREEN.png")
+			boot_label.text = "F12/DEL BIOS"
+			center_message.text = ""
+			loading_spinner.visible = false
+			
+			var t = create_tween()
+			t.tween_interval(1.5)
+			t.tween_callback(func():
+				is_in_boot_phase = false
+				boot_bg.texture = load("res://assets/Screens/LOADING SCREEN.png")
+				boot_label.text = "" # Clear F12/DEL BIOS prompt during loading phase
+				center_message.text = "Starting"
+				loading_spinner.visible = true
+			)
+			t.tween_interval(1.5)
+			t.tween_callback(func():
+				_transition_to_stage(SIM_STAGE.INSTALL_SELECT)
+			)
 		else:
 			_transition_to_stage(SIM_STAGE.BOOT)
+
+func _on_format_pressed() -> void:
+	var selected = disk_selection_list.get_selected_items()
+	if selected.size() > 0:
+		var idx = selected[0]
+		var text = disk_selection_list.get_item_text(idx)
+		if "SSD" in text:
+			play_click()
+			if format_btn: format_btn.disabled = true
+			if install_status_lbl:
+				install_status_lbl.text = "Formatting SSD..."
+				install_status_lbl.add_theme_color_override("font_color", Color.CYAN)
+			
+			var t = create_tween()
+			t.tween_interval(1.5)
+			t.tween_callback(func():
+				is_ssd_formatted = true
+				disk_selection_list.set_item_text(0, "SSD (128GB) - Formatted (Empty)")
+				if install_status_lbl:
+					install_status_lbl.text = "SSD formatted successfully. Select destination and click Install OS."
+					install_status_lbl.add_theme_color_override("font_color", Color.GREEN)
+				if format_btn:
+					format_btn.disabled = false
+					format_btn.visible = false
+				if install_button:
+					install_button.visible = true
+			)
+		else:
+			play_click()
+			if install_status_lbl:
+				install_status_lbl.text = "Quest 2: You must select and format the SSD first."
+				install_status_lbl.add_theme_color_override("font_color", Color.RED)
 
 func _on_install_os_pressed() -> void:
 	play_click()
@@ -897,13 +1069,22 @@ func _on_install_os_pressed() -> void:
 	if selected_items.size() > 0:
 		var index = selected_items[0]
 		var drive_text = disk_selection_list.get_item_text(index)
+		if "USB" in drive_text:
+			if install_status_lbl:
+				install_status_lbl.text = "Cannot install OS onto the installer USB!"
+				install_status_lbl.add_theme_color_override("font_color", Color.RED)
+			return
+			
 		if "SSD" in drive_text:
 			Global.os_installed_disk = "SSD"
 		else:
 			Global.os_installed_disk = "HDD"
 			
-	install_button.visible = false
-	disk_selection_list.visible = false
+	if install_button: install_button.visible = false
+	if disk_selection_list: disk_selection_list.visible = false
+	if format_btn: format_btn.visible = false
+	if install_status_lbl: install_status_lbl.visible = false
+	
 	progress_bar.visible = true
 	progress_label.visible = true
 	progress_bar.value = 0
@@ -927,6 +1108,50 @@ func _on_install_os_pressed() -> void:
 func _on_install_restart_pressed() -> void:
 	play_click()
 	_transition_to_stage(SIM_STAGE.RESTARTING)
+
+func _run_bsod_loop() -> void:
+	if bsod_tween:
+		bsod_tween.kill()
+		
+	is_in_boot_phase = true
+	
+	# 1. Boot screen: load for 4.0 seconds
+	boot_bg.texture = load("res://assets/Screens/BOOT SCREEN.png")
+	boot_label.text = "F12/DEL BIOS"
+	center_message.text = ""
+	loading_spinner.visible = false
+	
+	bsod_tween = create_tween()
+	
+	# Wait 4.0 seconds, then transition to Loading screen for 3.0 seconds
+	bsod_tween.tween_interval(4.0)
+	bsod_tween.tween_callback(func():
+		is_in_boot_phase = false
+		if sim_stage != SIM_STAGE.BOOT: return
+		boot_bg.texture = load("res://assets/Screens/LOADING SCREEN.png")
+		boot_label.text = ""
+		center_message.text = "Starting"
+		loading_spinner.visible = true
+	)
+	
+	# Wait 3.0 seconds, then transition to Blue Screen for 3.0 seconds
+	bsod_tween.tween_interval(3.0)
+	bsod_tween.tween_callback(func():
+		if sim_stage != SIM_STAGE.BOOT: return
+		# Blue Screen of Death using the actual BLUE SCREEN.png texture!
+		boot_bg.texture = load("res://assets/Screens/BLUE SCREEN.png")
+		center_message.text = ""
+		boot_label.text = ""
+		loading_spinner.visible = false
+	)
+	
+	# Wait 3.0 seconds, then restart!
+	bsod_tween.tween_interval(3.0)
+	bsod_tween.tween_callback(func():
+		if sim_stage != SIM_STAGE.BOOT: return
+		# Restart the loop!
+		_run_bsod_loop()
+	)
 
 func _on_welcome_enter_pressed() -> void:
 	play_click()
