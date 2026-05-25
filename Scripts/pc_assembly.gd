@@ -809,6 +809,11 @@ func exit_crimping_mode() -> void:
 		active_crimping_game = null
 
 	$UI.show()
+	
+	if Global.is_rj45_crimped and not Global.rj45_cable_built:
+		if has_node("rj46"):
+			$rj46.visible = true
+			
 	update_hud()
 
 func _on_crimping_completed(success: bool) -> void:
@@ -886,8 +891,11 @@ func _physics_process(delta: float) -> void:
 			status_label.text = "Press E to press Power Button"
 		elif is_near_chair:
 			status_label.text = "Press [E] to Sit Down and Assemble PC"
-		elif is_near_rj45 and not Global.is_rj45_crimped:
-			status_label.text = "Press [E] to Sit Down and Crimp RJ45 Cable"
+		elif is_near_rj45:
+			if not Global.is_rj45_crimped:
+				status_label.text = "Press [E] to Sit Down and Crimp RJ45 Cable"
+			elif not Global.rj45_cable_built:
+				status_label.text = "Press E to pick up RJ45 cable"
 		elif not Global.is_rj45_crimped:
 			status_label.text = "Approach the chair to assemble the PC"
 
@@ -1073,8 +1081,14 @@ func _handle_interact() -> void:
 			
 		elif is_near_chair:
 			enter_assembly_mode()
-		elif is_near_rj45 and not Global.is_rj45_crimped:
-			enter_crimping_mode()
+		elif is_near_rj45:
+			if not Global.is_rj45_crimped:
+				enter_crimping_mode()
+			elif not Global.rj45_cable_built:
+				pick_up_rj45_cable()
+				var cm = get_node_or_null("CableManager")
+				if cm:
+					cm.transition_to_state(1) # CableState.CABLE_HELD
 
 func _setup_mobile_controls() -> void:
 	var ui = get_node_or_null("UI")

@@ -13,15 +13,6 @@ enum Step {
 	INTRO_APPROACH_TEACHER,
 	INTRO_WELCOME,
 	INTRO_GOALS,
-	INTRO_WALK_CRIMP,
-	CRIMPING_EXPLAIN,
-	CRIMPING_T568B_ORDER,
-	CRIMPING_FAIL,
-	CRIMPING_USE_TESTER,
-	CRIMPING_PLUG_TESTER,
-	CRIMPING_TESTER_TURN_ON,
-	CRIMPING_SUCCESS,
-	CRIMPING_PICKUP_CABLE,
 	WALK_TO_ASSEMBLY,
 	ASSEMBLY_WELCOME,
 	ASSEMBLY_MOTHERBOARD,
@@ -33,6 +24,15 @@ enum Step {
 	ASSEMBLY_PANEL,
 	ASSEMBLY_COMPLETE,
 	ASSEMBLY_STANDUP,
+	INTRO_WALK_CRIMP,
+	CRIMPING_EXPLAIN,
+	CRIMPING_T568B_ORDER,
+	CRIMPING_FAIL,
+	CRIMPING_USE_TESTER,
+	CRIMPING_PLUG_TESTER,
+	CRIMPING_TESTER_TURN_ON,
+	CRIMPING_SUCCESS,
+	CRIMPING_PICKUP_CABLE,
 	CONNECT_ETHERNET_ROUTER,
 	CONNECT_ETHERNET_PC,
 	PICKUP_USB,
@@ -90,7 +90,7 @@ func _ready() -> void:
 		if Global.is_os_installed:
 			_start_step(Step.OS_COMPLETED)
 		else:
-			_start_step(Step.INTRO_APPROACH_TEACHER)
+			_start_step(Step.INTRO_WELCOME)
 	)
 
 func _backup_player_state() -> void:
@@ -163,6 +163,19 @@ func _reset_tutorial_state() -> void:
 # --- OVERRIDES FOR PLAYER BLOCKING & DIALOG ADVANCEMENT ---
 
 func _input(event: InputEvent) -> void:
+	# If player is in assembly or crimping mode, pressing E stands up immediately, no questions asked
+	if (InputMap.has_action("interact") and event.is_action_pressed("interact")) or (event is InputEventKey and event.pressed and event.keycode == KEY_E):
+		if is_assembly_mode:
+			exit_assembly_mode()
+			var vp = get_viewport()
+			if vp: vp.set_input_as_handled()
+			return
+		elif is_crimping_mode:
+			exit_crimping_mode()
+			var vp = get_viewport()
+			if vp: vp.set_input_as_handled()
+			return
+
 	# Let ESC (ui_cancel) bypass dialogue and exit the tutorial safely at any time
 	if event.is_action_pressed("ui_cancel"):
 		if is_assembly_mode or is_crimping_mode:
@@ -274,7 +287,7 @@ func _start_step(step: Step) -> void:
 			is_dialogue_active = false
 			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
-				"First, let's prepare our network connection. Walk over to the table and press [color=yellow][E][/color] at the RJ45 area to sit down and begin crimping.",
+				"Next, let's prepare our network connection. Walk over to the table and press [color=yellow][E][/color] at the RJ45 area to sit down and begin crimping.",
 				"thats_it"
 			)
 			_set_status_label("Objective: Approach the crimping chair and press E to sit down.")
@@ -352,7 +365,7 @@ func _start_step(step: Step) -> void:
 			is_dialogue_active = false
 			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
-				"Now, let's assemble our workstation! Approach the main chair at the desk next to the computer chassis, and press [color=yellow][E][/color] to sit down.",
+				"First, let's assemble our workstation! Approach the main chair at the desk next to the computer chassis, and press [color=yellow][E][/color] to sit down.",
 				"thats_it"
 			)
 			_set_status_label("Objective: Sit down at the main assembly chair.")
@@ -536,7 +549,7 @@ func _on_dialogue_advanced() -> void:
 		Step.INTRO_WELCOME:
 			_start_step(Step.INTRO_GOALS)
 		Step.INTRO_GOALS:
-			_start_step(Step.INTRO_WALK_CRIMP)
+			_start_step(Step.WALK_TO_ASSEMBLY)
 		Step.CRIMPING_EXPLAIN:
 			_start_step(Step.CRIMPING_T568B_ORDER)
 		Step.CRIMPING_FAIL:
@@ -577,7 +590,7 @@ func _check_passive_step_triggers() -> void:
 				
 		Step.CRIMPING_PICKUP_CABLE:
 			if Global.rj45_cable_built:
-				_start_step(Step.WALK_TO_ASSEMBLY)
+				_start_step(Step.CONNECT_ETHERNET_ROUTER)
 				
 		Step.WALK_TO_ASSEMBLY:
 			if is_assembly_mode:
@@ -585,7 +598,7 @@ func _check_passive_step_triggers() -> void:
 				
 		Step.ASSEMBLY_STANDUP:
 			if not is_assembly_mode:
-				_start_step(Step.CONNECT_ETHERNET_ROUTER)
+				_start_step(Step.INTRO_WALK_CRIMP)
 				
 		Step.CONNECT_ETHERNET_ROUTER:
 			# Check if Router is connected
@@ -725,10 +738,10 @@ func _handle_interact() -> void:
 		return
 		
 	# Enforce step order for desk and chair seating
-	if is_near_rj45 and not Global.is_rj45_crimped:
+	if not is_crimping_mode and is_near_rj45 and not Global.is_rj45_crimped:
 		if current_step != Step.INTRO_WALK_CRIMP:
 			return
-	if is_near_chair:
+	if not is_assembly_mode and is_near_chair:
 		if current_step != Step.WALK_TO_ASSEMBLY:
 			return
 			
@@ -736,6 +749,7 @@ func _handle_interact() -> void:
 	if current_step == Step.CRIMPING_PICKUP_CABLE:
 		if is_near_rj45:
 			# Pick up the cable manually!
+			pick_up_rj45_cable()
 			var cm = get_node_or_null("CableManager")
 			if cm:
 				cm.transition_to_state(1) # CableState.CABLE_HELD
@@ -810,40 +824,7 @@ func is_part_allowed_in_tutorial(part_name: String) -> bool:
 	return false
 
 func _spawn_3d_teacher() -> void:
-	var path = "res://assets/TutorialPoses/teacher tutorial.glb"
-	var scene = load(path)
-	if not scene:
-		printerr("[Tutorial] Failed to load 3D teacher model: ", path)
-		return
-		
-	teacher_3d = scene.instantiate()
-	teacher_3d.name = "Teacher3D"
-	add_child(teacher_3d)
-	
-	# Set position and rotation AFTER adding to scene tree for correct global calculations
-	var spawn_y = player_body.global_position.y - 0.85
-	teacher_3d.global_position = Vector3(-2.15, spawn_y, 16.0)
-	teacher_3d.look_at(Vector3(-2.15, spawn_y, 19.71), Vector3.UP)
-	
-	# Add interaction Area3D
-	teacher_area = Area3D.new()
-	teacher_area.name = "TeacherInteractionArea"
-	teacher_3d.add_child(teacher_area)
-	
-	var col = CollisionShape3D.new()
-	var shape = BoxShape3D.new()
-	shape.size = Vector3(2.5, 2.5, 2.5) # 2.5 meter interaction radius
-	col.shape = shape
-	teacher_area.add_child(col)
-	
-	teacher_area.body_entered.connect(func(body):
-		if body == player_body:
-			is_near_teacher = true
-	)
-	teacher_area.body_exited.connect(func(body):
-		if body == player_body:
-			is_near_teacher = false
-	)
+	return # Disabled spawning 3D Miss Sophie in favor of straight-up talking
 
 func _draw_path_to(target: Vector3) -> void:
 	_clear_path()

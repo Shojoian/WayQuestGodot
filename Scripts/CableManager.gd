@@ -82,7 +82,8 @@ func _process(_delta: float) -> void:
 				if dist < 5.0:
 					var can_interact = true
 					if Global.is_tutorial_mode:
-						can_interact = (parent_scene.get("current_step") == 19) # Step.CONNECT_ETHERNET_ROUTER
+						var step_router = _get_tutorial_step("CONNECT_ETHERNET_ROUTER")
+						can_interact = (parent_scene.get("current_step") == step_router)
 					if can_interact:
 						_set_prompt("Press [E] to plug cable into Router")
 						if (InputMap.has_action("interact") and Input.is_action_just_pressed("interact")) or Input.is_key_pressed(KEY_E):
@@ -91,7 +92,8 @@ func _process(_delta: float) -> void:
 					else:
 						_set_prompt("Wait for Ms. Sophie's instruction to wire the router.")
 				else:
-					if Global.is_tutorial_mode and parent_scene.get("current_step") != 19:
+					var step_router = _get_tutorial_step("CONNECT_ETHERNET_ROUTER")
+					if Global.is_tutorial_mode and parent_scene.get("current_step") != step_router:
 						_set_prompt("Follow Ms. Sophie's instructions")
 					else:
 						_set_prompt("Walk to the Router with the RJ45 Cable")
@@ -106,7 +108,8 @@ func _process(_delta: float) -> void:
 				if dist < 5.0:
 					var can_interact = true
 					if Global.is_tutorial_mode:
-						can_interact = (parent_scene.get("current_step") == 20) # Step.CONNECT_ETHERNET_PC
+						var step_pc = _get_tutorial_step("CONNECT_ETHERNET_PC")
+						can_interact = (parent_scene.get("current_step") == step_pc)
 					if can_interact:
 						_set_prompt("Press [E] to plug cable into Motherboard")
 						if (InputMap.has_action("interact") and Input.is_action_just_pressed("interact")) or Input.is_key_pressed(KEY_E):
@@ -115,7 +118,8 @@ func _process(_delta: float) -> void:
 					else:
 						_set_prompt("Wait for Ms. Sophie's instruction to wire the PC.")
 				else:
-					if Global.is_tutorial_mode and parent_scene.get("current_step") != 20:
+					var step_pc = _get_tutorial_step("CONNECT_ETHERNET_PC")
+					if Global.is_tutorial_mode and parent_scene.get("current_step") != step_pc:
 						_set_prompt("Follow Ms. Sophie's instructions")
 					else:
 						_set_prompt("Walk to the Motherboard to plug in the other end")
@@ -177,17 +181,17 @@ func transition_to_state(new_state: CableState) -> void:
 func _spawn_held_connector() -> void:
 	_clear_held_connector()
 	
-	var rj45_scene = load("res://assets/RJ45 Assets/rj45.glb")
+	var rj45_scene = load("res://assets/TOOLS/RJ45_HAND.glb")
 	if rj45_scene and player_camera:
 		held_connector = rj45_scene.instantiate()
 		player_camera.add_child(held_connector)
 		_make_single_plug(held_connector)
 		
 		# Position to look like a first-person held item
-		# Bottom right of view, pointing slightly forward
-		held_connector.position = Vector3(0.18, -0.22, -0.45)
-		held_connector.rotation_degrees = Vector3(10.0, -160.0, 15.0)
-		held_connector.scale = Vector3(3.0, 3.0, 3.0)
+		# Bottom right of view, pointing slightly forward, scaled to look natural
+		held_connector.position = Vector3(0.2, -0.2, -0.4)
+		held_connector.rotation_degrees = Vector3(15.0, -135.0, 10.0)
+		held_connector.scale = Vector3(0.025, 0.025, 0.025)
 
 func _clear_held_connector() -> void:
 	if is_instance_valid(held_connector):
@@ -451,3 +455,13 @@ func _get_cable_anchor_pos(primary_node: Node, fallback_node: Node, default_pos:
 		if node:
 			return node.global_position
 	return default_pos
+
+func _get_tutorial_step(step_name: String) -> int:
+	if not parent_scene:
+		return -1
+	if not "Step" in parent_scene:
+		return -1
+	var step_enum = parent_scene.get("Step")
+	if step_enum and step_name in step_enum:
+		return step_enum[step_name]
+	return -1

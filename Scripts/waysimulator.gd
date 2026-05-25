@@ -201,13 +201,13 @@ func _start_step(step: Step) -> void:
 		Step.OS_COMPLETED, Step.OUTRO_CONGRATS:
 			_complete_quest()
 
-	# RJ45 quest ends when cable is picked up (walk_to_assembly step)
-	if quest_type == "rj45" and current_step == Step.WALK_TO_ASSEMBLY:
+	# RJ45 quest ends when cable is picked up (connect_ethernet_router step)
+	if quest_type == "rj45" and current_step == Step.CONNECT_ETHERNET_ROUTER:
 		_complete_quest()
 		return
 
 	# Assembly quest ends when player stands up from chair after completing all parts
-	if quest_type == "assembly" and current_step == Step.CONNECT_ETHERNET_ROUTER:
+	if quest_type == "assembly" and current_step == Step.INTRO_WALK_CRIMP:
 		_complete_quest()
 		return
 
@@ -227,7 +227,7 @@ func _check_passive_step_triggers() -> void:
 				_start_step(Step.CRIMPING_PICKUP_CABLE)
 		Step.CRIMPING_PICKUP_CABLE:
 			if Global.rj45_cable_built:
-				_start_step(Step.WALK_TO_ASSEMBLY)
+				_start_step(Step.CONNECT_ETHERNET_ROUTER)
 		Step.WALK_TO_ASSEMBLY:
 			if is_assembly_mode:
 				_start_step(Step.ASSEMBLY_WELCOME)
@@ -238,7 +238,7 @@ func _check_passive_step_triggers() -> void:
 				if quest_type == "assembly":
 					_complete_quest()
 				else:
-					_start_step(Step.CONNECT_ETHERNET_ROUTER)
+					_start_step(Step.INTRO_WALK_CRIMP)
 		Step.CONNECT_ETHERNET_ROUTER:
 			var cm = get_node_or_null("CableManager")
 			if cm and cm.get("current_state") >= 2:

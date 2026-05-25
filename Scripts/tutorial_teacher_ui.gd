@@ -86,7 +86,7 @@ func display_message(text: String, pose_name: String = "default") -> void:
 	typewriter_tween.tween_callback(_on_typing_finished)
 
 func set_pose(pose_name: String) -> void:
-	var path = POSES.get(pose_name, POSES["default"])
+	var path = pose_name if (pose_name.begins_with("res://") or pose_name.begins_with("user://")) else POSES.get(pose_name, POSES["default"])
 	var tex = load(path)
 	if not tex:
 		printerr("[TeacherUI] Failed to load pose image: ", path)

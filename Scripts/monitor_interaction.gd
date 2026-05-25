@@ -290,7 +290,9 @@ func _toggle_start_menu():
 		start_menu.move_to_front()
 
 func _on_back_pressed():
-	if Global.is_tutorial_mode:
+	if Global.is_simulator_mode:
+		get_tree().change_scene_to_file("res://scenes/quest.tscn")
+	elif Global.is_tutorial_mode:
 		get_tree().change_scene_to_file("res://scenes/tutorial.tscn")
 	else:
 		get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn")
@@ -346,7 +348,9 @@ func _on_terminal_submit(text: String):
 			var t = create_tween()
 			t.tween_interval(1.2)
 			t.tween_callback(func():
-				if Global.is_tutorial_mode:
+				if Global.is_simulator_mode:
+					get_tree().change_scene_to_file("res://scenes/quest.tscn")
+				elif Global.is_tutorial_mode:
 					get_tree().change_scene_to_file("res://scenes/tutorial.tscn")
 				else:
 					get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn")
@@ -772,6 +776,13 @@ func _perform_stage_switch(stage: int) -> void:
 	
 	match stage:
 		SIM_STAGE.BOOT:
+			if Global.is_simulator_mode and Global.active_simulator_quest == 2 and not Global.is_os_installed:
+				if Global.bios_boot_device != "USB":
+					boot_bg.texture = null
+					center_message.text = "CRITICAL ERROR: Operating System Corrupted\nMissing core system files."
+					boot_label.text = "Press F12 / DEL to enter BIOS Setup."
+					boot_label.add_theme_color_override("font_color", Color.RED)
+					return
 			if Global.usb_quest_state != 3:
 				boot_bg.texture = null
 				center_message.text = "pc assembly insert bootable device"
@@ -973,7 +984,9 @@ func _on_start_menu_shutdown_pressed() -> void:
 		boot_overlay.add_child(disconnect_btn)
 		disconnect_btn.pressed.connect(func():
 			play_click()
-			if Global.is_tutorial_mode:
+			if Global.is_simulator_mode:
+				get_tree().change_scene_to_file("res://scenes/quest.tscn")
+			elif Global.is_tutorial_mode:
 				get_tree().change_scene_to_file("res://scenes/tutorial.tscn")
 			else:
 				get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn")

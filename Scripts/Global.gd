@@ -40,6 +40,7 @@ var graphics_quality: int = 2 # 0: Low, 1: Medium, 2: High, 3: Ultra
 # --- WAYSIMULATOR STATE VARIABLES ---
 var is_simulator_mode: bool = false
 var simulator_quest_type: String = "" # "rj45", "assembly", or "os"
+var active_simulator_quest: int = 0
 var simulator_best_times: Dictionary = {} # Keys: quest type strings, Values: float seconds
 
 func get_best_time_str(quest_type: String) -> String:

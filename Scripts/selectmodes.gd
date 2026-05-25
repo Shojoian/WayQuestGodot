@@ -68,15 +68,15 @@ func _on_wayfinder_pressed() -> void:
 func _on_start_pressed() -> void:
 	_on_wayfinder_pressed()
 
-# --- WAYSIMULATOR BUTTON — opens quest picker dialog ---
+# --- WAYSIMULATOR BUTTON — opens quest room directly ---
 func _on_simulation_pressed() -> void:
-	_show_quest_picker()
+	_launch_simulator()
 
 func _on_settings_pressed() -> void:
-	_show_quest_picker()
+	_launch_simulator()
 
 func _on_waysimulator_pressed() -> void:
-	_show_quest_picker()
+	_launch_simulator()
 
 func _show_quest_picker() -> void:
 	var is_portrait = Global.is_portrait
@@ -227,7 +227,7 @@ func _show_quest_picker() -> void:
 		pbtn.pressed.connect(func():
 			Global.play_click()
 			overlay.queue_free()
-			_launch_simulator(qt)
+			_launch_simulator()
 		)
 
 	vbox.add_child(HSeparator.new())
@@ -252,12 +252,12 @@ func _show_quest_picker() -> void:
 	)
 	vbox.add_child(cancel)
 
-func _launch_simulator(quest_type: String) -> void:
-	print("[SelectModes] Launching WaySimulator — quest: ", quest_type)
-	Global.simulator_quest_type = quest_type
+func _launch_simulator() -> void:
+	print("[SelectModes] Launching Quest Simulator room")
 	Global.is_simulator_mode = true
+	Global.is_tutorial_mode = false
 	Global.stop_music()
-	get_tree().change_scene_to_file("res://scenes/waysimulator.tscn")
+	get_tree().change_scene_to_file("res://scenes/quest.tscn")
 
 # --- TUTORIAL BUTTON ---
 func _on_tutorial_pressed() -> void:
