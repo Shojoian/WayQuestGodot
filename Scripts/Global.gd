@@ -24,6 +24,8 @@ var rj45_cable_tested: bool = false
 var pc_ethernet_connected: bool = false
 var avr_power_on: bool = false
 var tutorial_step: int = 0
+var tutorial_backup_global: Dictionary = {}
+var tutorial_backup_asm_mgr: Dictionary = {}
 var view_mode: String = ""
 var player_position: Vector3 = Vector3.ZERO
 
@@ -187,3 +189,47 @@ func apply_graphics_settings(level: int) -> void:
 			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 			vp.use_debanding = true
 	print("[Graphics] Applied quality level: ", level)
+
+func reset_mode_states() -> void:
+	is_network_wired = false
+	is_rj45_crimped = false
+	is_tutorial_mode = false
+	cable_state = CableState.UNCRIMPED
+	
+	# PC Simulator / Cable states
+	pc_assembled_parts.clear()
+	rj45_cable_built = false
+	rj45_cable_sequence = [-1, -1, -1, -1, -1, -1, -1, -1]
+	rj45_cable_correct = false
+	rj45_cable_tested = false
+	pc_ethernet_connected = false
+	avr_power_on = false
+	tutorial_step = 0
+	tutorial_backup_global.clear()
+	tutorial_backup_asm_mgr.clear()
+	view_mode = ""
+	player_position = Vector3.ZERO
+	
+	# OS / BIOS simulation states
+	is_pc_power_on = false
+	usb_quest_state = 0
+	is_os_installed = false
+	os_installed_disk = ""
+	player_name = ""
+	bios_boot_device = "SSD 128GB"
+	seen_blue_screen_loop = false
+	shown_sophie_usb_dialog = false
+	saved_player_transform = Transform3D.IDENTITY
+	has_saved_player_transform = false
+	
+	# Simulator/Quest state
+	is_simulator_mode = false
+	simulator_quest_type = ""
+	active_simulator_quest = 0
+	
+	# Reset AssemblyStateManager autoload arrays
+	var asm = get_node_or_null("/root/AssemblyStateManager")
+	if asm:
+		asm.inventory.clear()
+		asm.installed_parts.clear()
+	print("[Global] Reset all simulator and mode-specific state variables.")

@@ -55,6 +55,7 @@ var bsod_tween: Tween = null
 var is_ssd_formatted: bool = false
 var format_btn: Button = null
 var install_status_lbl: Label = null
+var sophie_guidance_box: PanelContainer = null
 
 enum SIM_STAGE { NONE, BOOT, BIOS, INSTALL_SELECT, WELCOME, RESTARTING, MAIN }
 var sim_stage = SIM_STAGE.NONE
@@ -629,11 +630,14 @@ func _create_bios_ui() -> void:
 	
 	var save_btn = Button.new()
 	save_btn.name = "BIOS_Save_Button"
-	save_btn.text = " SAVE & EXIT (F10) "
+	save_btn.text = " Save & Exit "
 	save_btn.custom_minimum_size = Vector2(160, 40)
 	save_btn.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	save_btn.offset_left = -200
 	save_btn.offset_right = -40
 	save_btn.offset_top = 40
+	save_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	save_btn.pivot_offset = Vector2(80, 20)
 	var btn_style = StyleBoxFlat.new()
 	btn_style.bg_color = Color(0.1, 0.4, 0.1, 0.9)
 	btn_style.corner_radius_top_left = 6
@@ -797,17 +801,9 @@ func _input(event):
 				print("[Monitor Interaction] BIOS key ignored: not in boot loading screen phase.")
 				return
 				
-			# Very generous key check: support F12, DEL, B, Enter, Space, F2, F8, F10, F11, ESC, Tab, Backspace
+			# Boot loading stage: BIOS can only be entered by F12 or DEL keys
 			var is_bios_key = event.keycode == KEY_F12 or event.keycode == KEY_DELETE or \
-				event.physical_keycode == KEY_F12 or event.physical_keycode == KEY_DELETE or \
-				event.keycode == KEY_B or event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER or \
-				event.keycode == KEY_SPACE or event.keycode == KEY_F2 or event.keycode == KEY_F8 or \
-				event.keycode == KEY_F10 or event.keycode == KEY_F11 or event.keycode == KEY_ESCAPE or \
-				event.keycode == KEY_TAB or event.keycode == KEY_BACKSPACE or \
-				event.physical_keycode == KEY_F2 or event.physical_keycode == KEY_F8 or \
-				event.physical_keycode == KEY_F10 or event.physical_keycode == KEY_F11 or \
-				event.physical_keycode == KEY_ESCAPE or event.physical_keycode == KEY_TAB or \
-				event.physical_keycode == KEY_BACKSPACE
+				event.physical_keycode == KEY_F12 or event.physical_keycode == KEY_DELETE
 				
 			if is_bios_key:
 				print("[Monitor Interaction] BIOS access key matched. Transitioning to BIOS...")
@@ -868,37 +864,84 @@ func _perform_stage_switch(stage: int) -> void:
 					Global.seen_blue_screen_loop = true
 					_run_bsod_loop()
 					return
-			if Global.usb_quest_state != 3:
-				is_in_boot_phase = false
-				boot_bg.texture = null
-				center_message.text = "pc assembly insert bootable device"
-				boot_label.text = "No bootable device found. Please insert a bootable USB drive."
-				boot_label.add_theme_color_override("font_color", Color.RED)
+					
+			# Ensure any old BootRestartButton is hidden
+			var old_btn = boot_overlay.get_node_or_null("BootRestartButton")
+			if old_btn: old_btn.visible = false
+			
+			is_in_boot_phase = true
+			boot_bg.texture = load("res://assets/Screens/BOOT SCREEN.png")
+			center_message.text = ""
+			boot_label.text = "F12 / DEL BIOS"
+			boot_label.add_theme_color_override("font_color", Color.WHITE)
+			loading_spinner.visible = false
+			
+			if Global.is_tutorial_mode and Global.bios_boot_device != "USB":
+				show_sophie_guidance("Press [F12] or [Delete] on your keyboard to enter the BIOS Settings.", "default")
+				# In tutorial, first boot stops and waits indefinitely for F12 or DEL
 			else:
-				is_in_boot_phase = true
-				boot_bg.texture = load("res://assets/Screens/BOOT SCREEN.png")
-				center_message.text = ""
-				boot_label.text = "F12/DEL BIOS"
-				boot_label.add_theme_color_override("font_color", Color.WHITE)
+				# Normal or auto-boot flow: wait 3 seconds on Boot Screen
+				show_sophie_guidance("")
+				
+				var boot_tween = create_tween()
+				boot_tween.tween_interval(3.0)
+				boot_tween.tween_callback(func():
+					if sim_stage != SIM_STAGE.BOOT:
+						return
+					
+					is_in_boot_phase = false
+					boot_label.text = ""
+					show_sophie_guidance("")
+					
+					# Loading Screen
+					boot_bg.texture = load("res://assets/Screens/LOADING SCREEN.png")
+					center_message.text = "Starting"
+					loading_spinner.visible = true
+					
+					var load_tween = create_tween()
+					load_tween.tween_interval(2.0)
+					load_tween.tween_callback(func():
+						if sim_stage != SIM_STAGE.BOOT:
+							return
+							
+						loading_spinner.visible = false
+						if Global.bios_boot_device == "USB" and Global.usb_quest_state == 3:
+							_transition_to_stage(SIM_STAGE.INSTALL_SELECT)
+						else:
+							is_in_boot_phase = false
+							boot_bg.texture = null
+							center_message.text = "pc assembly insert bootable device"
+							boot_label.text = "No bootable device found. Please select USB in BIOS."
+							boot_label.add_theme_color_override("font_color", Color.RED)
+							show_sophie_guidance("We need to configure the boot priority. Click 'Restart PC' and press [F12] or [DEL] during the boot screen.", "hmm")
+							_show_bios_restart_button()
+					)
+				)
 				
 		SIM_STAGE.BIOS:
 			boot_bg.texture = load("res://assets/Screens/BIOS SCREEN.png")
 			bios_container.visible = true
 			if save_btn: save_btn.visible = true
 			
-			# Dynamically populate boot devices based on whether USB is actually inserted!
+			# Show Boot Manager with USB, SSD, HDD options
 			if bios_item_list:
 				bios_item_list.clear()
-				if Global.usb_quest_state == 3:
-					bios_item_list.add_item("USB")
-				bios_item_list.add_item("SSD 128GB")
-				bios_item_list.add_item("HDD 552GB")
+				bios_item_list.add_item("USB")
+				bios_item_list.add_item("SSD")
+				bios_item_list.add_item("HDD")
 				
-				# Default selection is SSD 128GB
-				if Global.usb_quest_state == 3:
-					bios_item_list.select(1) # SSD is index 1 when USB is present
+				# Load the previously saved boot device, or fallback to SSD (index 1)
+				var saved_device = Global.bios_boot_device
+				if "SSD" in saved_device:
+					bios_item_list.select(1)
+				elif "HDD" in saved_device:
+					bios_item_list.select(2)
+				elif "USB" in saved_device:
+					bios_item_list.select(0)
 				else:
-					bios_item_list.select(0) # SSD is index 0 when USB is absent
+					bios_item_list.select(1)
+			
+			show_sophie_guidance("Select 'USB' in the Boot Priority List below to boot from your installer USB, then click the 'Save & Exit' button at the top right.", "default")
 			
 		SIM_STAGE.INSTALL_SELECT:
 			boot_bg.texture = load("res://assets/Screens/LOADING SCREEN.png")
@@ -906,22 +949,22 @@ func _perform_stage_switch(stage: int) -> void:
 			disk_selection_list.visible = true
 			if install_status_lbl:
 				install_status_lbl.visible = true
-				install_status_lbl.text = "Please select the SSD and click Format to prepare it."
+				install_status_lbl.text = "Please select location and click Install OS."
 				install_status_lbl.add_theme_color_override("font_color", Color.YELLOW)
 			if format_btn:
-				format_btn.visible = true
-				format_btn.disabled = false
-			install_button.visible = false
+				format_btn.visible = false
+			install_button.visible = true
 			progress_bar.visible = false
 			progress_label.visible = false
 			restart_button.visible = false
-			is_ssd_formatted = false
+			is_ssd_formatted = true # Bypass formatting SSD requirement
 			
 			disk_selection_list.clear()
-			disk_selection_list.add_item("SSD (128GB) - Corrupted")
-			disk_selection_list.add_item("HDD (552GB) - Active")
-			disk_selection_list.add_item("USB Drive (16GB) - Bootable")
+			disk_selection_list.add_item("SSD (128GB)")
+			disk_selection_list.add_item("HDD (552GB)")
 			disk_selection_list.select(0)
+			
+			show_sophie_guidance("Select 'SSD (128GB)' as your destination drive, then click the 'Install OS' button to begin installing the operating system.", "default")
 			
 		SIM_STAGE.WELCOME:
 			boot_bg.texture = load("res://assets/Screens/WELCOME SCREEN.png")
@@ -949,36 +992,30 @@ func _perform_stage_switch(stage: int) -> void:
 					
 					# Focus on welcome input automatically
 					username_input.grab_focus()
+			
+			show_sophie_guidance("Type your desired username in the name field, then click 'Enter' to set up your user profile.", "default")
 				
 		SIM_STAGE.RESTARTING:
-			# Start by showing the BOOT SCREEN for 2 seconds
+			# Show Boot Screen for 3 seconds
 			boot_bg.texture = load("res://assets/Screens/BOOT SCREEN.png")
-			if Global.is_os_installed:
-				boot_label.text = ""
-			else:
-				boot_label.text = "F12/DEL BIOS"
+			boot_label.text = "" # F12/DEL prompt is NOT shown since OS is already installed
 			center_message.text = ""
 			loading_spinner.visible = false
+			is_in_boot_phase = false
 			
-			var boot_delay = 2.0
-			var load_delay = 3.0
-			# Add HDD latency factor if operating system is on mechanical drive
-			if Global.os_installed_disk == "HDD":
-				boot_delay += 1.0
-				load_delay += 1.0
-				
+			show_sophie_guidance("")
+			
 			var t = create_tween()
-			t.tween_interval(boot_delay) # Wait 2 seconds on Boot Screen
+			t.tween_interval(3.0) # Boot screen shows for 3 seconds
 			t.tween_callback(func():
-				# Next, show the LOADING SCREEN for 3 seconds, saying "Starting"
+				# Then Loading Screen appears with a spinner (2 seconds)
 				boot_bg.texture = load("res://assets/Screens/LOADING SCREEN.png")
-				boot_label.text = ""
 				center_message.text = "Starting"
 				loading_spinner.visible = true
 			)
-			t.tween_interval(load_delay) # Wait 3 seconds on Loading Screen
+			t.tween_interval(2.0) # Loading Screen for 2 seconds
 			t.tween_callback(func():
-				# Then transition to the Welcome Screen
+				# Then go to Welcome Screen
 				_transition_to_stage(SIM_STAGE.WELCOME)
 			)
 			
@@ -992,6 +1029,7 @@ func _perform_stage_switch(stage: int) -> void:
 			if main_tex:
 				$Wallpaper.texture = main_tex
 				
+			show_sophie_guidance("You have fully completed the operating system installation! Click the 'DISCONNECT' button in the bottom-right corner of the taskbar to return to the classroom.", "good job-pose")
 			Global.os_installed_completed.emit()
 
 func _on_bios_save_pressed() -> void:
@@ -1003,32 +1041,13 @@ func _on_bios_save_pressed() -> void:
 		Global.bios_boot_device = item_text
 		print("[BIOS] Saved boot device: ", item_text)
 		
-		if item_text == "USB":
-			bios_container.visible = false
-			var save_btn = boot_overlay.get_node_or_null("BIOS_Save_Button")
-			if save_btn: save_btn.visible = false
-			
-			is_in_boot_phase = true
-			boot_bg.texture = load("res://assets/Screens/BOOT SCREEN.png")
-			boot_label.text = "F12/DEL BIOS"
-			center_message.text = ""
-			loading_spinner.visible = false
-			
-			var t = create_tween()
-			t.tween_interval(1.5)
-			t.tween_callback(func():
-				is_in_boot_phase = false
-				boot_bg.texture = load("res://assets/Screens/LOADING SCREEN.png")
-				boot_label.text = "" # Clear F12/DEL BIOS prompt during loading phase
-				center_message.text = "Starting"
-				loading_spinner.visible = true
-			)
-			t.tween_interval(1.5)
-			t.tween_callback(func():
-				_transition_to_stage(SIM_STAGE.INSTALL_SELECT)
-			)
-		else:
-			_transition_to_stage(SIM_STAGE.BOOT)
+	# Clear BIOS overlay UI elements
+	bios_container.visible = false
+	var save_btn = boot_overlay.get_node_or_null("BIOS_Save_Button")
+	if save_btn: save_btn.visible = false
+	
+	# Always restart to BOOT stage on Save & Exit
+	_transition_to_stage(SIM_STAGE.BOOT)
 
 func _on_format_pressed() -> void:
 	var selected = disk_selection_list.get_selected_items()
@@ -1102,12 +1121,47 @@ func _on_install_os_pressed() -> void:
 		
 	tween.chain().tween_callback(func():
 		progress_label.text = "Install Successfully"
-		restart_button.visible = true
+		if restart_button:
+			restart_button.visible = true
+		show_sophie_guidance("Operating system files have been installed successfully! Click the 'Restart' button to reboot your PC.", "happy-pose")
 	)
 
 func _on_install_restart_pressed() -> void:
 	play_click()
 	_transition_to_stage(SIM_STAGE.RESTARTING)
+
+func _show_bios_restart_button():
+	var existing = boot_overlay.get_node_or_null("BootRestartButton")
+	if existing:
+		existing.visible = true
+		return
+		
+	var rst_btn = Button.new()
+	rst_btn.name = "BootRestartButton"
+	rst_btn.text = " Restart PC "
+	rst_btn.custom_minimum_size = Vector2(160, 40)
+	rst_btn.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	rst_btn.offset_top = 100 # place it below the error message
+	boot_overlay.add_child(rst_btn)
+	
+	var rst_style = StyleBoxFlat.new()
+	rst_style.bg_color = Color(0.12, 0.16, 0.24, 0.9)
+	rst_style.border_width_left = 2
+	rst_style.border_width_top = 2
+	rst_style.border_width_right = 2
+	rst_style.border_width_bottom = 2
+	rst_style.border_color = Color(0.0, 0.85, 1.0, 0.8)
+	rst_style.corner_radius_top_left = 8
+	rst_style.corner_radius_top_right = 8
+	rst_style.corner_radius_bottom_left = 8
+	rst_style.corner_radius_bottom_right = 8
+	rst_btn.add_theme_stylebox_override("normal", rst_style)
+	
+	rst_btn.pressed.connect(func():
+		play_click()
+		rst_btn.visible = false
+		_transition_to_stage(SIM_STAGE.BOOT)
+	)
 
 func _run_bsod_loop() -> void:
 	if bsod_tween:
@@ -1225,3 +1279,81 @@ func _on_start_menu_restart_pressed() -> void:
 	boot_overlay.visible = true
 	boot_overlay.move_to_front()
 	_transition_to_stage(SIM_STAGE.RESTARTING)
+
+func show_sophie_guidance(text: String, _pose_name: String = "default") -> void:
+	if not Global.is_tutorial_mode:
+		return
+		
+	if text == "":
+		if is_instance_valid(sophie_guidance_box):
+			sophie_guidance_box.visible = false
+		return
+		
+	var text_lbl: Label = null
+	if not is_instance_valid(sophie_guidance_box):
+		sophie_guidance_box = PanelContainer.new()
+		sophie_guidance_box.name = "SophieGuidanceBox"
+		sophie_guidance_box.custom_minimum_size = Vector2(280, 160)
+		
+		# Set layout preset to center left on the screen
+		sophie_guidance_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+		sophie_guidance_box.size = Vector2(280, 160)
+		sophie_guidance_box.offset_left = 40
+		sophie_guidance_box.offset_right = 320
+		sophie_guidance_box.offset_top = -80
+		sophie_guidance_box.offset_bottom = 80
+		sophie_guidance_box.grow_vertical = Control.GROW_DIRECTION_BOTH
+		sophie_guidance_box.grow_horizontal = Control.GROW_DIRECTION_END
+		
+		var style = StyleBoxFlat.new()
+		style.bg_color = Color(0.06, 0.08, 0.15, 0.92) # Dark translucent
+		style.border_width_left = 2
+		style.border_width_right = 2
+		style.border_width_top = 2
+		style.border_width_bottom = 2
+		style.border_color = Color(0.0, 0.85, 1.0, 0.8) # Neon Cyan
+		style.corner_radius_top_left = 12
+		style.corner_radius_top_right = 12
+		style.corner_radius_bottom_left = 12
+		style.corner_radius_bottom_right = 12
+		style.shadow_color = Color(0, 0, 0, 0.4)
+		style.shadow_size = 8
+		style.content_margin_left = 14
+		style.content_margin_right = 14
+		style.content_margin_top = 12
+		style.content_margin_bottom = 12
+		sophie_guidance_box.add_theme_stylebox_override("panel", style)
+		
+		add_child(sophie_guidance_box)
+		
+		# Vertical layout
+		var vbox_main = VBoxContainer.new()
+		vbox_main.add_theme_constant_override("separation", 10)
+		vbox_main.alignment = BoxContainer.ALIGNMENT_CENTER
+		sophie_guidance_box.add_child(vbox_main)
+		
+		# Name Label
+		var name_lbl = Label.new()
+		name_lbl.text = "Ms. Sophie"
+		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_lbl.add_theme_color_override("font_color", Color(0.0, 0.9, 1.0))
+		name_lbl.add_theme_font_size_override("font_size", 14)
+		vbox_main.add_child(name_lbl)
+		
+		# Text Label
+		text_lbl = Label.new()
+		text_lbl.name = "DialogueText"
+		text_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		text_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		text_lbl.add_theme_font_size_override("font_size", 13)
+		text_lbl.add_theme_color_override("font_color", Color.WHITE)
+		vbox_main.add_child(text_lbl)
+	else:
+		# Use false for the third parameter (owned) so it looks up programmatically added nodes!
+		text_lbl = sophie_guidance_box.find_child("DialogueText", true, false) as Label
+		
+	sophie_guidance_box.visible = true
+	sophie_guidance_box.move_to_front()
+	
+	if text_lbl:
+		text_lbl.text = text

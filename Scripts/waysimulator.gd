@@ -389,7 +389,7 @@ func _build_sim_hud() -> void:
 	hud_root.add_child(badge_bg)
 
 	quest_badge = Label.new()
-	quest_badge.text = "🎮 WaySimulator"
+	quest_badge.text = "🎮 PC QUEST"
 	quest_badge.add_theme_font_size_override("font_size", 18)
 	quest_badge.add_theme_color_override("font_color", Color(1.0, 0.85, 0.1))
 	quest_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -459,7 +459,7 @@ func _update_hud_badge() -> void:
 		"rj45":      quest_badge.text = "🔌 RJ45 Crimping Quest"
 		"assembly":  quest_badge.text = "🖥️ PC Assembly Quest"
 		"os":        quest_badge.text = "💿 OS Installation Quest"
-		_:           quest_badge.text = "🎮 WaySimulator Quest"
+		_:           quest_badge.text = "🎮 PC Quest"
 
 # --- Quest Completion ---
 

@@ -57,17 +57,21 @@ var path_flow_offset: float = 0.0
 var current_step: Step = Step.INTRO_WELCOME
 
 func _ready() -> void:
-	# 1. Back up Global and AssemblyStateManager data to protect player's main game progress
-	_backup_player_state()
+	if not Global.is_tutorial_mode:
+		# 1. Back up Global and AssemblyStateManager data to protect player's main game progress
+		_backup_player_state()
+		
+		# 2. Reset states for a fresh tutorial run
+		_reset_tutorial_state()
+		
+		# Set tutorial flag
+		Global.is_tutorial_mode = true
+		Global.tutorial_step = Step.INTRO_WELCOME
 	
-	# 2. Reset states for a fresh tutorial run
-	_reset_tutorial_state()
+	current_step = Global.tutorial_step as Step
 	
 	# 3. Call base class initialization to build the room, case, collisions, inventory, etc.
 	super()
-	
-	# Set tutorial flag
-	Global.is_tutorial_mode = true
 	
 	# Hide default StatusPanel to prevent overlap with Dialogue Box
 	var status_panel = get_node_or_null("UI/StatusPanel")
@@ -90,12 +94,12 @@ func _ready() -> void:
 		if Global.is_os_installed:
 			_start_step(Step.OS_COMPLETED)
 		else:
-			_start_step(Step.INTRO_WELCOME)
+			_start_step(current_step)
 	)
 
 func _backup_player_state() -> void:
 	# Global variables
-	backup_global = {
+	Global.tutorial_backup_global = {
 		"is_rj45_crimped": Global.is_rj45_crimped,
 		"rj45_cable_built": Global.rj45_cable_built,
 		"rj45_cable_sequence": Global.rj45_cable_sequence.duplicate(),
@@ -114,7 +118,7 @@ func _backup_player_state() -> void:
 	# AssemblyStateManager autoload state
 	var asm_mgr = get_state_manager()
 	if asm_mgr:
-		backup_asm_mgr = {
+		Global.tutorial_backup_asm_mgr = {
 			"inventory": asm_mgr.inventory.duplicate(),
 			"installed_parts": asm_mgr.installed_parts.duplicate()
 		}
@@ -122,14 +126,14 @@ func _backup_player_state() -> void:
 
 func _restore_player_state() -> void:
 	# Restore Global variables
-	for key in backup_global:
-		Global.set(key, backup_global[key])
+	for key in Global.tutorial_backup_global:
+		Global.set(key, Global.tutorial_backup_global[key])
 		
 	# Restore AssemblyStateManager variables
 	var asm_mgr = get_state_manager()
 	if asm_mgr:
-		asm_mgr.inventory = backup_asm_mgr.get("inventory", [])
-		asm_mgr.installed_parts = backup_asm_mgr.get("installed_parts", [] as Array[String])
+		asm_mgr.inventory = Global.tutorial_backup_asm_mgr.get("inventory", [])
+		asm_mgr.installed_parts = Global.tutorial_backup_asm_mgr.get("installed_parts", [] as Array[String])
 	
 	Global.is_tutorial_mode = false
 	print("[Tutorial] Player state successfully restored.")
@@ -163,6 +167,11 @@ func _reset_tutorial_state() -> void:
 # --- OVERRIDES FOR PLAYER BLOCKING & DIALOG ADVANCEMENT ---
 
 func _input(event: InputEvent) -> void:
+	# If the exit popup is shown, ensure the mouse is visible and do not capture it or propagate inputs
+	if has_node("TutorialExitPopupLayer"):
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		return
+
 	# If player is in assembly or crimping mode, pressing E stands up immediately, no questions asked
 	if (InputMap.has_action("interact") and event.is_action_pressed("interact")) or (event is InputEventKey and event.pressed and event.keycode == KEY_E):
 		if is_assembly_mode:
@@ -176,16 +185,7 @@ func _input(event: InputEvent) -> void:
 			if vp: vp.set_input_as_handled()
 			return
 
-	# Let ESC (ui_cancel) bypass dialogue and exit the tutorial safely at any time
-	if event.is_action_pressed("ui_cancel"):
-		if is_assembly_mode or is_crimping_mode:
-			# Prevent accidentally exiting the tutorial when trying to stand up
-			return
-		var vp = get_viewport()
-		if vp: vp.set_input_as_handled()
-		exit_tutorial()
-		return
-		
+	
 	if is_dialogue_active:
 		# Accept input to advance dialogue (Space, Enter, Left Click, or E key)
 		if event.is_action_pressed("ui_accept") or \
@@ -202,6 +202,9 @@ func _input(event: InputEvent) -> void:
 	super(event)
 
 func _physics_process(delta: float) -> void:
+	if has_node("TutorialExitPopupLayer"):
+		return
+		
 	if is_dialogue_active:
 		# Block player movement, but still apply gravity if falling
 		if not player_body.is_on_floor():
@@ -223,6 +226,9 @@ func _physics_process(delta: float) -> void:
 			status_label.modulate = Color.WHITE
 
 func _process(delta: float) -> void:
+	if has_node("TutorialExitPopupLayer"):
+		return
+		
 	super(delta)
 	# Check for passive state changes in tutorial steps
 	_check_passive_step_triggers()
@@ -239,6 +245,7 @@ func _process(delta: float) -> void:
 
 func _start_step(step: Step) -> void:
 	current_step = step
+	Global.tutorial_step = step
 	is_dialogue_active = true
 	
 	# Release mouse captures for dialog menus if needed
@@ -533,12 +540,12 @@ func _start_step(step: Step) -> void:
 			
 		Step.OS_COMPLETED:
 			_teacher_ui.display_message(
-				"Outstanding! You successfully configured the BIOS, partitioned the SSD, installed the OS files, and set up your user account!",
+				"You're done",
 				"good_job"
 			)
 		Step.OUTRO_CONGRATS:
 			_teacher_ui.display_message(
-				"You've completed all segments of the tutorial! You are now ready to tackle the main Waysimulator mode. Keep up the excellent work!",
+				"I suggest playing some games now: WayQuest or Free Build.",
 				"happy"
 			)
 
@@ -695,18 +702,110 @@ func _on_return_button_pressed() -> void:
 		exit_tutorial()
 
 func exit_tutorial() -> void:
-	# Hide UI
+	# Prevent duplicate popup creation
+	if has_node("TutorialExitPopupLayer"):
+		return
+		
+	# Hide dialogue UI
 	if _teacher_ui:
 		_teacher_ui.show_ui(false)
 		
-	# Restore player state
-	_restore_player_state()
-	
-	# Release mouse captures
+	# Release mouse captures and make visible
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	
-	# Change back to modes selection
-	get_tree().change_scene_to_file("res://scenes/selectmodes.tscn")
+	# Block interactions by creating a full-screen CanvasLayer
+	var canvas = CanvasLayer.new()
+	canvas.name = "TutorialExitPopupLayer"
+	add_child(canvas)
+	
+	# Dim overlay
+	var overlay = ColorRect.new()
+	overlay.color = Color(0, 0, 0, 0.75)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	canvas.add_child(overlay)
+	
+	# Centered panel
+	var panel = PanelContainer.new()
+	panel.anchor_left = 0.5
+	panel.anchor_right = 0.5
+	panel.anchor_top = 0.5
+	panel.anchor_bottom = 0.5
+	panel.offset_left = -200
+	panel.offset_right = 200
+	panel.offset_top = -120
+	panel.offset_bottom = 120
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.06, 0.08, 0.15, 0.95)
+	style.border_width_left = 2
+	style.border_width_right = 2
+	style.border_width_top = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.0, 0.85, 1.0, 0.9) # Neon Cyan
+	style.corner_radius_top_left = 16
+	style.corner_radius_top_right = 16
+	style.corner_radius_bottom_left = 16
+	style.corner_radius_bottom_right = 16
+	style.shadow_color = Color(0, 0, 0, 0.6)
+	style.shadow_size = 12
+	panel.add_theme_stylebox_override("panel", style)
+	canvas.add_child(panel)
+	
+	var vbox = VBoxContainer.new()
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 20)
+	panel.add_child(vbox)
+	
+	# Message
+	var label = Label.new()
+	label.text = "Tutorial is done"
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", 28)
+	label.add_theme_color_override("font_color", Color(0.0, 0.9, 1.0))
+	vbox.add_child(label)
+	
+	# Button
+	var btn = Button.new()
+	btn.text = "Back to Menu"
+	btn.custom_minimum_size = Vector2(180, 48)
+	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	
+	var btn_normal = StyleBoxFlat.new()
+	btn_normal.bg_color = Color(0.1, 0.15, 0.25, 0.9)
+	btn_normal.border_width_left = 2
+	btn_normal.border_width_right = 2
+	btn_normal.border_width_top = 2
+	btn_normal.border_width_bottom = 2
+	btn_normal.border_color = Color(0.0, 0.8, 0.9, 0.7)
+	btn_normal.corner_radius_top_left = 8
+	btn_normal.corner_radius_top_right = 8
+	btn_normal.corner_radius_bottom_left = 8
+	btn_normal.corner_radius_bottom_right = 8
+	
+	var btn_hover = btn_normal.duplicate()
+	btn_hover.bg_color = Color(0.15, 0.25, 0.4, 1.0)
+	btn_hover.border_color = Color(0.0, 0.9, 1.0, 1.0)
+	
+	btn.add_theme_stylebox_override("normal", btn_normal)
+	btn.add_theme_stylebox_override("hover", btn_hover)
+	btn.add_theme_stylebox_override("pressed", btn_normal)
+	
+	btn.pressed.connect(func():
+		Global.play_click()
+		_restore_player_state()
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		var err = get_tree().change_scene_to_file("res://scenes/panomenu.tscn")
+		if err != OK:
+			printerr("[Tutorial] Failed to transition to res://scenes/panomenu.tscn: ", err)
+	)
+	
+	vbox.add_child(btn)
+	
+	# Animate panel scale in
+	panel.scale = Vector2(0.8, 0.8)
+	panel.pivot_offset = Vector2(200, 120)
+	var tween = create_tween()
+	tween.tween_property(panel, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 # Helper to override base HUD text labels
 func _set_status_label(text: String) -> void:
@@ -911,6 +1010,3 @@ func _animate_path(delta: float) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
 		_clear_path()
-		# Double check state restoration on premature destruction
-		if Global.is_tutorial_mode:
-			_restore_player_state()

@@ -56,53 +56,7 @@ func _update_phase_title():
 
 # ──────────────────────────────────────────────────────────────────────────────
 func _process(_delta):
-	_update_cable_jacket_curve()
-
-# ──────────────────────────────────────────────────────────────────────────────
-func _update_cable_jacket_curve():
-	var jacket = wire_base_container.get_node_or_null("CableJacket")
-	if not jacket:
-		return
-	
-	if current_end_phase == "B" and completed_plug_a:
-		# Use get_global_transform() method (available on all CanvasItems, including Controls)
-		# — it correctly accounts for pivot_offset, rotation, and scale.
-		var plug_a_xform = completed_plug_a.get_global_transform()
-		var wire_base_xform = wire_base_container.get_global_transform()
-		
-		# Target: bottom-center of End A plug (slightly past 300 to overshoot into the socket)
-		var exit_a_global = plug_a_xform * Vector2(150, 310)
-		var local_plug_a = wire_base_xform.affine_inverse() * exit_a_global
-		
-		# Direction of exit for End A (pointing "down" relative to End A's rotation)
-		var exit_dir_a_global = (plug_a_xform * Vector2(150, 410)) - exit_a_global
-		var exit_dir_a_local = (wire_base_xform.affine_inverse() * (exit_a_global + exit_dir_a_global)) - local_plug_a
-		
-		# Scale control point strength based on actual distance between start and end
-		var dist = local_plug_a.length()
-		var cp_strength = max(dist * 0.6, 150.0)
-		
-		# Build a beautiful Bezier loop
-		var points = PackedVector2Array()
-		var steps = 20
-		var p0 = Vector2.ZERO
-		var p3 = local_plug_a
-		var p1 = p0 + Vector2(0, cp_strength)
-		var p2 = p3 + exit_dir_a_local.normalized() * cp_strength
-		
-		for i in range(steps + 1):
-			var t = float(i) / steps
-			var q0 = p0.lerp(p1, t)
-			var q1 = p1.lerp(p2, t)
-			var q2 = p2.lerp(p3, t)
-			var r0 = q0.lerp(q1, t)
-			var r1 = q1.lerp(q2, t)
-			points.append(r0.lerp(r1, t))
-			
-		jacket.points = points
-	else:
-		# Straight line going down off-screen
-		jacket.points = PackedVector2Array([Vector2(0, 0), Vector2(0, 800)])
+	pass
 
 # ──────────────────────────────────────────────────────────────────────────────
 func _ready():
@@ -132,7 +86,6 @@ void fragment() {
 		$Background/VBoxContainer/MarginContainer.hide()
 
 	_update_phase_title()
-	_add_bypass_button()
 	_add_stand_up_button()
 
 	# ── Phase 1: RJ45 connector is hidden; show only the slot placeholders ──
@@ -186,10 +139,9 @@ void fragment() {
 	jacket.name = "CableJacket"
 	jacket.width = 45.0
 	jacket.default_color = Color(0.15, 0.4, 0.8)
-	jacket.add_point(Vector2(0, 0))
-	jacket.add_point(Vector2(0, 800))
 	wire_base_container.add_child(jacket)
 	wire_base_container.move_child(jacket, 0)
+	jacket.points = PackedVector2Array([Vector2(0, 0), Vector2(0, 800)])
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -392,6 +344,55 @@ func _on_crimp_button_pressed():
 		Global.cable_state = Global.CableState.CRIMPED
 		await get_tree().create_timer(0.8).timeout
 		
+		# ── Reparent plug_visual to Background so we can freely animate its position ──
+		var vp_size = get_viewport_rect().size
+		var saved_plug_gpos = plug_visual.global_position
+		plug_visual.get_parent().remove_child(plug_visual)
+		$Background.add_child(plug_visual)
+		plug_visual.global_position = saved_plug_gpos
+		
+		# Define target positions (side-by-side)
+		var target_y = vp_size.y / 2.0 - plug_visual.size.y / 2.0 + 40
+		var center_x = vp_size.x / 2.0
+		var sep = 90.0 # separation spacing between the two plugs
+		var target_pos_a = Vector2(center_x - sep - plug_visual.size.x, target_y)
+		var target_pos_b = Vector2(center_x + sep, target_y)
+		
+		# Create CompletedPlugA representation on the left side of the screen
+		completed_plug_a = TextureRect.new()
+		completed_plug_a.name = "CompletedPlugA"
+		completed_plug_a.texture = load("res://assets/RJ45 Assets/rj45.png")
+		completed_plug_a.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		completed_plug_a.size = plug_visual.size
+		completed_plug_a.custom_minimum_size = plug_visual.custom_minimum_size
+		
+		# Add a thick blue cable jacket going straight down from the bottom-center of Plug A
+		var cable_a = Line2D.new()
+		cable_a.name = "CableJacketA"
+		cable_a.width = 45.0
+		cable_a.default_color = Color(0.15, 0.4, 0.8)
+		# Start at 180.0 to overshoot slightly into the plug boot and avoid rendering gaps
+		cable_a.add_point(Vector2(completed_plug_a.size.x / 2.0, 180.0))
+		cable_a.add_point(Vector2(completed_plug_a.size.x / 2.0, 180.0 + 800.0))
+		completed_plug_a.add_child(cable_a)
+		completed_plug_a.move_child(cable_a, 0) # draw behind the plug
+		
+		$Background.add_child(completed_plug_a)
+		completed_plug_a.global_position = target_pos_a - Vector2(300, 0) # start slightly further left
+		completed_plug_a.modulate.a = 0.0 # start invisible
+		
+		# Animate side-by-side transition
+		var side_by_side = create_tween().set_parallel(true)
+		side_by_side.tween_property(plug_visual, "global_position", target_pos_b, 0.8)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		side_by_side.tween_property(completed_plug_a, "global_position", target_pos_a, 0.8)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		side_by_side.tween_property(completed_plug_a, "modulate:a", 1.0, 0.8)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		
+		await side_by_side.finished
+		await get_tree().create_timer(0.3).timeout
+		
 		cable_ready_for_test.emit()
 
 		# Show "Cable Test" button on the left side of the screen
@@ -446,6 +447,10 @@ func _start_cable_test():
 			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 	await fade_out.finished
+	
+	if completed_plug_a:
+		completed_plug_a.queue_free()
+		completed_plug_a = null
 
 	# ── Spawn the new tester UI ──
 	var tester = tester_scene.instantiate()
@@ -504,18 +509,17 @@ func _transition_to_end_b():
 	wire_base_container.offset_bottom = -100.0
 	wire_base_container.modulate.a    = 0.0   # keep invisible until fade-in below
 	
-	# Remove old jacket and spawn fresh one for End B
-	var old_jacket = wire_base_container.get_node_or_null("CableJacket")
-	if old_jacket:
-		old_jacket.queue_free()
-	var new_jacket = Line2D.new()
-	new_jacket.name = "CableJacket"
-	new_jacket.width = 45.0
-	new_jacket.default_color = Color(0.15, 0.4, 0.8)
-	new_jacket.add_point(Vector2(0, 0))
-	new_jacket.add_point(Vector2(0, 800))
-	wire_base_container.add_child(new_jacket)
-	wire_base_container.move_child(new_jacket, 0)
+	# Reuse old jacket if present, otherwise create new one (avoids queue_free name collisions)
+	var jacket = wire_base_container.get_node_or_null("CableJacket")
+	if not jacket:
+		jacket = Line2D.new()
+		jacket.name = "CableJacket"
+		jacket.width = 45.0
+		jacket.default_color = Color(0.15, 0.4, 0.8)
+		jacket.add_point(Vector2(0, 0))
+		jacket.add_point(Vector2(0, 800))
+		wire_base_container.add_child(jacket)
+	wire_base_container.move_child(jacket, 0)
 	
 	# Reset plug visual
 	plug_visual.self_modulate.a = 0.0
@@ -542,7 +546,7 @@ func _transition_to_end_b():
 		all_wires.append(wire)
 	
 	# Keep jacket at the back
-	var jacket = wire_base_container.get_node_or_null("CableJacket")
+	jacket = wire_base_container.get_node_or_null("CableJacket")
 	if jacket:
 		wire_base_container.move_child(jacket, 0)
 	
@@ -594,78 +598,7 @@ func _make_static_visual(node: Node):
 		_make_static_visual(child)
 
 
-func _add_bypass_button() -> void:
-	var btn = Button.new()
-	btn.name = "BypassButton"
-	btn.text = "Finish Minigame"
-	
-	# Styling
-	btn.custom_minimum_size = Vector2(220, 45)
-	btn.add_theme_font_size_override("font_size", 16)
-	
-	var style_normal = StyleBoxFlat.new()
-	style_normal.bg_color = Color(0.18, 0.22, 0.33, 0.75) # Glassmorphic dark slate blue
-	style_normal.corner_radius_top_left = 8
-	style_normal.corner_radius_top_right = 8
-	style_normal.corner_radius_bottom_left = 8
-	style_normal.corner_radius_bottom_right = 8
-	style_normal.border_width_left = 1
-	style_normal.border_width_top = 1
-	style_normal.border_width_right = 1
-	style_normal.border_width_bottom = 1
-	style_normal.border_color = Color(1.0, 1.0, 1.0, 0.15)
-	style_normal.shadow_color = Color(0.0, 0.85, 1.0, 0.15) # Cyan glow
-	style_normal.shadow_size = 6
-	btn.add_theme_stylebox_override("normal", style_normal)
-	
-	var style_hover = StyleBoxFlat.new()
-	style_hover.bg_color = Color(0.22, 0.28, 0.44, 0.85)
-	style_hover.corner_radius_top_left = 8
-	style_hover.corner_radius_top_right = 8
-	style_hover.corner_radius_bottom_left = 8
-	style_hover.corner_radius_bottom_right = 8
-	style_hover.border_width_left = 1
-	style_hover.border_width_top = 1
-	style_hover.border_width_right = 1
-	style_hover.border_width_bottom = 1
-	style_hover.border_color = Color(1.0, 1.0, 1.0, 0.3)
-	style_hover.shadow_color = Color(0.0, 0.85, 1.0, 0.3)
-	style_hover.shadow_size = 10
-	btn.add_theme_stylebox_override("hover", style_hover)
-	
-	var style_pressed = StyleBoxFlat.new()
-	style_pressed.bg_color = Color(0.12, 0.15, 0.24, 0.8)
-	style_pressed.corner_radius_top_left = 8
-	style_pressed.corner_radius_top_right = 8
-	style_pressed.corner_radius_bottom_left = 8
-	style_pressed.corner_radius_bottom_right = 8
-	style_pressed.shadow_size = 2
-	btn.add_theme_stylebox_override("pressed", style_pressed)
-	
-	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	btn.mouse_entered.connect(func():
-		var t = create_tween()
-		t.tween_property(btn, "scale", Vector2(1.04, 1.04), 0.12).set_trans(Tween.TRANS_SINE)
-	)
-	btn.mouse_exited.connect(func():
-		var t = create_tween()
-		t.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.12).set_trans(Tween.TRANS_SINE)
-	)
-	
-	# Position at top-left corner with 30px margins
-	btn.pivot_offset = Vector2(110, 22.5)
-	btn.position = Vector2(30, 30)
-	var ui_layer = get_node_or_null("UILayer")
-	if ui_layer:
-		ui_layer.add_child(btn)
-	else:
-		add_child(btn)
-	
-	btn.pressed.connect(func():
-		Global.play_click()
-		print("[Cabling] RJ45 minigame bypassed by player.")
-		crimping_completed.emit(true)
-	)
+
 
 func _add_stand_up_button() -> void:
 	var btn = Button.new()

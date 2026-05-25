@@ -94,6 +94,8 @@ func _ready() -> void:
 		_setup_mobile_controls()
 		
 	_initialize_pc_case()
+	_setup_design_pcs()
+	_setup_pause_button()
 	
 	# Explicitly call clear_all_holograms to disable all collision shapes initially
 	clear_all_holograms()
@@ -266,6 +268,13 @@ func _ready() -> void:
 	if Global.has_saved_player_transform and player_body:
 		player_body.global_transform = Global.saved_player_transform
 		Global.has_saved_player_transform = false
+	elif player_body:
+		var start_node = find_child("player_start", true, false)
+		if not start_node:
+			start_node = find_child("PlayerStart", true, false)
+		if start_node:
+			player_body.global_transform = start_node.global_transform
+			print("[PC Assembly] Spawning player at player_start position: ", start_node.global_position)
 
 
 func _on_chair_body_entered(body: Node3D) -> void:
@@ -290,6 +299,95 @@ func _get_global_scale_recursive(node: Node3D) -> Vector3:
 		s *= p.scale
 		p = p.get_parent()
 	return s
+
+func _setup_design_pcs() -> void:
+	# If we are in Quest mode (which has PC_1 to PC_4 nodes), skip instantiating the base pc_1 to pc_4 nodes
+	# to avoid double-rendering and Z-fighting at the same locations.
+	if get_node_or_null("PC_1") != null:
+		return
+
+	var pc_scene_path := "res://assets/computer-parts/source/Sketchfab_2016_09_29_11_20_37.glb"
+	var pc_scene = load(pc_scene_path)
+	if not pc_scene:
+		printerr("[PC Assembly] Failed to load design PC model at: ", pc_scene_path)
+		return
+		
+	# Store the original screen_material of the main workstation monitor
+	var original_screen_mat = screen_material
+		
+	var pc_node_names = ["pc_1", "pc_2", "pc_3", "pc_4"]
+	for node_name in pc_node_names:
+		var parent_node = get_node_or_null(node_name)
+		if parent_node:
+			# Prevent double-instantiation
+			if parent_node.get_child_count() > 0:
+				continue
+				
+			var pc_instance = pc_scene.instantiate()
+			pc_instance.scale = Vector3(0.12, 0.12, 0.12)
+			# Apply textures programmatically to all submeshes
+			_apply_textures(pc_instance)
+			parent_node.add_child(pc_instance)
+			print("[PC Assembly] Instantiated design PC model in ", node_name)
+			
+	# Restore the main workstation monitor's screen_material reference
+	screen_material = original_screen_mat
+
+func _setup_pause_button() -> void:
+	var ui_node = get_node_or_null("UI")
+	if not ui_node:
+		return
+		
+	if ui_node.has_node("PauseButton"):
+		return
+		
+	var btn = TextureButton.new()
+	btn.name = "PauseButton"
+	btn.texture_normal = load("res://assets/Pause_Icon.png")
+	btn.custom_minimum_size = Vector2(40, 40)
+	btn.ignore_texture_size = true
+	btn.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+	
+	btn.anchor_left = 1.0
+	btn.anchor_right = 1.0
+	btn.anchor_top = 0.0
+	btn.anchor_bottom = 0.0
+	btn.offset_left = -50
+	btn.offset_top = 10
+	btn.offset_right = -10
+	btn.offset_bottom = 50
+	
+	btn.mouse_filter = Control.MOUSE_FILTER_STOP
+	
+	btn.mouse_entered.connect(func():
+		var tween = create_tween()
+		tween.tween_property(btn, "scale", Vector2(1.1, 1.1), 0.1)
+		btn.pivot_offset = btn.size / 2
+	)
+	btn.mouse_exited.connect(func():
+		var tween = create_tween()
+		tween.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.1)
+		btn.pivot_offset = btn.size / 2
+	)
+	btn.pressed.connect(func():
+		Global.play_click()
+		open_pause_menu()
+	)
+	
+	ui_node.add_child(btn)
+
+func open_pause_menu() -> void:
+	if get_node_or_null("PauseMenuCanvas") != null:
+		return
+		
+	var PauseMenuClass = load("res://Scripts/pause_menu.gd")
+	if not PauseMenuClass:
+		printerr("[PC Assembly] Failed to load pause_menu.gd")
+		return
+		
+	var menu = PauseMenuClass.new()
+	menu.name = "PauseMenuCanvas"
+	add_child(menu)
 
 func _initialize_pc_case() -> void:
 	var glb_path := "res://assets/computer-parts/source/Sketchfab_2016_09_29_11_20_37.glb"
@@ -1085,7 +1183,10 @@ func _handle_interact() -> void:
 				Global.saved_player_transform = player_body.global_transform
 				Global.has_saved_player_transform = true
 			# Go to monitor screen
-			get_tree().change_scene_to_file("res://scenes/monitor_interaction.tscn")
+			if Global.active_simulator_quest == 2:
+				get_tree().change_scene_to_file("res://scenes/monitor_interaction_quest2.tscn")
+			else:
+				get_tree().change_scene_to_file("res://scenes/monitor_interaction.tscn")
 			
 		elif is_near_power_button:
 			_press_power_button()
@@ -1373,12 +1474,14 @@ func _on_return_button_pressed() -> void:
 	if is_assembly_mode:
 		exit_assembly_mode()
 	else:
+		Global.reset_mode_states()
 		get_tree().change_scene_to_file("res://scenes/selectmodes.tscn")
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
-		if not is_assembly_mode and not is_crimping_mode:
-			_on_return_button_pressed()
+		var vp = get_viewport()
+		if vp: vp.set_input_as_handled()
+		open_pause_menu()
 
 func _process(delta: float) -> void:
 	if player_camera and DisplayServer.get_name() != "headless":

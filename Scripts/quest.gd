@@ -334,12 +334,12 @@ func _add_inventory_hud_button() -> void:
 	btn.add_theme_stylebox_override("pressed", pressed_style)
 	btn.add_theme_color_override("font_color", Color(0.7, 0.9, 1.0))
 	btn.add_theme_font_size_override("font_size", 15)
-	# Position top-right
-	btn.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	# Position center-right
+	btn.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
 	btn.offset_left = -130
 	btn.offset_right = -10
-	btn.offset_top = 10
-	btn.offset_bottom = 42
+	btn.offset_top = -16
+	btn.offset_bottom = 16
 	ui.add_child(btn)
 	btn.pressed.connect(func():
 		if inventory_ui:

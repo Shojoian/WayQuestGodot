@@ -22,15 +22,26 @@ func _ready() -> void:
 
 func _update_layout(is_portrait: bool) -> void:
 	var panel = get_node_or_null("MenuPanel")
+	var label = get_node_or_null("Label")
 	
 	if is_portrait:
 		if panel:
 			panel.offset_left = -180
 			panel.offset_right = 180
+			panel.offset_top = -240
+			panel.offset_bottom = 240
+		if label:
+			label.offset_top = 80
+			label.offset_bottom = 157
 	else:
 		if panel:
 			panel.offset_left = -160
 			panel.offset_right = 160
+			panel.offset_top = -220
+			panel.offset_bottom = 220
+		if label:
+			label.offset_top = 25
+			label.offset_bottom = 102
 
 	# Update layout-dependent properties only (not signal connections)
 	var containers = find_child("ButtonContainers")
@@ -129,7 +140,7 @@ func _show_quest_picker() -> void:
 
 	# Title
 	var title = Label.new()
-	title.text = "🎮  WaySimulator"
+	title.text = "🎮  PC QUEST"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 30 if not is_portrait else 36)
 	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.1))
@@ -254,6 +265,7 @@ func _show_quest_picker() -> void:
 
 func _launch_simulator() -> void:
 	print("[SelectModes] Launching Quest Simulator room")
+	Global.reset_mode_states()
 	Global.is_simulator_mode = true
 	Global.is_tutorial_mode = false
 	Global.stop_music()
@@ -264,6 +276,15 @@ func _on_tutorial_pressed() -> void:
 	print("Transitioning to PC Assembly Tutorial...")
 	Global.stop_music()
 	get_tree().change_scene_to_file("res://scenes/tutorial.tscn")
+
+# --- FREE BUILD MODE BUTTON ---
+func _on_free_build_pressed() -> void:
+	print("Transitioning to Free Build Mode...")
+	Global.reset_mode_states()
+	Global.is_simulator_mode = false
+	Global.is_tutorial_mode = false
+	Global.stop_music()
+	get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn")
 
 # --- BACK NAVIGATION ---
 func _on_back_pressed() -> void:

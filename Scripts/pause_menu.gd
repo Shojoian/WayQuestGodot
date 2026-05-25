@@ -1,0 +1,398 @@
+extends CanvasLayer
+
+var previous_mouse_mode: Input.MouseMode = Input.MOUSE_MODE_VISIBLE
+
+var pause_panel: PanelContainer
+var settings_panel: PanelContainer
+
+# Title labels at the top
+var pause_title: Label
+var settings_title: Label
+
+# Volume sliders and percentage labels
+var music_slider: HSlider
+var music_pct: Label
+var sfx_slider: HSlider
+var sfx_pct: Label
+var graphics_slider: HSlider
+var graphics_pct: Label
+
+func _ready() -> void:
+	# Allow processing while paused
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	layer = 100
+	
+	# Store mouse mode and pause tree
+	previous_mouse_mode = Input.get_mouse_mode()
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	get_tree().paused = true
+	
+	# Dim overlay background
+	var backdrop = ColorRect.new()
+	backdrop.color = Color(0, 0, 0, 0.6)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(backdrop)
+	
+	# Load title font and setup LabelSettings
+	var title_font = load("res://FONTS/tt_bells_2/TT Bells Trial Black.otf")
+	var label_settings_title = LabelSettings.new()
+	label_settings_title.font = title_font
+	label_settings_title.font_size = 56
+	label_settings_title.outline_size = 2
+	label_settings_title.outline_color = Color(0.1, 0.4, 0.8, 0.5)
+	label_settings_title.shadow_size = 8
+	label_settings_title.shadow_color = Color(0, 0, 0, 0.4)
+	
+	# Setup normal label settings
+	var label_settings_normal = LabelSettings.new()
+	label_settings_normal.font_color = Color(0.8, 0.9, 1, 0.9)
+	
+	# StyleBox for the glass panel container
+	var glass_style = StyleBoxFlat.new()
+	glass_style.bg_color = Color(0.05, 0.1, 0.2, 0.6)
+	glass_style.border_width_left = 1
+	glass_style.border_width_top = 1
+	glass_style.border_width_right = 1
+	glass_style.border_width_bottom = 1
+	glass_style.border_color = Color(0.3, 0.5, 0.8, 0.3)
+	glass_style.corner_radius_top_left = 12
+	glass_style.corner_radius_top_right = 12
+	glass_style.corner_radius_bottom_right = 12
+	glass_style.corner_radius_bottom_left = 12
+	glass_style.shadow_color = Color(0, 0, 0, 0.3)
+	glass_style.shadow_size = 10
+	
+	# StyleBox for the slider grabber
+	var slider_grabber = StyleBoxFlat.new()
+	slider_grabber.bg_color = Color(0.3, 0.6, 1, 1)
+	slider_grabber.corner_radius_top_left = 6
+	slider_grabber.corner_radius_top_right = 6
+	slider_grabber.corner_radius_bottom_right = 6
+	slider_grabber.corner_radius_bottom_left = 6
+	
+	# StyleBox for buttons
+	var btn_normal = StyleBoxFlat.new()
+	btn_normal.content_margin_left = 20.0
+	btn_normal.content_margin_top = 10.0
+	btn_normal.content_margin_right = 20.0
+	btn_normal.content_margin_bottom = 10.0
+	btn_normal.bg_color = Color(0.15, 0.25, 0.4, 0.7)
+	btn_normal.border_width_left = 1
+	btn_normal.border_width_top = 1
+	btn_normal.border_width_right = 1
+	btn_normal.border_width_bottom = 1
+	btn_normal.border_color = Color(0.4, 0.7, 1, 0.4)
+	btn_normal.corner_radius_top_left = 8
+	btn_normal.corner_radius_top_right = 8
+	btn_normal.corner_radius_bottom_right = 8
+	btn_normal.corner_radius_bottom_left = 8
+	
+	var btn_hover = btn_normal.duplicate()
+	btn_hover.bg_color = Color(0.2, 0.4, 0.8, 0.85)
+	btn_hover.border_width_left = 2
+	btn_hover.border_width_top = 2
+	btn_hover.border_width_right = 2
+	btn_hover.border_width_bottom = 2
+	btn_hover.border_color = Color(0.6, 0.8, 1, 0.8)
+	btn_hover.shadow_color = Color(0.2, 0.5, 1, 0.2)
+	btn_hover.shadow_size = 5
+	
+	var btn_pressed = btn_normal.duplicate()
+	btn_pressed.bg_color = Color(0.1, 0.2, 0.5, 0.9)
+	
+	# --------------------
+	# TITLES AT TOP CENTER
+	# --------------------
+	pause_title = Label.new()
+	pause_title.text = "PAUSE"
+	pause_title.label_settings = label_settings_title
+	pause_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pause_title.anchor_left = 0.5
+	pause_title.anchor_right = 0.5
+	pause_title.offset_left = -180
+	pause_title.offset_top = 60
+	pause_title.offset_right = 180
+	pause_title.offset_bottom = 137
+	add_child(pause_title)
+	
+	settings_title = Label.new()
+	settings_title.text = "SETTINGS"
+	settings_title.label_settings = label_settings_title
+	settings_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	settings_title.anchor_left = 0.5
+	settings_title.anchor_right = 0.5
+	settings_title.offset_left = -180
+	settings_title.offset_top = 60
+	settings_title.offset_right = 180
+	settings_title.offset_bottom = 137
+	settings_title.visible = false
+	add_child(settings_title)
+	
+	# --------------------
+	# 1. MAIN PAUSE PANEL
+	# --------------------
+	pause_panel = PanelContainer.new()
+	pause_panel.anchor_left = 0.5
+	pause_panel.anchor_right = 0.5
+	pause_panel.anchor_top = 0.5
+	pause_panel.anchor_bottom = 0.5
+	pause_panel.offset_left = -200
+	pause_panel.offset_right = 200
+	pause_panel.offset_top = -140
+	pause_panel.offset_bottom = 140
+	pause_panel.add_theme_stylebox_override("panel", glass_style)
+	add_child(pause_panel)
+	
+	var pause_margin = MarginContainer.new()
+	pause_margin.add_theme_constant_override("margin_left", 30)
+	pause_margin.add_theme_constant_override("margin_right", 30)
+	pause_margin.add_theme_constant_override("margin_top", 30)
+	pause_margin.add_theme_constant_override("margin_bottom", 30)
+	pause_panel.add_child(pause_margin)
+	
+	var pause_vbox = VBoxContainer.new()
+	pause_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	pause_vbox.add_theme_constant_override("separation", 20)
+	pause_margin.add_child(pause_vbox)
+	
+	# Buttons
+	var btn_resume = Button.new()
+	btn_resume.text = "RESUME"
+	btn_resume.custom_minimum_size = Vector2(0, 45)
+	_style_button(btn_resume, btn_normal, btn_hover, btn_pressed)
+	btn_resume.pressed.connect(resume_game)
+	pause_vbox.add_child(btn_resume)
+	
+	var btn_settings = Button.new()
+	btn_settings.text = "SETTINGS"
+	btn_settings.custom_minimum_size = Vector2(0, 45)
+	_style_button(btn_settings, btn_normal, btn_hover, btn_pressed)
+	btn_settings.pressed.connect(_on_settings_pressed)
+	pause_vbox.add_child(btn_settings)
+	
+	var btn_menu = Button.new()
+	btn_menu.text = "BACK TO MENU"
+	btn_menu.custom_minimum_size = Vector2(0, 45)
+	_style_button(btn_menu, btn_normal, btn_hover, btn_pressed)
+	btn_menu.pressed.connect(_on_back_to_menu_pressed)
+	pause_vbox.add_child(btn_menu)
+	
+	# --------------------
+	# 2. SETTINGS PANEL
+	# --------------------
+	settings_panel = PanelContainer.new()
+	settings_panel.anchor_left = 0.5
+	settings_panel.anchor_right = 0.5
+	settings_panel.anchor_top = 0.5
+	settings_panel.anchor_bottom = 0.5
+	settings_panel.offset_left = -200
+	settings_panel.offset_right = 200
+	settings_panel.offset_top = -220
+	settings_panel.offset_bottom = 220
+	settings_panel.add_theme_stylebox_override("panel", glass_style)
+	settings_panel.visible = false
+	add_child(settings_panel)
+	
+	var settings_margin = MarginContainer.new()
+	settings_margin.add_theme_constant_override("margin_left", 30)
+	settings_margin.add_theme_constant_override("margin_right", 30)
+	settings_margin.add_theme_constant_override("margin_top", 30)
+	settings_margin.add_theme_constant_override("margin_bottom", 30)
+	settings_panel.add_child(settings_margin)
+	
+	var settings_vbox = VBoxContainer.new()
+	settings_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	settings_vbox.add_theme_constant_override("separation", 20)
+	settings_margin.add_child(settings_vbox)
+	
+	# Music Volume Row
+	var music_label = Label.new()
+	music_label.text = "🎵  MUSIC VOLUME"
+	music_label.label_settings = label_settings_normal
+	settings_vbox.add_child(music_label)
+	
+	var music_row = HBoxContainer.new()
+	music_row.add_theme_constant_override("separation", 12)
+	settings_vbox.add_child(music_row)
+	
+	music_slider = HSlider.new()
+	music_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	music_slider.add_theme_stylebox_override("grabber_area", slider_grabber)
+	music_slider.min_value = 0.0
+	music_slider.max_value = 1.0
+	music_slider.step = 0.01
+	music_slider.value = db_to_linear(AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Music")))
+	music_slider.value_changed.connect(_on_music_volume_changed)
+	music_row.add_child(music_slider)
+	
+	music_pct = Label.new()
+	music_pct.custom_minimum_size = Vector2(55, 0)
+	music_pct.text = "%d%%" % int(music_slider.value * 100)
+	music_pct.label_settings = label_settings_normal
+	music_pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	music_row.add_child(music_pct)
+	
+	# Separator 1
+	var separator1 = HSeparator.new()
+	separator1.modulate = Color(0.3, 0.5, 0.8, 0.4)
+	settings_vbox.add_child(separator1)
+	
+	# SFX Volume Row
+	var sfx_label = Label.new()
+	sfx_label.text = "🔊  SFX VOLUME"
+	sfx_label.label_settings = label_settings_normal
+	settings_vbox.add_child(sfx_label)
+	
+	var sfx_row = HBoxContainer.new()
+	sfx_row.add_theme_constant_override("separation", 12)
+	settings_vbox.add_child(sfx_row)
+	
+	sfx_slider = HSlider.new()
+	sfx_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sfx_slider.add_theme_stylebox_override("grabber_area", slider_grabber)
+	sfx_slider.min_value = 0.0
+	sfx_slider.max_value = 1.0
+	sfx_slider.step = 0.01
+	sfx_slider.value = db_to_linear(AudioServer.get_bus_volume_db(AudioServer.get_bus_index("SFX")))
+	sfx_slider.value_changed.connect(_on_sfx_volume_changed)
+	sfx_row.add_child(sfx_slider)
+	
+	sfx_pct = Label.new()
+	sfx_pct.custom_minimum_size = Vector2(55, 0)
+	sfx_pct.text = "%d%%" % int(sfx_slider.value * 100)
+	sfx_pct.label_settings = label_settings_normal
+	sfx_pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	sfx_row.add_child(sfx_pct)
+	
+	# Separator 2
+	var separator2 = HSeparator.new()
+	separator2.modulate = Color(0.3, 0.5, 0.8, 0.4)
+	settings_vbox.add_child(separator2)
+	
+	# Graphics Row
+	var graphics_label = Label.new()
+	graphics_label.text = "🖥️  GRAPHICS QUALITY"
+	graphics_label.label_settings = label_settings_normal
+	settings_vbox.add_child(graphics_label)
+	
+	var graphics_row = HBoxContainer.new()
+	graphics_row.add_theme_constant_override("separation", 12)
+	settings_vbox.add_child(graphics_row)
+	
+	graphics_slider = HSlider.new()
+	graphics_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	graphics_slider.add_theme_stylebox_override("grabber_area", slider_grabber)
+	graphics_slider.min_value = 0.0
+	graphics_slider.max_value = 3.0
+	graphics_slider.step = 1.0
+	graphics_slider.tick_count = 4
+	graphics_slider.ticks_on_borders = true
+	graphics_slider.value = float(Global.graphics_quality)
+	graphics_slider.value_changed.connect(_on_graphics_quality_changed)
+	graphics_row.add_child(graphics_slider)
+	
+	graphics_pct = Label.new()
+	graphics_pct.custom_minimum_size = Vector2(65, 0)
+	_update_graphics_label(Global.graphics_quality)
+	graphics_pct.label_settings = label_settings_normal
+	graphics_pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	graphics_row.add_child(graphics_pct)
+	
+	# Separator 3
+	var separator3 = HSeparator.new()
+	separator3.modulate = Color(0.3, 0.5, 0.8, 0.4)
+	settings_vbox.add_child(separator3)
+	
+	# Settings Back Button (Identical to "RETURN TO MENU" in styling, but returns to Pause panel)
+	var btn_settings_back = Button.new()
+	btn_settings_back.text = "BACK"
+	btn_settings_back.custom_minimum_size = Vector2(0, 45)
+	_style_button(btn_settings_back, btn_normal, btn_hover, btn_pressed)
+	btn_settings_back.pressed.connect(_on_settings_back_pressed)
+	settings_vbox.add_child(btn_settings_back)
+
+func _style_button(btn: Button, normal: StyleBox, hover: StyleBox, pressed: StyleBox) -> void:
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.mouse_entered.connect(func():
+		var tween = create_tween()
+		tween.tween_property(btn, "scale", Vector2(1.05, 1.05), 0.1)
+		btn.pivot_offset = btn.size / 2
+	)
+	btn.mouse_exited.connect(func():
+		var tween = create_tween()
+		tween.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.1)
+		btn.pivot_offset = btn.size / 2
+	)
+
+func resume_game() -> void:
+	Global.play_click()
+	get_tree().paused = false
+	Input.set_mouse_mode(previous_mouse_mode)
+	queue_free()
+
+func _on_settings_pressed() -> void:
+	Global.play_click()
+	pause_title.visible = false
+	pause_panel.visible = false
+	settings_title.visible = true
+	settings_panel.visible = true
+
+func _on_settings_back_pressed() -> void:
+	Global.play_click()
+	settings_title.visible = false
+	settings_panel.visible = false
+	pause_title.visible = true
+	pause_panel.visible = true
+
+func _on_back_to_menu_pressed() -> void:
+	Global.play_click()
+	get_tree().paused = false
+	if Global.is_tutorial_mode:
+		var current_scene = get_tree().current_scene
+		if current_scene and current_scene.has_method("_restore_player_state"):
+			current_scene.call("_restore_player_state")
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Global.reset_mode_states()
+	get_tree().change_scene_to_file("res://scenes/panomenu.tscn")
+
+func _on_music_volume_changed(value: float) -> void:
+	var bus_idx = AudioServer.get_bus_index("Music")
+	if value <= 0.01:
+		AudioServer.set_bus_mute(bus_idx, true)
+	else:
+		AudioServer.set_bus_mute(bus_idx, false)
+		AudioServer.set_bus_volume_db(bus_idx, linear_to_db(value))
+	music_pct.text = "%d%%" % int(value * 100)
+
+func _on_sfx_volume_changed(value: float) -> void:
+	var bus_idx = AudioServer.get_bus_index("SFX")
+	if value <= 0.01:
+		AudioServer.set_bus_mute(bus_idx, true)
+	else:
+		AudioServer.set_bus_mute(bus_idx, false)
+		AudioServer.set_bus_volume_db(bus_idx, linear_to_db(value))
+	Global.play_click()
+	sfx_pct.text = "%d%%" % int(value * 100)
+
+func _on_graphics_quality_changed(value: float) -> void:
+	var level = int(value)
+	Global.apply_graphics_settings(level)
+	_update_graphics_label(level)
+	Global.play_click()
+
+func _update_graphics_label(level: int) -> void:
+	match level:
+		0: graphics_pct.text = "LOW"
+		1: graphics_pct.text = "MEDIUM"
+		2: graphics_pct.text = "HIGH"
+		3: graphics_pct.text = "ULTRA"
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		if settings_panel.visible:
+			_on_settings_back_pressed()
+		else:
+			resume_game()

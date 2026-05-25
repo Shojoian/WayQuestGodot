@@ -283,6 +283,14 @@ func _build_ui():
 	instruction.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(instruction)
 
+	# ── Cable Loop (connecting Plug A and Plug B dynamically) ──
+	var cable_loop = Line2D.new()
+	cable_loop.name = "CableLoop"
+	cable_loop.width = plug_w_a * 0.75
+	cable_loop.default_color = Color(0.15, 0.4, 0.8)
+	add_child(cable_loop)
+	move_child(cable_loop, 0)
+
 
 func _set_led_color(led: Panel, color: Color):
 	var style = StyleBoxFlat.new()
@@ -352,14 +360,14 @@ func _create_rj45_plug(tex: Texture2D, label_text: String, w: float, h: float) -
 	img.flip_v = true # Flip vertically so pins face down / tab faces up (into port)
 	container.add_child(img)
 
-	# Blue cable jacket (thick line drawn on top of the plug, extending upwards towards ceiling)
+	# Blue cable jacket stub (drawn inside the boot so no gaps are visible)
 	var cable = Line2D.new()
 	cable.name = "CableJacket"
 	cable.width = w * 0.75
 	cable.default_color = Color(0.15, 0.4, 0.8)
 	# Now that it's flipped, cable entry is at the top of the plug image
 	cable.add_point(Vector2(w / 2.0, 15.0))       # starts inside the top cable boot
-	cable.add_point(Vector2(w / 2.0, -250.0))     # extends UPWARDS towards the ceiling
+	cable.add_point(Vector2(w / 2.0, 45.0))       # extends a small distance into the boot
 	container.add_child(cable)
 
 	# Label
@@ -610,7 +618,79 @@ func _on_power_button_input(event: InputEvent):
 
 
 func _run_test_sequence():
-	var all_correct := true
+	var t568a = ["White_Green", "Green", "White_Orange", "Blue", "White_Blue", "Orange", "White_Brown", "Brown"]
+	var t568b = ["White_Orange", "Orange", "White_Green", "Blue", "White_Blue", "Green", "White_Brown", "Brown"]
+
+	# Helper to count matches for a specific schema
+	var get_schema_matches = func(expected_a: Array, expected_b: Array) -> int:
+		var m = 0
+		for i in range(8):
+			var a_ok = i < slots_data_a.size() and slots_data_a[i] == expected_a[i]
+			var b_ok = i < slots_data_b.size() and slots_data_b[i] == expected_b[i]
+			if a_ok and b_ok:
+				m += 1
+		return m
+
+	# Helper to count individual pin matches (across both sides, max 16) for closest match selection when failing
+	var get_total_pin_matches = func(expected_a: Array, expected_b: Array) -> int:
+		var m = 0
+		for i in range(8):
+			if i < slots_data_a.size() and slots_data_a[i] == expected_a[i]:
+				m += 1
+			if i < slots_data_b.size() and slots_data_b[i] == expected_b[i]:
+				m += 1
+		return m
+
+	# The 4 valid configurations
+	var schemas = [
+		{"name": "Straight Through (T568B)", "a": t568b, "b": t568b},
+		{"name": "Straight Through (T568A)", "a": t568a, "b": t568a},
+		{"name": "Crossover Cable", "a": t568a, "b": t568b},
+		{"name": "Crossover Cable", "a": t568b, "b": t568a}
+	]
+
+	# 1. First, check if there is a perfect match (match_count == 8)
+	var perfect_schema = null
+	if Global.is_tutorial_mode:
+		# In tutorial mode, strictly require T568B Straight Through
+		if get_schema_matches.call(t568b, t568b) == 8:
+			perfect_schema = schemas[0]
+	else:
+		for s in schemas:
+			if get_schema_matches.call(s.a, s.b) == 8:
+				perfect_schema = s
+				break
+
+	var expected_a = null
+	var expected_b = null
+	var cable_type_name = ""
+	var all_correct = false
+
+	if perfect_schema != null:
+		# Declare pass!
+		expected_a = perfect_schema.a
+		expected_b = perfect_schema.b
+		cable_type_name = perfect_schema.name
+		all_correct = true
+	else:
+		if Global.is_tutorial_mode:
+			# In tutorial mode, the expected target is strictly T568B on both sides
+			expected_a = t568b
+			expected_b = t568b
+			cable_type_name = "Straight Through (T568B)"
+		else:
+			# If match_count < 8, iterate through the 4 valid schemas and pick the one with the highest count of total pin matches.
+			var best_schema = schemas[0]
+			var max_pins = -1
+			for s in schemas:
+				var score = get_total_pin_matches.call(s.a, s.b)
+				if score > max_pins:
+					max_pins = score
+					best_schema = s
+			expected_a = best_schema.a
+			expected_b = best_schema.b
+			cable_type_name = best_schema.name
+		all_correct = false
 
 	# Sequential LED scan: test each pin 1-8
 	for i in range(8):
@@ -625,22 +705,22 @@ func _run_test_sequence():
 		if remote_pin != -1 and remote_pin < 8:
 			_fade_led_color(_remote_leds[remote_pin], C_TESTING, 0.15)
 			
+		# Visual Latency: Player sweeps with 350ms of Yellow probe
 		await get_tree().create_timer(0.35).timeout
 
 		# Validate Master pin i
-		var correct_a = i < slots_data_a.size() and slots_data_a[i] == TARGET_SEQUENCE[i]
+		var correct_a = i < slots_data_a.size() and slots_data_a[i] == expected_a[i]
 		_fade_led_color(_master_leds[i], C_PASS if correct_a else C_FAIL, 0.15)
-		if not correct_a:
-			all_correct = false
 
 		# Validate Remote pin
-		if remote_pin == i and correct_a:
-			_fade_led_color(_remote_leds[i], C_PASS, 0.15)
+		var expected_remote_pin = expected_b.find(expected_a[i])
+		if remote_pin == expected_remote_pin and correct_a:
+			_fade_led_color(_remote_leds[expected_remote_pin], C_PASS, 0.15)
 		else:
 			if remote_pin != -1 and remote_pin < 8:
 				_fade_led_color(_remote_leds[remote_pin], C_FAIL, 0.15)
-			all_correct = false
 
+		# Visual Latency: evaluation delay (150ms)
 		await get_tree().create_timer(0.15).timeout
 
 	# Ground LED (G) — matches overall result
@@ -653,9 +733,12 @@ func _run_test_sequence():
 	# Update instruction
 	var instruction = get_node_or_null("InstructionLabel")
 	if instruction:
-		instruction.text = "PASS — All pins correct!" if all_correct else "FAIL — Incorrect wiring detected"
-		instruction.add_theme_color_override("font_color",
-			Color(0.1, 1.0, 0.3) if all_correct else Color(1.0, 0.2, 0.2))
+		if all_correct:
+			instruction.text = "PASS — " + cable_type_name + "!"
+			instruction.add_theme_color_override("font_color", Color(0.1, 1.0, 0.3))
+		else:
+			instruction.text = "FAIL — Incorrect wiring detected"
+			instruction.add_theme_color_override("font_color", Color(1.0, 0.2, 0.2))
 
 	# ── Flash result 4 times ──────────────────────────────────────────────────
 	var result_color = C_PASS if all_correct else C_FAIL
@@ -751,3 +834,44 @@ func _show_test_finished_button() -> void:
 		Global.play_click()
 		test_completed.emit(true)
 	)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# CABLE LOOP PROCESS & DYNAMIC RENDER
+# ═══════════════════════════════════════════════════════════════════════════════
+
+func _process(_delta: float) -> void:
+	_update_cable_loop()
+
+
+func _update_cable_loop() -> void:
+	var loop = get_node_or_null("CableLoop")
+	if not loop or not _plug_a or not _plug_b:
+		return
+		
+	# Find entry points relative to Tester (parent)
+	var local_entry_a = _plug_a.position + Vector2(_plug_a.size.x / 2.0, 15.0)
+	var local_entry_b = _plug_b.position + Vector2(_plug_b.size.x / 2.0, 15.0)
+	
+	var p0 = local_entry_a
+	var p3 = local_entry_b
+	
+	# Control points to make a beautiful arch/loop going upwards
+	var dist = (p3 - p0).length()
+	var cp_h = max(dist * 0.45, 120.0)
+	
+	var p1 = p0 - Vector2(0, cp_h)
+	var p2 = p3 - Vector2(0, cp_h)
+	
+	var points = PackedVector2Array()
+	var steps = 24
+	for i in range(steps + 1):
+		var t = float(i) / steps
+		var q0 = p0.lerp(p1, t)
+		var q1 = p1.lerp(p2, t)
+		var q2 = p2.lerp(p3, t)
+		var r0 = q0.lerp(q1, t)
+		var r1 = q1.lerp(q2, t)
+		points.append(r0.lerp(r1, t))
+		
+	loop.points = points
