@@ -13,6 +13,10 @@ var start_rotation: Vector3
 
 var drag_locked: bool = false
 
+# Touch tracking for mobile gestures
+var touch_start_pos: Vector2 = Vector2.ZERO
+var touch_started: bool = false
+
 # The offset vector to center the visual mesh relative to the Area3D origin
 var visual_offset: Vector3 = Vector3.ZERO
 
@@ -48,11 +52,27 @@ func start_drag() -> void:
 	start_position = global_position
 	start_rotation = global_rotation
 	pending_snap_click = false
+	touch_started = false
 
 func _input(event: InputEvent) -> void:
-	# Left click schedules a snap placement check in the next physics frame
-	if is_dragging and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		pending_snap_click = true
+	if not is_dragging:
+		return
+		
+	if Global.is_mobile:
+		if event is InputEventScreenTouch:
+			if event.pressed:
+				touch_start_pos = event.position
+				touch_started = true
+			else:
+				if touch_started:
+					var total_move = event.position.distance_to(touch_start_pos)
+					touch_started = false
+					if total_move < 15.0:
+						pending_snap_click = true
+	else:
+		# Left click schedules a snap placement check in the next physics frame
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			pending_snap_click = true
 
 func _physics_process(_delta: float) -> void:
 	if pending_snap_click:

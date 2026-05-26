@@ -14,6 +14,10 @@ func _ready() -> void:
 	
 	Global.register_buttons(self)
 	
+	var bg = get_node_or_null("Background")
+	if bg:
+		bg.visible = Global.is_mobile
+	
 	# Connect hover animations ONCE here — _update_layout is called repeatedly
 	call_deferred("_connect_button_hovers")
 	
@@ -25,23 +29,25 @@ func _update_layout(is_portrait: bool) -> void:
 	var label = get_node_or_null("Label")
 	
 	if is_portrait:
+		# Portrait: wider panel, label sits just above the panel
 		if panel:
-			panel.offset_left = -180
-			panel.offset_right = 180
-			panel.offset_top = -240
-			panel.offset_bottom = 240
-		if label:
-			label.offset_top = 80
-			label.offset_bottom = 157
-	else:
-		if panel:
-			panel.offset_left = -160
-			panel.offset_right = 160
+			panel.offset_left = -200
+			panel.offset_right = 200
 			panel.offset_top = -220
 			panel.offset_bottom = 220
 		if label:
-			label.offset_top = 25
-			label.offset_bottom = 102
+			label.offset_top = -290
+			label.offset_bottom = -213
+	else:
+		# Landscape: standard panel, label floats just above it
+		if panel:
+			panel.offset_left = -180
+			panel.offset_right = 180
+			panel.offset_top = -200
+			panel.offset_bottom = 200
+		if label:
+			label.offset_top = -270
+			label.offset_bottom = -193
 
 	# Update layout-dependent properties only (not signal connections)
 	var containers = find_child("ButtonContainers")
@@ -106,8 +112,8 @@ func _show_quest_picker() -> void:
 	panel.anchor_top    = 0.5
 	panel.anchor_bottom = 0.5
 	var dlg_w = 500 if not is_portrait else 600
-	panel.offset_left   = -dlg_w / 2
-	panel.offset_right  =  dlg_w / 2
+	panel.offset_left   = -dlg_w / 2.0
+	panel.offset_right  =  dlg_w / 2.0
 	panel.offset_top    = -300
 	panel.offset_bottom =  300
 	var ps = StyleBoxFlat.new()

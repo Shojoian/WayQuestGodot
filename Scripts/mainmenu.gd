@@ -15,33 +15,58 @@ func _ready() -> void:
 	# Start BG music (loops through menus until a mode is chosen)
 	Global.start_music()
 	
+	var bg = get_node_or_null("BG")
+	if bg:
+		bg.visible = Global.is_mobile
+	
 	Global.orientation_changed.connect(_update_layout)
 	_update_layout(Global.is_portrait)
 
 func _update_layout(is_portrait: bool) -> void:
 	var panel = get_node_or_null("MenuPanel")
 	var title = get_node_or_null("TitleLogo")
+	var buttons = find_child("ButtonContainers")
 	
 	if is_portrait:
+		# Portrait: full-width panel near center, logo above it
 		if panel:
-			# Make the panel wider in portrait to fit text better
-			panel.offset_left = -180
-			panel.offset_right = 180
+			panel.offset_left   = -210
+			panel.offset_right  =  210
+			panel.offset_top    = -90
+			panel.offset_bottom =  175
 		if title:
-			title.offset_top = 100 # Move title down a bit
+			title.offset_left   = -180
+			title.offset_top    = -300
+			title.offset_right  =  180
+			title.offset_bottom = -140
+		# Bigger touch targets on buttons
+		if buttons:
+			for btn in buttons.get_children():
+				if btn is Button:
+					btn.custom_minimum_size.y = 68
+					btn.add_theme_font_size_override("font_size", 20)
 	else:
+		# Landscape: compact panel, logo above
 		if panel:
-			panel.offset_left = -160
-			panel.offset_right = 160
+			panel.offset_left   = -170
+			panel.offset_right  =  170
+			panel.offset_top    = -75
+			panel.offset_bottom =  160
 		if title:
-			title.offset_top = 60
-
+			title.offset_left   = -220
+			title.offset_top    =   55
+			title.offset_right  =  220
+			title.offset_bottom =  210
+		if buttons:
+			for btn in buttons.get_children():
+				if btn is Button:
+					btn.custom_minimum_size.y = 0
+					btn.add_theme_font_size_override("font_size", 17)
+	
 	# Add micro-animations to all buttons
-	var containers = find_child("ButtonContainers")
-	if containers:
-		for btn in containers.get_children():
+	if buttons:
+		for btn in buttons.get_children():
 			if btn is Button:
-				# Guard against multiple connections during layout updates
 				if not btn.mouse_entered.is_connected(_on_button_hover):
 					btn.mouse_entered.connect(_on_button_hover.bind(btn))
 				if not btn.mouse_exited.is_connected(_on_button_unhover):

@@ -66,7 +66,7 @@ var spinner_index = 0
 var spinner_time = 0.0
 
 func _ready():
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	hide_all_windows()
 	os_install_window.visible = true
 	context_menu.visible = false
@@ -816,7 +816,7 @@ func _input(event):
 				_on_bios_save_pressed()
 
 func _transition_to_stage(stage: int) -> void:
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	
 	if is_instance_valid(fade_rect):
 		fade_rect.mouse_filter = Control.MOUSE_FILTER_STOP

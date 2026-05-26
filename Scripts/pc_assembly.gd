@@ -81,15 +81,27 @@ var spawn_positions: Array[Vector3] = [
 func _ready() -> void:
 	# Enable mouse capture for room exploration
 	if DisplayServer.get_name() != "headless":
-		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 		
 	# Set up ReturnButton
 	var return_btn = get_node_or_null("UI/ReturnButton")
 	if return_btn and return_btn is Button:
 		return_btn.pressed.connect(_on_return_button_pressed)
 		
+	# Dynamic environment overrides on mobile to prevent pitch black rooms
+	if Global.is_mobile:
+		var env_node = get_node_or_null("WorldEnvironment")
+		if env_node and env_node.environment:
+			env_node.environment = env_node.environment.duplicate()
+			env_node.environment.background_mode = Environment.BG_COLOR
+			env_node.environment.background_color = Color(0.04, 0.08, 0.18) # Dark blue backdrop
+			env_node.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+			env_node.environment.ambient_light_color = Color(0.65, 0.70, 0.75) # Bright interior ambient fill
+			env_node.environment.ambient_light_energy = 1.2
+			print("[PC Assembly] Applied mobile environment fallback (solid clear/ambient light color)")
+		
 	# Mobile Touch Controls
-	var is_mobile = OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("mobile")
+	var is_mobile = Global.is_mobile
 	if is_mobile and DisplayServer.get_name() != "headless":
 		_setup_mobile_controls()
 		
@@ -301,6 +313,11 @@ func _get_global_scale_recursive(node: Node3D) -> Vector3:
 	return s
 
 func _setup_design_pcs() -> void:
+	# Skip design PCs on mobile to avoid high memory usage and crashes
+	if Global.is_mobile:
+		print("[PC Assembly] Mobile detected: skipping background design PC instantiations to prevent memory crash.")
+		return
+
 	# If we are in Quest mode (which has PC_1 to PC_4 nodes), skip instantiating the base pc_1 to pc_4 nodes
 	# to avoid double-rendering and Z-fighting at the same locations.
 	if get_node_or_null("PC_1") != null:
@@ -747,7 +764,7 @@ func _on_view_cpu_pressed() -> void:
 	
 	if DisplayServer.get_name() != "headless":
 		is_assembly_mode = true
-		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 		original_camera_transform = player_camera.transform
 		
 		# Position camera closer to CPU socket on the motherboard
@@ -884,7 +901,7 @@ func enter_crimping_mode() -> void:
 	await tween.finished
 
 	# Make mouse cursor visible so player can drag/crimp wires
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	$UI.hide()
 
 	# Instantiate the crimping game scene and add it as an overlay
@@ -896,7 +913,7 @@ func enter_crimping_mode() -> void:
 
 func exit_crimping_mode() -> void:
 	is_crimping_mode = false
-	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 	# Stand up back to original standing height and rotation
 	var tween = create_tween().set_parallel(true)
@@ -1007,7 +1024,7 @@ func _physics_process(delta: float) -> void:
 
 func enter_assembly_mode() -> void:
 	is_assembly_mode = true
-	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	
 	var return_btn = get_node_or_null("UI/ReturnButton")
 	if return_btn and return_btn is Button:
@@ -1043,7 +1060,7 @@ func enter_assembly_mode() -> void:
 
 func exit_assembly_mode() -> void:
 	is_assembly_mode = false
-	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	
 	var return_btn = get_node_or_null("UI/ReturnButton")
 	if return_btn and return_btn is Button:
@@ -1109,7 +1126,7 @@ func _input(event: InputEvent) -> void:
 	if not is_assembly_mode:
 		if event is InputEventMouseButton and event.pressed:
 			if Input.get_mouse_mode() == Input.MOUSE_MODE_VISIBLE:
-				Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+				Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			elif is_near_chair:
 				enter_assembly_mode()
 			elif is_near_rj45 and not Global.is_rj45_crimped:
@@ -1146,6 +1163,12 @@ func _handle_interact() -> void:
 	elif is_crimping_mode:
 		exit_crimping_mode()
 	else:
+		# Check if CableManager has any active interaction prompts and trigger them
+		var cm = get_node_or_null("CableManager")
+		if cm and cm.has_method("interact_cable"):
+			if cm.call("interact_cable"):
+				return
+				
 		if usb_quest_state == USBQuestState.NOT_STARTED and is_near_usb:
 			# Pick up USB
 			usb_quest_state = USBQuestState.HAS_USB
@@ -1198,7 +1221,7 @@ func _handle_interact() -> void:
 				enter_crimping_mode()
 			elif not Global.rj45_cable_built:
 				pick_up_rj45_cable()
-				var cm = get_node_or_null("CableManager")
+				cm = get_node_or_null("CableManager")
 				if cm:
 					cm.transition_to_state(1) # CableState.CABLE_HELD
 
@@ -1210,18 +1233,23 @@ func _setup_mobile_controls() -> void:
 	# Create a main container for mobile controls
 	mobile_controls_container = Control.new()
 	mobile_controls_container.name = "MobileControls"
-	mobile_controls_container.anchors_preset = 15 # Full rect
-	mobile_controls_container.anchor_right = 1.0
-	mobile_controls_container.anchor_bottom = 1.0
-	mobile_controls_container.grow_horizontal = 2
-	mobile_controls_container.grow_vertical = 2
+	mobile_controls_container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mobile_controls_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(mobile_controls_container)
 	
-	# Create D-Pad panel on the left (middle-left)
+	# --- D-Pad: anchored to BOTTOM-LEFT ---
 	var dpad = Control.new()
 	dpad.name = "DPad"
-	dpad.position = Vector2(50, 180) # Middle-left, above teacher sprite
+	dpad.anchor_left   = 0.0
+	dpad.anchor_right  = 0.0
+	dpad.anchor_top    = 1.0
+	dpad.anchor_bottom = 1.0
+	dpad.offset_left   = 30
+	dpad.offset_top    = -220
+	dpad.offset_right  = 200
+	dpad.offset_bottom = -30
+	dpad.grow_horizontal = Control.GROW_DIRECTION_END  # grow right
+	dpad.grow_vertical   = Control.GROW_DIRECTION_BEGIN  # grow up
 	dpad.custom_minimum_size = Vector2(160, 160)
 	dpad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mobile_controls_container.add_child(dpad)
@@ -1253,32 +1281,70 @@ func _setup_mobile_controls() -> void:
 	style_pressed.shadow_color = Color(0.0, 0.55, 1.0, 0.4)
 	style_pressed.shadow_size = 6
 	
-	# Helper to create D-Pad button
-	var create_dpad_btn = func(btn_name: String, text: String, pos: Vector2) -> Button:
-		var btn = Button.new()
-		btn.name = btn_name
-		btn.text = text
-		btn.position = pos
-		btn.custom_minimum_size = Vector2(50, 50)
-		btn.add_theme_stylebox_override("normal", style_normal)
-		btn.add_theme_stylebox_override("hover", style_normal)
-		btn.add_theme_stylebox_override("pressed", style_pressed)
-		btn.add_theme_font_size_override("font_size", 20)
-		btn.focus_mode = Control.FOCUS_NONE
-		dpad.add_child(btn)
-		return btn
-		
-	mobile_up = create_dpad_btn.call("UpButton", "▲", Vector2(55, 0))
-	mobile_down = create_dpad_btn.call("DownButton", "▼", Vector2(55, 110))
-	mobile_left = create_dpad_btn.call("LeftButton", "◀", Vector2(0, 55))
-	mobile_right = create_dpad_btn.call("RightButton", "▶", Vector2(110, 55))
+	# Inline creation of D-Pad buttons to avoid closure/lambda overhead on mobile runtimes
+	mobile_up = Button.new()
+	mobile_up.name = "UpButton"
+	mobile_up.text = "▲"
+	mobile_up.position = Vector2(55, 0)
+	mobile_up.custom_minimum_size = Vector2(55, 55)
+	mobile_up.add_theme_stylebox_override("normal", style_normal)
+	mobile_up.add_theme_stylebox_override("hover", style_normal)
+	mobile_up.add_theme_stylebox_override("pressed", style_pressed)
+	mobile_up.add_theme_font_size_override("font_size", 20)
+	mobile_up.focus_mode = Control.FOCUS_NONE
+	dpad.add_child(mobile_up)
+
+	mobile_down = Button.new()
+	mobile_down.name = "DownButton"
+	mobile_down.text = "▼"
+	mobile_down.position = Vector2(55, 110)
+	mobile_down.custom_minimum_size = Vector2(55, 55)
+	mobile_down.add_theme_stylebox_override("normal", style_normal)
+	mobile_down.add_theme_stylebox_override("hover", style_normal)
+	mobile_down.add_theme_stylebox_override("pressed", style_pressed)
+	mobile_down.add_theme_font_size_override("font_size", 20)
+	mobile_down.focus_mode = Control.FOCUS_NONE
+	dpad.add_child(mobile_down)
+
+	mobile_left = Button.new()
+	mobile_left.name = "LeftButton"
+	mobile_left.text = "◀"
+	mobile_left.position = Vector2(0, 55)
+	mobile_left.custom_minimum_size = Vector2(55, 55)
+	mobile_left.add_theme_stylebox_override("normal", style_normal)
+	mobile_left.add_theme_stylebox_override("hover", style_normal)
+	mobile_left.add_theme_stylebox_override("pressed", style_pressed)
+	mobile_left.add_theme_font_size_override("font_size", 20)
+	mobile_left.focus_mode = Control.FOCUS_NONE
+	dpad.add_child(mobile_left)
+
+	mobile_right = Button.new()
+	mobile_right.name = "RightButton"
+	mobile_right.text = "▶"
+	mobile_right.position = Vector2(110, 55)
+	mobile_right.custom_minimum_size = Vector2(55, 55)
+	mobile_right.add_theme_stylebox_override("normal", style_normal)
+	mobile_right.add_theme_stylebox_override("hover", style_normal)
+	mobile_right.add_theme_stylebox_override("pressed", style_pressed)
+	mobile_right.add_theme_font_size_override("font_size", 20)
+	mobile_right.focus_mode = Control.FOCUS_NONE
+	dpad.add_child(mobile_right)
 	
-	# Create Interact Button on the right (middle-right, above dialogue box)
+	# --- Interact Button: anchored to BOTTOM-RIGHT ---
 	mobile_interact = Button.new()
 	mobile_interact.name = "InteractButton"
 	mobile_interact.text = "[E] Interact"
-	mobile_interact.position = Vector2(950, 235) # Middle-right
-	mobile_interact.custom_minimum_size = Vector2(140, 60)
+	mobile_interact.anchor_left   = 1.0
+	mobile_interact.anchor_right  = 1.0
+	mobile_interact.anchor_top    = 1.0
+	mobile_interact.anchor_bottom = 1.0
+	mobile_interact.offset_left   = -170
+	mobile_interact.offset_top    = -110
+	mobile_interact.offset_right  = -20
+	mobile_interact.offset_bottom = -40
+	mobile_interact.grow_horizontal = Control.GROW_DIRECTION_BEGIN  # grow left
+	mobile_interact.grow_vertical   = Control.GROW_DIRECTION_BEGIN  # grow up
+	mobile_interact.custom_minimum_size = Vector2(150, 65)
 	mobile_interact.focus_mode = Control.FOCUS_NONE
 	
 	# Style for Interact button (amber theme)
@@ -1310,8 +1376,8 @@ func _setup_mobile_controls() -> void:
 	style_interact_pressed.shadow_color = Color(1.0, 0.8, 0.2, 0.5)
 	style_interact_pressed.shadow_size = 8
 	
-	mobile_interact.add_theme_stylebox_override("normal", style_interact_normal)
-	mobile_interact.add_theme_stylebox_override("hover", style_interact_normal)
+	mobile_interact.add_theme_stylebox_override("normal",  style_interact_normal)
+	mobile_interact.add_theme_stylebox_override("hover",   style_interact_normal)
 	mobile_interact.add_theme_stylebox_override("pressed", style_interact_pressed)
 	mobile_interact.add_theme_font_size_override("font_size", 18)
 	
@@ -1475,7 +1541,7 @@ func _on_return_button_pressed() -> void:
 		exit_assembly_mode()
 	else:
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/selectmodes.tscn")
+		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
@@ -1768,7 +1834,7 @@ func get_cable_anchor_pos(conn: Node, snap_zone: Node, default_pos: Vector3) -> 
 			return node.global_position
 	return default_pos
 
-func calculate_catenary_points(pos_a: Vector3, pos_b: Vector3, length: float, num_segments: int) -> Array[Vector3]:
+func calculate_catenary_points(pos_a: Vector3, pos_b: Vector3, _length: float, num_segments: int) -> Array[Vector3]:
 	var points: Array[Vector3] = []
 	points.resize(num_segments + 1)
 	

@@ -85,6 +85,7 @@ var mouse_indicator: Node3D = null
 # Zoom state
 var target_fov := 75.0
 var touch_points := {}
+var touch_start_positions := {}
 var last_pinch_distance := 0.0
 var is_pinching := false
 var zoom_controls: Control = null
@@ -115,11 +116,13 @@ func _ready() -> void:
 	
 	Global.register_buttons(self)
 	
+	# Detect mobile BEFORE _update_layout so the first layout pass is correct
+	is_mobile = Global.is_mobile
+	
 	Global.orientation_changed.connect(_update_layout)
 	_update_layout(Global.is_portrait)
 	
-	# Detect mobile — hide zoom buttons (pinch-to-zoom replaces them)
-	is_mobile = OS.has_feature("android") or OS.has_feature("ios")
+	# Hide zoom buttons on mobile (pinch-to-zoom replaces them)
 	if is_mobile and zoom_controls:
 		zoom_controls.visible = false
 	
@@ -599,11 +602,11 @@ func _update_search_results(query: String):
 	
 	for nid in nodes_data:
 		var data = nodes_data[nid]
-		var name = data.get("display_name", "").to_lower()
+		var disp_name = data.get("display_name", "").to_lower()
 		var schedule = str(data.get("schedule", "")).to_lower()
 		var description = str(data.get("description", "")).to_lower()
 		
-		if q in name or q in schedule or q in description:
+		if q in disp_name or q in schedule or q in description:
 			results.append(nid)
 	
 	search_results_count_label.text = str(results.size()) + " Results Found"
@@ -729,6 +732,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			touch_points[event.index] = event.position
+			touch_start_positions[event.index] = event.position
 			if touch_points.size() == 2:
 				var keys = touch_points.keys()
 				last_pinch_distance = touch_points[keys[0]].distance_to(touch_points[keys[1]])
@@ -736,10 +740,13 @@ func _input(event: InputEvent) -> void:
 			is_dragging = false
 		else:
 			var was_pinching = is_pinching
+			var start_pos = touch_start_positions.get(event.index, event.position)
+			var total_move = event.position.distance_to(start_pos)
 			touch_points.erase(event.index)
+			touch_start_positions.erase(event.index)
 			if touch_points.size() < 2:
 				is_pinching = false
-			if touch_points.size() == 0 and not is_dragging and not was_pinching:
+			if touch_points.size() == 0 and not was_pinching and total_move < 15.0:
 				check_for_hotspot_click(event.position)
 			is_dragging = false
 
@@ -753,7 +760,10 @@ func _input(event: InputEvent) -> void:
 				target_fov = clamp(target_fov - delta * pinch_zoom_sensitivity, min_fov, max_fov)
 			last_pinch_distance = current_dist
 		elif touch_points.size() == 1 and not is_pinching:
-			is_dragging = true
+			var start_pos = touch_start_positions.get(event.index, event.position)
+			var total_move = event.position.distance_to(start_pos)
+			if total_move > 15.0:
+				is_dragging = true
 			target_yaw -= event.relative.x * look_sensitivity
 			target_pitch = clamp(target_pitch - event.relative.y * look_sensitivity, -85.0, 85.0)
 
@@ -965,8 +975,8 @@ func _show_quest_dialog() -> void:
 	quest_dialog.anchor_top = 0.5
 	quest_dialog.anchor_bottom = 0.5
 	var dlg_w = 420 if not is_portrait else 560
-	quest_dialog.offset_left = -dlg_w / 2
-	quest_dialog.offset_right = dlg_w / 2
+	quest_dialog.offset_left = -dlg_w / 2.0
+	quest_dialog.offset_right = dlg_w / 2.0
 	quest_dialog.offset_top = -240
 	quest_dialog.offset_bottom = 240
 	
@@ -1036,8 +1046,8 @@ func _show_quest_dialog() -> void:
 		qbox.add_child(qdesc)
 		vbox.add_child(qbox)
 		
-		var qt = q["type"]
-		qbtn.pressed.connect(func(): _launch_quest(qt))
+		var _qt = q["type"]
+		qbtn.pressed.connect(func(): _launch_quest(_qt))
 		qbtn.pressed.connect(Global.play_click)
 	
 	# Separator
@@ -1103,47 +1113,79 @@ func _update_layout(is_portrait_in: bool) -> void:
 	var bottom_bar = get_node_or_null("UI/HUD/BottomBar")
 	var title_label = get_node_or_null("UI/HUD/TopBar/HBoxContainer/TitleLabel")
 	var overlay = get_node_or_null("UI/HUD/AivenOverlay")
-	# zoom_controls removed (was unused)
+	var mini_map_node = get_node_or_null("UI/HUD/MiniMap")
+	
+	# CRITICAL: Ensure hidden overlay panels NEVER intercept touch/mouse events.
+	# Setting anchor_top/bottom on an invisible PanelContainer makes it full-height,
+	# silently swallowing all touch events below it.
+	if map_panel:
+		map_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if search_panel:
+		search_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	
 	if is_portrait:
-		# --- MASSIVE SCALE FOR PORTRAIT (MOBILE) ---
-		if top_bar: top_bar.custom_minimum_size.y = 110
-		if bottom_bar: bottom_bar.custom_minimum_size.y = 150
+		# --- PORTRAIT (MOBILE) ---
+		if top_bar: top_bar.custom_minimum_size.y = 100
+		if bottom_bar: bottom_bar.custom_minimum_size.y = 130
 		
 		if title_label: title_label.visible = false
-		if overlay: 
-			overlay.position.y = 130
-			overlay.scale = Vector2(1.2, 1.2) # Scale up the status overlay
+		if overlay:
+			overlay.position.y = 120
+			overlay.scale = Vector2(1.2, 1.2)
+		
+		# MiniMap: bottom-left, smaller in portrait
+		if mini_map_node:
+			mini_map_node.anchor_left   = 0.0
+			mini_map_node.anchor_right  = 0.0
+			mini_map_node.anchor_top    = 1.0
+			mini_map_node.anchor_bottom = 1.0
+			mini_map_node.offset_left   = 10
+			mini_map_node.offset_top    = -180
+			mini_map_node.offset_right  = 170
+			mini_map_node.offset_bottom = -140
 		
 		# Buttons: Large touch targets
 		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/BackButton"]:
 			var btn = get_node_or_null(btn_path)
 			if btn:
-				btn.custom_minimum_size = Vector2(130, 72)
-				btn.add_theme_font_size_override("font_size", 20)
+				btn.custom_minimum_size = Vector2(120, 68)
+				btn.add_theme_font_size_override("font_size", 18)
 		
-		# Zoom Buttons: Hidden on mobile — user uses pinch-to-zoom instead
+		# Zoom Buttons: Hidden on mobile
 		if zoom_controls: zoom_controls.visible = false
 		
 		if location_label:
-			location_label.add_theme_font_size_override("font_size", 30)
+			location_label.add_theme_font_size_override("font_size", 26)
 		
 		target_fov = 85.0
+		# Only adjust left/right anchors — do NOT set anchor_top/bottom on panels
+		# because it resizes them even when invisible, blocking all touch input.
 		if map_panel:
-			map_panel.anchor_left = 0.05
-			map_panel.anchor_right = 0.95
+			map_panel.anchor_left = 0.03
+			map_panel.anchor_right = 0.97
 		if search_panel:
-			search_panel.anchor_left = 0.05
-			search_panel.anchor_right = 0.95
+			search_panel.anchor_left = 0.03
+			search_panel.anchor_right = 0.97
 	else:
-		# --- SCALE UI FOR LANDSCAPE (DESKTOP/MOBILE) ---
+		# --- LANDSCAPE (DESKTOP / LANDSCAPE MOBILE) ---
 		if top_bar: top_bar.custom_minimum_size.y = 64
 		if bottom_bar: bottom_bar.custom_minimum_size.y = 80
 		
 		if title_label: title_label.visible = true
-		if overlay: 
+		if overlay:
 			overlay.position.y = 70
 			overlay.scale = Vector2(1, 1)
+		
+		# MiniMap: bottom-left, standard
+		if mini_map_node:
+			mini_map_node.anchor_left   = 0.0
+			mini_map_node.anchor_right  = 0.0
+			mini_map_node.anchor_top    = 1.0
+			mini_map_node.anchor_bottom = 1.0
+			mini_map_node.offset_left   = 20
+			mini_map_node.offset_top    = -280
+			mini_map_node.offset_right  = 200
+			mini_map_node.offset_bottom = -100
 		
 		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/BackButton"]:
 			var btn = get_node_or_null(btn_path)
@@ -1155,10 +1197,94 @@ func _update_layout(is_portrait_in: bool) -> void:
 			location_label.add_theme_font_size_override("font_size", 20)
 		
 		if map_panel:
-			map_panel.anchor_left = 0.1
+			map_panel.anchor_left  = 0.1
 			map_panel.anchor_right = 0.9
 		if search_panel:
-			search_panel.anchor_left = 0.1
+			search_panel.anchor_left  = 0.1
+			search_panel.anchor_right = 0.9
+
+
+	
+	if is_portrait:
+		# --- PORTRAIT (MOBILE) ---
+		if top_bar: top_bar.custom_minimum_size.y = 100
+		if bottom_bar: bottom_bar.custom_minimum_size.y = 130
+		
+		if title_label: title_label.visible = false
+		if overlay:
+			overlay.position.y = 120
+			overlay.scale = Vector2(1.2, 1.2)
+		
+		# MiniMap: bottom-left, smaller in portrait
+		if mini_map_node:
+			mini_map_node.anchor_left   = 0.0
+			mini_map_node.anchor_right  = 0.0
+			mini_map_node.anchor_top    = 1.0
+			mini_map_node.anchor_bottom = 1.0
+			mini_map_node.offset_left   = 10
+			mini_map_node.offset_top    = -180
+			mini_map_node.offset_right  = 170
+			mini_map_node.offset_bottom = -140
+		
+		# Buttons: Large touch targets
+		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/BackButton"]:
+			var btn = get_node_or_null(btn_path)
+			if btn:
+				btn.custom_minimum_size = Vector2(120, 68)
+				btn.add_theme_font_size_override("font_size", 18)
+		
+		# Zoom Buttons: Hidden on mobile
+		if zoom_controls: zoom_controls.visible = false
+		
+		if location_label:
+			location_label.add_theme_font_size_override("font_size", 26)
+		
+		target_fov = 85.0
+		if map_panel:
+			map_panel.anchor_left = 0.03
+			map_panel.anchor_right = 0.97
+			map_panel.anchor_top = 0.05
+			map_panel.anchor_bottom = 0.95
+		if search_panel:
+			search_panel.anchor_left = 0.03
+			search_panel.anchor_right = 0.97
+			search_panel.anchor_top = 0.05
+			search_panel.anchor_bottom = 0.95
+	else:
+		# --- LANDSCAPE (DESKTOP / LANDSCAPE MOBILE) ---
+		if top_bar: top_bar.custom_minimum_size.y = 64
+		if bottom_bar: bottom_bar.custom_minimum_size.y = 80
+		
+		if title_label: title_label.visible = true
+		if overlay:
+			overlay.position.y = 70
+			overlay.scale = Vector2(1, 1)
+		
+		# MiniMap: bottom-left, standard
+		if mini_map_node:
+			mini_map_node.anchor_left   = 0.0
+			mini_map_node.anchor_right  = 0.0
+			mini_map_node.anchor_top    = 1.0
+			mini_map_node.anchor_bottom = 1.0
+			mini_map_node.offset_left   = 20
+			mini_map_node.offset_top    = -280
+			mini_map_node.offset_right  = 200
+			mini_map_node.offset_bottom = -100
+		
+		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/BackButton"]:
+			var btn = get_node_or_null(btn_path)
+			if btn:
+				btn.custom_minimum_size = Vector2(100, 44)
+				btn.add_theme_font_size_override("font_size", 13)
+		
+		if location_label:
+			location_label.add_theme_font_size_override("font_size", 20)
+		
+		if map_panel:
+			map_panel.anchor_left  = 0.1
+			map_panel.anchor_right = 0.9
+		if search_panel:
+			search_panel.anchor_left  = 0.1
 			search_panel.anchor_right = 0.9
 
 # ------------------------------------------------------------------------------

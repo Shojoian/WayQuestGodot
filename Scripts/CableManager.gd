@@ -87,8 +87,7 @@ func _process(_delta: float) -> void:
 					if can_interact:
 						_set_prompt("Press [E] to plug cable into Router")
 						if (InputMap.has_action("interact") and Input.is_action_just_pressed("interact")) or Input.is_key_pressed(KEY_E):
-							_play_placing_sound()
-							transition_to_state(CableState.CONNECTED_ROUTER)
+							interact_cable()
 					else:
 						_set_prompt("Wait for Ms. Sophie's instruction to wire the router.")
 				else:
@@ -113,8 +112,7 @@ func _process(_delta: float) -> void:
 					if can_interact:
 						_set_prompt("Press [E] to plug cable into Motherboard")
 						if (InputMap.has_action("interact") and Input.is_action_just_pressed("interact")) or Input.is_key_pressed(KEY_E):
-							_play_placing_sound()
-							transition_to_state(CableState.CONNECTED_BOTH)
+							interact_cable()
 					else:
 						_set_prompt("Wait for Ms. Sophie's instruction to wire the PC.")
 				else:
@@ -127,6 +125,33 @@ func _process(_delta: float) -> void:
 		CableState.CONNECTED_BOTH:
 			# Clear prompts once successfully wired
 			pass
+
+func interact_cable() -> bool:
+	if current_state == CableState.CABLE_HELD:
+		if player_body and router_node:
+			var dist = player_body.global_position.distance_to(router_node.global_position)
+			if dist < 5.0:
+				var can_interact = true
+				if Global.is_tutorial_mode:
+					var step_router = _get_tutorial_step("CONNECT_ETHERNET_ROUTER")
+					can_interact = (parent_scene.get("current_step") == step_router)
+				if can_interact:
+					_play_placing_sound()
+					transition_to_state(CableState.CONNECTED_ROUTER)
+					return true
+	elif current_state == CableState.CONNECTED_ROUTER:
+		if player_body and pc_port_node:
+			var dist = player_body.global_position.distance_to(pc_port_node.global_position)
+			if dist < 5.0:
+				var can_interact = true
+				if Global.is_tutorial_mode:
+					var step_pc = _get_tutorial_step("CONNECT_ETHERNET_PC")
+					can_interact = (parent_scene.get("current_step") == step_pc)
+				if can_interact:
+					_play_placing_sound()
+					transition_to_state(CableState.CONNECTED_BOTH)
+					return true
+	return false
 
 func transition_to_state(new_state: CableState) -> void:
 	current_state = new_state

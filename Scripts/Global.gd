@@ -8,6 +8,7 @@ signal orientation_changed(is_portrait: bool)
 var saved_camera_basis: Basis = Basis.IDENTITY
 var first_load: bool = true
 var is_portrait: bool = false
+var is_mobile: bool = false
 var is_network_wired: bool = false
 var is_rj45_crimped: bool = false
 var is_tutorial_mode: bool = false
@@ -53,7 +54,7 @@ func get_best_time_str(quest_type: String) -> String:
 	if not simulator_best_times.has(quest_type):
 		return "--:--"
 	var secs = simulator_best_times[quest_type]
-	var minutes = int(secs) / 60
+	var minutes = int(secs / 60.0)
 	var seconds = fmod(secs, 60.0)
 	return "%02d:%05.2f" % [minutes, seconds]
 
@@ -100,6 +101,9 @@ func _ready() -> void:
 	# Enable looping on the stream
 	if bg_music_player.stream is AudioStreamMP3:
 		bg_music_player.stream.loop = true
+	
+	# Detect mobile — use OS feature tags only (reliable, set by Godot export template)
+	is_mobile = OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("mobile")
 	
 	# Default to landscape on mobile
 	set_landscape()
@@ -233,3 +237,9 @@ func reset_mode_states() -> void:
 		asm.inventory.clear()
 		asm.installed_parts.clear()
 	print("[Global] Reset all simulator and mode-specific state variables.")
+
+func set_mouse_mode(mode: Input.MouseMode) -> void:
+	if is_mobile and mode == Input.MOUSE_MODE_CAPTURED:
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	else:
+		Input.set_mouse_mode(mode)

@@ -140,7 +140,7 @@ func _start_step(step: Step) -> void:
 	current_step = step
 	is_dialogue_active = false
 	_clear_path()
-	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 	match current_step:
 		Step.INTRO_WALK_CRIMP:
@@ -468,7 +468,7 @@ func _complete_quest() -> void:
 	quest_complete = true
 	quest_elapsed = (Time.get_ticks_msec() / 1000.0) - quest_start_time
 	_clear_path()
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 	var is_new_record = Global.update_best_time(quest_type, quest_elapsed)
 	_show_results_screen(is_new_record)
@@ -607,7 +607,7 @@ func _on_sim_exit_pressed() -> void:
 	_restore_player_state()
 	Global.is_simulator_mode = false
 	Global.is_tutorial_mode = false
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	get_tree().change_scene_to_file("res://scenes/wayfinder.tscn")
 
 func _on_return_button_pressed() -> void:
@@ -619,6 +619,6 @@ func exit_tutorial() -> void:
 # --- Helpers ---
 
 func _format_time(secs: float) -> String:
-	var minutes = int(secs) / 60
+	var minutes = int(secs / 60.0)
 	var seconds = fmod(secs, 60.0)
 	return "%02d:%05.2f" % [minutes, seconds]

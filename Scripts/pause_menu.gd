@@ -24,7 +24,7 @@ func _ready() -> void:
 	
 	# Store mouse mode and pause tree
 	previous_mouse_mode = Input.get_mouse_mode()
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	get_tree().paused = true
 	
 	# Dim overlay background
@@ -329,7 +329,7 @@ func _style_button(btn: Button, normal: StyleBox, hover: StyleBox, pressed: Styl
 func resume_game() -> void:
 	Global.play_click()
 	get_tree().paused = false
-	Input.set_mouse_mode(previous_mouse_mode)
+	Global.set_mouse_mode(previous_mouse_mode)
 	queue_free()
 
 func _on_settings_pressed() -> void:
@@ -353,7 +353,7 @@ func _on_back_to_menu_pressed() -> void:
 		var current_scene = get_tree().current_scene
 		if current_scene and current_scene.has_method("_restore_player_state"):
 			current_scene.call("_restore_player_state")
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	Global.reset_mode_states()
 	get_tree().change_scene_to_file("res://scenes/panomenu.tscn")
 

@@ -33,7 +33,7 @@ func _show_dialogue(text: String, pose_path: String, speaker: String = "John") -
 	if _teacher_ui:
 		if _teacher_ui.has_node("Control/DialogueBox/Margin/VBox/NameLabel"):
 			_teacher_ui.get_node("Control/DialogueBox/Margin/VBox/NameLabel").text = speaker
-		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		_teacher_ui.display_message(text, pose_path)
 
 const ITEM_DETAILS = {
@@ -602,13 +602,13 @@ func _on_dialogue_advanced() -> void:
 		return
 		
 	if not quest_board_ui and not inventory_ui:
-		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 func _open_quest_board() -> void:
 	if quest_board_ui:
 		return
 		
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	quest_board_ui = CanvasLayer.new()
 	add_child(quest_board_ui)
 	
@@ -754,13 +754,13 @@ func _close_quest_board() -> void:
 		quest_board_ui.queue_free()
 		quest_board_ui = null
 	if not is_dialogue_active and not inventory_ui:
-		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 func _open_inventory() -> void:
 	if inventory_ui:
 		return
 		
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	inventory_ui = CanvasLayer.new()
 	add_child(inventory_ui)
 	
@@ -1057,7 +1057,7 @@ func _close_inventory() -> void:
 		inventory_ui.queue_free()
 		inventory_ui = null
 	if not is_dialogue_active and not quest_board_ui:
-		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 func _start_quest(quest_id: int) -> void:
 	_close_quest_board()
@@ -1339,6 +1339,10 @@ func _play_chime() -> void:
 		ap.finished.connect(ap.queue_free)
 
 func _setup_design_pcs() -> void:
+	if Global.is_mobile:
+		print("[Quest] Mobile detected: skipping background design PC instantiations to prevent memory crash.")
+		return
+		
 	var pc_scene_path := "res://assets/computer-parts/source/Sketchfab_2016_09_29_11_20_37.glb"
 	var pc_scene = load(pc_scene_path)
 	if not pc_scene:
@@ -1486,7 +1490,7 @@ func _clear_held_draggable() -> void:
 			child.queue_free()
 
 func _show_good_job_popup() -> void:
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	var popup_layer = CanvasLayer.new()
 	popup_layer.layer = 100 # Draw on top of everything
 	add_child(popup_layer)

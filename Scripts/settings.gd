@@ -39,14 +39,48 @@ func _ready() -> void:
 
 func _update_layout(is_portrait: bool) -> void:
 	var panel = get_node_or_null("MenuPanel")
+	var label = get_node_or_null("Label")
+	var back_btn = get_node_or_null("MenuPanel/MarginContainer/VBoxContainer/BackButton")
+	var sliders = [
+		get_node_or_null("MenuPanel/MarginContainer/VBoxContainer/MusicRow/MusicSlider"),
+		get_node_or_null("MenuPanel/MarginContainer/VBoxContainer/SFXRow/SFXSlider"),
+		get_node_or_null("MenuPanel/MarginContainer/VBoxContainer/GraphicsRow/GraphicsSlider"),
+	]
 	if is_portrait:
+		# Wider panel, label above
 		if panel:
-			panel.offset_left = -180
-			panel.offset_right = 180
+			panel.offset_left  = -220
+			panel.offset_right = 220
+			panel.offset_top   = -260
+			panel.offset_bottom = 260
+		if label:
+			label.offset_left  = -220
+			label.offset_top   = -335
+			label.offset_right = 220
+			label.offset_bottom = -258
+		# Bigger touch targets
+		if back_btn:
+			back_btn.custom_minimum_size.y = 64
+			back_btn.add_theme_font_size_override("font_size", 18)
+		for s in sliders:
+			if s: s.custom_minimum_size.y = 48
 	else:
+		# Standard landscape layout, label above panel
 		if panel:
-			panel.offset_left = -200
+			panel.offset_left  = -200
 			panel.offset_right = 200
+			panel.offset_top   = -220
+			panel.offset_bottom = 220
+		if label:
+			label.offset_left  = -200
+			label.offset_top   = -200
+			label.offset_right = 200
+			label.offset_bottom = -123
+		if back_btn:
+			back_btn.custom_minimum_size.y = 45
+			back_btn.add_theme_font_size_override("font_size", 14)
+		for s in sliders:
+			if s: s.custom_minimum_size.y = 0
 
 func _on_music_volume_changed(value: float) -> void:
 	var bus_idx = AudioServer.get_bus_index("Music")

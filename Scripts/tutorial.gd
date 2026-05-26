@@ -169,7 +169,7 @@ func _reset_tutorial_state() -> void:
 func _input(event: InputEvent) -> void:
 	# If the exit popup is shown, ensure the mouse is visible and do not capture it or propagate inputs
 	if has_node("TutorialExitPopupLayer"):
-		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		return
 
 	# If player is in assembly or crimping mode, pressing E stands up immediately, no questions asked
@@ -187,8 +187,9 @@ func _input(event: InputEvent) -> void:
 
 	
 	if is_dialogue_active:
-		# Accept input to advance dialogue (Space, Enter, Left Click, or E key)
+		# Accept input to advance dialogue (Space, Enter, Left Click, Screen Touch, or E key)
 		if event.is_action_pressed("ui_accept") or \
+		   (event is InputEventScreenTouch and event.pressed) or \
 		   (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) or \
 		   (event is InputEventKey and event.pressed and event.keycode == KEY_E):
 			if _teacher_ui:
@@ -249,7 +250,7 @@ func _start_step(step: Step) -> void:
 	is_dialogue_active = true
 	
 	# Release mouse captures for dialog menus if needed
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	
 	# Clear path guides
 	_clear_path()
@@ -273,7 +274,7 @@ func _start_step(step: Step) -> void:
 	match current_step:
 		Step.INTRO_APPROACH_TEACHER:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			if _teacher_ui:
 				_teacher_ui.show_ui(false)
 			_set_status_label("Objective: Walk to Ms. Sophie and press E to talk.")
@@ -292,7 +293,7 @@ func _start_step(step: Step) -> void:
 			)
 		Step.INTRO_WALK_CRIMP:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Next, let's prepare our network connection. Walk over to the table and press [color=yellow][E][/color] at the RJ45 area to sit down and begin crimping.",
 				"thats_it"
@@ -309,7 +310,7 @@ func _start_step(step: Step) -> void:
 			)
 		Step.CRIMPING_T568B_ORDER:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 			_teacher_ui.display_message(
 				"Arrange the wires from left to right: [color=orange]White-Orange, Orange[/color], [color=green]White-Green[/color], [color=blue]Blue, White-Blue[/color], [color=green]Green[/color], [color=brown]White-Brown, Brown[/color]. Drag them into slot, then click [color=cyan]Crimp[/color]!",
 				"thats_it"
@@ -324,7 +325,7 @@ func _start_step(step: Step) -> void:
 			
 		Step.CRIMPING_USE_TESTER:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 			_teacher_ui.display_message(
 				"Both ends are now crimped! Let's verify our work. Click the [color=cyan]Cable Test[/color] button to see if the signals pass correctly from pins 1 to 8.",
 				"happy"
@@ -333,7 +334,7 @@ func _start_step(step: Step) -> void:
 			
 		Step.CRIMPING_PLUG_TESTER:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 			_teacher_ui.display_message(
 				"Click on the cable to plug it on the tester and test it.",
 				"default"
@@ -342,7 +343,7 @@ func _start_step(step: Step) -> void:
 
 		Step.CRIMPING_TESTER_TURN_ON:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 			_teacher_ui.display_message(
 				"Now, click the [color=cyan]ON[/color] button on the Master tester to run the diagnostics test!",
 				"happy"
@@ -358,7 +359,7 @@ func _start_step(step: Step) -> void:
 			
 		Step.CRIMPING_PICKUP_CABLE:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Look at the newly crimped RJ45 cable lying on the table and press [color=yellow][E][/color] (or click it) to pick it up and place it in your inventory.",
 				"default_body"
@@ -370,7 +371,7 @@ func _start_step(step: Step) -> void:
 			
 		Step.WALK_TO_ASSEMBLY:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"First, let's assemble our workstation! Approach the main chair at the desk next to the computer chassis, and press [color=yellow][E][/color] to sit down.",
 				"thats_it"
@@ -387,7 +388,7 @@ func _start_step(step: Step) -> void:
 			)
 		Step.ASSEMBLY_MOTHERBOARD:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Select the [color=cyan]Motherboard[/color] from the left panel (or press [color=yellow][1][/color]), then left-click its glowing blue hologram in the case. The motherboard links all hardware together!",
 				"default_body"
@@ -396,7 +397,7 @@ func _start_step(step: Step) -> void:
 			
 		Step.ASSEMBLY_CPU:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Next, let's install the [color=cyan]CPU[/color] (Central Processing Unit) in the center socket. Select it (or press [color=yellow][2][/color]). It serves as the brain of our system!",
 				"hmm"
@@ -405,7 +406,7 @@ func _start_step(step: Step) -> void:
 			
 		Step.ASSEMBLY_COOLER:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Now install the [color=cyan]CPU Cooler[/color] over the CPU by selecting it (or pressing [color=yellow][3][/color]). This fan disperses heat. (In real life, never forget thermal paste!)",
 				"default"
@@ -414,7 +415,7 @@ func _start_step(step: Step) -> void:
 			
 		Step.ASSEMBLY_RAM:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Install both [color=cyan]RAM sticks[/color] into their slots by selecting them (or pressing [color=yellow][4][/color] and [color=yellow][5][/color]). RAM provides high-speed temporary memory for running applications.",
 				"default_body"
@@ -423,7 +424,7 @@ func _start_step(step: Step) -> void:
 			
 		Step.ASSEMBLY_PSU:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Select the [color=cyan]PSU[/color] (Power Supply Unit) (or press [color=yellow][6][/color]) and snap it in. It converts outlet electricity into safe power for our computer.",
 				"default"
@@ -432,7 +433,7 @@ func _start_step(step: Step) -> void:
 			
 		Step.ASSEMBLY_STORAGE:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Install the storage drives by selecting the [color=cyan]SSD[/color] (or press [color=yellow][7][/color]) and [color=cyan]HDD[/color] (or press [color=yellow][8][/color]). The SSD stores the OS, while the HDD holds files.",
 				"hmm"
@@ -441,7 +442,7 @@ func _start_step(step: Step) -> void:
 			
 		Step.ASSEMBLY_PANEL:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Finally, seal the computer by selecting the [color=cyan]Case Panel[/color] (or pressing [color=yellow][9][/color]) to attach the outer panel. This keeps out dust and maintains airflow.",
 				"default_body"
@@ -455,7 +456,7 @@ func _start_step(step: Step) -> void:
 			)
 		Step.ASSEMBLY_STANDUP:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Now, let's stand up. Press [color=yellow][E][/color] or click the [color=cyan]Stand Up[/color] button to return to room exploration mode.",
 				"default"
@@ -464,7 +465,7 @@ func _start_step(step: Step) -> void:
 			
 		Step.CONNECT_ETHERNET_ROUTER:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Let's wire our network. We are holding one end of our blue RJ45 cable. Walk to the [color=cyan]Router[/color] on the table shelf and press [color=yellow][E][/color] to plug it in.",
 				"thats_it"
@@ -476,7 +477,7 @@ func _start_step(step: Step) -> void:
 			
 		Step.CONNECT_ETHERNET_PC:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Awesome. Now, walk to the [color=cyan]back of our PC tower[/color] and press [color=yellow][E][/color] to plug in the other end of the cable to complete the connection.",
 				"default_body"
@@ -488,7 +489,7 @@ func _start_step(step: Step) -> void:
 			
 		Step.PICKUP_USB:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Before we can boot, we need operating system installer files. Find the [color=cyan]USB Flash Drive[/color] on the desk and press [color=yellow][E][/color] to pick it up.",
 				"thats_it"
@@ -500,7 +501,7 @@ func _start_step(step: Step) -> void:
 			
 		Step.INSERT_USB:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Now plug the USB installer into the PC. Approach the front/top of the PC case and press [color=yellow][E][/color] at the USB slot.",
 				"default"
@@ -512,7 +513,7 @@ func _start_step(step: Step) -> void:
 			
 		Step.PRESS_POWER:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"All set! Let's power it up. Approach the glowing red [color=cyan]Power Button[/color] on the PC case and press [color=yellow][E][/color] to turn the computer on.",
 				"thats_it"
@@ -524,7 +525,7 @@ func _start_step(step: Step) -> void:
 			
 		Step.GO_TO_MONITOR:
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"The system is powered! Look at the [color=cyan]Monitor screen[/color] and press [color=yellow][E][/color] to enter the OS simulation interface.",
 				"happy"
@@ -566,7 +567,7 @@ func _on_dialogue_advanced() -> void:
 			# The passive trigger (_check_passive_step_triggers) will advance
 			# to CRIMPING_PICKUP_CABLE once is_crimping_mode becomes false.
 			is_dialogue_active = false
-			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		Step.ASSEMBLY_WELCOME:
 			_start_step(Step.ASSEMBLY_MOTHERBOARD)
 		Step.ASSEMBLY_COMPLETE:
@@ -711,7 +712,7 @@ func exit_tutorial() -> void:
 		_teacher_ui.show_ui(false)
 		
 	# Release mouse captures and make visible
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	
 	# Block interactions by creating a full-screen CanvasLayer
 	var canvas = CanvasLayer.new()
@@ -793,10 +794,10 @@ func exit_tutorial() -> void:
 	btn.pressed.connect(func():
 		Global.play_click()
 		_restore_player_state()
-		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-		var err = get_tree().change_scene_to_file("res://scenes/panomenu.tscn")
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		var err = get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 		if err != OK:
-			printerr("[Tutorial] Failed to transition to res://scenes/panomenu.tscn: ", err)
+			printerr("[Tutorial] Failed to transition to res://scenes/panoselectmodes.tscn: ", err)
 	)
 	
 	vbox.add_child(btn)
