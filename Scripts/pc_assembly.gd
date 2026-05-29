@@ -115,9 +115,9 @@ func _ready() -> void:
 	if chair_area:
 		# Add a collision shape programmatically so it can detect the player
 		var col_shape = CollisionShape3D.new()
-		var box = BoxShape3D.new()
-		box.size = Vector3(2.0, 2.0, 2.0) # A 2x2x2 meter trigger area around the chair
-		col_shape.shape = box
+		var sphere = SphereShape3D.new()
+		sphere.radius = 4.0 # 4.0 * 0.6 = 2.4 meters radius in the world, making it very comfortable to trigger
+		col_shape.shape = sphere
 		chair_area.add_child(col_shape)
 		
 		# Connect signals
@@ -125,6 +125,13 @@ func _ready() -> void:
 		chair_area.body_exited.connect(_on_chair_body_exited)
 
 	if rj45_area:
+		# Add a programmatically larger collision shape to make it easier to sit and pick up the crimped cable
+		var col_shape = CollisionShape3D.new()
+		var sphere = SphereShape3D.new()
+		sphere.radius = 1.2
+		col_shape.shape = sphere
+		rj45_area.add_child(col_shape)
+		
 		rj45_area.body_entered.connect(_on_rj45_body_entered)
 		rj45_area.body_exited.connect(_on_rj45_body_exited)
 	
@@ -188,7 +195,7 @@ func _ready() -> void:
 		usb_detection_area = Area3D.new()
 		var col_shape = CollisionShape3D.new()
 		var sphere = SphereShape3D.new()
-		sphere.radius = 1.2
+		sphere.radius = 2.0 # Adjusted to a balanced range of 2.0
 		col_shape.shape = sphere
 		usb_detection_area.add_child(col_shape)
 		add_child(usb_detection_area)
@@ -209,7 +216,7 @@ func _ready() -> void:
 		usb_insert_detection_area = Area3D.new()
 		var col_shape = CollisionShape3D.new()
 		var sphere = SphereShape3D.new()
-		sphere.radius = 2.0 # Increased from 1.2 to be larger and easier to interact with
+		sphere.radius = 2.5 # Adjusted to a balanced range of 2.5
 		col_shape.shape = sphere
 		usb_insert_detection_area.add_child(col_shape)
 		add_child(usb_insert_detection_area)
@@ -231,7 +238,7 @@ func _ready() -> void:
 		power_button_area = Area3D.new()
 		var col_shape = CollisionShape3D.new()
 		var sphere = SphereShape3D.new()
-		sphere.radius = 1.5
+		sphere.radius = 2.5 # Adjusted to a balanced range of 2.5
 		col_shape.shape = sphere
 		power_button_area.add_child(col_shape)
 		add_child(power_button_area)
@@ -250,7 +257,7 @@ func _ready() -> void:
 	monitor_area = Area3D.new()
 	var monitor_col_shape = CollisionShape3D.new()
 	var monitor_sphere = SphereShape3D.new()
-	monitor_sphere.radius = 1.5
+	monitor_sphere.radius = 2.5 # Adjusted to a balanced range of 2.5
 	monitor_col_shape.shape = monitor_sphere
 	monitor_area.add_child(monitor_col_shape)
 	add_child(monitor_area)
@@ -904,12 +911,15 @@ func enter_crimping_mode() -> void:
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	$UI.hide()
 
-	# Instantiate the crimping game scene and add it as an overlay
-	active_crimping_game = load("res://minigames/rj45_crimper/crimping_game.tscn").instantiate()
-	add_child(active_crimping_game)
-	active_crimping_game.crimping_completed.connect(_on_crimping_completed)
-	if active_crimping_game.has_signal("cable_ready_for_test"):
-		active_crimping_game.cable_ready_for_test.connect(_on_cable_ready_for_test)
+	# Instantiate the crimping game scene and add it as an overlay if not already present
+	if not active_crimping_game:
+		active_crimping_game = load("res://minigames/rj45_crimper/crimping_game.tscn").instantiate()
+		add_child(active_crimping_game)
+		active_crimping_game.crimping_completed.connect(_on_crimping_completed)
+		if active_crimping_game.has_signal("cable_ready_for_test"):
+			active_crimping_game.cable_ready_for_test.connect(_on_cable_ready_for_test)
+	else:
+		active_crimping_game.visible = true
 
 func exit_crimping_mode() -> void:
 	is_crimping_mode = false
@@ -927,8 +937,11 @@ func exit_crimping_mode() -> void:
 	await tween.finished
 
 	if active_crimping_game:
-		active_crimping_game.queue_free()
-		active_crimping_game = null
+		if Global.is_rj45_crimped:
+			active_crimping_game.queue_free()
+			active_crimping_game = null
+		else:
+			active_crimping_game.visible = false
 
 	$UI.show()
 	
@@ -1060,6 +1073,7 @@ func enter_assembly_mode() -> void:
 
 func exit_assembly_mode() -> void:
 	is_assembly_mode = false
+	target_fov = 65.0
 	Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	
 	var return_btn = get_node_or_null("UI/ReturnButton")
@@ -1099,8 +1113,8 @@ func _input(event: InputEvent) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 		
-	# Scroll wheel zoom (works in both walking and assembly modes)
-	if event is InputEventMouseButton and event.pressed:
+	# Scroll wheel zoom (only allowed when seated and assembling the PC)
+	if is_assembly_mode and event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			target_fov = clamp(target_fov - ZOOM_SPEED, MIN_FOV, MAX_FOV)
 			var vp = get_viewport()

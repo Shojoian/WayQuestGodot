@@ -60,6 +60,15 @@ func _process(_delta):
 
 # ──────────────────────────────────────────────────────────────────────────────
 func _ready():
+	visibility_changed.connect(func():
+		var ui_layer = get_node_or_null("UILayer")
+		if ui_layer:
+			ui_layer.visible = visible
+	)
+	var ui_layer = get_node_or_null("UILayer")
+	if ui_layer:
+		ui_layer.visible = visible
+
 	# Apply a frosted glass screen blur shader to the background
 	var blur_shader = Shader.new()
 	blur_shader.code = """

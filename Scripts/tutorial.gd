@@ -55,6 +55,8 @@ var path_active: bool = false
 var path_flow_offset: float = 0.0
 
 var current_step: Step = Step.INTRO_WELCOME
+var saved_crimping_step: Step = Step.INTRO_WALK_CRIMP
+var saved_assembly_step: Step = Step.WALK_TO_ASSEMBLY
 
 func _ready() -> void:
 	if not Global.is_tutorial_mode:
@@ -153,6 +155,8 @@ func _reset_tutorial_state() -> void:
 	Global.os_installed_disk = ""
 	Global.player_name = ""
 	Global.bios_boot_device = "SSD 128GB"
+	saved_crimping_step = Step.INTRO_WALK_CRIMP
+	saved_assembly_step = Step.WALK_TO_ASSEMBLY
 	
 	# Reset AssemblyStateManager
 	var asm_mgr = get_state_manager()
@@ -192,6 +196,16 @@ func _input(event: InputEvent) -> void:
 		   (event is InputEventScreenTouch and event.pressed) or \
 		   (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) or \
 		   (event is InputEventKey and event.pressed and event.keycode == KEY_E):
+			
+			# If they press E near the chair during intro dialogues, transition straight to assembly!
+			if event is InputEventKey and event.pressed and event.keycode == KEY_E:
+				if is_near_chair and (current_step == Step.INTRO_WELCOME or current_step == Step.INTRO_GOALS):
+					_start_step(Step.WALK_TO_ASSEMBLY)
+					enter_assembly_mode()
+					var vp = get_viewport()
+					if vp: vp.set_input_as_handled()
+					return
+			
 			if _teacher_ui:
 				var vp = get_viewport()
 				if vp: vp.set_input_as_handled()
@@ -294,10 +308,16 @@ func _start_step(step: Step) -> void:
 		Step.INTRO_WALK_CRIMP:
 			is_dialogue_active = false
 			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-			_teacher_ui.display_message(
-				"Next, let's prepare our network connection. Walk over to the table and press [color=yellow][E][/color] at the RJ45 area to sit down and begin crimping.",
-				"thats_it"
-			)
+			if saved_crimping_step != Step.INTRO_WALK_CRIMP:
+				_teacher_ui.display_message(
+					"Please return to the RJ45 cabling table, sit down, and complete the crimping process!",
+					"hmm"
+				)
+			else:
+				_teacher_ui.display_message(
+					"Next, let's prepare our network connection. Walk over to the table and press [color=yellow][E][/color] at the RJ45 area to sit down and begin crimping.",
+					"thats_it"
+				)
 			_set_status_label("Objective: Approach the crimping chair and press E to sit down.")
 			var rj45_node = get_node_or_null("rj45")
 			if rj45_node:
@@ -372,10 +392,16 @@ func _start_step(step: Step) -> void:
 		Step.WALK_TO_ASSEMBLY:
 			is_dialogue_active = false
 			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-			_teacher_ui.display_message(
-				"First, let's assemble our workstation! Approach the main chair at the desk next to the computer chassis, and press [color=yellow][E][/color] to sit down.",
-				"thats_it"
-			)
+			if saved_assembly_step != Step.WALK_TO_ASSEMBLY:
+				_teacher_ui.display_message(
+					"Please return to the PC building chair, sit down, and complete the assembly!",
+					"hmm"
+				)
+			else:
+				_teacher_ui.display_message(
+					"First, let's assemble our workstation! Approach the main chair at the desk next to the computer chassis, and press [color=yellow][E][/color] to sit down.",
+					"thats_it"
+				)
 			_set_status_label("Objective: Sit down at the main assembly chair.")
 			var chair = get_node_or_null("hay cher")
 			if chair:
@@ -578,11 +604,49 @@ func _on_dialogue_advanced() -> void:
 			exit_tutorial()
 
 func _check_passive_step_triggers() -> void:
+	# Handle accidental standup during crimping
+	var active_crimping_steps = [
+		Step.CRIMPING_EXPLAIN,
+		Step.CRIMPING_T568B_ORDER,
+		Step.CRIMPING_FAIL,
+		Step.CRIMPING_USE_TESTER,
+		Step.CRIMPING_PLUG_TESTER,
+		Step.CRIMPING_TESTER_TURN_ON
+	]
+	if current_step in active_crimping_steps and not is_crimping_mode and not Global.is_rj45_crimped:
+		saved_crimping_step = current_step
+		_start_step(Step.INTRO_WALK_CRIMP)
+		return
+
+	# Handle accidental standup during PC assembly
+	var active_assembly_steps = [
+		Step.ASSEMBLY_WELCOME,
+		Step.ASSEMBLY_MOTHERBOARD,
+		Step.ASSEMBLY_CPU,
+		Step.ASSEMBLY_COOLER,
+		Step.ASSEMBLY_RAM,
+		Step.ASSEMBLY_PSU,
+		Step.ASSEMBLY_STORAGE,
+		Step.ASSEMBLY_PANEL,
+		Step.ASSEMBLY_COMPLETE
+	]
+	if current_step in active_assembly_steps and not is_assembly_mode:
+		saved_assembly_step = current_step
+		_start_step(Step.WALK_TO_ASSEMBLY)
+		return
+
 	# Check progress states to advance the guide dialogues
 	match current_step:
 		Step.INTRO_WALK_CRIMP:
 			if is_crimping_mode:
-				_start_step(Step.CRIMPING_EXPLAIN)
+				if saved_crimping_step != Step.INTRO_WALK_CRIMP:
+					var next_step = saved_crimping_step
+					if next_step == Step.CRIMPING_FAIL:
+						next_step = Step.CRIMPING_T568B_ORDER
+					saved_crimping_step = Step.INTRO_WALK_CRIMP
+					_start_step(next_step)
+				else:
+					_start_step(Step.CRIMPING_EXPLAIN)
 				
 		Step.CRIMPING_T568B_ORDER:
 			# Skip CRIMPING_SUCCESS trigger here, it's handled automatically by crimping_completed
@@ -602,7 +666,12 @@ func _check_passive_step_triggers() -> void:
 				
 		Step.WALK_TO_ASSEMBLY:
 			if is_assembly_mode:
-				_start_step(Step.ASSEMBLY_WELCOME)
+				if saved_assembly_step != Step.WALK_TO_ASSEMBLY:
+					var next_step = saved_assembly_step
+					saved_assembly_step = Step.WALK_TO_ASSEMBLY
+					_start_step(next_step)
+				else:
+					_start_step(Step.ASSEMBLY_WELCOME)
 				
 		Step.ASSEMBLY_STANDUP:
 			if not is_assembly_mode:
@@ -839,10 +908,31 @@ func _handle_interact() -> void:
 		
 	# Enforce step order for desk and chair seating
 	if not is_crimping_mode and is_near_rj45 and not Global.is_rj45_crimped:
-		if current_step != Step.INTRO_WALK_CRIMP:
+		var allowed_crimping_steps = [
+			Step.INTRO_WALK_CRIMP,
+			Step.CRIMPING_EXPLAIN,
+			Step.CRIMPING_T568B_ORDER,
+			Step.CRIMPING_FAIL,
+			Step.CRIMPING_USE_TESTER,
+			Step.CRIMPING_PLUG_TESTER,
+			Step.CRIMPING_TESTER_TURN_ON
+		]
+		if not current_step in allowed_crimping_steps:
 			return
 	if not is_assembly_mode and is_near_chair:
-		if current_step != Step.WALK_TO_ASSEMBLY:
+		var allowed_assembly_steps = [
+			Step.WALK_TO_ASSEMBLY,
+			Step.ASSEMBLY_WELCOME,
+			Step.ASSEMBLY_MOTHERBOARD,
+			Step.ASSEMBLY_CPU,
+			Step.ASSEMBLY_COOLER,
+			Step.ASSEMBLY_RAM,
+			Step.ASSEMBLY_PSU,
+			Step.ASSEMBLY_STORAGE,
+			Step.ASSEMBLY_PANEL,
+			Step.ASSEMBLY_COMPLETE
+		]
+		if not current_step in allowed_assembly_steps:
 			return
 			
 	# Enforce step order for manual RJ45 cable pickup
@@ -879,13 +969,34 @@ func _handle_interact() -> void:
 	super()
 
 func enter_assembly_mode() -> void:
-	if current_step == Step.WALK_TO_ASSEMBLY:
+	var allowed_steps = [
+		Step.WALK_TO_ASSEMBLY,
+		Step.ASSEMBLY_WELCOME,
+		Step.ASSEMBLY_MOTHERBOARD,
+		Step.ASSEMBLY_CPU,
+		Step.ASSEMBLY_COOLER,
+		Step.ASSEMBLY_RAM,
+		Step.ASSEMBLY_PSU,
+		Step.ASSEMBLY_STORAGE,
+		Step.ASSEMBLY_PANEL,
+		Step.ASSEMBLY_COMPLETE
+	]
+	if current_step in allowed_steps:
 		super()
 	else:
 		print("[Tutorial] Blocked entering assembly mode: current step is ", current_step)
 
 func enter_crimping_mode() -> void:
-	if current_step == Step.INTRO_WALK_CRIMP:
+	var allowed_steps = [
+		Step.INTRO_WALK_CRIMP,
+		Step.CRIMPING_EXPLAIN,
+		Step.CRIMPING_T568B_ORDER,
+		Step.CRIMPING_FAIL,
+		Step.CRIMPING_USE_TESTER,
+		Step.CRIMPING_PLUG_TESTER,
+		Step.CRIMPING_TESTER_TURN_ON
+	]
+	if current_step in allowed_steps:
 		super()
 	else:
 		print("[Tutorial] Blocked entering crimping mode: current step is ", current_step)

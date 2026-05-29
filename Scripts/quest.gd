@@ -199,6 +199,16 @@ func _ready() -> void:
 				)
 			)
 
+	# 6b. Show Ms. Sophie's Quest Welcome message if they just entered
+	if Global.active_simulator_quest == 0 and not Global.shown_sophie_quest_welcome:
+		Global.shown_sophie_quest_welcome = true
+		get_tree().create_timer(1.0).timeout.connect(func():
+			_show_dialogue(
+				"Welcome to the PC Quest. This is the part where you will solve PC problems of students or teachers.",
+				"res://assets/TutorialPoses/hmm-pose.png", "Sophie"
+			)
+		)
+
 	# 7. Add persistent Inventory button to HUD
 	call_deferred("_add_inventory_hud_button")
 
@@ -1574,46 +1584,15 @@ func _show_good_job_popup() -> void:
 	btn_style.corner_radius_bottom_left = 8
 	btn_style.corner_radius_bottom_right = 8
 	
-	var restart_btn = Button.new()
-	restart_btn.text = "Restart"
-	restart_btn.custom_minimum_size = Vector2(140, 45)
-	restart_btn.add_theme_stylebox_override("normal", btn_style)
-	restart_btn.add_theme_stylebox_override("hover", btn_style)
-	restart_btn.add_theme_font_size_override("font_size", 16)
-	restart_btn.add_theme_color_override("font_color", Color(0.7, 1.0, 0.8))
-	button_hbox.add_child(restart_btn)
-	restart_btn.pressed.connect(func():
-		# 1. Close popup
-		popup_layer.queue_free()
-		# 2. Reset quest states
-		has_replaced_ram = false
-		ram_being_replaced = ""
-		selected_part_name = ""
-		
-		# Reset all quest-specific globals
-		Global.is_os_installed = false
-		Global.is_pc_power_on = false
-		Global.usb_quest_state = 0
-		Global.bios_boot_device = "SSD 128GB"
-		Global.player_name = ""
-		Global.seen_blue_screen_loop = false
-		Global.shown_sophie_usb_dialog = false
-		
-		# 3. Restart the specific quest
-		_start_quest(active_q)
-	)
-	
-	var exit_btn = Button.new()
-	exit_btn.text = "Exit"
-	exit_btn.custom_minimum_size = Vector2(140, 45)
-	var exit_style = btn_style.duplicate() as StyleBoxFlat
-	exit_style.border_color = Color(1.0, 0.4, 0.4, 0.8)
-	exit_btn.add_theme_stylebox_override("normal", exit_style)
-	exit_btn.add_theme_stylebox_override("hover", exit_style)
-	exit_btn.add_theme_font_size_override("font_size", 16)
-	exit_btn.add_theme_color_override("font_color", Color(1.0, 0.8, 0.8))
-	button_hbox.add_child(exit_btn)
-	exit_btn.pressed.connect(func():
+	var return_board_btn = Button.new()
+	return_board_btn.text = "Return to Quest Board"
+	return_board_btn.custom_minimum_size = Vector2(230, 45)
+	return_board_btn.add_theme_stylebox_override("normal", btn_style)
+	return_board_btn.add_theme_stylebox_override("hover", btn_style)
+	return_board_btn.add_theme_font_size_override("font_size", 16)
+	return_board_btn.add_theme_color_override("font_color", Color(0.7, 1.0, 0.8))
+	button_hbox.add_child(return_board_btn)
+	return_board_btn.pressed.connect(func():
 		# 1. Close success popup
 		popup_layer.queue_free()
 		
@@ -1641,13 +1620,60 @@ func _show_good_job_popup() -> void:
 		
 		# 5. Position player standing in front of the Quest Board
 		if board_instance and player_body:
-			var board_forward = -board_instance.global_transform.basis.z.normalized()
-			player_body.global_position = board_instance.global_position + (board_forward * 2.0)
-			player_body.global_position.y = 7.1399336 # Keep standing height Y
-			
-			var look_dir = (board_instance.global_position - player_body.global_position).normalized()
-			player_body.rotation.y = atan2(-look_dir.x, -look_dir.z)
+			var teleport_node = get_node_or_null("Start Quest")
+			if not teleport_node:
+				teleport_node = board_instance.get_node_or_null("Start Quest")
+				
+			if teleport_node:
+				player_body.global_position = teleport_node.global_position
+				player_body.global_position.y = 7.1399336 # Keep standing height Y to prevent falling through the floor
+				player_body.global_transform.basis = teleport_node.global_transform.basis
+			else:
+				var board_forward = -board_instance.global_transform.basis.z.normalized()
+				player_body.global_position = board_instance.global_position + (board_forward * 2.0)
+				player_body.global_position.y = 7.1399336 # Keep standing height Y
+				
+				var look_dir = (board_instance.global_position - player_body.global_position).normalized()
+				player_body.rotation.y = atan2(-look_dir.x, -look_dir.z)
 			
 		# 6. Open the Quest Board UI automatically
 		_open_quest_board()
+	)
+	
+	var return_menu_btn = Button.new()
+	return_menu_btn.text = "Return to Menu"
+	return_menu_btn.custom_minimum_size = Vector2(230, 45)
+	var exit_style = btn_style.duplicate() as StyleBoxFlat
+	exit_style.border_color = Color(1.0, 0.4, 0.4, 0.8)
+	return_menu_btn.add_theme_stylebox_override("normal", exit_style)
+	return_menu_btn.add_theme_stylebox_override("hover", exit_style)
+	return_menu_btn.add_theme_font_size_override("font_size", 16)
+	return_menu_btn.add_theme_color_override("font_color", Color(1.0, 0.8, 0.8))
+	button_hbox.add_child(return_menu_btn)
+	return_menu_btn.pressed.connect(func():
+		# 1. Close success popup
+		popup_layer.queue_free()
+		
+		# 2. Reset quest states for Quest 1 and Quest 2
+		has_replaced_ram = false
+		ram_being_replaced = ""
+		selected_part_name = ""
+		
+		# Reset all quest-specific globals so subsequent attempts start fresh
+		Global.is_os_installed = false
+		Global.is_pc_power_on = false
+		Global.usb_quest_state = 0
+		Global.bios_boot_device = "SSD 128GB"
+		Global.player_name = ""
+		Global.seen_blue_screen_loop = false
+		Global.shown_sophie_usb_dialog = false
+		Global.active_simulator_quest = 0
+		
+		# 3. Clean up assembly mode if player was seated
+		if is_assembly_mode:
+			exit_assembly_mode()
+			
+		# 4. Return to main menu
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 	)
