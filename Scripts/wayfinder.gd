@@ -12,6 +12,7 @@ extends Node3D
 @export var api_loader: HTTPRequest
 @export var image_loader: HTTPRequest
 @export var connection_loader: HTTPRequest
+@export var schedule_loader: HTTPRequest
 
 @export_group("UI References")
 @export var location_label: Label
@@ -73,6 +74,8 @@ var map_open := false
 var search_open := false
 var map_node_buttons := {}
 var selected_search_id := -1
+var schedule_buttons_container: VBoxContainer = null
+var hud_schedule_btn: Button = null
 
 @export_group("Damping Settings")
 @export var damping := 10.0
@@ -264,6 +267,63 @@ func _bind_nodes():
 	if not search_description_label: search_description_label = $UI/SearchPanel/VBox/DetailsPanel/DescriptionLabel
 	if not search_view_3d_btn: search_view_3d_btn = $UI/SearchPanel/VBox/DetailsPanel/ViewIn3DButton
 	if not search_results_count_label: search_results_count_label = $UI/SearchPanel/VBox/ResultsLabel
+	if not schedule_loader: schedule_loader = get_node_or_null("ScheduleLoader")
+
+	# Programmatically create the container for schedule buttons
+	if search_details_panel and search_schedule_label:
+		var container_name = "ScheduleButtonsContainer"
+		var container = search_details_panel.get_node_or_null(container_name)
+		if not container:
+			container = VBoxContainer.new()
+			container.name = container_name
+			container.add_theme_constant_override("separation", 6)
+			search_details_panel.add_child(container)
+			# Move it to be directly below search_schedule_label
+			var label_index = search_schedule_label.get_index()
+			search_details_panel.move_child(container, label_index + 1)
+		schedule_buttons_container = container
+
+	# Programmatically create the HUD Schedule button
+	var bottom_hbox = get_node_or_null("UI/HUD/BottomBar/HBoxContainer")
+	if bottom_hbox and location_label:
+		var btn_name = "HUDScheduleButton"
+		var btn = bottom_hbox.get_node_or_null(btn_name)
+		if not btn:
+			btn = Button.new()
+			btn.name = btn_name
+			btn.text = "📅 Schedule"
+			btn.tooltip_text = "View schedule for the current location"
+			
+			# Style the button to match the premium theme
+			var sb_normal = StyleBoxFlat.new()
+			sb_normal.bg_color = Color(0.08, 0.22, 0.42, 0.9)
+			sb_normal.border_width_left = 1
+			sb_normal.border_width_top = 1
+			sb_normal.border_width_right = 1
+			sb_normal.border_width_bottom = 1
+			sb_normal.border_color = Color(0.3, 0.6, 1, 0.7)
+			sb_normal.corner_radius_top_left = 6
+			sb_normal.corner_radius_top_right = 6
+			sb_normal.corner_radius_bottom_left = 6
+			sb_normal.corner_radius_bottom_right = 6
+			sb_normal.set_content_margin_all(6)
+			
+			var sb_hover = sb_normal.duplicate()
+			sb_hover.bg_color = Color(0.12, 0.32, 0.6, 1.0)
+			
+			btn.add_theme_stylebox_override("normal", sb_normal)
+			btn.add_theme_stylebox_override("hover", sb_hover)
+			btn.add_theme_stylebox_override("pressed", sb_normal)
+			
+			bottom_hbox.add_child(btn)
+			# Move it to be just after LocationLabel
+			var loc_index = location_label.get_index()
+			bottom_hbox.move_child(btn, loc_index + 1)
+			
+		hud_schedule_btn = btn
+		if not hud_schedule_btn.pressed.is_connected(_on_hud_schedule_pressed):
+			hud_schedule_btn.pressed.connect(_on_hud_schedule_pressed)
+			hud_schedule_btn.pressed.connect(Global.play_click)
 
 func _initialize_material():
 	var mat_front = StandardMaterial3D.new()
@@ -282,37 +342,53 @@ func _initialize_material():
 	pano_sphere_back.set_surface_override_material(0, mat_back)
 
 func _setup_connections():
-	api_loader.request_completed.connect(_on_api_data_received)
-	image_loader.request_completed.connect(_on_image_downloaded)
-	connection_loader.request_completed.connect(_on_connections_received)
+	if not api_loader.request_completed.is_connected(_on_api_data_received):
+		api_loader.request_completed.connect(_on_api_data_received)
+	if not image_loader.request_completed.is_connected(_on_image_downloaded):
+		image_loader.request_completed.connect(_on_image_downloaded)
+	if not connection_loader.request_completed.is_connected(_on_connections_received):
+		connection_loader.request_completed.connect(_on_connections_received)
 	
 	# UI Buttons
 	var map_btn = get_node_or_null("UI/HUD/TopBar/HBoxContainer/MapButton")
-	if map_btn: map_btn.pressed.connect(toggle_map)
+	if map_btn and not map_btn.pressed.is_connected(toggle_map):
+		map_btn.pressed.connect(toggle_map)
 	
 	var back_btn = get_node_or_null("UI/HUD/TopBar/HBoxContainer/BackButton")
-	if back_btn: back_btn.pressed.connect(_go_back)
+	if back_btn and not back_btn.pressed.is_connected(_go_back):
+		back_btn.pressed.connect(_go_back)
 	
 	var close_btn = get_node_or_null("UI/MapPanel/VBoxContainer/MapHeader/CloseMapButton")
-	if close_btn: close_btn.pressed.connect(close_map)
+	if close_btn and not close_btn.pressed.is_connected(close_map):
+		close_btn.pressed.connect(close_map)
 	
 	# Search UI
 	var search_btn = get_node_or_null("UI/HUD/TopBar/HBoxContainer/SearchButton")
-	if search_btn: search_btn.pressed.connect(toggle_search)
+	if search_btn and not search_btn.pressed.is_connected(toggle_search):
+		search_btn.pressed.connect(toggle_search)
 	
 	var close_search_btn = get_node_or_null("UI/SearchPanel/VBox/SearchHeader/CloseSearchButton")
-	if close_search_btn: close_search_btn.pressed.connect(close_search)
+	if close_search_btn and not close_search_btn.pressed.is_connected(close_search):
+		close_search_btn.pressed.connect(close_search)
 	
-	if search_field: search_field.text_changed.connect(_on_search_text_changed)
-	if search_view_3d_btn: search_view_3d_btn.pressed.connect(_on_search_view_3d_pressed)
+	if search_field and not search_field.text_changed.is_connected(_on_search_text_changed):
+		search_field.text_changed.connect(_on_search_text_changed)
+	if search_view_3d_btn and not search_view_3d_btn.pressed.is_connected(_on_search_view_3d_pressed):
+		search_view_3d_btn.pressed.connect(_on_search_view_3d_pressed)
+	if schedule_loader and not schedule_loader.request_completed.is_connected(_on_schedule_loaded):
+		schedule_loader.request_completed.connect(_on_schedule_loaded)
 	
 	# Zoom buttons
 	var zoom_in_btn = get_node_or_null("UI/HUD/ZoomControls/ZoomInButton")
-	if zoom_in_btn: zoom_in_btn.pressed.connect(zoom_in)
+	if zoom_in_btn and not zoom_in_btn.pressed.is_connected(zoom_in):
+		zoom_in_btn.pressed.connect(zoom_in)
 	var zoom_out_btn = get_node_or_null("UI/HUD/ZoomControls/ZoomOutButton")
-	if zoom_out_btn: zoom_out_btn.pressed.connect(zoom_out)
+	if zoom_out_btn and not zoom_out_btn.pressed.is_connected(zoom_out):
+		zoom_out_btn.pressed.connect(zoom_out)
 	var zoom_reset_btn = get_node_or_null("UI/HUD/ZoomControls/ZoomResetButton")
-	if zoom_reset_btn: zoom_reset_btn.pressed.connect(zoom_reset)
+	if zoom_reset_btn and not zoom_reset_btn.pressed.is_connected(zoom_reset):
+		zoom_reset_btn.pressed.connect(zoom_reset)
+
 
 func _setup_mouse_indicator():
 	if is_mobile: return
@@ -468,6 +544,8 @@ func _finalize_navigation(node_id: int):
 	# 3. Update UI
 	location_label.text = data["display_name"]
 	loading_indicator.visible = false
+	if hud_schedule_btn:
+		hud_schedule_btn.visible = (node_id != -1)
 	
 	# Update MiniMap
 	if mini_map:
@@ -634,15 +712,106 @@ func _show_landmark_details(nid: int):
 	var data = nodes_data[nid]
 	
 	search_landmark_name.text = data.get("display_name", "Unknown Landmark")
-	search_schedule_label.text = "📅 Schedule: " + str(data.get("schedule", "No schedule available"))
+	search_schedule_label.text = "📅 Loading schedule..."
 	search_description_label.text = str(data.get("description", "No description available."))
 	
 	search_details_panel.visible = true
+	
+	# Clear previous schedule buttons
+	if schedule_buttons_container:
+		for child in schedule_buttons_container.get_children():
+			child.queue_free()
+	
+	# Fetch live schedule from backend
+	if schedule_loader:
+		schedule_loader.cancel_request()
+		schedule_loader.request(api_base_url + "get_schedule.php?node_id=" + str(nid))
+	else:
+		search_schedule_label.text = "📅 Schedule: No schedule available"
+
+func _on_schedule_loaded(_result, response_code, _headers, body):
+	if schedule_buttons_container:
+		for child in schedule_buttons_container.get_children():
+			child.queue_free()
+			
+	if response_code == 200:
+		var json = JSON.parse_string(body.get_string_from_utf8())
+		if json and json is Array and json.size() > 0:
+			search_schedule_label.text = "📅 Schedules (Click class to view location):"
+			
+			for entry in json:
+				var day      = str(entry.get("day_of_week",  ""))
+				var timespan = str(entry.get("time_range",   ""))
+				var grade    = str(entry.get("grade_level",  ""))
+				var section  = str(entry.get("section_name", ""))
+				var subject  = str(entry.get("subject_name", ""))
+				var teacher  = str(entry.get("teacher_name", ""))
+				
+				# Format: "Monday 8:40 AM – 9:40 AM | Grade 11 STEM | Creative Writing (Mr. Clifford Novela)"
+				var line = ""
+				if day != "":
+					line += day
+				if timespan != "":
+					line += " " + timespan
+				if grade != "" or section != "":
+					line += " | " + (grade + " " + section).strip_edges()
+				if subject != "":
+					line += " | " + subject
+				if teacher != "":
+					line += " (" + teacher + ")"
+				
+				if line.strip_edges() != "":
+					var btn = Button.new()
+					btn.text = "📍 " + line.strip_edges()
+					btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+					btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+					btn.custom_minimum_size.y = 44
+					btn.add_theme_font_size_override("font_size", 13)
+					
+					# High-quality premium styling
+					var sb_normal = StyleBoxFlat.new()
+					sb_normal.bg_color = Color(0.08, 0.18, 0.32, 0.75)
+					sb_normal.border_width_left = 3
+					sb_normal.border_color = Color(0.3, 0.6, 1.0, 0.8)
+					sb_normal.set_content_margin_all(8)
+					sb_normal.corner_radius_top_left = 4
+					sb_normal.corner_radius_top_right = 4
+					sb_normal.corner_radius_bottom_left = 4
+					sb_normal.corner_radius_bottom_right = 4
+					
+					var sb_hover = sb_normal.duplicate()
+					sb_hover.bg_color = Color(0.12, 0.25, 0.45, 0.9)
+					sb_hover.border_color = Color(0.5, 0.85, 1.0, 1.0)
+					
+					btn.add_theme_stylebox_override("normal", sb_normal)
+					btn.add_theme_stylebox_override("hover", sb_hover)
+					btn.add_theme_stylebox_override("pressed", sb_normal)
+					
+					# Click handler
+					btn.pressed.connect(_on_schedule_item_pressed.bind(selected_search_id))
+					btn.pressed.connect(Global.play_click)
+					
+					schedule_buttons_container.add_child(btn)
+		else:
+			search_schedule_label.text = "📅 No schedule available"
+	else:
+		search_schedule_label.text = "📅 No schedule available"
+
 
 func _on_search_view_3d_pressed():
 	if selected_search_id != -1:
 		close_search()
 		load_location(selected_search_id)
+
+func _on_hud_schedule_pressed():
+	if current_node_id != -1:
+		open_search()
+		_show_landmark_details(current_node_id)
+
+func _on_schedule_item_pressed(nid: int):
+	if nid != -1:
+		close_search()
+		load_location(nid)
 
 # --- CORE LOGIC ---
 
