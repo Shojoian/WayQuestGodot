@@ -211,6 +211,13 @@ func _ready() -> void:
 
 	# 7. Add persistent Inventory button to HUD
 	call_deferred("_add_inventory_hud_button")
+	
+	# If we entered with a pre-selected quest (e.g., from the PC Wayfinder map)
+	if Global.active_simulator_quest > 0:
+		var q_id = Global.active_simulator_quest
+		get_tree().create_timer(0.5).timeout.connect(func():
+			_start_quest(q_id)
+		)
 
 func _spawn_3d_boards() -> void:
 	# 1. Search for pre-existing BOARD node in the scene tree
@@ -1675,5 +1682,18 @@ func _show_good_job_popup() -> void:
 			
 		# 4. Return to main menu
 		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		if Global.is_pc_quest_mode:
+			get_tree().change_scene_to_file("res://scenes/pc_quest.tscn")
+		else:
+			get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 	)
+
+func _on_return_button_pressed() -> void:
+	if is_assembly_mode:
+		exit_assembly_mode()
+	else:
+		Global.reset_mode_states()
+		if Global.is_pc_quest_mode:
+			get_tree().change_scene_to_file("res://scenes/pc_quest.tscn")
+		else:
+			get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")

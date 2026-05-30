@@ -76,6 +76,8 @@ var map_node_buttons := {}
 var selected_search_id := -1
 var schedule_buttons_container: VBoxContainer = null
 var hud_schedule_btn: Button = null
+var show_schedule_popup_on_load := false
+var active_schedule_popup: ColorRect = null
 
 @export_group("Damping Settings")
 @export var damping := 10.0
@@ -736,65 +738,63 @@ func _on_schedule_loaded(_result, response_code, _headers, body):
 			
 	if response_code == 200:
 		var json = JSON.parse_string(body.get_string_from_utf8())
-		if json and json is Array and json.size() > 0:
-			search_schedule_label.text = "📅 Schedules (Click class to view location):"
+		var landmark_name = "Unknown Location"
+		if selected_search_id != -1 and nodes_data.has(selected_search_id):
+			landmark_name = nodes_data[selected_search_id].get("display_name", "Unknown Location")
+		elif current_node_id != -1 and nodes_data.has(current_node_id):
+			landmark_name = nodes_data[current_node_id].get("display_name", "Unknown Location")
 			
-			for entry in json:
-				var day      = str(entry.get("day_of_week",  ""))
-				var timespan = str(entry.get("time_range",   ""))
-				var grade    = str(entry.get("grade_level",  ""))
-				var section  = str(entry.get("section_name", ""))
-				var subject  = str(entry.get("subject_name", ""))
-				var teacher  = str(entry.get("teacher_name", ""))
+		if json and json is Array and json.size() > 0:
+			if show_schedule_popup_on_load:
+				show_schedule_popup_on_load = false
+				_open_weekly_schedule_popup(landmark_name, json)
 				
-				# Format: "Monday 8:40 AM – 9:40 AM | Grade 11 STEM | Creative Writing (Mr. Clifford Novela)"
-				var line = ""
-				if day != "":
-					line += day
-				if timespan != "":
-					line += " " + timespan
-				if grade != "" or section != "":
-					line += " | " + (grade + " " + section).strip_edges()
-				if subject != "":
-					line += " | " + subject
-				if teacher != "":
-					line += " (" + teacher + ")"
-				
-				if line.strip_edges() != "":
-					var btn = Button.new()
-					btn.text = "📍 " + line.strip_edges()
-					btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-					btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-					btn.custom_minimum_size.y = 44
-					btn.add_theme_font_size_override("font_size", 13)
-					
-					# High-quality premium styling
-					var sb_normal = StyleBoxFlat.new()
-					sb_normal.bg_color = Color(0.08, 0.18, 0.32, 0.75)
-					sb_normal.border_width_left = 3
-					sb_normal.border_color = Color(0.3, 0.6, 1.0, 0.8)
-					sb_normal.set_content_margin_all(8)
-					sb_normal.corner_radius_top_left = 4
-					sb_normal.corner_radius_top_right = 4
-					sb_normal.corner_radius_bottom_left = 4
-					sb_normal.corner_radius_bottom_right = 4
-					
-					var sb_hover = sb_normal.duplicate()
-					sb_hover.bg_color = Color(0.12, 0.25, 0.45, 0.9)
-					sb_hover.border_color = Color(0.5, 0.85, 1.0, 1.0)
-					
-					btn.add_theme_stylebox_override("normal", sb_normal)
-					btn.add_theme_stylebox_override("hover", sb_hover)
-					btn.add_theme_stylebox_override("pressed", sb_normal)
-					
-					# Click handler
-					btn.pressed.connect(_on_schedule_item_pressed.bind(selected_search_id))
-					btn.pressed.connect(Global.play_click)
-					
-					schedule_buttons_container.add_child(btn)
+			search_schedule_label.text = "📅 Weekly Class Program Available:"
+			
+			var open_btn = Button.new()
+			open_btn.text = "📅 View Weekly Class Program Table"
+			open_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
+			open_btn.custom_minimum_size.y = 44
+			open_btn.add_theme_font_size_override("font_size", 13)
+			
+			var sb_normal = StyleBoxFlat.new()
+			sb_normal.bg_color = Color(0.08, 0.32, 0.18, 0.85)
+			sb_normal.border_width_left = 3
+			sb_normal.border_color = Color(0.3, 0.8, 0.4, 0.9)
+			sb_normal.set_content_margin_all(8)
+			sb_normal.corner_radius_top_left = 6
+			sb_normal.corner_radius_top_right = 6
+			sb_normal.corner_radius_bottom_left = 6
+			sb_normal.corner_radius_bottom_right = 6
+			
+			var sb_hover = sb_normal.duplicate()
+			sb_hover.bg_color = Color(0.12, 0.45, 0.25, 0.9)
+			sb_hover.border_color = Color(0.5, 1.0, 0.6, 1.0)
+			
+			open_btn.add_theme_stylebox_override("normal", sb_normal)
+			open_btn.add_theme_stylebox_override("hover", sb_hover)
+			open_btn.add_theme_stylebox_override("pressed", sb_normal)
+			
+			var current_json = json
+			open_btn.pressed.connect(func():
+				_open_weekly_schedule_popup(landmark_name, current_json)
+			)
+			open_btn.pressed.connect(Global.play_click)
+			
+			if schedule_buttons_container:
+				schedule_buttons_container.add_child(open_btn)
 		else:
+			if show_schedule_popup_on_load:
+				show_schedule_popup_on_load = false
+				_show_no_schedule_alert(landmark_name)
 			search_schedule_label.text = "📅 No schedule available"
 	else:
+		if show_schedule_popup_on_load:
+			var landmark_name = "Unknown Location"
+			if current_node_id != -1 and nodes_data.has(current_node_id):
+				landmark_name = nodes_data[current_node_id].get("display_name", "Unknown Location")
+			show_schedule_popup_on_load = false
+			_show_no_schedule_alert(landmark_name)
 		search_schedule_label.text = "📅 No schedule available"
 
 
@@ -805,13 +805,408 @@ func _on_search_view_3d_pressed():
 
 func _on_hud_schedule_pressed():
 	if current_node_id != -1:
-		open_search()
-		_show_landmark_details(current_node_id)
+		show_schedule_popup_on_load = true
+		if schedule_loader:
+			schedule_loader.cancel_request()
+			schedule_loader.request(api_base_url + "get_schedule.php?node_id=" + str(current_node_id))
 
 func _on_schedule_item_pressed(nid: int):
 	if nid != -1:
 		close_search()
 		load_location(nid)
+
+func _parse_time_to_float(time_str: String) -> float:
+	var parts = time_str.split("-")
+	if parts.size() == 0: return 0.0
+	var start_part = parts[0].strip_edges().to_upper()
+	
+	var is_pm = "PM" in start_part
+	var is_nn = "NN" in start_part
+	start_part = start_part.replace("AM", "").replace("PM", "").replace("NN", "").strip_edges()
+	
+	var time_parts = start_part.split(":")
+	if time_parts.size() == 0: return 0.0
+	
+	var hour = float(time_parts[0])
+	var minute = 0.0
+	if time_parts.size() > 1:
+		minute = float(time_parts[1])
+		
+	if hour == 12.0 and not is_pm and not is_nn:
+		hour = 0.0
+	elif hour != 12.0 and is_pm:
+		hour += 12.0
+		
+	return hour + (minute / 60.0)
+
+func _show_no_schedule_alert(location_name: String):
+	if active_schedule_popup != null:
+		active_schedule_popup.queue_free()
+		
+	var overlay = ColorRect.new()
+	overlay.color = Color(0, 0, 0, 0.4)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	get_node("UI").add_child(overlay)
+	active_schedule_popup = overlay
+	
+	overlay.gui_input.connect(func(ev):
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and ev.pressed:
+			Global.play_click()
+			overlay.queue_free()
+			active_schedule_popup = null
+	)
+	
+	var panel = PanelContainer.new()
+	panel.anchor_left = 0.5
+	panel.anchor_right = 0.5
+	panel.anchor_top = 0.5
+	panel.anchor_bottom = 0.5
+	panel.offset_left = -180
+	panel.offset_right = 180
+	panel.offset_top = -70
+	panel.offset_bottom = 70
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.99, 0.95)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(1.0, 1.0, 1.0, 0.9)
+	style.corner_radius_top_left = 12
+	style.corner_radius_top_right = 12
+	style.corner_radius_bottom_left = 12
+	style.corner_radius_bottom_right = 12
+	panel.add_theme_stylebox_override("panel", style)
+	overlay.add_child(panel)
+	
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 16)
+	margin.add_theme_constant_override("margin_bottom", 16)
+	panel.add_child(margin)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	margin.add_child(vbox)
+	
+	var label = Label.new()
+	label.text = "📅 No Weekly Schedule\n\nThere is no class program scheduled for %s." % location_name
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", 13)
+	label.add_theme_color_override("font_color", Color(0.1, 0.12, 0.2))
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(label)
+	
+	var btn = Button.new()
+	btn.text = "OK"
+	btn.custom_minimum_size = Vector2(80, 32)
+	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	
+	var sb = StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.22, 0.42, 0.9)
+	sb.corner_radius_top_left = 4
+	sb.corner_radius_top_right = 4
+	sb.corner_radius_bottom_left = 4
+	sb.corner_radius_bottom_right = 4
+	btn.add_theme_stylebox_override("normal", sb)
+	vbox.add_child(btn)
+	
+	btn.pressed.connect(func():
+		Global.play_click()
+		overlay.queue_free()
+		active_schedule_popup = null
+	)
+
+func _open_weekly_schedule_popup(landmark_name: String, json: Array):
+	if active_schedule_popup != null:
+		active_schedule_popup.queue_free()
+		
+	var overlay = ColorRect.new()
+	overlay.color = Color(0, 0, 0, 0.5)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	get_node("UI").add_child(overlay)
+	active_schedule_popup = overlay
+	
+	overlay.gui_input.connect(func(ev):
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and ev.pressed:
+			Global.play_click()
+			overlay.queue_free()
+			active_schedule_popup = null
+	)
+	
+	var panel = PanelContainer.new()
+	panel.anchor_left = 0.05
+	panel.anchor_right = 0.95
+	panel.anchor_top = 0.1
+	panel.anchor_bottom = 0.9
+	panel.grow_horizontal = 2
+	panel.grow_vertical = 2
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.99, 0.96)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(1.0, 1.0, 1.0, 0.9)
+	style.corner_radius_top_left = 16
+	style.corner_radius_top_right = 16
+	style.corner_radius_bottom_left = 16
+	style.corner_radius_bottom_right = 16
+	style.shadow_color = Color(0, 0, 0, 0.25)
+	style.shadow_size = 16
+	panel.add_theme_stylebox_override("panel", style)
+	overlay.add_child(panel)
+	
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 24)
+	margin.add_theme_constant_override("margin_right", 24)
+	margin.add_theme_constant_override("margin_top", 20)
+	margin.add_theme_constant_override("margin_bottom", 20)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel.add_child(margin)
+	
+	var main_vbox = VBoxContainer.new()
+	main_vbox.add_theme_constant_override("separation", 12)
+	margin.add_child(main_vbox)
+	
+	var header_hbox = HBoxContainer.new()
+	main_vbox.add_child(header_hbox)
+	
+	var header_vbox = VBoxContainer.new()
+	header_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header_hbox.add_child(header_vbox)
+	
+	var school_label = Label.new()
+	school_label.text = "DON RAMON E. COSTALES MEMORIAL NATIONAL HIGH SCHOOL"
+	school_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	school_label.add_theme_font_size_override("font_size", 13)
+	school_label.add_theme_color_override("font_color", Color(0.08, 0.15, 0.3))
+	header_vbox.add_child(school_label)
+	
+	var dept_label = Label.new()
+	dept_label.text = "Senior High School Department"
+	dept_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dept_label.add_theme_font_size_override("font_size", 10)
+	dept_label.add_theme_color_override("font_color", Color(0.35, 0.4, 0.45))
+	header_vbox.add_child(dept_label)
+	
+	var prog_label = Label.new()
+	prog_label.text = "📅 CLASS PROGRAM"
+	prog_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	prog_label.add_theme_font_size_override("font_size", 16)
+	prog_label.add_theme_color_override("font_color", Color(0.1, 0.2, 0.4))
+	header_vbox.add_child(prog_label)
+	
+	var loc_label = Label.new()
+	loc_label.text = "Room/Location: %s" % landmark_name
+	loc_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	loc_label.add_theme_font_size_override("font_size", 12)
+	loc_label.add_theme_color_override("font_color", Color(0.15, 0.25, 0.35))
+	header_vbox.add_child(loc_label)
+	
+	var close_btn = Button.new()
+	close_btn.text = "✕"
+	close_btn.custom_minimum_size = Vector2(36, 36)
+	close_btn.flat = true
+	close_btn.add_theme_font_size_override("font_size", 18)
+	close_btn.add_theme_color_override("font_color", Color(0.2, 0.22, 0.25))
+	close_btn.add_theme_color_override("font_hover_color", Color(0.8, 0.2, 0.2))
+	close_btn.pressed.connect(func():
+		Global.play_click()
+		overlay.queue_free()
+		active_schedule_popup = null
+	)
+	header_hbox.add_child(close_btn)
+	
+	var sep = HSeparator.new()
+	sep.modulate = Color(0.75, 0.6, 0.4, 0.5)
+	main_vbox.add_child(sep)
+	
+	var scroll = ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	main_vbox.add_child(scroll)
+	
+	var grid = GridContainer.new()
+	grid.columns = 6
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	scroll.add_child(grid)
+	
+	var headers_list = ["TIME", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"]
+	for h in headers_list:
+		var hp = PanelContainer.new()
+		var hp_style = StyleBoxFlat.new()
+		hp_style.bg_color = Color(0.75, 0.6, 0.4)
+		hp_style.set_content_margin_all(8)
+		hp_style.corner_radius_top_left = 6
+		hp_style.corner_radius_top_right = 6
+		hp_style.corner_radius_bottom_left = 6
+		hp_style.corner_radius_bottom_right = 6
+		hp.add_theme_stylebox_override("panel", hp_style)
+		
+		var l = Label.new()
+		l.text = h
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		l.add_theme_font_size_override("font_size", 11)
+		l.add_theme_color_override("font_color", Color.WHITE)
+		hp.add_child(l)
+		grid.add_child(hp)
+		
+	var standard_slots = [
+		"7:40 AM - 8:40 AM",
+		"8:40 AM - 9:40 AM",
+		"9:40 AM - 10:00 AM",
+		"10:00 AM - 11:00 AM",
+		"11:00 AM - 12:00 NN",
+		"12:00 NN - 1:00 PM",
+		"1:00 PM - 2:00 PM",
+		"2:00 PM - 3:00 PM",
+		"3:00 PM - 4:00 PM",
+		"4:00 PM - 5:00 PM"
+	]
+	
+	var sorted_slots = []
+	for s in standard_slots:
+		sorted_slots.append(s)
+	
+	for entry in json:
+		var tr = str(entry.get("time_range", "")).strip_edges()
+		if tr != "" and not tr in sorted_slots:
+			sorted_slots.append(tr)
+			
+	sorted_slots.sort_custom(func(a, b):
+		return _parse_time_to_float(a) < _parse_time_to_float(b)
+	)
+	
+	for slot in sorted_slots:
+		var time_panel = PanelContainer.new()
+		var tp_style = StyleBoxFlat.new()
+		tp_style.bg_color = Color(0.85, 0.75, 0.6, 0.8)
+		tp_style.set_content_margin_all(8)
+		tp_style.corner_radius_top_left = 4
+		tp_style.corner_radius_top_right = 4
+		tp_style.corner_radius_bottom_left = 4
+		tp_style.corner_radius_bottom_right = 4
+		time_panel.add_theme_stylebox_override("panel", tp_style)
+		
+		var tl = Label.new()
+		tl.text = slot
+		tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		tl.add_theme_font_size_override("font_size", 10)
+		tl.add_theme_color_override("font_color", Color(0.15, 0.2, 0.3))
+		time_panel.add_child(tl)
+		grid.add_child(time_panel)
+		
+		var is_health_break = slot == "9:40 AM - 10:00 AM" or "HEALTH BREAK" in slot.to_upper()
+		var is_lunch_break = slot == "12:00 NN - 1:00 PM" or "LUNCH BREAK" in slot.to_upper()
+		
+		if is_health_break or is_lunch_break:
+			var break_text = "HEALTH BREAK" if is_health_break else "LUNCH BREAK"
+			for i in range(5):
+				var break_panel = PanelContainer.new()
+				var bp_style = StyleBoxFlat.new()
+				bp_style.bg_color = Color(0.95, 0.88, 0.55, 0.8)
+				bp_style.set_content_margin_all(6)
+				bp_style.corner_radius_top_left = 4
+				bp_style.corner_radius_top_right = 4
+				bp_style.corner_radius_bottom_left = 4
+				bp_style.corner_radius_bottom_right = 4
+				break_panel.add_theme_stylebox_override("panel", bp_style)
+				
+				var bl = Label.new()
+				bl.text = break_text
+				bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				bl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				bl.add_theme_font_size_override("font_size", 10)
+				bl.add_theme_color_override("font_color", Color(0.4, 0.3, 0.0))
+				break_panel.add_child(bl)
+				grid.add_child(break_panel)
+		else:
+			var days_list = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
+			for day in days_list:
+				var matching_entry = null
+				for entry in json:
+					var eday = str(entry.get("day_of_week", ""))
+					var etime = str(entry.get("time_range", ""))
+					if eday.to_lower() == day.to_lower() and etime.strip_edges() == slot.strip_edges():
+						matching_entry = entry
+						break
+						
+				if matching_entry:
+					var subject = str(matching_entry.get("subject_name", "Class"))
+					var teacher = str(matching_entry.get("teacher_name", ""))
+					var grade = str(matching_entry.get("grade_level", ""))
+					var section = str(matching_entry.get("section_name", ""))
+					
+					var shash = subject.hash()
+					var colors = [
+						Color(0.45, 0.65, 0.85, 0.85),
+						Color(0.5, 0.75, 0.5, 0.85),
+						Color(0.85, 0.7, 0.4, 0.85),
+						Color(0.8, 0.55, 0.7, 0.85),
+						Color(0.85, 0.5, 0.5, 0.85)
+					]
+					var bg_col = colors[abs(shash) % colors.size()]
+					
+					var cell_panel = PanelContainer.new()
+					var cell_style = StyleBoxFlat.new()
+					cell_style.bg_color = bg_col
+					cell_style.corner_radius_top_left = 4
+					cell_style.corner_radius_top_right = 4
+					cell_style.corner_radius_bottom_left = 4
+					cell_style.corner_radius_bottom_right = 4
+					cell_style.border_width_left = 1
+					cell_style.border_width_top = 1
+					cell_style.border_width_right = 1
+					cell_style.border_width_bottom = 1
+					cell_style.border_color = Color(1, 1, 1, 0.5)
+					cell_panel.add_theme_stylebox_override("panel", cell_style)
+					
+					var cl = Label.new()
+					var cell_text = subject
+					if teacher != "":
+						cell_text += "\n" + teacher
+					if grade != "" or section != "":
+						cell_text += "\n" + (grade + " " + section).strip_edges()
+					cl.text = cell_text
+					cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+					cl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+					cl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+					cl.add_theme_font_size_override("font_size", 9)
+					cl.add_theme_color_override("font_color", Color(0.08, 0.1, 0.15))
+					
+					cell_panel.custom_minimum_size = Vector2(130, 60)
+					cell_panel.add_child(cl)
+					grid.add_child(cell_panel)
+				else:
+					var vacant_panel = PanelContainer.new()
+					var vp_style = StyleBoxFlat.new()
+					vp_style.bg_color = Color(0.9, 0.85, 0.82, 0.3)
+					vp_style.set_content_margin_all(6)
+					vp_style.corner_radius_top_left = 4
+					vp_style.corner_radius_top_right = 4
+					vp_style.corner_radius_bottom_left = 4
+					vp_style.corner_radius_bottom_right = 4
+					vacant_panel.add_theme_stylebox_override("panel", vp_style)
+					
+					var vl = Label.new()
+					vl.text = "VACANT"
+					vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+					vl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+					vl.add_theme_font_size_override("font_size", 9)
+					vl.add_theme_color_override("font_color", Color(0.5, 0.45, 0.4, 0.7))
+					vacant_panel.add_child(vl)
+					grid.add_child(vacant_panel)
 
 # --- CORE LOGIC ---
 
@@ -867,11 +1262,16 @@ func clear_hotspots():
 # --- INPUT & INTERACTION ---
 
 func _input(event: InputEvent) -> void:
-	# Block input when map or search is open
-	if map_open or search_open:
+	# Block input when map, search, or weekly schedule is open
+	if map_open or search_open or active_schedule_popup != null:
 		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-			close_map()
-			close_search()
+			if active_schedule_popup != null:
+				active_schedule_popup.queue_free()
+				active_schedule_popup = null
+				Global.play_click()
+			else:
+				close_map()
+				close_search()
 		return
 
 	if event is InputEventMouseButton:

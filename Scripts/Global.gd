@@ -50,6 +50,7 @@ var is_simulator_mode: bool = false
 var simulator_quest_type: String = "" # "rj45", "assembly", or "os"
 var active_simulator_quest: int = 0
 var simulator_best_times: Dictionary = {} # Keys: quest type strings, Values: float seconds
+var is_pc_quest_mode: bool = false
 
 func get_best_time_str(quest_type: String) -> String:
 	if not simulator_best_times.has(quest_type):
@@ -232,6 +233,7 @@ func reset_mode_states() -> void:
 	is_simulator_mode = false
 	simulator_quest_type = ""
 	active_simulator_quest = 0
+	is_pc_quest_mode = false
 	
 	# Reset AssemblyStateManager autoload arrays
 	var asm = get_node_or_null("/root/AssemblyStateManager")

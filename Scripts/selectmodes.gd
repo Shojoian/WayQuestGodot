@@ -270,12 +270,13 @@ func _show_quest_picker() -> void:
 	vbox.add_child(cancel)
 
 func _launch_simulator() -> void:
-	print("[SelectModes] Launching Quest Simulator room")
+	print("[SelectModes] Launching PC Quest Map Mode")
 	Global.reset_mode_states()
 	Global.is_simulator_mode = true
 	Global.is_tutorial_mode = false
+	Global.is_pc_quest_mode = true
 	Global.stop_music()
-	get_tree().change_scene_to_file("res://scenes/quest.tscn")
+	get_tree().change_scene_to_file("res://scenes/pc_quest.tscn")
 
 # --- TUTORIAL BUTTON ---
 func _on_tutorial_pressed() -> void:
