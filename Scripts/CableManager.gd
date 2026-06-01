@@ -276,7 +276,7 @@ func _initialize_catenary_nodes(start_pos: Vector3, end_pos: Vector3, length: fl
 		node_positions.append(pt)
 		node_prev_positions.append(pt)
 
-func _calculate_catenary_points(pos_a: Vector3, pos_b: Vector3, length: float, num_segments: int) -> Array[Vector3]:
+func _calculate_catenary_points(pos_a: Vector3, pos_b: Vector3, _length: float, num_segments: int) -> Array[Vector3]:
 	var points: Array[Vector3] = []
 	points.resize(num_segments + 1)
 	

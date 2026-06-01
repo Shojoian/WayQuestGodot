@@ -2,6 +2,7 @@
 extends CanvasLayer
 
 signal dialogue_advanced
+@warning_ignore("unused_signal")
 signal dialogue_finished
 
 @onready var sprite: TextureRect = $Control/TeacherSprite
@@ -25,7 +26,7 @@ const POSES: Dictionary = {
 var current_text: String = ""
 var is_typing: bool = false
 var typewriter_tween: Tween = null
-var is_visible: bool = false
+var is_ui_visible: bool = false
 var can_advance_manually: bool = true
 
 func _ready() -> void:
@@ -38,9 +39,9 @@ func _ready() -> void:
 	_pulse_next_indicator()
 
 func show_ui(active: bool) -> void:
-	if active == is_visible:
+	if active == is_ui_visible:
 		return
-	is_visible = active
+	is_ui_visible = active
 	$Control.visible = true
 	
 	var tween = create_tween()
@@ -60,7 +61,7 @@ func show_ui(active: bool) -> void:
 		tween.tween_callback(func(): $Control.visible = false)
 
 func display_message(text: String, pose_name: String = "default") -> void:
-	if not is_visible:
+	if not is_ui_visible:
 		show_ui(true)
 		
 	# Update pose sprite

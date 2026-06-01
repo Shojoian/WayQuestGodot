@@ -2,12 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://budbo5juvdurk"
-valid=false
+uid="uid://ckbemdok4ivcs"
+path="res://.godot/imported/monitor_bg.jpg-51e97b7ccc38e3f9a51661d9fc5d3a2c.ctex"
+metadata={
+"vram_texture": false
+}
 
 [deps]
 
-source_file="res://assets/monitor_bg.png"
+source_file="res://assets/monitor_bg.jpg"
+dest_files=["res://.godot/imported/monitor_bg.jpg-51e97b7ccc38e3f9a51661d9fc5d3a2c.ctex"]
 
 [params]
 

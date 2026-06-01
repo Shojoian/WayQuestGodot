@@ -122,7 +122,7 @@ func _ready():
 	_setup_boot_simulation()
 
 func _load_desktop_assets():
-	var bg_tex = _robust_load_texture("res://assets/monitor_bg.png")
+	var bg_tex = _robust_load_texture("res://assets/monitor_bg.jpg")
 	if bg_tex: 
 		$Wallpaper.texture = bg_tex
 	
@@ -150,13 +150,22 @@ func _robust_load_texture(path: String) -> Texture2D:
 		if file:
 			var bytes = file.get_buffer(file.get_length())
 			var img = Image.new()
-			var err = OK
-			if path.to_lower().ends_with(".png"):
+			var err = ERR_FILE_CORRUPT
+			
+			var is_png = bytes.size() >= 4 and bytes[0] == 0x89 and bytes[1] == 0x50 and bytes[2] == 0x4E and bytes[3] == 0x47
+			var is_jpg = bytes.size() >= 3 and bytes[0] == 0xFF and bytes[1] == 0xD8 and bytes[2] == 0xFF
+			
+			if is_png:
 				err = img.load_png_from_buffer(bytes)
-			elif path.to_lower().ends_with(".jpg") or path.to_lower().ends_with(".jpeg"):
+			elif is_jpg:
 				err = img.load_jpg_from_buffer(bytes)
 			else:
-				err = img.load(global_path)
+				if path.to_lower().ends_with(".png"):
+					err = img.load_png_from_buffer(bytes)
+				elif path.to_lower().ends_with(".jpg") or path.to_lower().ends_with(".jpeg"):
+					err = img.load_jpg_from_buffer(bytes)
+				else:
+					err = img.load(global_path)
 			
 			if err == OK:
 				return ImageTexture.create_from_image(img)
@@ -815,7 +824,7 @@ func _input(event):
 				print("[Monitor Interaction] F10 pressed inside BIOS. Saving and exiting BIOS...")
 				_on_bios_save_pressed()
 
-func _transition_to_stage(stage: int) -> void:
+func _transition_to_stage(stage: SIM_STAGE) -> void:
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	
 	if is_instance_valid(fade_rect):
@@ -834,7 +843,7 @@ func _transition_to_stage(stage: int) -> void:
 	else:
 		_perform_stage_switch(stage)
 
-func _perform_stage_switch(stage: int) -> void:
+func _perform_stage_switch(stage: SIM_STAGE) -> void:
 	sim_stage = stage
 	
 	if bsod_tween:

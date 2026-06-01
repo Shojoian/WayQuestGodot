@@ -1079,9 +1079,9 @@ func _open_weekly_schedule_popup(landmark_name: String, json: Array):
 		sorted_slots.append(s)
 	
 	for entry in json:
-		var tr = str(entry.get("time_range", "")).strip_edges()
-		if tr != "" and not tr in sorted_slots:
-			sorted_slots.append(tr)
+		var time_r = str(entry.get("time_range", "")).strip_edges()
+		if time_r != "" and not time_r in sorted_slots:
+			sorted_slots.append(time_r)
 			
 	sorted_slots.sort_custom(func(a, b):
 		return _parse_time_to_float(a) < _parse_time_to_float(b)

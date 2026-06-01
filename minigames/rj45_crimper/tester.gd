@@ -622,22 +622,22 @@ func _run_test_sequence():
 	var t568b = ["White_Orange", "Orange", "White_Green", "Blue", "White_Blue", "Green", "White_Brown", "Brown"]
 
 	# Helper to count matches for a specific schema
-	var get_schema_matches = func(expected_a: Array, expected_b: Array) -> int:
+	var get_schema_matches = func(schema_a: Array, schema_b: Array) -> int:
 		var m = 0
 		for i in range(8):
-			var a_ok = i < slots_data_a.size() and slots_data_a[i] == expected_a[i]
-			var b_ok = i < slots_data_b.size() and slots_data_b[i] == expected_b[i]
+			var a_ok = i < slots_data_a.size() and slots_data_a[i] == schema_a[i]
+			var b_ok = i < slots_data_b.size() and slots_data_b[i] == schema_b[i]
 			if a_ok and b_ok:
 				m += 1
 		return m
 
 	# Helper to count individual pin matches (across both sides, max 16) for closest match selection when failing
-	var get_total_pin_matches = func(expected_a: Array, expected_b: Array) -> int:
+	var get_total_pin_matches = func(schema_a: Array, schema_b: Array) -> int:
 		var m = 0
 		for i in range(8):
-			if i < slots_data_a.size() and slots_data_a[i] == expected_a[i]:
+			if i < slots_data_a.size() and slots_data_a[i] == schema_a[i]:
 				m += 1
-			if i < slots_data_b.size() and slots_data_b[i] == expected_b[i]:
+			if i < slots_data_b.size() and slots_data_b[i] == schema_b[i]:
 				m += 1
 		return m
 

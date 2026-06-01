@@ -244,7 +244,7 @@ func _show_quest_picker() -> void:
 		pbtn.pressed.connect(func():
 			Global.play_click()
 			overlay.queue_free()
-			_launch_simulator()
+			_launch_simulator(qt)
 		)
 
 	vbox.add_child(HSeparator.new())
@@ -269,12 +269,14 @@ func _show_quest_picker() -> void:
 	)
 	vbox.add_child(cancel)
 
-func _launch_simulator() -> void:
-	print("[SelectModes] Launching PC Quest Map Mode")
+func _launch_simulator(quest_type: String = "") -> void:
+	print("[SelectModes] Launching PC Quest Map Mode with quest type: ", quest_type)
 	Global.reset_mode_states()
 	Global.is_simulator_mode = true
 	Global.is_tutorial_mode = false
 	Global.is_pc_quest_mode = true
+	if quest_type != "":
+		Global.simulator_quest_type = quest_type
 	Global.stop_music()
 	get_tree().change_scene_to_file("res://scenes/pc_quest.tscn")
 

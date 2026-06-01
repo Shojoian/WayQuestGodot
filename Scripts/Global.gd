@@ -31,6 +31,7 @@ var view_mode: String = ""
 var player_position: Vector3 = Vector3.ZERO
 
 # --- OS / BIOS SIMULATION STATE VARIABLES ---
+@warning_ignore("unused_signal")
 signal os_installed_completed
 var is_pc_power_on: bool = false
 var usb_quest_state: int = 0 # 0: NOT_STARTED, 1: HAS_USB, 2: INSERTING, 3: INSERTED
