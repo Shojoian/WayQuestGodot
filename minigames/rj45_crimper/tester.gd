@@ -652,9 +652,17 @@ func _run_test_sequence():
 	# 1. First, check if there is a perfect match (match_count == 8)
 	var perfect_schema = null
 	if Global.is_tutorial_mode:
-		# In tutorial mode, strictly require T568B Straight Through
-		if get_schema_matches.call(t568b, t568b) == 8:
-			perfect_schema = schemas[0]
+		var target_a = t568b
+		var target_b = t568b
+		if Global.selected_cable_type == "crossover":
+			target_a = t568a
+			target_b = t568b
+		if get_schema_matches.call(target_a, target_b) == 8:
+			perfect_schema = {
+				"name": "Crossover Cable" if Global.selected_cable_type == "crossover" else "Straight Through (T568B)",
+				"a": target_a,
+				"b": target_b
+			}
 	else:
 		for s in schemas:
 			if get_schema_matches.call(s.a, s.b) == 8:

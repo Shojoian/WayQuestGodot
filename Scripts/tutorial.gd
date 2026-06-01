@@ -25,7 +25,9 @@ enum Step {
 	ASSEMBLY_COMPLETE,
 	ASSEMBLY_STANDUP,
 	INTRO_WALK_CRIMP,
-	CRIMPING_EXPLAIN,
+	CRIMPING_CHOOSE_TYPE,
+	CRIMPING_EXPLAIN_TYPE,
+	CRIMPING_T568A_ORDER,
 	CRIMPING_T568B_ORDER,
 	CRIMPING_FAIL,
 	CRIMPING_USE_TESTER,
@@ -75,6 +77,9 @@ func _ready() -> void:
 	# 3. Call base class initialization to build the room, case, collisions, inventory, etc.
 	super()
 	
+	# Connect tutorial selection menu choice signal
+	cable_type_chosen_in_tutorial.connect(_on_cable_type_chosen_in_tutorial)
+	
 	# Hide default StatusPanel to prevent overlap with Dialogue Box
 	var status_panel = get_node_or_null("UI/StatusPanel")
 	if status_panel:
@@ -98,6 +103,9 @@ func _ready() -> void:
 		else:
 			_start_step(current_step)
 	)
+
+func _on_cable_type_chosen_in_tutorial() -> void:
+	_start_step(Step.CRIMPING_EXPLAIN_TYPE)
 
 func _backup_player_state() -> void:
 	# Global variables
@@ -273,7 +281,7 @@ func _start_step(step: Step) -> void:
 	var dialogue_only = [
 		Step.INTRO_WELCOME,
 		Step.INTRO_GOALS,
-		Step.CRIMPING_EXPLAIN,
+		Step.CRIMPING_EXPLAIN_TYPE,
 		Step.CRIMPING_FAIL,
 		Step.CRIMPING_SUCCESS,
 		Step.ASSEMBLY_WELCOME,
@@ -323,19 +331,47 @@ func _start_step(step: Step) -> void:
 			if rj45_node:
 				_draw_path_to(rj45_node.global_position)
 			
-		Step.CRIMPING_EXPLAIN:
+		Step.CRIMPING_CHOOSE_TYPE:
 			_teacher_ui.display_message(
-				"Welcome to the Cable Crimping desk! To build a functional LAN cable, we must align the inner copper wires of the ethernet line according to the [color=cyan]T-568B[/color] networking standard.",
-				"hmm"
+				"Welcome to the Cable Crimping desk! Before we begin the cabling tutorial, which cable type would you like to build today? Choose [color=cyan]Straight-Through[/color] or [color=cyan]Crossover[/color]!",
+				"hello"
 			)
-		Step.CRIMPING_T568B_ORDER:
+			_teacher_ui.set_can_advance(false)
+			show_cable_selection_menu()
+			
+		Step.CRIMPING_EXPLAIN_TYPE:
+			if Global.selected_cable_type == "crossover":
+				_teacher_ui.display_message(
+					"Excellent choice! A [color=cyan]Crossover[/color] cable is used to connect similar devices directly, like two PCs. We will use the [color=cyan]T568A[/color] standard on End A, and [color=cyan]T568B[/color] on End B. Let's start with End A!",
+					"happy"
+				)
+			else:
+				_teacher_ui.display_message(
+					"Excellent choice! A [color=cyan]Straight-Through[/color] cable is used to connect different devices, like a PC to a Router. We will use the [color=cyan]T568B[/color] standard on both End A and End B. Let's start with End A!",
+					"happy"
+				)
+			_teacher_ui.set_can_advance(true)
+			
+		Step.CRIMPING_T568A_ORDER:
 			is_dialogue_active = false
 			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 			_teacher_ui.display_message(
-				"Arrange the wires from left to right: [color=orange]White-Orange, Orange[/color], [color=green]White-Green[/color], [color=blue]Blue, White-Blue[/color], [color=green]Green[/color], [color=brown]White-Brown, Brown[/color]. Drag them into slot, then click [color=cyan]Crimp[/color]!",
+				"For End A of a Crossover cable, arrange wires from left to right: [color=green]White-Green, Green[/color], [color=orange]White-Orange[/color], [color=blue]Blue, White-Blue[/color], [color=orange]Orange[/color], [color=brown]White-Brown, Brown[/color]. Click [color=cyan]Crimp[/color]!",
+				"thats_it"
+			)
+			_set_status_label("Objective: Drag wires into T-568A order and click Crimp.")
+			_ensure_crimping_game_instantiated()
+			
+		Step.CRIMPING_T568B_ORDER:
+			is_dialogue_active = false
+			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			var suffix = " of a Crossover cable" if Global.selected_cable_type == "crossover" else ""
+			_teacher_ui.display_message(
+				"Arrange the wires" + suffix + " from left to right: [color=orange]White-Orange, Orange[/color], [color=green]White-Green[/color], [color=blue]Blue, White-Blue[/color], [color=green]Green[/color], [color=brown]White-Brown, Brown[/color]. Drag them into slot, then click [color=cyan]Crimp[/color]!",
 				"thats_it"
 			)
 			_set_status_label("Objective: Drag wires into T-568B order and click Crimp.")
+			_ensure_crimping_game_instantiated()
 			
 		Step.CRIMPING_FAIL:
 			_teacher_ui.display_message(
@@ -584,10 +620,18 @@ func _on_dialogue_advanced() -> void:
 			_start_step(Step.INTRO_GOALS)
 		Step.INTRO_GOALS:
 			_start_step(Step.WALK_TO_ASSEMBLY)
-		Step.CRIMPING_EXPLAIN:
-			_start_step(Step.CRIMPING_T568B_ORDER)
+		Step.CRIMPING_CHOOSE_TYPE:
+			pass
+		Step.CRIMPING_EXPLAIN_TYPE:
+			if Global.selected_cable_type == "crossover":
+				_start_step(Step.CRIMPING_T568A_ORDER)
+			else:
+				_start_step(Step.CRIMPING_T568B_ORDER)
 		Step.CRIMPING_FAIL:
-			_start_step(Step.CRIMPING_T568B_ORDER)
+			if Global.selected_cable_type == "crossover" and active_crimping_game and active_crimping_game.current_end_phase == "A":
+				_start_step(Step.CRIMPING_T568A_ORDER)
+			else:
+				_start_step(Step.CRIMPING_T568B_ORDER)
 		Step.CRIMPING_SUCCESS:
 			# Dialogue dismissed — player now needs to press E / Stand Up
 			# The passive trigger (_check_passive_step_triggers) will advance
@@ -606,7 +650,9 @@ func _on_dialogue_advanced() -> void:
 func _check_passive_step_triggers() -> void:
 	# Handle accidental standup during crimping
 	var active_crimping_steps = [
-		Step.CRIMPING_EXPLAIN,
+		Step.CRIMPING_CHOOSE_TYPE,
+		Step.CRIMPING_EXPLAIN_TYPE,
+		Step.CRIMPING_T568A_ORDER,
 		Step.CRIMPING_T568B_ORDER,
 		Step.CRIMPING_FAIL,
 		Step.CRIMPING_USE_TESTER,
@@ -642,11 +688,11 @@ func _check_passive_step_triggers() -> void:
 				if saved_crimping_step != Step.INTRO_WALK_CRIMP:
 					var next_step = saved_crimping_step
 					if next_step == Step.CRIMPING_FAIL:
-						next_step = Step.CRIMPING_T568B_ORDER
+						next_step = Step.CRIMPING_T568A_ORDER if Global.selected_cable_type == "crossover" else Step.CRIMPING_T568B_ORDER
 					saved_crimping_step = Step.INTRO_WALK_CRIMP
 					_start_step(next_step)
 				else:
-					_start_step(Step.CRIMPING_EXPLAIN)
+					_start_step(Step.CRIMPING_CHOOSE_TYPE)
 				
 		Step.CRIMPING_T568B_ORDER:
 			# Skip CRIMPING_SUCCESS trigger here, it's handled automatically by crimping_completed
@@ -772,6 +818,8 @@ func _on_return_button_pressed() -> void:
 		exit_tutorial()
 
 func exit_tutorial() -> void:
+	if active_crimping_game and active_crimping_game.has_signal("phase_changed") and active_crimping_game.phase_changed.is_connected(_on_crimping_phase_changed):
+		active_crimping_game.phase_changed.disconnect(_on_crimping_phase_changed)
 	# Prevent duplicate popup creation
 	if has_node("TutorialExitPopupLayer"):
 		return
@@ -910,7 +958,9 @@ func _handle_interact() -> void:
 	if not is_crimping_mode and is_near_rj45 and not Global.is_rj45_crimped:
 		var allowed_crimping_steps = [
 			Step.INTRO_WALK_CRIMP,
-			Step.CRIMPING_EXPLAIN,
+			Step.CRIMPING_CHOOSE_TYPE,
+			Step.CRIMPING_EXPLAIN_TYPE,
+			Step.CRIMPING_T568A_ORDER,
 			Step.CRIMPING_T568B_ORDER,
 			Step.CRIMPING_FAIL,
 			Step.CRIMPING_USE_TESTER,
@@ -950,21 +1000,20 @@ func _handle_interact() -> void:
 		# Block picking up cable early
 		return
 
-	# Enforce step order for USB pickup and insertion
-	if is_near_usb:
-		if current_step != Step.PICKUP_USB:
-			return
-	if is_near_usb_insert:
-		if current_step != Step.INSERT_USB:
-			return
-			
-	# Enforce step order for PC Power button and monitor
-	if is_near_power_button:
-		if current_step != Step.PRESS_POWER:
-			return
-	if is_near_monitor:
-		if current_step != Step.GO_TO_MONITOR:
-			return
+	# Enforce step order for USB, power button, and monitor, checking which interaction would be triggered
+	var would_interact_usb_pickup = (Global.usb_quest_state == 0 and is_near_usb)
+	var would_interact_usb_insert = (Global.usb_quest_state == 1 and is_near_usb_insert)
+	var would_interact_monitor = (is_near_monitor and Global.is_pc_power_on)
+	var would_interact_power = (is_near_power_button and not would_interact_usb_pickup and not would_interact_usb_insert and not would_interact_monitor)
+	
+	if would_interact_usb_pickup and current_step != Step.PICKUP_USB:
+		return
+	if would_interact_usb_insert and current_step != Step.INSERT_USB:
+		return
+	if would_interact_power and current_step != Step.PRESS_POWER:
+		return
+	if would_interact_monitor and current_step != Step.GO_TO_MONITOR:
+		return
 			
 	super()
 
@@ -989,7 +1038,9 @@ func enter_assembly_mode() -> void:
 func enter_crimping_mode() -> void:
 	var allowed_steps = [
 		Step.INTRO_WALK_CRIMP,
-		Step.CRIMPING_EXPLAIN,
+		Step.CRIMPING_CHOOSE_TYPE,
+		Step.CRIMPING_EXPLAIN_TYPE,
+		Step.CRIMPING_T568A_ORDER,
 		Step.CRIMPING_T568B_ORDER,
 		Step.CRIMPING_FAIL,
 		Step.CRIMPING_USE_TESTER,
@@ -1000,6 +1051,29 @@ func enter_crimping_mode() -> void:
 		super()
 	else:
 		print("[Tutorial] Blocked entering crimping mode: current step is ", current_step)
+
+func exit_crimping_mode() -> void:
+	if active_crimping_game and active_crimping_game.has_signal("phase_changed") and active_crimping_game.phase_changed.is_connected(_on_crimping_phase_changed):
+		active_crimping_game.phase_changed.disconnect(_on_crimping_phase_changed)
+	super()
+
+func _ensure_crimping_game_instantiated() -> void:
+	var newly_created = (active_crimping_game == null)
+	super()
+	if newly_created and active_crimping_game:
+		if active_crimping_game.has_signal("phase_changed"):
+			if not active_crimping_game.phase_changed.is_connected(_on_crimping_phase_changed):
+				active_crimping_game.phase_changed.connect(_on_crimping_phase_changed)
+
+func _on_crimping_phase_changed(new_phase: String) -> void:
+	if new_phase == "B":
+		is_dialogue_active = true
+		if _teacher_ui:
+			_teacher_ui.set_can_advance(true)
+			_teacher_ui.display_message(
+				"Awesome! End A is successfully crimped. Now for End B, we must use the T-568B standard. Align the wires from left to right: [color=orange]White-Orange, Orange[/color], [color=green]White-Green[/color], [color=blue]Blue, White-Blue[/color], [color=green]Green[/color], [color=brown]White-Brown, Brown[/color]!",
+				"happy"
+			)
 
 func _spawn_single_draggable(data: PCComponentData) -> void:
 	if is_part_allowed_in_tutorial(data.part_name):

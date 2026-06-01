@@ -4,6 +4,7 @@ signal crimping_completed(success: bool)
 signal cable_ready_for_test
 signal cable_test_started
 signal tester_plugs_inserted
+signal phase_changed(new_phase: String)
 
 const TARGET_SEQUENCE = ["White_Orange", "Orange", "White_Green", "Blue", "White_Blue", "Green", "White_Brown", "Brown"]
 
@@ -40,8 +41,8 @@ func _update_phase_title():
 		if ui_layer:
 			ui_layer.add_child(phase_label)
 			phase_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-			phase_label.offset_top = 40
-			phase_label.offset_bottom = 80
+			phase_label.offset_top = 10
+			phase_label.offset_bottom = 50
 		else:
 			var vbox = $Background/VBoxContainer
 			vbox.add_child(phase_label)
@@ -56,7 +57,28 @@ func _update_phase_title():
 
 # ──────────────────────────────────────────────────────────────────────────────
 func _process(_delta):
-	pass
+	# Find currently dragged wire
+	var dragged_wire = null
+	for wire in all_wires:
+		if wire.is_dragging:
+			dragged_wire = wire
+			break
+
+	var hovered_slot = null
+	if dragged_wire:
+		var min_dist := 80.0
+		var drop_pos = dragged_wire.tip_position # global position of wire tip
+		for slot in slot_container.get_children():
+			if not slot.has_wire():
+				var slot_top_center = slot.global_position + Vector2(slot.size.x / 2.0, 0.0)
+				var dist = drop_pos.distance_to(slot_top_center)
+				if dist < min_dist:
+					min_dist = dist
+					hovered_slot = slot
+
+	# Update hover state for all slots
+	for slot in slot_container.get_children():
+		slot.is_hovered = (slot == hovered_slot)
 
 # ──────────────────────────────────────────────────────────────────────────────
 func _ready():
@@ -113,7 +135,11 @@ void fragment() {
 		var slot = slots[i]
 		if slot.has_method("set_slot_number"):
 			slot.set_slot_number(idx)
-		slot.position = Vector2(center_x + (i - 3.5) * wide_spacing - 14.0, 133.0)
+		var slot_w = 20.0
+		var slot_h = 50.0
+		slot.custom_minimum_size = Vector2(slot_w, slot_h)
+		slot.size = Vector2(slot_w, slot_h)
+		slot.position = Vector2(center_x + (i - 3.5) * wide_spacing - slot_w / 2.0, 110.0)
 		idx += 1
 
 	# ── Camera: start zoomed in so the slots appear big ──────────────────────
@@ -135,7 +161,7 @@ void fragment() {
 		wire.color_id = color_id
 		wire_base_container.add_child(wire)
 		wire.position = Vector2(0, 0)
-		wire.relax_offset = Vector2((i - 3.5) * 24, -250)
+		wire.relax_offset = Vector2((i - 3.5) * 24, -140)
 		wire.set_texture_and_color(
 			load("res://assets/RJ45 Assets/" + color_id + ".png"),
 			color_id
@@ -227,16 +253,16 @@ func _entrance_rj45_plug():
 
 func _compress_wires():
 	# ── Sequential wire compression animation (one by one) ───────────────────
-	# Tightly draw the slot coordinates closer together (8.5px spacing)
+	# Tightly draw the slot coordinates closer together (7.5px spacing)
 	# so they perfectly line up and fit inside the RJ45 tracks.
 	var compress_tween = create_tween().set_parallel(true)
 	var slots = slot_container.get_children()
 	var center_x = plug_visual.size.x / 2.0
-	var tight_spacing = 8.5
+	var tight_spacing = 7.5
 
 	for i in range(slots.size()):
 		var slot = slots[i]
-		var target_x = center_x + (i - 3.5) * tight_spacing - 14.0
+		var target_x = center_x + (i - 3.5) * tight_spacing - slot.size.x / 2.0
 		var delay = i * 0.12 # beautiful staggered delay
 		
 		# Animate the slot position
@@ -244,9 +270,9 @@ func _compress_wires():
 			.set_delay(delay)\
 			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 			
-		# At the same time, shrink the width of the wire to become thinner (14.0 -> 4.5 px)
+		# At the same time, shrink the width of the wire to become thinner (14.0 -> 4.0 px)
 		if slot.has_wire():
-			compress_tween.tween_property(slot.current_wire, "wire_width", 4.5, 0.45)\
+			compress_tween.tween_property(slot.current_wire, "wire_width", 4.0, 0.45)\
 				.set_delay(delay)\
 				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 			
@@ -305,8 +331,8 @@ func _on_crimp_button_pressed():
 	for i in range(all_wires.size()):
 		var wire = all_wires[i]
 		var delay = i * 0.08
-		# Push tips -95.0px upward so they enter and seat perfectly in the connector channels
-		anim.tween_property(wire, "tip_y_offset", -95.0, 0.45) \
+		# Push tips -50.0px upward so they enter and seat perfectly in the connector channels without sticking out the top
+		anim.tween_property(wire, "tip_y_offset", -50.0, 0.45) \
 			.set_delay(delay) \
 			.set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
 
@@ -495,13 +521,20 @@ func _transition_to_end_b():
 		wire.queue_free()
 	all_wires.clear()
 	
+	# Emit phase changed signal
+	phase_changed.emit("B")
+
 	# Reset slots
 	for slot in slot_container.get_children():
 		slot.remove_wire()
 		slot.show_placeholder()
 		var center_x = plug_visual.size.x / 2.0
 		var i = slot.get_index()
-		slot.position = Vector2(center_x + (i - 3.5) * 30.0 - 14.0, 133.0)
+		var slot_w = 20.0
+		var slot_h = 50.0
+		slot.custom_minimum_size = Vector2(slot_w, slot_h)
+		slot.size = Vector2(slot_w, slot_h)
+		slot.position = Vector2(center_x + (i - 3.5) * 30.0 - slot_w / 2.0, 110.0)
 	
 	# Reparent wire_base_container back to Background if it was moved
 	if wire_base_container.get_parent() != $Background:
@@ -546,7 +579,7 @@ func _transition_to_end_b():
 		wire.color_id = color_id
 		wire_base_container.add_child(wire)
 		wire.position = Vector2(0, 0)
-		wire.relax_offset = Vector2((i - 3.5) * 24, -250)
+		wire.relax_offset = Vector2((i - 3.5) * 24, -140)
 		wire.set_texture_and_color(
 			load("res://assets/RJ45 Assets/" + color_id + ".png"),
 			color_id

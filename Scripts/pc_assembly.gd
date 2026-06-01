@@ -1,6 +1,7 @@
 # Scripts/pc_assembly.gd
 extends Node3D
 
+signal cable_type_chosen_in_tutorial
 
 @export var debug_mode: bool = false
 
@@ -911,7 +912,10 @@ func enter_crimping_mode() -> void:
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	$UI.hide()
 
-	# Instantiate the crimping game scene and add it as an overlay if not already present
+	if not Global.is_tutorial_mode:
+		show_cable_selection_menu()
+
+func _ensure_crimping_game_instantiated() -> void:
 	if not active_crimping_game:
 		active_crimping_game = load("res://minigames/rj45_crimper/crimping_game.tscn").instantiate()
 		add_child(active_crimping_game)
@@ -921,9 +925,216 @@ func enter_crimping_mode() -> void:
 	else:
 		active_crimping_game.visible = true
 
+func show_cable_selection_menu() -> void:
+	var old_layer = get_node_or_null("CableSelectionLayer")
+	if old_layer:
+		old_layer.queue_free()
+
+	var layer = CanvasLayer.new()
+	layer.name = "CableSelectionLayer"
+	add_child(layer)
+
+	var control = Control.new()
+	control.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(control)
+
+	var bg = ColorRect.new()
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var blur_shader = Shader.new()
+	blur_shader.code = """
+shader_type canvas_item;
+uniform float lod : hint_range(0.0, 5.0) = 3.0;
+uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
+void fragment() {
+	vec4 color = textureLod(screen_texture, SCREEN_UV, lod);
+	COLOR = mix(color, vec4(0.06, 0.08, 0.12, 0.6), 0.55);
+}
+"""
+	var blur_mat = ShaderMaterial.new()
+	blur_mat.shader = blur_shader
+	bg.material = blur_mat
+	control.add_child(bg)
+
+	var panel = PanelContainer.new()
+	panel.anchor_left = 0.5
+	panel.anchor_right = 0.5
+	panel.anchor_top = 0.5
+	panel.anchor_bottom = 0.5
+	panel.offset_left = -300
+	panel.offset_right = 300
+	panel.offset_top = -200
+	panel.offset_bottom = 200
+	panel.pivot_offset = Vector2(300, 200)
+	
+	var ps = StyleBoxFlat.new()
+	ps.bg_color = Color(0.05, 0.07, 0.14, 0.96)
+	ps.border_width_left = 2
+	ps.border_width_right = 2
+	ps.border_width_top = 2
+	ps.border_width_bottom = 2
+	ps.border_color = Color(0.0, 0.85, 1.0, 0.85)
+	ps.corner_radius_top_left = 18
+	ps.corner_radius_top_right = 18
+	ps.corner_radius_bottom_left = 18
+	ps.corner_radius_bottom_right = 18
+	ps.shadow_color = Color(0, 0, 0, 0.65)
+	ps.shadow_size = 14
+	panel.add_theme_stylebox_override("panel", ps)
+	control.add_child(panel)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 24)
+	margin.add_theme_constant_override("margin_right", 24)
+	margin.add_theme_constant_override("margin_top", 24)
+	margin.add_theme_constant_override("margin_bottom", 24)
+	panel.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 15)
+	margin.add_child(vbox)
+
+	var title = Label.new()
+	title.text = "🔌  CABLE TYPE SELECTOR"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_color_override("font_color", Color(0.0, 0.9, 1.0))
+	title.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.8))
+	title.add_theme_constant_override("shadow_outline_size", 5)
+	vbox.add_child(title)
+
+	var subtitle = Label.new()
+	subtitle.text = "Select the wiring standard configuration to practice crimping"
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle.add_theme_font_size_override("font_size", 13)
+	subtitle.add_theme_color_override("font_color", Color(0.65, 0.68, 0.78))
+	vbox.add_child(subtitle)
+
+	vbox.add_child(HSeparator.new())
+
+	var cards_hbox = HBoxContainer.new()
+	cards_hbox.add_theme_constant_override("separation", 20)
+	cards_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_child(cards_hbox)
+
+	var make_card = func(name: String, desc: String, is_straight: bool) -> PanelContainer:
+		var card = PanelContainer.new()
+		card.custom_minimum_size = Vector2(250, 200)
+		card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		card.pivot_offset = Vector2(125, 100)
+
+		var cs = StyleBoxFlat.new()
+		cs.bg_color = Color(0.08, 0.12, 0.22, 0.9)
+		cs.corner_radius_top_left = 12
+		cs.corner_radius_top_right = 12
+		cs.corner_radius_bottom_left = 12
+		cs.corner_radius_bottom_right = 12
+		cs.border_width_left = 1
+		cs.border_width_right = 1
+		cs.border_width_top = 1
+		cs.border_width_bottom = 1
+		cs.border_color = Color(1.0, 1.0, 1.0, 0.12)
+		card.add_theme_stylebox_override("panel", cs)
+
+		var c_margin = MarginContainer.new()
+		c_margin.add_theme_constant_override("margin_left", 14)
+		c_margin.add_theme_constant_override("margin_right", 14)
+		c_margin.add_theme_constant_override("margin_top", 14)
+		c_margin.add_theme_constant_override("margin_bottom", 14)
+		card.add_child(c_margin)
+
+		var c_vbox = VBoxContainer.new()
+		c_vbox.add_theme_constant_override("separation", 10)
+		c_margin.add_child(c_vbox)
+
+		var card_title = Label.new()
+		card_title.text = "⚡  " + name
+		card_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		card_title.add_theme_font_size_override("font_size", 16)
+		card_title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.1) if is_straight else Color(1.0, 0.45, 0.1))
+		c_vbox.add_child(card_title)
+
+		var card_desc = Label.new()
+		card_desc.text = desc
+		card_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		card_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		card_desc.add_theme_font_size_override("font_size", 11)
+		card_desc.add_theme_color_override("font_color", Color(0.72, 0.75, 0.85))
+		c_vbox.add_child(card_desc)
+
+		var preview_lbl = Label.new()
+		preview_lbl.text = "End A: T568B | End B: T568B" if is_straight else "End A: T568A | End B: T568B"
+		preview_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		preview_lbl.add_theme_font_size_override("font_size", 9)
+		preview_lbl.add_theme_color_override("font_color", Color(0.4, 0.9, 0.55))
+		c_vbox.add_child(preview_lbl)
+
+		card.gui_input.connect(func(event):
+			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+				Global.play_click()
+				_on_cable_type_selected(is_straight)
+		)
+
+		card.mouse_entered.connect(func():
+			var t = create_tween().set_parallel(true)
+			t.tween_property(card, "scale", Vector2(1.04, 1.04), 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			cs.border_color = Color(0.0, 0.9, 1.0, 0.8)
+			cs.shadow_color = Color(0.0, 0.9, 1.0, 0.25)
+			cs.shadow_size = 8
+		)
+
+		card.mouse_exited.connect(func():
+			var t = create_tween().set_parallel(true)
+			t.tween_property(card, "scale", Vector2(1.0, 1.0), 0.15).set_trans(Tween.TRANS_SINE)
+			cs.border_color = Color(1.0, 1.0, 1.0, 0.12)
+			cs.shadow_size = 0
+		)
+
+		return card
+
+	var straight_card = make_card.call(
+		"Straight-Through",
+		"For connecting different devices (PC to Router/Switch). Uses T568B standard on both ends.",
+		true
+	)
+	var crossover_card = make_card.call(
+		"Crossover Cable",
+		"For connecting similar devices directly (PC to PC). Uses T568A on one end, T568B on the other.",
+		false
+	)
+
+	cards_hbox.add_child(straight_card)
+	cards_hbox.add_child(crossover_card)
+
+	control.modulate.a = 0.0
+	panel.scale = Vector2(0.85, 0.85)
+	var f_tween = create_tween().set_parallel(true)
+	f_tween.tween_property(control, "modulate:a", 1.0, 0.35).set_trans(Tween.TRANS_SINE)
+	f_tween.tween_property(panel, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func _on_cable_type_selected(is_straight: bool) -> void:
+	Global.selected_cable_type = "straight_through" if is_straight else "crossover"
+	print("[PCAssembly] Selected cable type: ", Global.selected_cable_type)
+
+	var layer = get_node_or_null("CableSelectionLayer")
+	if layer:
+		var tween = create_tween()
+		tween.tween_property(layer.get_child(0), "modulate:a", 0.0, 0.25).set_trans(Tween.TRANS_SINE)
+		await tween.finished
+		layer.queue_free()
+
+	if Global.is_tutorial_mode:
+		cable_type_chosen_in_tutorial.emit()
+	else:
+		_ensure_crimping_game_instantiated()
+
 func exit_crimping_mode() -> void:
 	is_crimping_mode = false
 	Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
+	# Clean up selection layer if open
+	var layer = get_node_or_null("CableSelectionLayer")
+	if layer:
+		layer.queue_free()
 
 	# Stand up back to original standing height and rotation
 	var tween = create_tween().set_parallel(true)
@@ -966,11 +1177,7 @@ func _on_crimping_completed(success: bool) -> void:
 				active_crimping_game.queue_free()
 				active_crimping_game = null
 			
-			active_crimping_game = load("res://minigames/rj45_crimper/crimping_game.tscn").instantiate()
-			add_child(active_crimping_game)
-			active_crimping_game.crimping_completed.connect(_on_crimping_completed)
-			if active_crimping_game.has_signal("cable_ready_for_test"):
-				active_crimping_game.cable_ready_for_test.connect(_on_cable_ready_for_test)
+			_ensure_crimping_game_instantiated()
 
 func _on_cable_ready_for_test() -> void:
 	pass # Overridden in tutorial.gd
@@ -1018,12 +1225,12 @@ func _physics_process(delta: float) -> void:
 			status_label.text = "Press E to insert"
 		elif usb_quest_state == USBQuestState.INSERTING:
 			status_label.text = "Inserting USB..."
-		elif usb_quest_state == USBQuestState.INSERTED and is_near_usb_insert:
-			status_label.text = "USB inserted successfully"
 		elif is_near_monitor and Global.is_pc_power_on:
 			status_label.text = "Press E to go to monitor."
 		elif is_near_power_button:
 			status_label.text = "Press E to press Power Button"
+		elif usb_quest_state == USBQuestState.INSERTED and is_near_usb_insert:
+			status_label.text = "USB inserted successfully"
 		elif is_near_chair:
 			status_label.text = "Press [E] to Sit Down and Assemble PC"
 		elif is_near_rj45:

@@ -1,6 +1,11 @@
 extends Control
 
 var current_wire: Node = null
+var is_hovered: bool = false:
+	set(val):
+		if is_hovered != val:
+			is_hovered = val
+			_update_placeholder_style()
 
 @onready var placeholder: Panel = $Placeholder
 @onready var number_label: Label = $NumberLabel
@@ -36,6 +41,12 @@ func _update_placeholder_style():
 		# Soft glass background with glowing green border for slotted wire
 		style.bg_color = Color(1.0, 1.0, 1.0, 0.05)
 		style.border_color = Color(0.0, 1.0, 0.4, 0.6)
+	elif is_hovered:
+		# Glowing gold glassmorphism stylebox
+		style.bg_color = Color(1.0, 0.85, 0.0, 0.15)
+		style.border_color = Color(1.0, 0.9, 0.0, 0.9)
+		style.shadow_color = Color(1.0, 0.85, 0.0, 0.45)
+		style.shadow_size = 5
 	else:
 		# Glowing cyan border when empty
 		style.bg_color = Color(1.0, 1.0, 1.0, 0.05)
@@ -45,6 +56,7 @@ func _update_placeholder_style():
 	placeholder.show()
 
 func assign_wire(wire: Node):
+	is_hovered = false
 	current_wire = wire
 	wire.current_slot = self
 	_update_placeholder_style()

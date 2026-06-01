@@ -12,6 +12,7 @@ var is_mobile: bool = false
 var is_network_wired: bool = false
 var is_rj45_crimped: bool = false
 var is_tutorial_mode: bool = false
+var selected_cable_type: String = ""
 
 enum CableState { UNCRIMPED, CRIMPED, INSERTED, TESTING }
 var cable_state: CableState = CableState.UNCRIMPED
@@ -201,6 +202,7 @@ func reset_mode_states() -> void:
 	is_network_wired = false
 	is_rj45_crimped = false
 	is_tutorial_mode = false
+	selected_cable_type = ""
 	cable_state = CableState.UNCRIMPED
 	
 	# PC Simulator / Cable states

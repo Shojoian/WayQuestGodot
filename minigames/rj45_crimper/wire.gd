@@ -5,7 +5,7 @@ extends Node2D
 var is_dragging = false
 var base_position: Vector2
 var tip_position: Vector2
-var tip_y_offset: float = 60.0
+var tip_y_offset: float = 12.0
 var relax_offset: Vector2 = Vector2(0, -250)
 var wire_width: float = 14.0:
 	set(val):
@@ -40,8 +40,8 @@ const WIRE_COLORS = {
 
 func _ready():
 	base_position = global_position
-	# Start scattered above the base so they are visible
-	tip_position = base_position + Vector2(randf_range(-300, 300), -randf_range(200, 400))
+	# Start scattered above the base so they are visible and lower
+	tip_position = base_position + Vector2(randf_range(-150, 150), -randf_range(100, 150))
 	
 	tip_handle.gui_input.connect(_on_tip_handle_gui_input)
 	line_2d.width = wire_width
