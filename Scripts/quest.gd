@@ -438,6 +438,15 @@ func _physics_process(delta: float) -> void:
 			elif is_near_chair:
 				status_lbl.text = "Press [E] to Sit Down and Diagnose PC"
 				status_lbl.modulate = Color(1.0, 0.8, 0.2)
+			elif is_near_power_button:
+				if _power_button_is_hovered:
+					var pc_on_text = "Press [E] to turn Off PC" if Global.is_pc_power_on else "Press [E] to Press Power Button"
+					status_lbl.text = pc_on_text
+					status_lbl.modulate = Color(1.0, 0.9, 0.2)
+				else:
+					var btn_dir_text = "Power Button" if not Global.is_pc_power_on else "Power Button (PC On)"
+					status_lbl.text = "Look at the %s to interact" % btn_dir_text
+					status_lbl.modulate = Color(0.8, 0.8, 0.8)
 			else:
 				status_lbl.text = "Approach the chair to diagnose the PC"
 				status_lbl.modulate = Color.WHITE
@@ -446,8 +455,14 @@ func _physics_process(delta: float) -> void:
 				status_lbl.text = "Press E to sit down and use monitor"
 				status_lbl.modulate = Color(1.0, 0.8, 0.2)
 			elif is_near_power_button:
-				status_lbl.text = "Press E to turn on PC"
-				status_lbl.modulate = Color(1.0, 0.8, 0.2)
+				if _power_button_is_hovered:
+					var pc_on_text = "Press [E] to turn Off PC" if Global.is_pc_power_on else "Press [E] to Press Power Button"
+					status_lbl.text = pc_on_text
+					status_lbl.modulate = Color(1.0, 0.9, 0.2)
+				else:
+					var btn_dir_text = "Power Button" if not Global.is_pc_power_on else "Power Button (PC On)"
+					status_lbl.text = "Look at the %s to interact" % btn_dir_text
+					status_lbl.modulate = Color(0.8, 0.8, 0.8)
 			elif usb_quest_state == USBQuestState.NOT_STARTED and is_near_usb:
 				status_lbl.text = "Press E to pick up recovery USB"
 				status_lbl.modulate = Color(0.3, 0.8, 1.0)
@@ -598,6 +613,15 @@ func _input(event: InputEvent) -> void:
 	super(event)
 
 func _handle_interact() -> void:
+	if is_assembly_mode:
+		if selected_part_name != "":
+			_trigger_interact_selected_part()
+			return
+		elif pointed_ram_name != "":
+			_select_part_for_diagnosis(pointed_ram_name)
+			_trigger_interact_selected_part()
+			return
+
 	if is_near_slot_0 and _is_ram_in_slot("DEFECTIVE PARTS SLOT"):
 		_return_ram_to_motherboard("RAM_000")
 		return
@@ -1394,7 +1418,10 @@ func _update_hud_diagnosis_mode() -> void:
 					
 			btn.disabled = false
 			btn.pressed.connect(func():
-				_select_part_for_diagnosis(pname)
+				if selected_part_name == pname:
+					_trigger_interact_selected_part()
+				else:
+					_select_part_for_diagnosis(pname)
 			)
 			parts_list.add_child(btn)
 			index += 1

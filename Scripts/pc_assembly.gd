@@ -13,7 +13,10 @@ var original_player_transform: Transform3D
 
 # Movement settings
 @export var speed: float = 4.0
-@export var sensitivity: float = 0.003
+# Sensitivity is read from Global.mouse_sensitivity so the Settings slider works.
+var sensitivity: float:
+	get: return Global.mouse_sensitivity
+	set(v): Global.mouse_sensitivity = v
 
 @onready var player_body: CharacterBody3D = $PlayerBody
 @onready var player_camera: Camera3D = $PlayerBody/Camera3D
@@ -58,6 +61,12 @@ var is_near_power_button: bool = false
 var is_near_monitor: bool = false
 var power_button_area: Area3D = null
 var monitor_area: Area3D = null
+var _power_button_is_hovered: bool = false
+var _power_hover_rect: MeshInstance3D = null
+
+# PSX First-Person Arms
+var _arms_node: Node3D = null
+var _arms_anim_player: AnimationPlayer = null
 
 # Mobile Touch Controls
 var mobile_up: Button = null
@@ -65,6 +74,8 @@ var mobile_down: Button = null
 var mobile_left: Button = null
 var mobile_right: Button = null
 var mobile_interact: Button = null
+var mobile_place: Button = null
+var mobile_stand_up: Button = null
 var mobile_controls_container: Control = null
 
 
@@ -89,6 +100,9 @@ func _ready() -> void:
 	if return_btn and return_btn is Button:
 		return_btn.pressed.connect(_on_return_button_pressed)
 		
+	# Set up PSX first-person arms on the camera
+	_setup_player_arms()
+	
 	# Dynamic environment overrides on mobile to prevent pitch black rooms
 	if Global.is_mobile:
 		var env_node = get_node_or_null("WorldEnvironment")
@@ -136,10 +150,16 @@ func _ready() -> void:
 		rj45_area.body_entered.connect(_on_rj45_body_entered)
 		rj45_area.body_exited.connect(_on_rj45_body_exited)
 	
-	# Automatically generate solid collisions for the room's walls and floor
-	var room_node = get_node_or_null("schoolroom1")
-	if room_node:
-		_generate_collisions_recursive(room_node)
+	# Automatically generate solid collisions for the room's walls, floor, and furniture.
+	# The main room model is named "schoolroom1_chartables" in the scene tree.
+	var env_nodes_to_collide := ["schoolroom1_chartables", "CHAIRS_2", "TABLE_2"]
+	for env_node_name in env_nodes_to_collide:
+		var env_node = get_node_or_null(env_node_name)
+		if env_node:
+			_generate_collisions_recursive(env_node)
+			print("[PC Assembly] Generated collisions for: ", env_node_name)
+		else:
+			print("[PC Assembly] Environment node not found (skipped): ", env_node_name)
 	
 	# Auto-populate the inventory with all parts if it is empty so the player already has them
 	var sm = get_state_manager()
@@ -253,6 +273,39 @@ func _ready() -> void:
 			if body == player_body:
 				is_near_power_button = false
 		)
+		
+		# Add a StaticBody3D + collision to the PowerButtonMesh so raycasts detect it
+		var p_btn_mesh = p_btn_node.get_node_or_null("PowerButtonMesh") as MeshInstance3D
+		if p_btn_mesh and not p_btn_mesh.has_node("StaticBody3D"):
+			var static_body = StaticBody3D.new()
+			static_body.name = "StaticBody3D"
+			var btn_col = CollisionShape3D.new()
+			var cyl = CylinderShape3D.new()
+			cyl.radius = 0.08
+			cyl.height = 0.06
+			btn_col.shape = cyl
+			static_body.add_child(btn_col)
+			p_btn_mesh.add_child(static_body)
+			
+		# Create the hover highlight rectangle (BoxMesh surrounding the button)
+		if p_btn_mesh:
+			_power_hover_rect = MeshInstance3D.new()
+			_power_hover_rect.name = "PowerHoverRect"
+			var box_mesh = BoxMesh.new()
+			box_mesh.size = Vector3(0.22, 0.08, 0.22)
+			_power_hover_rect.mesh = box_mesh
+			
+			var hover_rect_mat = StandardMaterial3D.new()
+			hover_rect_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			hover_rect_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			hover_rect_mat.albedo_color = Color(0.2, 0.8, 1.0, 0.0) # starts fully invisible
+			_power_hover_rect.set_material_override(hover_rect_mat)
+			
+			p_btn_mesh.add_child(_power_hover_rect)
+			_power_hover_rect.position = Vector3(0, 0.01, 0)
+		
+		# Apply idle red glow immediately at scene start
+		call_deferred("_apply_power_button_idle_material")
 
 	# Setup trigger area for Monitor (positioned near AssemblyArea where monitor physically is)
 	monitor_area = Area3D.new()
@@ -304,6 +357,52 @@ func _on_chair_body_entered(body: Node3D) -> void:
 func _on_chair_body_exited(body: Node3D) -> void:
 	if body == player_body:
 		is_near_chair = false
+
+# -------------------------------------------------------
+# PSX First-Person Arms
+# -------------------------------------------------------
+func _setup_player_arms() -> void:
+	return
+
+func _apply_arms_materials(node: Node, tex: Texture2D) -> void:
+	if node is MeshInstance3D and node.mesh:
+		for i in range(node.mesh.get_surface_count()):
+			var mat = StandardMaterial3D.new()
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			if tex:
+				mat.albedo_texture = tex
+			mat.albedo_color = Color(1, 1, 1, 1)
+			# Render on top of everything — critical for FPS view-model arms
+			mat.render_priority = 100
+			mat.no_depth_test = true
+			mat.flags_transparent = false
+			node.set_surface_override_material(i, mat)
+	for child in node.get_children():
+		_apply_arms_materials(child, tex)
+
+func _set_arms_visible(visible_state: bool, anim_name: String = "") -> void:
+	if not _arms_node:
+		return
+	if _arms_node.visible != visible_state:
+		_arms_node.visible = visible_state
+	if not _arms_anim_player:
+		return
+	if visible_state:
+		# Pick the best available animation for the requested state
+		var candidates: Array[String] = []
+		if anim_name != "":
+			candidates.append(anim_name)
+		# Fallback chain for grabbing state
+		if anim_name in ["grab", "Grab", "hold"]:
+			candidates.append_array(["Grab.R", "Grab.L", "Rest", "Relax"])
+		else:
+			candidates.append_array(["Rest", "Relax", "finger_gun_idle"])
+		for candidate in candidates:
+			if _arms_anim_player.has_animation(candidate):
+				if _arms_anim_player.current_animation != candidate:
+					_arms_anim_player.play(candidate)
+				break
+
 
 func _generate_collisions_recursive(node: Node) -> void:
 	if node is MeshInstance3D:
@@ -883,16 +982,17 @@ func enter_crimping_mode() -> void:
 	original_camera_transform = player_camera.transform
 
 	# Lower the player's Y by ~0.6 units from their current standing position
+	# to simulate a seated (shorter) height. Keeping X and Z unchanged ensures
+	# the player remains at the correct sitting distance on the West side of the desk
+	# instead of teleporting inside the desk.
 	var sit_pos = player_body.global_position + Vector3(0, -0.6, 0)
 
-	# Target rotation around Y to face positive X axis (-PI / 2 radians)
-	var target_y_rot = -PI / 2
-	# Ensure the angle wraps to take the shortest path
-	target_y_rot = player_body.rotation.y + wrapf(target_y_rot - player_body.rotation.y, -PI, PI)
+	# Target rotation around Y to face West (-X axis) — toward the cabling desk/tools
+	var target_y_rot = PI / 2
 
 	var tween = create_tween().set_parallel(true)
 	
-	# 1. Look towards positive X axis (starts immediately, duration 0.6s)
+	# 1. Look towards the crimping table (starts immediately, duration 0.6s)
 	tween.tween_property(player_body, "rotation:y", target_y_rot, 0.6)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		
@@ -1069,7 +1169,9 @@ void fragment() {
 		c_vbox.add_child(preview_lbl)
 
 		card.gui_input.connect(func(event):
-			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			var is_click = (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed)
+			var is_touch = (event is InputEventScreenTouch and event.pressed)
+			if is_click or is_touch:
 				Global.play_click()
 				_on_cable_type_selected(is_straight)
 		)
@@ -1227,8 +1329,13 @@ func _physics_process(delta: float) -> void:
 			status_label.text = "Inserting USB..."
 		elif is_near_monitor and Global.is_pc_power_on:
 			status_label.text = "Press E to go to monitor."
-		elif is_near_power_button:
-			status_label.text = "Press E to press Power Button"
+		elif is_near_power_button and not _power_button_is_hovered:
+			# Near the button but not looking directly at it — show a soft hint
+			var btn_dir_text = "Power Button" if not Global.is_pc_power_on else "Power Button (PC On)"
+			status_label.text = "Look at the %s to interact" % btn_dir_text
+			status_label.modulate = Color(0.8, 0.8, 0.8)
+		elif is_near_power_button and _power_button_is_hovered:
+			pass # Handled by _update_power_button_hover in _process
 		elif usb_quest_state == USBQuestState.INSERTED and is_near_usb_insert:
 			status_label.text = "USB inserted successfully"
 		elif is_near_chair:
@@ -1244,7 +1351,10 @@ func _physics_process(delta: float) -> void:
 
 func enter_assembly_mode() -> void:
 	is_assembly_mode = true
-	Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	if Global.is_mobile:
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	else:
+		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	
 	var return_btn = get_node_or_null("UI/ReturnButton")
 	if return_btn and return_btn is Button:
@@ -1338,10 +1448,16 @@ func _input(event: InputEvent) -> void:
 			if vp: vp.set_input_as_handled()
 		return
 		
+	# Handle screen drag looking around for mobile devices in both walking and assembly mode (except crimping)
+	if event is InputEventScreenDrag and not is_crimping_mode:
+		player_body.rotate_y(-event.relative.x * Global.mouse_sensitivity * 0.5)
+		player_camera.rotate_x(-event.relative.y * Global.mouse_sensitivity * 0.5)
+		player_camera.rotation.x = clamp(player_camera.rotation.x, -deg_to_rad(90), deg_to_rad(90))
+		
 	# Mouse look: always enabled if captured, in both walking and assembly mode
 	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
-		player_body.rotate_y(-event.relative.x * sensitivity)
-		player_camera.rotate_x(-event.relative.y * sensitivity)
+		player_body.rotate_y(-event.relative.x * Global.mouse_sensitivity)
+		player_camera.rotate_x(-event.relative.y * Global.mouse_sensitivity)
 		player_camera.rotation.x = clamp(player_camera.rotation.x, -deg_to_rad(90), deg_to_rad(90))
 		
 	if not is_assembly_mode:
@@ -1357,11 +1473,6 @@ func _input(event: InputEvent) -> void:
 			_handle_interact()
 			var vp = get_viewport()
 			if vp: vp.set_input_as_handled()
-			
-		if event is InputEventScreenDrag:
-			player_body.rotate_y(-event.relative.x * sensitivity * 0.5)
-			player_camera.rotate_x(-event.relative.y * sensitivity * 0.5)
-			player_camera.rotation.x = clamp(player_camera.rotation.x, -deg_to_rad(90), deg_to_rad(90))
 	else:
 		# Hotkeys for equipping parts in assembly mode
 		if event is InputEventKey and event.pressed:
@@ -1432,7 +1543,7 @@ func _handle_interact() -> void:
 			else:
 				get_tree().change_scene_to_file("res://scenes/monitor_interaction.tscn")
 			
-		elif is_near_power_button:
+		elif is_near_power_button and _power_button_is_hovered:
 			_press_power_button()
 			
 		elif is_near_chair:
@@ -1604,6 +1715,126 @@ func _setup_mobile_controls() -> void:
 	
 	mobile_controls_container.add_child(mobile_interact)
 	mobile_interact.pressed.connect(_handle_interact)
+	
+	# --- Place Button: anchored to BOTTOM-RIGHT (left of Interact) ---
+	mobile_place = Button.new()
+	mobile_place.name = "PlaceButton"
+	mobile_place.text = "✓ Place Part"
+	mobile_place.anchor_left   = 1.0
+	mobile_place.anchor_right  = 1.0
+	mobile_place.anchor_top    = 1.0
+	mobile_place.anchor_bottom = 1.0
+	mobile_place.offset_left   = -330
+	mobile_place.offset_top    = -110
+	mobile_place.offset_right  = -180
+	mobile_place.offset_bottom = -40
+	mobile_place.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	mobile_place.grow_vertical   = Control.GROW_DIRECTION_BEGIN
+	mobile_place.custom_minimum_size = Vector2(150, 65)
+	mobile_place.focus_mode = Control.FOCUS_NONE
+	mobile_place.visible = false # Only show when dragging a component
+
+	var style_place_normal = StyleBoxFlat.new()
+	style_place_normal.bg_color = Color(0.08, 0.35, 0.18, 0.6) # Green transparent
+	style_place_normal.corner_radius_top_left = 16
+	style_place_normal.corner_radius_top_right = 16
+	style_place_normal.corner_radius_bottom_left = 16
+	style_place_normal.corner_radius_bottom_right = 16
+	style_place_normal.border_width_left = 2
+	style_place_normal.border_width_top = 2
+	style_place_normal.border_width_right = 2
+	style_place_normal.border_width_bottom = 2
+	style_place_normal.border_color = Color(0.2, 1.0, 0.4, 0.4)
+	style_place_normal.shadow_color = Color(0.0, 0.0, 0.0, 0.2)
+	style_place_normal.shadow_size = 4
+
+	var style_place_pressed = StyleBoxFlat.new()
+	style_place_pressed.bg_color = Color(0.2, 1.0, 0.4, 0.85) # Green glow
+	style_place_pressed.corner_radius_top_left = 16
+	style_place_pressed.corner_radius_top_right = 16
+	style_place_pressed.corner_radius_bottom_left = 16
+	style_place_pressed.corner_radius_bottom_right = 16
+	style_place_pressed.border_width_left = 2
+	style_place_pressed.border_width_top = 2
+	style_place_pressed.border_width_right = 2
+	style_place_pressed.border_width_bottom = 2
+	style_place_pressed.border_color = Color(1.0, 1.0, 1.0, 0.6)
+	style_place_pressed.shadow_color = Color(0.2, 1.0, 0.4, 0.5)
+	style_place_pressed.shadow_size = 8
+
+	mobile_place.add_theme_stylebox_override("normal",  style_place_normal)
+	mobile_place.add_theme_stylebox_override("hover",   style_place_normal)
+	mobile_place.add_theme_stylebox_override("pressed", style_place_pressed)
+	mobile_place.add_theme_font_size_override("font_size", 18)
+
+	mobile_controls_container.add_child(mobile_place)
+	mobile_place.pressed.connect(_on_mobile_place_pressed)
+
+	# --- Stand Up Button: anchored to BOTTOM-RIGHT (above Interact) ---
+	mobile_stand_up = Button.new()
+	mobile_stand_up.name = "StandUpButton"
+	mobile_stand_up.text = "🚪 Stand Up"
+	mobile_stand_up.anchor_left   = 1.0
+	mobile_stand_up.anchor_right  = 1.0
+	mobile_stand_up.anchor_top    = 1.0
+	mobile_stand_up.anchor_bottom = 1.0
+	mobile_stand_up.offset_left   = -170
+	mobile_stand_up.offset_top    = -185
+	mobile_stand_up.offset_right  = -20
+	mobile_stand_up.offset_bottom = -115
+	mobile_stand_up.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	mobile_stand_up.grow_vertical   = Control.GROW_DIRECTION_BEGIN
+	mobile_stand_up.custom_minimum_size = Vector2(150, 65)
+	mobile_stand_up.focus_mode = Control.FOCUS_NONE
+	mobile_stand_up.visible = false # Only show during assembly/crimping
+
+	var style_stand_normal = StyleBoxFlat.new()
+	style_stand_normal.bg_color = Color(0.35, 0.12, 0.12, 0.6) # Red/brown transparent
+	style_stand_normal.corner_radius_top_left = 16
+	style_stand_normal.corner_radius_top_right = 16
+	style_stand_normal.corner_radius_bottom_left = 16
+	style_stand_normal.corner_radius_bottom_right = 16
+	style_stand_normal.border_width_left = 2
+	style_stand_normal.border_width_top = 2
+	style_stand_normal.border_width_right = 2
+	style_stand_normal.border_width_bottom = 2
+	style_stand_normal.border_color = Color(1.0, 0.3, 0.3, 0.4)
+	style_stand_normal.shadow_color = Color(0.0, 0.0, 0.0, 0.2)
+	style_stand_normal.shadow_size = 4
+
+	var style_stand_pressed = StyleBoxFlat.new()
+	style_stand_pressed.bg_color = Color(1.0, 0.3, 0.3, 0.85) # Red glow
+	style_stand_pressed.corner_radius_top_left = 16
+	style_stand_pressed.corner_radius_top_right = 16
+	style_stand_pressed.corner_radius_bottom_left = 16
+	style_stand_pressed.corner_radius_bottom_right = 16
+	style_stand_pressed.border_width_left = 2
+	style_stand_pressed.border_width_top = 2
+	style_stand_pressed.border_width_right = 2
+	style_stand_pressed.border_width_bottom = 2
+	style_stand_pressed.border_color = Color(1.0, 1.0, 1.0, 0.6)
+	style_stand_pressed.shadow_color = Color(1.0, 0.3, 0.3, 0.5)
+	style_stand_pressed.shadow_size = 8
+
+	mobile_stand_up.add_theme_stylebox_override("normal",  style_stand_normal)
+	mobile_stand_up.add_theme_stylebox_override("hover",   style_stand_normal)
+	mobile_stand_up.add_theme_stylebox_override("pressed", style_stand_pressed)
+	mobile_stand_up.add_theme_font_size_override("font_size", 18)
+
+	mobile_controls_container.add_child(mobile_stand_up)
+	mobile_stand_up.pressed.connect(_handle_stand_up)
+
+func _handle_stand_up() -> void:
+	if is_assembly_mode:
+		exit_assembly_mode()
+	elif is_crimping_mode:
+		exit_crimping_mode()
+
+func _on_mobile_place_pressed() -> void:
+	for child in get_children():
+		if child is DraggableComponent and child.is_dragging:
+			child.try_placement_snap()
+			break
 
 func _insert_usb() -> void:
 	usb_quest_state = USBQuestState.INSERTING
@@ -1684,11 +1915,13 @@ func _press_power_button() -> void:
 func _set_pc_power_visuals(on: bool) -> void:
 	var p_btn_light = get_node_or_null("AssemblyArea/POWER BUTTON/PowerButtonLight") as OmniLight3D
 	var p_btn_mesh = get_node_or_null("AssemblyArea/POWER BUTTON/PowerButtonMesh") as MeshInstance3D
+	_power_button_is_hovered = false # Reset hover state on any power change
 	
 	if on:
 		if p_btn_light:
 			p_btn_light.visible = true
 			p_btn_light.light_color = Color.GREEN
+			p_btn_light.light_energy = 3.0
 		if p_btn_mesh:
 			var mat = StandardMaterial3D.new()
 			mat.albedo_color = Color.GREEN
@@ -1721,9 +1954,11 @@ func _set_pc_power_visuals(on: bool) -> void:
 				screen_material.emission_texture = null
 	else:
 		if p_btn_light:
-			p_btn_light.visible = false
-		if p_btn_mesh:
-			p_btn_mesh.material_override = null
+			p_btn_light.visible = true  # Keep light on but dim red when off
+			p_btn_light.light_color = Color(1.0, 0.1, 0.1)
+			p_btn_light.light_energy = 0.8
+		# Apply the idle dim-red glow so the button is always interactable-looking
+		_apply_power_button_idle_material()
 			
 		# Turn screen off
 		if screen_material:
@@ -1775,11 +2010,178 @@ func _process(delta: float) -> void:
 		player_camera.fov = lerp(player_camera.fov, target_fov, 10.0 * delta)
 		
 	if mobile_controls_container:
-		var show_controls = not is_assembly_mode and not is_crimping_mode
+		var show_dpad = not is_assembly_mode and not is_crimping_mode
 		if get("is_dialogue_active") != null and get("is_dialogue_active") == true:
-			show_controls = false
-		mobile_controls_container.visible = show_controls
+			show_dpad = false
+		# Hide D-pad during assembly/crimping but keep the container visible
+		var dpad = mobile_controls_container.get_node_or_null("DPad")
+		if dpad:
+			dpad.visible = show_dpad
+			
+		# Check if a component is actively being held/dragged
+		var is_holding_component = false
+		if is_assembly_mode:
+			for child in get_children():
+				if child is DraggableComponent and child.is_dragging:
+					is_holding_component = true
+					break
 
+		# 1. Update mobile_stand_up (only visible in assembly or crimping mode)
+		if mobile_stand_up:
+			mobile_stand_up.visible = is_assembly_mode or is_crimping_mode
+			
+		# 2. Update mobile_place (only visible when dragging/holding a part)
+		if mobile_place:
+			mobile_place.visible = is_holding_component
+			
+		# 3. Update mobile_interact (the contextual action button)
+		if mobile_interact:
+			if is_assembly_mode:
+				if is_holding_component:
+					mobile_interact.visible = true
+					mobile_interact.text = "Place Part"
+				else:
+					# Contextual text in Quest 1 assembly mode
+					if get("selected_part_name") != null and get("selected_part_name") != "":
+						var sm = get_state_manager()
+						if sm and sm.is_part_installed(get("selected_part_name")):
+							mobile_interact.visible = true
+							mobile_interact.text = "Remove Part"
+						else:
+							mobile_interact.visible = true
+							mobile_interact.text = "Install Part"
+					elif get("pointed_ram_name") != null and get("pointed_ram_name") != "":
+						mobile_interact.visible = true
+						mobile_interact.text = "Remove " + get("pointed_ram_name")
+					else:
+						mobile_interact.visible = false
+			elif is_crimping_mode:
+				mobile_interact.visible = false
+			else:
+				mobile_interact.visible = show_dpad
+				mobile_interact.text = "[E] Interact"
+				
+		mobile_controls_container.visible = true
+
+	_update_power_button_hover()
+	_update_arms_visibility()
+
+func _update_arms_visibility() -> void:
+	## Show arms when the player is holding/dragging any DraggableComponent,
+	## or is holding the USB cable / RJ45 cable.
+	if not _arms_node or is_assembly_mode or is_crimping_mode:
+		if _arms_node:
+			_arms_node.visible = false
+		return
+
+	var is_holding := false
+	# Check direct children for any actively-dragged DraggableComponent
+	for child in get_children():
+		if child is DraggableComponent and child.get("is_dragging") == true:
+			is_holding = true
+			break
+	# Also visible when player has picked up the USB drive
+	if usb_quest_state == USBQuestState.HAS_USB:
+		is_holding = true
+	# Also visible when carrying a built RJ45 cable to the router
+	if Global.is_rj45_crimped and not Global.pc_ethernet_connected:
+		is_holding = true
+
+	# Use "grab" anim when holding (resolves to Grab.R → Rest fallback chain)
+	# Use "" when not holding — triggers Rest fallback so arms stay posed
+	_set_arms_visible(is_holding, "grab" if is_holding else "Rest")
+
+func _update_power_button_hover() -> void:
+	# Only run hover logic when not in another mode
+	if is_assembly_mode or is_crimping_mode or DisplayServer.get_name() == "headless":
+		if _power_button_is_hovered:
+			_power_button_is_hovered = false
+			_apply_power_button_idle_material()
+		return
+
+	var p_btn_node = get_node_or_null("AssemblyArea/POWER BUTTON")
+	var p_btn_mesh = get_node_or_null("AssemblyArea/POWER BUTTON/PowerButtonMesh") as MeshInstance3D
+	if not p_btn_node or not p_btn_mesh or not player_camera:
+		return
+
+	var newly_hovered := false
+
+	if is_near_power_button:
+		# Use angle-based detection: check if camera is pointing at the button.
+		# This avoids raycast being blocked by the PC case trimesh collider.
+		var cam_pos = player_camera.global_position
+		var btn_pos = p_btn_node.global_position
+		var cam_forward = -player_camera.global_transform.basis.z.normalized()
+		var to_btn = (btn_pos - cam_pos).normalized()
+		var dot = cam_forward.dot(to_btn)
+		# dot > 0.94 ≈ within ~20° of the button centre
+		if dot > 0.94:
+			newly_hovered = true
+
+	if newly_hovered != _power_button_is_hovered:
+		_power_button_is_hovered = newly_hovered
+		if _power_button_is_hovered:
+			if Global.is_pc_power_on:
+				# Bright green hover glow
+				var hover_mat = StandardMaterial3D.new()
+				hover_mat.albedo_color = Color(0.2, 1.0, 0.2, 1)
+				hover_mat.emission_enabled = true
+				hover_mat.emission = Color(0.1, 1.0, 0.1)
+				hover_mat.emission_energy_multiplier = 10.0
+				p_btn_mesh.material_override = hover_mat
+			else:
+				# Bright red hover glow
+				var hover_mat = StandardMaterial3D.new()
+				hover_mat.albedo_color = Color(1.0, 0.2, 0.2, 1)
+				hover_mat.emission_enabled = true
+				hover_mat.emission = Color(1.0, 0.1, 0.1)
+				hover_mat.emission_energy_multiplier = 8.0
+				p_btn_mesh.material_override = hover_mat
+		else:
+			if Global.is_pc_power_on:
+				# Normal green glow
+				var mat = StandardMaterial3D.new()
+				mat.albedo_color = Color.GREEN
+				mat.emission_enabled = true
+				mat.emission = Color.GREEN
+				mat.emission_energy_multiplier = 4.0
+				p_btn_mesh.material_override = mat
+			else:
+				_apply_power_button_idle_material()
+
+	# Update status label for hover prompt
+	if _power_button_is_hovered and is_near_power_button:
+		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+		if status_label:
+			var pc_on_text = "Press [E] to turn Off PC" if Global.is_pc_power_on else "Press [E] to Press Power Button"
+			status_label.text = pc_on_text
+			status_label.modulate = Color(1.0, 0.9, 0.2)
+			
+	# Update hover rectangle transparency dynamically
+	if is_instance_valid(_power_hover_rect):
+		var mat = _power_hover_rect.get_material_override() as StandardMaterial3D
+		if mat:
+			var target_alpha = 0.0
+			var target_color = Color(0.2, 0.8, 1.0) # Cyan
+			if _power_button_is_hovered and is_near_power_button:
+				target_alpha = 0.35 # Semitransparent highlight when directly looking at it
+				target_color = Color(1.0, 0.9, 0.2) # Yellow warning color when active
+			elif is_near_power_button:
+				target_alpha = 0.15 # Semitransparent outline/hint when hovering around it
+				target_color = Color(0.2, 0.8, 1.0) # Cyan indicator when near
+			
+			mat.albedo_color = Color(target_color.r, target_color.g, target_color.b, target_alpha)
+
+func _apply_power_button_idle_material() -> void:
+	# Dim pulsing red idle glow when PC is off — always visible and interactable-looking
+	var p_btn_mesh = get_node_or_null("AssemblyArea/POWER BUTTON/PowerButtonMesh") as MeshInstance3D
+	if p_btn_mesh and not Global.is_pc_power_on:
+		var idle_mat = StandardMaterial3D.new()
+		idle_mat.albedo_color = Color(0.8, 0.05, 0.05, 1)
+		idle_mat.emission_enabled = true
+		idle_mat.emission = Color(1.0, 0.0, 0.0)
+		idle_mat.emission_energy_multiplier = 2.5
+		p_btn_mesh.material_override = idle_mat
 
 # ==========================================
 # PHYSICAL RJ45 CABLING & BEZIER 3D RENDERING

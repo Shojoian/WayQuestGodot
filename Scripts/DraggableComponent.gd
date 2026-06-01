@@ -54,7 +54,7 @@ func start_drag() -> void:
 	pending_snap_click = false
 	touch_started = false
 
-func _input(event: InputEvent) -> void:
+func _unhandled_input(event: InputEvent) -> void:
 	if not is_dragging:
 		return
 		

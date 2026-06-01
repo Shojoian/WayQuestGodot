@@ -30,6 +30,13 @@ func _ready() -> void:
 		_update_graphics_label(Global.graphics_quality)
 		graphics_slider.value_changed.connect(_on_graphics_quality_changed)
 	
+	# Initialize sensitivity slider
+	var sens_slider = $MenuPanel/MarginContainer/VBoxContainer/SensRow/SensSlider
+	if sens_slider:
+		sens_slider.value = Global.mouse_sensitivity
+		_update_sens_label(Global.mouse_sensitivity)
+		sens_slider.value_changed.connect(_on_sensitivity_changed)
+	
 	# Add micro-animations to buttons
 	var back_btn = $MenuPanel/MarginContainer/VBoxContainer/BackButton
 	if back_btn:
@@ -45,14 +52,15 @@ func _update_layout(is_portrait: bool) -> void:
 		get_node_or_null("MenuPanel/MarginContainer/VBoxContainer/MusicRow/MusicSlider"),
 		get_node_or_null("MenuPanel/MarginContainer/VBoxContainer/SFXRow/SFXSlider"),
 		get_node_or_null("MenuPanel/MarginContainer/VBoxContainer/GraphicsRow/GraphicsSlider"),
+		get_node_or_null("MenuPanel/MarginContainer/VBoxContainer/SensRow/SensSlider"),
 	]
 	if is_portrait:
 		# Wider panel, label above
 		if panel:
 			panel.offset_left  = -220
 			panel.offset_right = 220
-			panel.offset_top   = -260
-			panel.offset_bottom = 260
+			panel.offset_top   = -330
+			panel.offset_bottom = 330
 		if label:
 			label.offset_left  = -220
 			label.offset_top   = -335
@@ -69,8 +77,8 @@ func _update_layout(is_portrait: bool) -> void:
 		if panel:
 			panel.offset_left  = -200
 			panel.offset_right = 200
-			panel.offset_top   = -220
-			panel.offset_bottom = 220
+			panel.offset_top   = -290
+			panel.offset_bottom = 290
 		if label:
 			label.offset_left  = -200
 			label.offset_top   = -200
@@ -135,3 +143,20 @@ func _update_graphics_label(level: int) -> void:
 			1: pct.text = "MEDIUM"
 			2: pct.text = "HIGH"
 			3: pct.text = "ULTRA"
+
+func _on_sensitivity_changed(value: float) -> void:
+	Global.mouse_sensitivity = value
+	_update_sens_label(value)
+
+func _update_sens_label(value: float) -> void:
+	var lbl = get_node_or_null("MenuPanel/MarginContainer/VBoxContainer/SensRow/SensPercent")
+	if not lbl:
+		return
+	if value <= 0.002:
+		lbl.text = "SLOW"
+	elif value <= 0.004:
+		lbl.text = "MED"
+	elif value <= 0.007:
+		lbl.text = "FAST"
+	else:
+		lbl.text = "MAX"

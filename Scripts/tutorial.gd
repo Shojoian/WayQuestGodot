@@ -199,6 +199,13 @@ func _input(event: InputEvent) -> void:
 
 	
 	if is_dialogue_active:
+		# When the cable selection menu is showing, let mouse/touch events pass through
+		# to the cable selection card UI instead of consuming them for dialogue advancement
+		if current_step == Step.CRIMPING_CHOOSE_TYPE:
+			if event is InputEventMouseButton or event is InputEventScreenTouch:
+				super(event)
+				return
+		
 		# Accept input to advance dialogue (Space, Enter, Left Click, Screen Touch, or E key)
 		if event.is_action_pressed("ui_accept") or \
 		   (event is InputEventScreenTouch and event.pressed) or \
@@ -1192,6 +1199,11 @@ func _animate_path(delta: float) -> void:
 				mat.albedo_color.a = 0.8 * fade
 				
 			dot.global_position = start + dir_norm * current_dist
+
+func _on_cable_type_selected(is_straight: bool) -> void:
+	super(is_straight)
+	if current_step == Step.CRIMPING_CHOOSE_TYPE:
+		_start_step(Step.CRIMPING_EXPLAIN_TYPE)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:

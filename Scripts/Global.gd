@@ -46,6 +46,7 @@ var shown_sophie_quest_welcome: bool = false
 var saved_player_transform: Transform3D = Transform3D.IDENTITY
 var has_saved_player_transform: bool = false
 var graphics_quality: int = 2 # 0: Low, 1: Medium, 2: High, 3: Ultra
+var mouse_sensitivity: float = 0.003 # Range: 0.001 (slow) – 0.010 (fast)
 
 # --- WAYSIMULATOR STATE VARIABLES ---
 var is_simulator_mode: bool = false
