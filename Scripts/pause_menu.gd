@@ -17,6 +17,11 @@ var sfx_pct: Label
 var graphics_slider: HSlider
 var graphics_pct: Label
 
+var speech_slider: HSlider
+var speech_pct: Label
+var sens_slider: HSlider
+var sens_pct: Label
+
 func _ready() -> void:
 	# Allow processing while paused
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -26,6 +31,7 @@ func _ready() -> void:
 	previous_mouse_mode = Input.get_mouse_mode()
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	get_tree().paused = true
+	DisplayServer.tts_pause()
 	
 	# Dim overlay background
 	var backdrop = ColorRect.new()
@@ -187,8 +193,8 @@ func _ready() -> void:
 	settings_panel.anchor_bottom = 0.5
 	settings_panel.offset_left = -200
 	settings_panel.offset_right = 200
-	settings_panel.offset_top = -220
-	settings_panel.offset_bottom = 220
+	settings_panel.offset_top = -270
+	settings_panel.offset_bottom = 270
 	settings_panel.add_theme_stylebox_override("panel", glass_style)
 	settings_panel.visible = false
 	add_child(settings_panel)
@@ -303,6 +309,70 @@ func _ready() -> void:
 	separator3.modulate = Color(0.3, 0.5, 0.8, 0.4)
 	settings_vbox.add_child(separator3)
 	
+	# Speech Volume Row
+	var speech_label = Label.new()
+	speech_label.text = "🗣️  SPEECH VOLUME"
+	speech_label.label_settings = label_settings_normal
+	settings_vbox.add_child(speech_label)
+	
+	var speech_row = HBoxContainer.new()
+	speech_row.add_theme_constant_override("separation", 12)
+	settings_vbox.add_child(speech_row)
+	
+	speech_slider = HSlider.new()
+	speech_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	speech_slider.add_theme_stylebox_override("grabber_area", slider_grabber)
+	speech_slider.min_value = 0.0
+	speech_slider.max_value = 1.0
+	speech_slider.step = 0.01
+	speech_slider.value = Global.speech_volume
+	speech_slider.value_changed.connect(_on_speech_volume_changed)
+	speech_row.add_child(speech_slider)
+	
+	speech_pct = Label.new()
+	speech_pct.custom_minimum_size = Vector2(55, 0)
+	speech_pct.text = "%d%%" % int(speech_slider.value * 100)
+	speech_pct.label_settings = label_settings_normal
+	speech_pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	speech_row.add_child(speech_pct)
+	
+	# Separator 4
+	var separator4 = HSeparator.new()
+	separator4.modulate = Color(0.3, 0.5, 0.8, 0.4)
+	settings_vbox.add_child(separator4)
+	
+	# Camera Sensitivity Row
+	var sens_label = Label.new()
+	sens_label.text = "🖱️  CAMERA SENSITIVITY"
+	sens_label.label_settings = label_settings_normal
+	settings_vbox.add_child(sens_label)
+	
+	var sens_row = HBoxContainer.new()
+	sens_row.add_theme_constant_override("separation", 12)
+	settings_vbox.add_child(sens_row)
+	
+	sens_slider = HSlider.new()
+	sens_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sens_slider.add_theme_stylebox_override("grabber_area", slider_grabber)
+	sens_slider.min_value = 0.001
+	sens_slider.max_value = 0.010
+	sens_slider.step = 0.0005
+	sens_slider.value = Global.mouse_sensitivity
+	sens_slider.value_changed.connect(_on_sensitivity_changed)
+	sens_row.add_child(sens_slider)
+	
+	sens_pct = Label.new()
+	sens_pct.custom_minimum_size = Vector2(55, 0)
+	_update_sens_label(Global.mouse_sensitivity)
+	sens_pct.label_settings = label_settings_normal
+	sens_pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	sens_row.add_child(sens_pct)
+	
+	# Separator 5
+	var separator5 = HSeparator.new()
+	separator5.modulate = Color(0.3, 0.5, 0.8, 0.4)
+	settings_vbox.add_child(separator5)
+	
 	# Settings Back Button (Identical to "RETURN TO MENU" in styling, but returns to Pause panel)
 	var btn_settings_back = Button.new()
 	btn_settings_back.text = "BACK"
@@ -330,6 +400,7 @@ func resume_game() -> void:
 	Global.play_click()
 	get_tree().paused = false
 	Global.set_mouse_mode(previous_mouse_mode)
+	DisplayServer.tts_resume()
 	queue_free()
 
 func _on_settings_pressed() -> void:
@@ -355,6 +426,7 @@ func _on_back_to_menu_pressed() -> void:
 			current_scene.call("_restore_player_state")
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	Global.reset_mode_states()
+	DisplayServer.tts_stop()
 	get_tree().change_scene_to_file("res://scenes/panomenu.tscn")
 
 func _on_music_volume_changed(value: float) -> void:
@@ -396,3 +468,29 @@ func _unhandled_input(event: InputEvent) -> void:
 			_on_settings_back_pressed()
 		else:
 			resume_game()
+
+func _on_speech_volume_changed(value: float) -> void:
+	Global.speech_volume = value
+	speech_pct.text = "%d%%" % int(value * 100)
+	
+	# Play TTS volume preview with the friendly, natural female teacher voice
+	var tts_vol = int(value * 100)
+	DisplayServer.tts_stop()
+	var voice_id = Global.get_female_voice()
+	DisplayServer.tts_speak("Voice volume " + str(int(value * 100)) + " percent.", voice_id, tts_vol, 1.05, 0.95)
+
+func _on_sensitivity_changed(value: float) -> void:
+	Global.mouse_sensitivity = value
+	_update_sens_label(value)
+
+func _update_sens_label(value: float) -> void:
+	if not sens_pct:
+		return
+	if value <= 0.002:
+		sens_pct.text = "SLOW"
+	elif value <= 0.004:
+		sens_pct.text = "MED"
+	elif value <= 0.007:
+		sens_pct.text = "FAST"
+	else:
+		sens_pct.text = "MAX"

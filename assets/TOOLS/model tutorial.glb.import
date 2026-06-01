@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://c2brwxm2d53n"
-path="res://.godot/imported/arms_rig.fbx-1b3a9de70be868d6c44ca7e19c13945f.scn"
+uid="uid://b0rr8ywldnq6y"
+path="res://.godot/imported/model tutorial.glb-5b77f375c1a809b7d17a31095dea1974.scn"
 
 [deps]
 
-source_file="res://assets/psx-first-person-arms-free-game-assets/arms_rig.fbx"
-dest_files=["res://.godot/imported/arms_rig.fbx-1b3a9de70be868d6c44ca7e19c13945f.scn"]
+source_file="res://assets/TOOLS/model tutorial.glb"
+dest_files=["res://.godot/imported/model tutorial.glb-5b77f375c1a809b7d17a31095dea1974.scn"]
 
 [params]
 
@@ -30,7 +30,7 @@ meshes/force_disable_compression=false
 skins/use_named_skins=true
 animation/import=true
 animation/fps=30
-animation/trimming=true
+animation/trimming=false
 animation/remove_immutable_tracks=true
 animation/import_rest_as_RESET=false
 import_script/path=""
@@ -38,7 +38,5 @@ materials/extract=0
 materials/extract_format=0
 materials/extract_path=""
 _subresources={}
-fbx/importer=0
-fbx/allow_geometry_helper_nodes=false
-fbx/embedded_image_handling=1
-fbx/naming_version=2
+gltf/naming_version=2
+gltf/embedded_image_handling=1

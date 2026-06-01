@@ -439,7 +439,7 @@ func _setup_design_pcs() -> void:
 	# Store the original screen_material of the main workstation monitor
 	var original_screen_mat = screen_material
 		
-	var pc_node_names = ["pc_1", "pc_2", "pc_3", "pc_4"]
+	var pc_node_names = ["pc_1", "pc_2", "pc_3", "pc_4", "pc_5", "pc_6", "pc_7", "pc_8", "pc_9", "pc_10", "pc_11", "pc_12"]
 	for node_name in pc_node_names:
 		var parent_node = get_node_or_null(node_name)
 		if parent_node:
@@ -449,6 +449,11 @@ func _setup_design_pcs() -> void:
 				
 			var pc_instance = pc_scene.instantiate()
 			pc_instance.scale = Vector3(0.12, 0.12, 0.12)
+			
+			if node_name in ["pc_5", "pc_6", "pc_7", "pc_8"]:
+				if parent_node.transform.basis.z.z < 0:
+					pc_instance.rotation_degrees.y += 180.0
+				
 			# Apply textures programmatically to all submeshes
 			_apply_textures(pc_instance)
 			parent_node.add_child(pc_instance)
@@ -1845,7 +1850,10 @@ func _insert_usb() -> void:
 		var offset_dir = usb_insert_node.global_transform.basis.z.normalized()
 		var start_pos = target_pos + offset_dir * 0.15
 		
-		usb_node.global_transform.basis = usb_insert_node.global_transform.basis.orthonormalized()
+		var base_basis = usb_insert_node.global_transform.basis.orthonormalized()
+		# Flip the basis 180 degrees around Y axis to insert the plug correctly
+		base_basis = base_basis.rotated(base_basis.y.normalized(), PI)
+		usb_node.global_transform.basis = base_basis
 		usb_node.global_transform.basis = usb_node.global_transform.basis.scaled(original_usb_scale * 1.5) # Made it 1.5x larger than the original USB model
 		usb_node.global_position = start_pos
 		
@@ -2064,6 +2072,7 @@ func _process(delta: float) -> void:
 		mobile_controls_container.visible = true
 
 	_update_power_button_hover()
+	_update_usb_crosshair_hover()
 	_update_arms_visibility()
 
 func _update_arms_visibility() -> void:
@@ -2171,6 +2180,24 @@ func _update_power_button_hover() -> void:
 				target_color = Color(0.2, 0.8, 1.0) # Cyan indicator when near
 			
 			mat.albedo_color = Color(target_color.r, target_color.g, target_color.b, target_alpha)
+
+func _update_usb_crosshair_hover() -> void:
+	if usb_quest_state == USBQuestState.NOT_STARTED:
+		if usb_node and player_camera:
+			var cam_pos = player_camera.global_position
+			var usb_pos = usb_node.global_position
+			var dist = cam_pos.distance_to(usb_pos)
+			if dist < 7.0:
+				var cam_forward = -player_camera.global_transform.basis.z.normalized()
+				var to_usb = (usb_pos - cam_pos).normalized()
+				var dot = cam_forward.dot(to_usb)
+				if dot > 0.95:
+					is_near_usb = true
+				else:
+					if usb_detection_area:
+						is_near_usb = usb_detection_area.overlaps_body(player_body)
+					else:
+						is_near_usb = false
 
 func _apply_power_button_idle_material() -> void:
 	# Dim pulsing red idle glow when PC is off — always visible and interactable-looking
@@ -2558,7 +2585,64 @@ func spawn_static_connectors() -> void:
 			
 		var router_out_dir = snap_zone_router.global_transform.basis.z.normalized()
 		conn_router.global_position = snap_zone_router.global_position - router_out_dir * 0.08
-		# Align horizontally by rotating 90 degrees around Z axis
 		conn_router.global_transform.basis = snap_zone_router.global_transform.basis.rotated(router_out_dir, deg_to_rad(90))
 		conn_router.scale = Vector3(4.5, 4.5, 4.5)
 		snap_zone_router.set("port_connected", true)
+
+var blinking_tweens: Dictionary = {}
+
+func set_node_blink_glow(node: Node, active: bool, color: Color = Color(0.0, 0.8, 1.0)) -> void:
+	if not active:
+		if blinking_tweens.has(node):
+			var tween = blinking_tweens[node]
+			if is_instance_valid(tween):
+				tween.kill()
+			blinking_tweens.erase(node)
+		_set_node_glow_intensity(node, false, 0.0, color)
+		return
+		
+	if blinking_tweens.has(node):
+		return
+		
+	_set_node_glow_intensity(node, true, 1.0, color)
+	
+	var tween = create_tween().set_loops()
+	tween.tween_method(
+		func(val: float): _update_node_emission_multiplier(node, val),
+		0.5,
+		3.5,
+		0.6
+	).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tween.tween_method(
+		func(val: float): _update_node_emission_multiplier(node, val),
+		3.5,
+		0.5,
+		0.6
+	).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	
+	blinking_tweens[node] = tween
+
+func _set_node_glow_intensity(node: Node, glow: bool, intensity: float, color: Color) -> void:
+	if node is MeshInstance3D:
+		for i in range(node.mesh.get_surface_count() if node.mesh else 0):
+			var mat = node.get_active_material(i)
+			if not mat:
+				mat = StandardMaterial3D.new()
+			if mat and mat is BaseMaterial3D:
+				var dup_mat = mat.duplicate() as BaseMaterial3D
+				dup_mat.emission_enabled = glow
+				if glow:
+					dup_mat.emission = color
+					dup_mat.emission_energy_multiplier = intensity
+				node.set_surface_override_material(i, dup_mat)
+	for child in node.get_children():
+		_set_node_glow_intensity(child, glow, intensity, color)
+
+func _update_node_emission_multiplier(node: Node, intensity: float) -> void:
+	if node is MeshInstance3D:
+		for i in range(node.mesh.get_surface_count() if node.mesh else 0):
+			var mat = node.get_active_material(i)
+			if mat and mat is BaseMaterial3D:
+				mat.emission_energy_multiplier = intensity
+	for child in node.get_children():
+		_update_node_emission_multiplier(child, intensity)

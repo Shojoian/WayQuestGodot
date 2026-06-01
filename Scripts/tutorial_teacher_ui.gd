@@ -57,12 +57,16 @@ func show_ui(active: bool) -> void:
 		tween.tween_property(sprite, "position:x", sprite.position.x + 30, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	else:
 		# Fade out
+		DisplayServer.tts_stop()
 		tween.tween_property($Control, "modulate:a", 0.0, 0.25).set_trans(Tween.TRANS_SINE)
 		tween.tween_callback(func(): $Control.visible = false)
 
 func display_message(text: String, pose_name: String = "default") -> void:
 	if not is_ui_visible:
 		show_ui(true)
+		
+	# Speak the message text via female TTS
+	_speak_tts(text)
 		
 	# Update pose sprite
 	set_pose(pose_name)
@@ -137,3 +141,39 @@ func _pulse_next_indicator() -> void:
 	var pulse_tween = create_tween().set_loops()
 	pulse_tween.tween_property(next_indicator, "modulate:a", 0.3, 0.6).set_trans(Tween.TRANS_SINE)
 	pulse_tween.tween_property(next_indicator, "modulate:a", 1.0, 0.6).set_trans(Tween.TRANS_SINE)
+
+func _speak_tts(raw_text: String) -> void:
+	DisplayServer.tts_stop()
+	
+	var clean_text = _strip_bbcode(raw_text)
+	var volume = int(Global.speech_volume * 100.0)
+	
+	if Global.is_tutorial_mode:
+		var voice_id = Global.get_female_voice()
+		# Enhanced Pitch (1.05 for warmth) and Rate (0.95 for a natural classroom pace)
+		DisplayServer.tts_speak(clean_text, voice_id, volume, 1.05, 0.95)
+	elif Global.active_simulator_quest == 1:
+		var speaker = name_label.text if (name_label and is_instance_valid(name_label)) else "John"
+		if "john" in speaker.to_lower() or speaker == "Instructor: John":
+			var voice_id = Global.get_teenage_male_voice()
+			# Friendly and natural teenage boy voice: pitch 1.20, rate 1.0
+			DisplayServer.tts_speak(clean_text, voice_id, volume, 1.20, 1.0)
+	elif Global.active_simulator_quest == 2:
+		var speaker = name_label.text if (name_label and is_instance_valid(name_label)) else "Marie"
+		if "sophie" in speaker.to_lower():
+			var voice_id = Global.get_female_voice()
+			# Ms. Sophie's female teacher voice
+			DisplayServer.tts_speak(clean_text, voice_id, volume, 1.05, 0.95)
+		else:
+			var voice_id = Global.get_teenage_female_voice()
+			# Friendly and natural teenage girl voice: pitch 1.15, rate 1.0
+			DisplayServer.tts_speak(clean_text, voice_id, volume, 1.15, 1.0)
+
+func _strip_bbcode(source_text: String) -> String:
+	var regex = RegEx.new()
+	regex.compile("\\[.*?\\]")
+	return regex.sub(source_text, "", true)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		DisplayServer.tts_stop()

@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://dncp2x0gl8oj2"
-path="res://.godot/imported/arms_rig.glb-17a38634f4b4a1526285d791a871a463.scn"
+uid="uid://dwwo7xf8tyyrt"
+path="res://.godot/imported/QUEST_2 MODELS.glb-fcdde25c4596f2c8e890d82a3e3950c8.scn"
 
 [deps]
 
-source_file="res://assets/psx-first-person-arms-free-game-assets/arms_rig.glb"
-dest_files=["res://.godot/imported/arms_rig.glb-17a38634f4b4a1526285d791a871a463.scn"]
+source_file="res://assets/QUEST 2/QUEST_2 MODELS.glb"
+dest_files=["res://.godot/imported/QUEST_2 MODELS.glb-fcdde25c4596f2c8e890d82a3e3950c8.scn"]
 
 [params]
 

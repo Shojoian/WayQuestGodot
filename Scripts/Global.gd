@@ -47,11 +47,13 @@ var saved_player_transform: Transform3D = Transform3D.IDENTITY
 var has_saved_player_transform: bool = false
 var graphics_quality: int = 2 # 0: Low, 1: Medium, 2: High, 3: Ultra
 var mouse_sensitivity: float = 0.003 # Range: 0.001 (slow) – 0.010 (fast)
+var speech_volume: float = 1.0 # Range: 0.0 (mute) - 1.0 (max)
 
 # --- WAYSIMULATOR STATE VARIABLES ---
 var is_simulator_mode: bool = false
 var simulator_quest_type: String = "" # "rj45", "assembly", or "os"
 var active_simulator_quest: int = 0
+var approached_quest_model: bool = false
 var simulator_best_times: Dictionary = {} # Keys: quest type strings, Values: float seconds
 var is_pc_quest_mode: bool = false
 
@@ -237,6 +239,7 @@ func reset_mode_states() -> void:
 	is_simulator_mode = false
 	simulator_quest_type = ""
 	active_simulator_quest = 0
+	approached_quest_model = false
 	is_pc_quest_mode = false
 	
 	# Reset AssemblyStateManager autoload arrays
@@ -251,3 +254,139 @@ func set_mouse_mode(mode: Input.MouseMode) -> void:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	else:
 		Input.set_mouse_mode(mode)
+
+func get_female_voice() -> String:
+	var voices = DisplayServer.tts_get_voices()
+	
+	# Prioritized keywords for premium natural/human-sounding English female voices
+	var premium_names = [
+		"aria",
+		"jenny",
+		"samantha",
+		"zira mobile",
+		"hazel mobile",
+		"zira",
+		"hazel",
+		"female"
+	]
+	
+	# Priority 1: Match by premium names in English
+	for key in premium_names:
+		for voice in voices:
+			var lang = str(voice.get("language", "")).to_lower()
+			var name = str(voice.get("name", "")).to_lower()
+			if ("en" in lang) and (key in name):
+				return voice.get("id", "")
+				
+	# Priority 2: General English Female check
+	for voice in voices:
+		var lang = str(voice.get("language", "")).to_lower()
+		var gender = str(voice.get("gender", "")).to_lower()
+		var name = str(voice.get("name", "")).to_lower()
+		if ("en" in lang) and (gender == "female" or "female" in name):
+			return voice.get("id", "")
+			
+	# Priority 3: Any English voice
+	for voice in voices:
+		var lang = str(voice.get("language", "")).to_lower()
+		if "en" in lang:
+			return voice.get("id", "")
+			
+	# Fallback: First available voice
+	if not voices.is_empty():
+		return voices[0].get("id", "")
+		
+	return ""
+
+func get_teenage_male_voice() -> String:
+	var voices = DisplayServer.tts_get_voices()
+	
+	# Prioritized keywords for premium natural/youthful/friendly male voices
+	var premium_names = [
+		"guy",
+		"natural male",
+		"teenage male",
+		"boy",
+		"young male",
+		"david",
+		"mark",
+		"george",
+		"ravi",
+		"male"
+	]
+	
+	# Priority 1: Match by premium/specific male names in English
+	for key in premium_names:
+		for voice in voices:
+			var lang = str(voice.get("language", "")).to_lower()
+			var name = str(voice.get("name", "")).to_lower()
+			if ("en" in lang) and (key in name):
+				return voice.get("id", "")
+				
+	# Priority 2: General English Male check
+	for voice in voices:
+		var lang = str(voice.get("language", "")).to_lower()
+		var gender = str(voice.get("gender", "")).to_lower()
+		var name = str(voice.get("name", "")).to_lower()
+		if ("en" in lang) and (gender == "male" or "male" in name):
+			return voice.get("id", "")
+			
+	# Priority 3: Any English voice
+	for voice in voices:
+		var lang = str(voice.get("language", "")).to_lower()
+		if "en" in lang:
+			return voice.get("id", "")
+			
+	# Fallback: First available voice
+	if not voices.is_empty():
+		return voices[0].get("id", "")
+		
+	return ""
+
+func get_teenage_female_voice() -> String:
+	var voices = DisplayServer.tts_get_voices()
+	
+	# Prioritized keywords for premium natural/youthful/friendly female voices
+	var premium_names = [
+		"jenny",
+		"aria",
+		"samantha",
+		"teenage female",
+		"girl",
+		"young female",
+		"zira mobile",
+		"hazel mobile",
+		"zira",
+		"hazel",
+		"eva",
+		"susan",
+		"female"
+	]
+	
+	# Priority 1: Match by premium/specific female names in English
+	for key in premium_names:
+		for voice in voices:
+			var lang = str(voice.get("language", "")).to_lower()
+			var name = str(voice.get("name", "")).to_lower()
+			if ("en" in lang) and (key in name):
+				return voice.get("id", "")
+				
+	# Priority 2: General English Female check
+	for voice in voices:
+		var lang = str(voice.get("language", "")).to_lower()
+		var gender = str(voice.get("gender", "")).to_lower()
+		var name = str(voice.get("name", "")).to_lower()
+		if ("en" in lang) and (gender == "female" or "female" in name):
+			return voice.get("id", "")
+			
+	# Priority 3: Any English voice
+	for voice in voices:
+		var lang = str(voice.get("language", "")).to_lower()
+		if "en" in lang:
+			return voice.get("id", "")
+			
+	# Fallback: First available voice
+	if not voices.is_empty():
+		return voices[0].get("id", "")
+		
+	return ""

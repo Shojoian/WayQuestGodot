@@ -2,21 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c0jv42c8wndd3"
-path.s3tc="res://.godot/imported/arms_rig_arms_01.png-b35d136f6d8bab86b7945b8760f0c0ef.s3tc.ctex"
-path.etc2="res://.godot/imported/arms_rig_arms_01.png-b35d136f6d8bab86b7945b8760f0c0ef.etc2.ctex"
+uid="uid://cdfu811ntoafk"
+path.s3tc="res://.godot/imported/DOOR_03_-_Default_baseColor.png-c660af683054cbe620959700ef0f8420.s3tc.ctex"
+path.etc2="res://.godot/imported/DOOR_03_-_Default_baseColor.png-c660af683054cbe620959700ef0f8420.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "51e2b3cfef98994030baf1708cf92b6f"
+"md5": "6f9e933e7d8343afed20424ea01f6f5a"
 }
 
 [deps]
 
-source_file="res://assets/psx-first-person-arms-free-game-assets/arms_rig_arms_01.png"
-dest_files=["res://.godot/imported/arms_rig_arms_01.png-b35d136f6d8bab86b7945b8760f0c0ef.s3tc.ctex", "res://.godot/imported/arms_rig_arms_01.png-b35d136f6d8bab86b7945b8760f0c0ef.etc2.ctex"]
+source_file="res://assets/TOOLS/DOOR_03_-_Default_baseColor.png"
+dest_files=["res://.godot/imported/DOOR_03_-_Default_baseColor.png-c660af683054cbe620959700ef0f8420.s3tc.ctex", "res://.godot/imported/DOOR_03_-_Default_baseColor.png-c660af683054cbe620959700ef0f8420.etc2.ctex"]
 
 [params]
 

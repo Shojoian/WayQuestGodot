@@ -2,18 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://yij37wx6ei82"
-path.s3tc="res://.godot/imported/arms_01.png-fe1915394fb7c25e26c704f960c0fda6.s3tc.ctex"
-path.etc2="res://.godot/imported/arms_01.png-fe1915394fb7c25e26c704f960c0fda6.etc2.ctex"
+uid="uid://blco3qyqlx7i3"
+path.s3tc="res://.godot/imported/QUEST_1MODELS_texture_pbr_20250901.png-98d7110d602a8b7304af1db24cfa7a9e.s3tc.ctex"
+path.etc2="res://.godot/imported/QUEST_1MODELS_texture_pbr_20250901.png-98d7110d602a8b7304af1db24cfa7a9e.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
+generator_parameters={
+"md5": "ae1bbe5beacf113afd9a8717cf323b86"
+}
 
 [deps]
 
-source_file="res://assets/psx-first-person-arms-free-game-assets/arms_01.png"
-dest_files=["res://.godot/imported/arms_01.png-fe1915394fb7c25e26c704f960c0fda6.s3tc.ctex", "res://.godot/imported/arms_01.png-fe1915394fb7c25e26c704f960c0fda6.etc2.ctex"]
+source_file="res://assets/QUEST 1/QUEST_1MODELS_texture_pbr_20250901.png"
+dest_files=["res://.godot/imported/QUEST_1MODELS_texture_pbr_20250901.png-98d7110d602a8b7304af1db24cfa7a9e.s3tc.ctex", "res://.godot/imported/QUEST_1MODELS_texture_pbr_20250901.png-98d7110d602a8b7304af1db24cfa7a9e.etc2.ctex"]
 
 [params]
 

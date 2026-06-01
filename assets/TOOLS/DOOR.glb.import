@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://by6snfagss1b1"
-path="res://.godot/imported/PSX_First_Person_Arms.fbx-8ec68e0ffcc792a1cc0dee927793f979.scn"
+uid="uid://cj1lt4rh3bbwi"
+path="res://.godot/imported/DOOR.glb-63133d64b517ec3b637a3b822ed40079.scn"
 
 [deps]
 
-source_file="res://assets/psx-first-person-arms-free-game-assets/Old Versions/PSX_First_Person_Arms_Free (2024)/PSX_First_Person_Arms.fbx"
-dest_files=["res://.godot/imported/PSX_First_Person_Arms.fbx-8ec68e0ffcc792a1cc0dee927793f979.scn"]
+source_file="res://assets/TOOLS/DOOR.glb"
+dest_files=["res://.godot/imported/DOOR.glb-63133d64b517ec3b637a3b822ed40079.scn"]
 
 [params]
 
@@ -30,7 +30,7 @@ meshes/force_disable_compression=false
 skins/use_named_skins=true
 animation/import=true
 animation/fps=30
-animation/trimming=true
+animation/trimming=false
 animation/remove_immutable_tracks=true
 animation/import_rest_as_RESET=false
 import_script/path=""
@@ -38,7 +38,5 @@ materials/extract=0
 materials/extract_format=0
 materials/extract_path=""
 _subresources={}
-fbx/importer=0
-fbx/allow_geometry_helper_nodes=false
-fbx/embedded_image_handling=1
-fbx/naming_version=2
+gltf/naming_version=2
+gltf/embedded_image_handling=1

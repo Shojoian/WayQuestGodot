@@ -1,6 +1,43 @@
 # Scripts/quest.gd (Refined & Reloaded)
 extends "res://Scripts/pc_assembly.gd"
 
+enum Quest1State {
+	INTRO_FAULTY_RAM,       # John explains the faulty RAM
+	INTRO_TRY_POWER,        # John says "Try powering on the PC."
+	WAIT_POWER_ON_1,        # Player must power on the PC
+	SIMULATING_FAULT,       # Power button turns green, 5s delay, shuts down, button turns red
+	ASK_REPLACE_RAM,        # John says "Can you replace the RAM? It appears to be faulty."
+	WAIT_RAM_REPLACEMENT,   # Player removes faulty RAM and installs working RAM
+	ASK_TRY_POWER_AGAIN,    # John says "Can you try turning it on again?"
+	WAIT_POWER_ON_2,        # Player powers on the PC again
+	SUCCESS_WHITE_SCREEN,   # PC successfully turns on, monitor displays white screen
+	SAY_THANK_YOU,          # John says "Thank you."
+	COMPLETED               # Show "Good Job" popup
+}
+
+var q1_state: Quest1State = Quest1State.INTRO_FAULTY_RAM
+
+var exchanged_ram_0: bool = false
+var exchanged_ram_1: bool = false
+var replaced_ram_0: bool = false
+var replaced_ram_1: bool = false
+
+func _get_slot_node(slot_name: String) -> Node3D:
+	var node = get_node_or_null(slot_name)
+	if not node:
+		if slot_name == "DEFECTIVE PARTS SLOT 2":
+			node = get_node_or_null("DEFECTIVE PARTS SLOT2")
+		elif slot_name == "DEFECTIVE PARTS SLOT2":
+			node = get_node_or_null("DEFECTIVE PARTS SLOT 2")
+	return node
+
+func _friendly_part_name(pname: String) -> String:
+	if pname == "RAM_000":
+		return "RAM 1"
+	elif pname == "RAM_001":
+		return "RAM 2"
+	return pname
+
 var board_instance: Node3D = null
 var inventory_instance: Node3D = null
 
@@ -9,6 +46,12 @@ var is_near_inventory_board: bool = false
 
 var board_area: Area3D = null
 var inventory_area: Area3D = null
+
+# Quest Model Stand and proximity interaction variables
+var quest_model_stand: Node3D = null
+var quest_model_instance: Node3D = null
+var waiting_to_approach_model: bool = false
+var is_near_quest_model: bool = false
 
 var is_near_slot_0: bool = false
 var is_near_slot_1: bool = false
@@ -28,6 +71,9 @@ var selected_part_name: String = ""
 var has_replaced_ram: bool = false
 var has_exchanged_ram: bool = false
 var ram_being_replaced: String = ""
+
+var _quest_initial_player_transform: Transform3D
+var _quest_initial_camera_transform: Transform3D
 
 # Current speaker name shown in dialogue
 var _speaker_name: String = "John"
@@ -165,6 +211,8 @@ func _ready() -> void:
 			
 	# 2. Call parent _ready to build collisions, room, etc.
 	super()
+	_quest_initial_player_transform = player_body.global_transform
+	_quest_initial_camera_transform = player_camera.transform
 	_clear_defective_ram_slot()
 	_setup_slot_detection_areas()
 	
@@ -181,8 +229,9 @@ func _ready() -> void:
 	# 4. Hide default simulator components initially
 	hide_quest_elements()
 	
-	# 5. Spawn 3D Board and 3D Inventory
+	# 5. Spawn 3D Board, 3D Inventory, and Quest Model Stand
 	_spawn_3d_boards()
+	_setup_quest_model_stand()
 	
 	# 5b. Setup design-only static PCs (PC_1 to PC_4)
 	_setup_design_pcs()
@@ -226,6 +275,131 @@ func _ready() -> void:
 		get_tree().create_timer(0.5).timeout.connect(func():
 			_start_quest(q_id)
 		)
+
+func _setup_quest_model_stand() -> void:
+	var existing = get_node_or_null("MODELS STAND")
+	if not existing:
+		for child in get_children():
+			if child.name == "MODELS STAND":
+				existing = child
+				break
+				
+	if existing:
+		quest_model_stand = existing
+		print("[Quest] Found pre-existing MODELS STAND in scene tree.")
+	else:
+		quest_model_stand = Node3D.new()
+		quest_model_stand.name = "MODELS STAND"
+		quest_model_stand.position = Vector3(-2.32, 5.85, -2.5)
+		add_child(quest_model_stand)
+		print("[Quest] Created MODELS STAND programmatically at: ", quest_model_stand.position)
+		
+	if quest_model_stand:
+		var area = quest_model_stand.get_node_or_null("ProximityArea") as Area3D
+		if not area:
+			area = Area3D.new()
+			area.name = "ProximityArea"
+			var col_shape = CollisionShape3D.new()
+			var sphere = SphereShape3D.new()
+			sphere.radius = 3.0
+			col_shape.shape = sphere
+			col_shape.position = Vector3(0, 0.4, 0)
+			area.add_child(col_shape)
+			quest_model_stand.add_child(area)
+			
+			area.body_entered.connect(func(body):
+				if body == player_body:
+					is_near_quest_model = true
+			)
+			area.body_exited.connect(func(body):
+				if body == player_body:
+					is_near_quest_model = false
+			)
+			
+		quest_model_stand.visible = (Global.active_simulator_quest > 0)
+
+func _get_local_aabb_for_node(node: Node3D) -> AABB:
+	var total_aabb = AABB()
+	var first = true
+	var stack = [[node, Transform3D.IDENTITY]]
+	while stack.size() > 0:
+		var item = stack.pop_back()
+		var curr = item[0] as Node3D
+		var parent_t = item[1] as Transform3D
+		var curr_t = parent_t * curr.transform
+		if curr is MeshInstance3D and curr.mesh:
+			var local_mesh_aabb = curr.mesh.get_aabb()
+			var rel_aabb = curr_t * local_mesh_aabb
+			if first:
+				total_aabb = rel_aabb
+				first = false
+			else:
+				total_aabb = total_aabb.merge(rel_aabb)
+		for child in curr.get_children():
+			if child is Node3D:
+				stack.append([child, curr_t])
+	return total_aabb
+
+func _spawn_quest_model(quest_id: int) -> void:
+	if quest_model_instance:
+		quest_model_instance.queue_free()
+		quest_model_instance = null
+		
+	var path := ""
+	if quest_id == 1:
+		path = "res://assets/QUEST 1/QUEST_1MODELS.glb"
+	elif quest_id == 2:
+		path = "res://assets/QUEST 2/QUEST_2 MODELS.glb"
+		
+	if path == "":
+		return
+		
+	var model_scene = load(path)
+	if model_scene:
+		quest_model_instance = model_scene.instantiate()
+		quest_model_instance.name = "QuestModel"
+		quest_model_stand.add_child(quest_model_instance)
+		
+		# Set scale larger (6x larger)
+		var scale_val = 6.0
+		quest_model_instance.scale = Vector3(scale_val, scale_val, scale_val)
+		
+		# Calculate total AABB locally and center
+		var aabb = _get_local_aabb_for_node(quest_model_instance)
+		var center = aabb.position + aabb.size / 2.0
+		
+		# Place base of AABB at Y = 0 (directly on the floor)
+		quest_model_instance.position = Vector3(
+			-center.x * scale_val,
+			-aabb.position.y * scale_val,
+			-center.z * scale_val
+		)
+		print("[Quest] Spawned quest model: ", path, " scale: ", scale_val, " position: ", quest_model_instance.position)
+	else:
+		printerr("[Quest] Failed to load quest model at: ", path)
+
+func _process_quest_model_visuals(_delta: float) -> void:
+	# Visual updates for model (keep static on stand, glow ring removed)
+	pass
+
+func _on_player_approached_model() -> void:
+	if waiting_to_approach_model:
+		waiting_to_approach_model = false
+		Global.approached_quest_model = true
+		_play_chime()
+		if Global.active_simulator_quest == 1:
+			q1_state = Quest1State.INTRO_FAULTY_RAM
+			_show_dialogue(
+				"This workstation has a faulty RAM.",
+				"res://assets/QUEST 1/THINKING.png", "John"
+			)
+			print("[Quest] Player approached model stand. Triggered Quest 1 dialogue.")
+		elif Global.active_simulator_quest == 2:
+			_show_dialogue(
+				"My PC keeps getting a blue screen.",
+				"res://assets/QUEST 2/PROBLEM.png", "Marie"
+			)
+			print("[Quest] Player approached model stand. Triggered Quest 2 dialogue.")
 
 func _spawn_3d_boards() -> void:
 	# 1. Search for pre-existing BOARD node in the scene tree
@@ -396,6 +570,22 @@ func _physics_process(delta: float) -> void:
 	
 	super(delta)
 	
+	# Process visuals if stand is visible
+	if quest_model_stand and quest_model_stand.visible:
+		_process_quest_model_visuals(delta)
+		
+	if waiting_to_approach_model:
+		var status_lbl = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+		if status_lbl:
+			var target_name = "John" if Global.active_simulator_quest == 1 else "Marie"
+			if is_near_quest_model:
+				status_lbl.text = "Press [E] to interact with " + target_name
+				status_lbl.modulate = Color(0.0, 1.0, 0.5) # Neon green
+			else:
+				status_lbl.text = "Objective: Approach to " + target_name
+				status_lbl.modulate = Color(0.0, 0.85, 1.0) # Neon cyan
+		return
+	
 	# Overwrite status label text depending on our active state
 	var status_lbl = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if status_lbl:
@@ -411,13 +601,13 @@ func _physics_process(delta: float) -> void:
 		elif is_near_inventory_board:
 			var has_faulty_ram_in_inv = false
 			var sm = get_state_manager()
-			if sm and Global.active_simulator_quest == 1 and not has_exchanged_ram:
+			if sm and Global.active_simulator_quest == 1:
 				var ram0_in_inv = false
 				var ram1_in_inv = false
 				for item in sm.inventory:
-					if item.part_name == "RAM_000":
+					if item.part_name == "RAM_000" and not exchanged_ram_0:
 						ram0_in_inv = true
-					elif item.part_name == "RAM_001":
+					elif item.part_name == "RAM_001" and not exchanged_ram_1:
 						ram1_in_inv = true
 				if (not sm.is_part_installed("RAM_000") and ram0_in_inv) or (not sm.is_part_installed("RAM_001") and ram1_in_inv):
 					has_faulty_ram_in_inv = true
@@ -482,6 +672,8 @@ func _process(delta: float) -> void:
 		
 	super(delta)
 	
+	_update_quest_blinking_highlights()
+	
 	# In Quest 1 assembly mode: raycast detects installed parts (any part, not just RAM)
 	if is_assembly_mode and Global.active_simulator_quest == 1:
 		var camera = player_camera
@@ -520,6 +712,19 @@ func _process(delta: float) -> void:
 				pointed_ram_name = ""
 
 func _input(event: InputEvent) -> void:
+	if waiting_to_approach_model:
+		if event is InputEventKey and event.pressed:
+			if event.keycode == KEY_E and is_near_quest_model:
+				get_viewport().set_input_as_handled()
+				_on_player_approached_model()
+				return
+			elif event.keycode == KEY_TAB or event.keycode == KEY_I or event.keycode == KEY_E:
+				get_viewport().set_input_as_handled()
+				return
+		if event is InputEventMouseButton and event.pressed:
+			get_viewport().set_input_as_handled()
+			return
+
 	# Advance dialogue
 	if is_dialogue_active:
 		if event.is_action_pressed("ui_accept") or \
@@ -585,17 +790,16 @@ func _input(event: InputEvent) -> void:
 			return
 		elif is_near_inventory_board:
 			get_viewport().set_input_as_handled()
-			# Check if they have faulty RAM in inventory to exchange
 			var has_faulty_ram_in_inv = false
 			var sm = get_state_manager()
 			var ram_to_exchange = ""
-			if sm and Global.active_simulator_quest == 1 and not has_exchanged_ram:
+			if sm and Global.active_simulator_quest == 1:
 				var ram0_in_inv = false
 				var ram1_in_inv = false
 				for item in sm.inventory:
-					if item.part_name == "RAM_000":
+					if item.part_name == "RAM_000" and not exchanged_ram_0:
 						ram0_in_inv = true
-					elif item.part_name == "RAM_001":
+					elif item.part_name == "RAM_001" and not exchanged_ram_1:
 						ram1_in_inv = true
 				if not sm.is_part_installed("RAM_000") and ram0_in_inv:
 					has_faulty_ram_in_inv = true
@@ -628,20 +832,20 @@ func _handle_interact() -> void:
 	elif is_near_slot_1 and _is_ram_in_slot("DEFECTIVE PARTS SLOT 2"):
 		_return_ram_to_motherboard("RAM_001")
 		return
-	if is_near_board and Global.active_simulator_quest == 0:
+	elif is_near_board and Global.active_simulator_quest == 0:
 		_open_quest_board()
 		return
 	elif is_near_inventory_board:
 		var has_faulty_ram_in_inv = false
 		var sm = get_state_manager()
 		var ram_to_exchange = ""
-		if sm and Global.active_simulator_quest == 1 and not has_exchanged_ram:
+		if sm and Global.active_simulator_quest == 1:
 			var ram0_in_inv = false
 			var ram1_in_inv = false
 			for item in sm.inventory:
-				if item.part_name == "RAM_000":
+				if item.part_name == "RAM_000" and not exchanged_ram_0:
 					ram0_in_inv = true
-				elif item.part_name == "RAM_001":
+				elif item.part_name == "RAM_001" and not exchanged_ram_1:
 					ram1_in_inv = true
 			if not sm.is_part_installed("RAM_000") and ram0_in_inv:
 				has_faulty_ram_in_inv = true
@@ -649,7 +853,7 @@ func _handle_interact() -> void:
 			elif not sm.is_part_installed("RAM_001") and ram1_in_inv:
 				has_faulty_ram_in_inv = true
 				ram_to_exchange = "RAM_001"
-				
+
 		if has_faulty_ram_in_inv:
 			_exchange_faulty_ram(ram_to_exchange)
 		else:
@@ -674,34 +878,131 @@ func _handle_interact() -> void:
 		
 	super()
 
+func exit_assembly_mode() -> void:
+	super()
+	if Global.active_simulator_quest == 1 and q1_state == Quest1State.WAIT_RAM_REPLACEMENT:
+		if has_replaced_ram and get_state_manager() and get_state_manager().is_part_installed("RAM_000") and get_state_manager().is_part_installed("RAM_001"):
+			q1_state = Quest1State.ASK_TRY_POWER_AGAIN
+			get_tree().create_timer(0.5).timeout.connect(func():
+				_show_dialogue("Can you try turning it on again?", "res://assets/QUEST 1/THINKING.png", "John")
+			)
+
 func _press_power_button() -> void:
 	if Global.active_simulator_quest == 1:
-		var sm = get_state_manager()
-		if sm:
-			# If the player has successfully replaced the RAM and both RAM sticks are reinstalled
-			if has_replaced_ram and sm.is_part_installed("RAM_000") and sm.is_part_installed("RAM_001"):
-				super()
-				get_tree().create_timer(0.6).timeout.connect(func():
-					_show_dialogue(
-						"Thank you so much! Good job — you diagnosed and fixed the PC like a pro! The system is up and running perfectly.",
-						"res://assets/QUEST 1/HAPPY.png", "John"
-					)
-				)
-				return
-			else:
-				var click_sfx = load("res://Sounds/placing.mp3")
-				if click_sfx:
-					var ap = AudioStreamPlayer.new()
-					ap.stream = click_sfx
-					add_child(ap)
-					ap.play()
-					ap.finished.connect(ap.queue_free)
+		if q1_state == Quest1State.WAIT_POWER_ON_1:
+			q1_state = Quest1State.SIMULATING_FAULT
+			
+			var click_sfx = load("res://Sounds/placing.mp3")
+			if click_sfx:
+				var ap = AudioStreamPlayer.new()
+				ap.stream = click_sfx
+				add_child(ap)
+				ap.play()
+				ap.finished.connect(ap.queue_free)
 				
-				_show_dialogue(
-					"The power button clicks, fans spin and LEDs glow, but there is no display on the monitor because the issue is faulty RAM. Sit down at the desk, remove the CasePanel, and select the RAM sticks to remove and inspect them.",
-					"res://assets/QUEST 1/PROBLEM.png", "John"
-				)
+			Global.is_pc_power_on = true
+			_set_pc_power_visuals(true)
+			
+			_show_dialogue(
+				"It's not showing any display, but the CPU is turning on.",
+				"res://assets/QUEST 1/THINKING.png", "John"
+			)
+			
+			get_tree().create_timer(5.0).timeout.connect(func():
+				if Global.active_simulator_quest == 1 and q1_state == Quest1State.SIMULATING_FAULT:
+					Global.is_pc_power_on = false
+					_set_pc_power_visuals(false)
+					
+					q1_state = Quest1State.ASK_REPLACE_RAM
+					_show_dialogue(
+						"Can you replace the RAM? It appears to be faulty.",
+						"res://assets/QUEST 1/THINKING.png", "John"
+					)
+			)
+			return
+			
+		elif q1_state == Quest1State.WAIT_POWER_ON_2:
+			var sm = get_state_manager()
+			if sm:
+				if not (sm.is_part_installed("RAM_000") and sm.is_part_installed("RAM_001") and sm.is_part_installed("CasePanel")):
+					var click_sfx = load("res://Sounds/placing.mp3")
+					if click_sfx:
+						var ap = AudioStreamPlayer.new()
+						ap.stream = click_sfx
+						add_child(ap)
+						ap.play()
+						ap.finished.connect(ap.queue_free)
+					
+					var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+					if status_label:
+						status_label.text = "You need to put all the components."
+						status_label.modulate = Color.RED
+						get_tree().create_timer(2.5).timeout.connect(func():
+							status_label.modulate = Color.WHITE
+						)
+					return
+				
+				if has_replaced_ram:
+					q1_state = Quest1State.SUCCESS_WHITE_SCREEN
+					
+					var click_sfx = load("res://Sounds/placing.mp3")
+					if click_sfx:
+						var ap = AudioStreamPlayer.new()
+						ap.stream = click_sfx
+						add_child(ap)
+						ap.play()
+						ap.finished.connect(ap.queue_free)
+						
+					Global.is_pc_power_on = true
+					_set_pc_power_visuals(true)
+					
+					q1_state = Quest1State.SAY_THANK_YOU
+					get_tree().create_timer(0.5).timeout.connect(func():
+						_show_dialogue("Thank you.", "res://assets/QUEST 1/HAPPY.png", "John")
+					)
+					return
+				else:
+					# One or both RAMs are still faulty! Simulate the fault again!
+					q1_state = Quest1State.SIMULATING_FAULT
+					
+					var click_sfx = load("res://Sounds/placing.mp3")
+					if click_sfx:
+						var ap = AudioStreamPlayer.new()
+						ap.stream = click_sfx
+						add_child(ap)
+						ap.play()
+						ap.finished.connect(ap.queue_free)
+						
+					Global.is_pc_power_on = true
+					_set_pc_power_visuals(true)
+					
+					_show_dialogue(
+						"It's not showing any display, but the CPU is turning on.",
+						"res://assets/QUEST 1/THINKING.png", "John"
+					)
+					
+					get_tree().create_timer(5.0).timeout.connect(func():
+						if Global.active_simulator_quest == 1 and q1_state == Quest1State.SIMULATING_FAULT:
+							Global.is_pc_power_on = false
+							_set_pc_power_visuals(false)
+							
+							q1_state = Quest1State.ASK_REPLACE_RAM
+							_show_dialogue(
+								"Can you replace the RAM? It appears to be faulty.",
+								"res://assets/QUEST 1/THINKING.png", "John"
+							)
+					)
+					return
 				return
+		else:
+			var click_sfx = load("res://Sounds/placing.mp3")
+			if click_sfx:
+				var ap = AudioStreamPlayer.new()
+				ap.stream = click_sfx
+				add_child(ap)
+				ap.play()
+				ap.finished.connect(ap.queue_free)
+			return
 	super()
 
 func _set_pc_power_visuals(on: bool) -> void:
@@ -709,21 +1010,52 @@ func _set_pc_power_visuals(on: bool) -> void:
 	if on and Global.active_simulator_quest == 1 and has_replaced_ram:
 		if screen_material:
 			screen_material.albedo_color = Color(1, 1, 1, 1)
-			var tex = _load_rotated_texture("res://assets/Screens/BOOT SCREEN.png")
-			screen_material.albedo_texture = tex
+			screen_material.albedo_texture = null
 			screen_material.emission_enabled = true
 			screen_material.emission = Color(1, 1, 1, 1)
-			screen_material.emission_texture = tex
+			screen_material.emission_texture = null
 
 func _on_dialogue_advanced() -> void:
+	if Global.active_simulator_quest == 1:
+		if q1_state == Quest1State.INTRO_FAULTY_RAM:
+			q1_state = Quest1State.INTRO_TRY_POWER
+			_show_dialogue("Try powering on the PC.", "res://assets/QUEST 1/THINKING.png", "John")
+			return
+		elif q1_state == Quest1State.INTRO_TRY_POWER:
+			q1_state = Quest1State.WAIT_POWER_ON_1
+			is_dialogue_active = false
+			if _teacher_ui:
+				_teacher_ui.show_ui(false)
+			if not quest_board_ui and not inventory_ui:
+				Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			return
+		elif q1_state == Quest1State.ASK_REPLACE_RAM:
+			q1_state = Quest1State.WAIT_RAM_REPLACEMENT
+			is_dialogue_active = false
+			if _teacher_ui:
+				_teacher_ui.show_ui(false)
+			if not quest_board_ui and not inventory_ui:
+				Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			return
+		elif q1_state == Quest1State.ASK_TRY_POWER_AGAIN:
+			q1_state = Quest1State.WAIT_POWER_ON_2
+			is_dialogue_active = false
+			if _teacher_ui:
+				_teacher_ui.show_ui(false)
+			if not quest_board_ui and not inventory_ui:
+				Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			return
+		elif q1_state == Quest1State.SAY_THANK_YOU:
+			q1_state = Quest1State.COMPLETED
+			is_dialogue_active = false
+			if _teacher_ui:
+				_teacher_ui.show_ui(false)
+			_show_good_job_popup()
+			return
+
 	is_dialogue_active = false
 	if _teacher_ui:
 		_teacher_ui.show_ui(false)
-		
-	# If Quest 1 is successfully completed and John's dialogue finished, trigger the success popup!
-	if Global.active_simulator_quest == 1 and has_replaced_ram and get_state_manager() and get_state_manager().is_part_installed("RAM_000") and get_state_manager().is_part_installed("RAM_001"):
-		_show_good_job_popup()
-		return
 		
 	# If Quest 2 is successfully completed and Marie's dialogue finished, trigger the success popup!
 	if Global.active_simulator_quest == 2 and Global.is_os_installed:
@@ -831,6 +1163,7 @@ func _open_quest_board() -> void:
 	q1_btn.custom_minimum_size = Vector2(0, 45)
 	q1_vbox.add_child(q1_btn)
 	q1_btn.pressed.connect(func():
+		Global.approached_quest_model = false
 		_start_quest(1)
 	)
 	
@@ -868,6 +1201,7 @@ func _open_quest_board() -> void:
 	q2_btn.custom_minimum_size = Vector2(0, 45)
 	q2_vbox.add_child(q2_btn)
 	q2_btn.pressed.connect(func():
+		Global.approached_quest_model = false
 		_start_quest(2)
 	)
 	
@@ -1190,7 +1524,12 @@ func _close_inventory() -> void:
 
 func _start_quest(quest_id: int) -> void:
 	_close_quest_board()
+	var sm = get_state_manager()
 	has_exchanged_ram = false
+	exchanged_ram_0 = false
+	exchanged_ram_1 = false
+	replaced_ram_0 = false
+	replaced_ram_1 = false
 	# Reset RAM item details back to faulty
 	if ITEM_DETAILS.has("RAM_000"):
 		ITEM_DETAILS["RAM_000"]["name"] = "DDR4 RAM Stick (Slot 0) - Faulty"
@@ -1202,13 +1541,19 @@ func _start_quest(quest_id: int) -> void:
 		ITEM_DETAILS["RAM_001"]["causes"] = ["Electrostatic discharge (ESD) damage during handling.", "Overheating due to poor chassis airflow.", "Manufacturing defect or component degradation over time.", "Incorrect voltage configuration in BIOS."]
 	
 	Global.active_simulator_quest = quest_id
-	Global.is_os_installed = false
-	Global.is_pc_power_on = false
 	
-	var sm = get_state_manager()
-	if sm:
-		sm.installed_parts.clear()
-		sm.inventory.clear()
+	if not Global.is_os_installed:
+		Global.is_pc_power_on = false
+		if player_body:
+			player_body.global_transform = _quest_initial_player_transform
+			player_body.velocity = Vector3.ZERO
+		if player_camera:
+			player_camera.transform = _quest_initial_camera_transform
+		
+		if sm:
+			sm.installed_parts.clear()
+			sm.inventory.clear()
+	
 	_clear_defective_ram_slot()
 		
 	# Clean up any remaining second cable end from prior simulator runs
@@ -1235,12 +1580,8 @@ func _start_quest(quest_id: int) -> void:
 					col.disabled = false
 					
 		_set_pc_power_visuals(false)
-		_play_chime()
 		
-		_show_dialogue(
-			"This workstation turns on, but there is no display on the monitor because the issue is faulty RAM. Sit at the desk, try turning it on, and use the Parts List to remove the RAM stick and replace it.",
-			"res://assets/QUEST 1/THINKING.png", "John"
-		)
+		q1_state = Quest1State.INTRO_FAULTY_RAM
 		
 	elif quest_id == 2:
 		if sm:
@@ -1266,12 +1607,16 @@ func _start_quest(quest_id: int) -> void:
 			Global.usb_quest_state = 0
 			_setup_usb_detection_area()
 			
-		_play_chime()
+	# Spawn and setup the model stand for this quest
+	if quest_model_stand:
+		quest_model_stand.visible = true
+		_spawn_quest_model(quest_id)
 		
-		_show_dialogue(
-			"My PC keeps getting a blue screen.",
-			"res://assets/QUEST 2/PROBLEM.png", "Marie"
-		)
+	if not Global.approached_quest_model:
+		waiting_to_approach_model = true
+		print("[Quest] Dialogue postponed. Waiting for player to approach the model stand.")
+	else:
+		waiting_to_approach_model = false
 
 func _setup_usb_detection_area() -> void:
 	if usb_detection_area:
@@ -1312,6 +1657,13 @@ func _remove_part_for_diagnosis(pname: String) -> void:
 			data.part_name = pname
 			data.part_type = "RAM" if (pname == "RAM_000" or pname == "RAM_001") else "Part"
 			sm.add_to_inventory(data)
+
+	if pname == "RAM_000":
+		replaced_ram_0 = false
+		has_replaced_ram = replaced_ram_0 and replaced_ram_1
+	elif pname == "RAM_001":
+		replaced_ram_1 = false
+		has_replaced_ram = replaced_ram_0 and replaced_ram_1
 
 	if parts_map.has(pname):
 		parts_map[pname].visible = false
@@ -1399,8 +1751,10 @@ func _update_hud_diagnosis_mode() -> void:
 				prefix = "> "
 				
 			var is_green = false
-			if pname == "RAM_000" or pname == "RAM_001":
-				is_green = is_installed and has_replaced_ram
+			if pname == "RAM_000":
+				is_green = is_installed and replaced_ram_0
+			elif pname == "RAM_001":
+				is_green = is_installed and replaced_ram_1
 			else:
 				is_green = is_installed
 				
@@ -1463,7 +1817,7 @@ func _remove_ram_stick(ram_name: String) -> void:
 	_remove_part_for_diagnosis(ram_name)
 
 	_show_dialogue(
-		"You removed the %s. Try pressing the power button now to see if the system boots!" % ram_name,
+		"You removed the %s. Try pressing the power button now to see if the system boots!" % _friendly_part_name(ram_name),
 		"res://assets/QUEST 1/THINKING.png", "John"
 	)
 
@@ -1497,7 +1851,7 @@ func _setup_design_pcs() -> void:
 	# Store the original screen_material of the main workstation monitor
 	var original_screen_mat = screen_material
 		
-	var pc_node_names = ["PC_1", "PC_2", "PC_3", "PC_4"]
+	var pc_node_names = ["PC_1", "PC_2", "PC_3", "PC_4", "pc_5", "pc_6", "pc_7", "pc_8", "pc_1", "pc_2", "pc_3", "pc_4"]
 	for node_name in pc_node_names:
 		var parent_node = get_node_or_null(node_name)
 		if parent_node:
@@ -1507,6 +1861,11 @@ func _setup_design_pcs() -> void:
 				
 			var pc_instance = pc_scene.instantiate()
 			pc_instance.scale = Vector3(0.12, 0.12, 0.12)
+			
+			if node_name in ["pc_5", "pc_6", "pc_7", "pc_8"]:
+				if parent_node.transform.basis.z.z < 0:
+					pc_instance.rotation_degrees.y += 180.0
+				
 			# Apply textures programmatically to all submeshes
 			_apply_textures(pc_instance)
 			parent_node.add_child(pc_instance)
@@ -1536,7 +1895,7 @@ func _trigger_interact_selected_part() -> void:
 			
 			if selected_part_name == "RAM_000" or selected_part_name == "RAM_001":
 				_show_dialogue(
-					"You removed the %s. Open your System Inventory [I] or [Tab] to inspect the RAM stick and use the replacement." % selected_part_name,
+					"You removed the %s. Open your System Inventory [I] or [Tab] to inspect the RAM stick and use the replacement." % _friendly_part_name(selected_part_name),
 					"res://assets/QUEST 1/THINKING.png", "John"
 				)
 			update_hud()
@@ -1559,15 +1918,30 @@ func _trigger_interact_selected_part() -> void:
 			
 			# Reinstall of a RAM stick only counts as a successful replacement if it has been exchanged!
 			if selected_part_name == "RAM_000" or selected_part_name == "RAM_001":
-				has_replaced_ram = has_exchanged_ram
+				if selected_part_name == "RAM_000":
+					replaced_ram_0 = exchanged_ram_0
+				elif selected_part_name == "RAM_001":
+					replaced_ram_1 = exchanged_ram_1
+				
+				has_replaced_ram = replaced_ram_0 and replaced_ram_1
 				ram_being_replaced = ""
 				# NOTE: Do NOT clear the defective slot — the faulty RAM model should remain
 				# visible there to show the player it has been removed and set aside.
-				if has_replaced_ram:
-					print("[Quest] RAM has been successfully replaced with a working one!")
+				if replaced_ram_0 and replaced_ram_1:
+					print("[Quest] Both RAM sticks have been successfully replaced with working ones!")
 					_show_dialogue(
 						"Great job! You've installed the working RAM stick. Now reinstall the side panel and press the power button to turn on the PC!",
 						"res://assets/QUEST 1/HAPPY.png", "John"
+					)
+				elif replaced_ram_0 and not replaced_ram_1:
+					_show_dialogue(
+						"Now put the RAM 2 in the second slot.",
+						"res://assets/QUEST 1/THINKING.png", "John"
+					)
+				elif replaced_ram_1 and not replaced_ram_0:
+					_show_dialogue(
+						"Now put the RAM 1 in the first slot.",
+						"res://assets/QUEST 1/THINKING.png", "John"
 					)
 				else:
 					print("[Quest] Faulty RAM un-exchanged stick was reinstalled.")
@@ -1625,14 +1999,22 @@ func _use_part_from_inventory(item_name: String) -> void:
 				# RAM is already set aside in the Defective Parts Slot — mark this as exchanged
 				# so the system recognizes the installed stick as a working replacement.
 				if Global.active_simulator_quest == 1 and (item_name == "RAM_000" or item_name == "RAM_001"):
-					if _is_ram_in_slot("DEFECTIVE PARTS SLOT") or _is_ram_in_slot("DEFECTIVE PARTS SLOT 2"):
+					var is_exchanged = false
+					if item_name == "RAM_000" and (_is_ram_in_slot("DEFECTIVE PARTS SLOT") or exchanged_ram_0):
+						exchanged_ram_0 = true
+						is_exchanged = true
+					elif item_name == "RAM_001" and (_is_ram_in_slot("DEFECTIVE PARTS SLOT 2") or exchanged_ram_1):
+						exchanged_ram_1 = true
+						is_exchanged = true
+					
+					if is_exchanged:
 						has_exchanged_ram = true
 						# Update ITEM_DETAILS to reflect this is now a working replacement
 						if ITEM_DETAILS.has(item_name):
 							ITEM_DETAILS[item_name]["name"] = item_name + " - Working Replacement"
 							ITEM_DETAILS[item_name]["description"] = "A brand new 8GB DDR4 RAM stick ready to be installed as a replacement for the faulty module."
 							ITEM_DETAILS[item_name]["causes"] = ["None. This component is brand new and fully functional."]
-						print("[Quest] Player is installing RAM from inventory with defective slot occupied — marking as exchanged.")
+						print("[Quest] Player is installing RAM from inventory with defective slot occupied — marking as exchanged for: ", item_name)
 				else:
 					ram_being_replaced = ""
 			print("[Quest] Spawning draggable for holding: ", item_name)
@@ -1642,15 +2024,30 @@ func _use_part_from_inventory(item_name: String) -> void:
 func _on_part_snapped(part_name: String) -> void:
 	super(part_name)
 	if part_name == "RAM_000" or part_name == "RAM_001":
-		has_replaced_ram = has_exchanged_ram
+		if part_name == "RAM_000":
+			replaced_ram_0 = exchanged_ram_0
+		elif part_name == "RAM_001":
+			replaced_ram_1 = exchanged_ram_1
+			
+		has_replaced_ram = replaced_ram_0 and replaced_ram_1
 		ram_being_replaced = ""
 		# NOTE: Do NOT clear the defective slot — the faulty RAM model should remain
 		# visible there to show the player it has been removed and set aside.
-		if has_replaced_ram:
-			print("[Quest] RAM snapped back and successfully replaced with a working one!")
+		if replaced_ram_0 and replaced_ram_1:
+			print("[Quest] Both RAM sticks snapped and successfully replaced with working ones!")
 			_show_dialogue(
 				"Great job! You've installed the working RAM stick. Now reinstall the side panel and press the power button to turn on the PC!",
 				"res://assets/QUEST 1/HAPPY.png", "John"
+			)
+		elif replaced_ram_0 and not replaced_ram_1:
+			_show_dialogue(
+				"Now put the RAM 2 in the second slot.",
+				"res://assets/QUEST 1/THINKING.png", "John"
+			)
+		elif replaced_ram_1 and not replaced_ram_0:
+			_show_dialogue(
+				"Now put the RAM 1 in the first slot.",
+				"res://assets/QUEST 1/THINKING.png", "John"
 			)
 		else:
 			print("[Quest] Faulty RAM un-exchanged stick was reinstalled via snap.")
@@ -1764,9 +2161,21 @@ func _show_good_job_popup() -> void:
 		# 2. Reset quest states for Quest 1 and Quest 2
 		has_replaced_ram = false
 		has_exchanged_ram = false
+		exchanged_ram_0 = false
+		exchanged_ram_1 = false
+		replaced_ram_0 = false
+		replaced_ram_1 = false
+		q1_state = Quest1State.INTRO_FAULTY_RAM
 		_clear_defective_ram_slot()
 		ram_being_replaced = ""
 		selected_part_name = ""
+		waiting_to_approach_model = false
+		Global.approached_quest_model = false
+		if quest_model_stand:
+			quest_model_stand.visible = false
+		if quest_model_instance:
+			quest_model_instance.queue_free()
+			quest_model_instance = null
 		
 		# Reset all quest-specific globals so subsequent attempts start fresh
 		Global.is_os_installed = false
@@ -1824,6 +2233,11 @@ func _show_good_job_popup() -> void:
 		# 2. Reset quest states for Quest 1 and Quest 2
 		has_replaced_ram = false
 		has_exchanged_ram = false
+		exchanged_ram_0 = false
+		exchanged_ram_1 = false
+		replaced_ram_0 = false
+		replaced_ram_1 = false
+		q1_state = Quest1State.INTRO_FAULTY_RAM
 		_clear_defective_ram_slot()
 		ram_being_replaced = ""
 		selected_part_name = ""
@@ -1862,6 +2276,10 @@ func _on_return_button_pressed() -> void:
 
 func _exchange_faulty_ram(ram_name: String) -> void:
 	has_exchanged_ram = true
+	if ram_name == "RAM_000":
+		exchanged_ram_0 = true
+	elif ram_name == "RAM_001":
+		exchanged_ram_1 = true
 	
 	# Play placing sound effect
 	var place_sfx = load("res://Sounds/placing.mp3")
@@ -1879,7 +2297,7 @@ func _exchange_faulty_ram(ram_name: String) -> void:
 		ITEM_DETAILS[ram_name]["causes"] = ["None. This component is brand new and fully functional."]
 		
 	_show_dialogue(
-		"You placed the faulty %s in the Defective Parts Slot and received a brand new working RAM module! Go back to the workstation and install it." % ram_name,
+		"You placed the faulty %s in the Defective Parts Slot and received a brand new working RAM module! Go back to the workstation and install it." % _friendly_part_name(ram_name),
 		"res://assets/QUEST 1/THINKING.png", "John"
 	)
 	
@@ -1887,7 +2305,7 @@ func _exchange_faulty_ram(ram_name: String) -> void:
 
 func _show_defective_ram_in_slot(ram_name: String) -> void:
 	var target_slot_name = "DEFECTIVE PARTS SLOT" if ram_name == "RAM_000" else "DEFECTIVE PARTS SLOT 2"
-	var slot_node = get_node_or_null(target_slot_name)
+	var slot_node = _get_slot_node(target_slot_name)
 	if slot_node:
 		if slot_node.get_child_count() == 0:
 			var ram_scene = load("res://assets/TOOLS/Ram_1.glb")
@@ -1905,20 +2323,20 @@ func _clear_defective_ram_slot() -> void:
 	_clear_slot_by_name("DEFECTIVE PARTS SLOT 2")
 
 func _clear_slot_by_name(slot_name: String) -> void:
-	var slot_node = get_node_or_null(slot_name)
+	var slot_node = _get_slot_node(slot_name)
 	if slot_node:
 		for child in slot_node.get_children():
 			child.queue_free()
 
 func _is_ram_in_slot(slot_name: String) -> bool:
-	var slot_node = get_node_or_null(slot_name)
+	var slot_node = _get_slot_node(slot_name)
 	if slot_node:
 		return slot_node.get_child_count() > 0
 	return false
 
 func _setup_slot_detection_areas() -> void:
-	var slot_0 = get_node_or_null("DEFECTIVE PARTS SLOT")
-	var slot_1 = get_node_or_null("DEFECTIVE PARTS SLOT 2")
+	var slot_0 = _get_slot_node("DEFECTIVE PARTS SLOT")
+	var slot_1 = _get_slot_node("DEFECTIVE PARTS SLOT 2")
 	
 	if slot_0:
 		slot_0_area = Area3D.new()
@@ -1997,8 +2415,26 @@ func _return_ram_to_motherboard(ram_name: String) -> void:
 		ap.finished.connect(ap.queue_free)
 		
 	_show_dialogue(
-		"You returned the faulty %s to its motherboard slot in the PC." % ram_name,
+		"You returned the faulty %s to its motherboard slot in the PC." % _friendly_part_name(ram_name),
 		"res://assets/QUEST 1/THINKING.png", "John"
 	)
 	
 	update_hud()
+
+func _update_quest_blinking_highlights() -> void:
+	if Global.active_simulator_quest == 2:
+		# USB Device: cyan glow when usb_quest_state == USBQuestState.NOT_STARTED
+		var usb_pickup_active = (usb_quest_state == USBQuestState.NOT_STARTED)
+		if usb_node:
+			set_node_blink_glow(usb_node, usb_pickup_active, Color(0.0, 0.85, 1.0))
+			
+		# USB Port: amber glow when usb_quest_state == USBQuestState.HAS_USB
+		var usb_insert_active = (usb_quest_state == USBQuestState.HAS_USB)
+		if usb_insert_node:
+			set_node_blink_glow(usb_insert_node, usb_insert_active, Color(1.0, 0.8, 0.0))
+	else:
+		# Disable glowing if not active quest 2
+		if usb_node:
+			set_node_blink_glow(usb_node, false)
+		if usb_insert_node:
+			set_node_blink_glow(usb_insert_node, false)

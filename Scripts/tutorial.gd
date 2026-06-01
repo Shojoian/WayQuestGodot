@@ -50,13 +50,14 @@ enum Step {
 var teacher_3d: Node3D = null
 var is_near_teacher: bool = false
 var teacher_area: Area3D = null
+var was_crimping_failed: bool = false
 
 var path_dots: Array[MeshInstance3D] = []
 var path_target: Vector3 = Vector3.ZERO
 var path_active: bool = false
 var path_flow_offset: float = 0.0
 
-var current_step: Step = Step.INTRO_WELCOME
+var current_step: Step = Step.INTRO_APPROACH_TEACHER
 var saved_crimping_step: Step = Step.INTRO_WALK_CRIMP
 var saved_assembly_step: Step = Step.WALK_TO_ASSEMBLY
 
@@ -70,7 +71,7 @@ func _ready() -> void:
 		
 		# Set tutorial flag
 		Global.is_tutorial_mode = true
-		Global.tutorial_step = Step.INTRO_WELCOME
+		Global.tutorial_step = Step.INTRO_APPROACH_TEACHER
 	
 	current_step = Global.tutorial_step as Step
 	
@@ -270,6 +271,8 @@ func _process(delta: float) -> void:
 		
 	# Animate the guide path dots
 	_animate_path(delta)
+	
+	_update_tutorial_blinking_highlights()
 
 # --- TUTORIAL STATE MACHINE ---
 
@@ -362,27 +365,39 @@ func _start_step(step: Step) -> void:
 		Step.CRIMPING_T568A_ORDER:
 			is_dialogue_active = false
 			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			var prefix = "Let's try again. For End A of a Crossover cable, arrange" if was_crimping_failed else "For End A of a Crossover cable, arrange"
 			_teacher_ui.display_message(
-				"For End A of a Crossover cable, arrange wires from left to right: [color=green]White-Green, Green[/color], [color=orange]White-Orange[/color], [color=blue]Blue, White-Blue[/color], [color=orange]Orange[/color], [color=brown]White-Brown, Brown[/color]. Click [color=cyan]Crimp[/color]!",
-				"thats_it"
+				prefix + " wires from left to right: [color=green]White-Green, Green[/color], [color=orange]White-Orange[/color], [color=blue]Blue, White-Blue[/color], [color=orange]Orange[/color], [color=brown]White-Brown, Brown[/color]. Click [color=cyan]Crimp[/color]!",
+				"hmm" if was_crimping_failed else "thats_it"
 			)
 			_set_status_label("Objective: Drag wires into T-568A order and click Crimp.")
 			_ensure_crimping_game_instantiated()
+			was_crimping_failed = false
 			
 		Step.CRIMPING_T568B_ORDER:
 			is_dialogue_active = false
 			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 			var suffix = " of a Crossover cable" if Global.selected_cable_type == "crossover" else ""
+			var is_phase_b = (active_crimping_game != null and active_crimping_game.current_end_phase == "B")
+			var prefix = ""
+			if was_crimping_failed:
+				prefix = "Let's try again. Arrange"
+			elif is_phase_b:
+				prefix = "Awesome! End A is successfully crimped. Now for End B, arrange"
+			else:
+				prefix = "Arrange"
+				
 			_teacher_ui.display_message(
-				"Arrange the wires" + suffix + " from left to right: [color=orange]White-Orange, Orange[/color], [color=green]White-Green[/color], [color=blue]Blue, White-Blue[/color], [color=green]Green[/color], [color=brown]White-Brown, Brown[/color]. Drag them into slot, then click [color=cyan]Crimp[/color]!",
-				"thats_it"
+				prefix + " the wires" + suffix + " from left to right: [color=orange]White-Orange, Orange[/color], [color=green]White-Green[/color], [color=blue]Blue, White-Blue[/color], [color=green]Green[/color], [color=brown]White-Brown, Brown[/color]. Drag them into slot, then click [color=cyan]Crimp[/color]!",
+				"hmm" if was_crimping_failed else ("happy" if is_phase_b else "thats_it")
 			)
 			_set_status_label("Objective: Drag wires into T-568B order and click Crimp.")
 			_ensure_crimping_game_instantiated()
+			was_crimping_failed = false
 			
 		Step.CRIMPING_FAIL:
 			_teacher_ui.display_message(
-				"Oops! That doesn't look like the correct T-568B sequence. The correct order is [color=orange]White-Orange, Orange[/color], [color=green]White-Green[/color], [color=blue]Blue, White-Blue[/color], [color=green]Green[/color], [color=brown]White-Brown, Brown[/color]. Let's try again!",
+				"Oops! Let's try again.",
 				"hmm"
 			)
 			
@@ -428,6 +443,7 @@ func _start_step(step: Step) -> void:
 				"default_body"
 			)
 			_set_status_label("Objective: Press E to pick up the RJ45 cable.")
+			# Blinking highlight is managed dynamically inside _update_tutorial_blinking_highlights()
 			var cables_node = get_node_or_null("cables")
 			if cables_node:
 				_draw_path_to(cables_node.global_position)
@@ -634,6 +650,18 @@ func _on_dialogue_advanced() -> void:
 				_start_step(Step.CRIMPING_T568A_ORDER)
 			else:
 				_start_step(Step.CRIMPING_T568B_ORDER)
+		Step.CRIMPING_T568A_ORDER:
+			if active_crimping_game and active_crimping_game.current_end_phase == "B":
+				_start_step(Step.CRIMPING_T568B_ORDER)
+			else:
+				is_dialogue_active = false
+				Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		Step.CRIMPING_T568B_ORDER:
+			if active_crimping_game and active_crimping_game.current_end_phase == "B" and is_dialogue_active:
+				_start_step(Step.CRIMPING_T568B_ORDER)
+			else:
+				is_dialogue_active = false
+				Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		Step.CRIMPING_FAIL:
 			if Global.selected_cable_type == "crossover" and active_crimping_game and active_crimping_game.current_end_phase == "A":
 				_start_step(Step.CRIMPING_T568A_ORDER)
@@ -797,6 +825,7 @@ func _on_part_snapped(part_name: String) -> void:
 
 func _on_crimping_completed(success: bool) -> void:
 	if not success:
+		was_crimping_failed = true
 		_start_step(Step.CRIMPING_FAIL)
 	else:
 		_start_step(Step.CRIMPING_SUCCESS)
@@ -1021,6 +1050,10 @@ func _handle_interact() -> void:
 		return
 	if would_interact_monitor and current_step != Step.GO_TO_MONITOR:
 		return
+		
+	if would_interact_monitor and current_step == Step.GO_TO_MONITOR:
+		Global.tutorial_step = Step.OS_INSTALLING
+		DisplayServer.tts_stop()
 			
 	super()
 
@@ -1074,13 +1107,7 @@ func _ensure_crimping_game_instantiated() -> void:
 
 func _on_crimping_phase_changed(new_phase: String) -> void:
 	if new_phase == "B":
-		is_dialogue_active = true
-		if _teacher_ui:
-			_teacher_ui.set_can_advance(true)
-			_teacher_ui.display_message(
-				"Awesome! End A is successfully crimped. Now for End B, we must use the T-568B standard. Align the wires from left to right: [color=orange]White-Orange, Orange[/color], [color=green]White-Green[/color], [color=blue]Blue, White-Blue[/color], [color=green]Green[/color], [color=brown]White-Brown, Brown[/color]!",
-				"happy"
-			)
+		_start_step(Step.CRIMPING_T568B_ORDER)
 
 func _spawn_single_draggable(data: PCComponentData) -> void:
 	if is_part_allowed_in_tutorial(data.part_name):
@@ -1116,7 +1143,66 @@ func is_part_allowed_in_tutorial(part_name: String) -> bool:
 	return false
 
 func _spawn_3d_teacher() -> void:
-	return # Disabled spawning 3D Miss Sophie in favor of straight-up talking
+	teacher_3d = get_node_or_null("teacher tutorial")
+	if teacher_3d:
+		print("[Tutorial] Found teacher model in scene!")
+		
+		# Optimise the CSGBox3D collision which causes massive physics lag when scaling
+		var csg = teacher_3d.get_node_or_null("CSGBox3D") as CSGBox3D
+		if csg:
+			csg.use_collision = false # disable laggy CSG collision
+			
+			# Replace with a high-performance standard static body collider
+			var static_body = StaticBody3D.new()
+			var col_shape = CollisionShape3D.new()
+			var box_shape = BoxShape3D.new()
+			box_shape.size = csg.size
+			col_shape.shape = box_shape
+			col_shape.transform = csg.transform
+			static_body.add_child(col_shape)
+			teacher_3d.add_child(static_body)
+			print("[Tutorial] Swapped CSGBox3D collision with dynamic standard StaticBody3D to prevent lag.")
+		else:
+			# Create a collider based on the bounding box of the teacher model mesh to prevent clipping
+			var aabb = _get_aabb_recursive(teacher_3d)
+			if aabb.size.length() > 0.1:
+				var static_body = StaticBody3D.new()
+				var col_shape = CollisionShape3D.new()
+				var box_shape = BoxShape3D.new()
+				
+				var t_scale = teacher_3d.global_transform.basis.get_scale()
+				var local_size = aabb.size
+				local_size.x = max(local_size.x, 0.8 / t_scale.x)
+				local_size.z = max(local_size.z, 0.8 / t_scale.z)
+				box_shape.size = local_size
+				
+				col_shape.shape = box_shape
+				col_shape.position = aabb.get_center()
+				
+				static_body.add_child(col_shape)
+				teacher_3d.add_child(static_body)
+				print("[Tutorial] Generated local StaticBody3D collider for teacher model based on AABB: ", local_size * t_scale)
+		
+		# Setup detection Area3D
+		teacher_area = Area3D.new()
+		var col = CollisionShape3D.new()
+		var sphere = SphereShape3D.new()
+		sphere.radius = 4.5
+		col.shape = sphere
+		teacher_area.add_child(col)
+		add_child(teacher_area)
+		teacher_area.global_position = teacher_3d.global_position
+		
+		teacher_area.body_entered.connect(func(body):
+			if body == player_body:
+				is_near_teacher = true
+				print("[Tutorial] Player is near teacher")
+		)
+		teacher_area.body_exited.connect(func(body):
+			if body == player_body:
+				is_near_teacher = false
+				print("[Tutorial] Player left teacher")
+		)
 
 func _draw_path_to(target: Vector3) -> void:
 	_clear_path()
@@ -1180,6 +1266,18 @@ func _animate_path(delta: float) -> void:
 	
 	var dir = end - start
 	var dist = dir.length()
+	
+	if dist < 0.5:
+		# Hide dots when close to target to prevent NaN positions and coordinate stacking
+		for dot in path_dots:
+			if is_instance_valid(dot):
+				dot.visible = false
+		return
+	else:
+		for dot in path_dots:
+			if is_instance_valid(dot):
+				dot.visible = true
+				
 	var dir_norm = dir.normalized()
 	var step_dist = 0.8
 	
@@ -1208,3 +1306,71 @@ func _on_cable_type_selected(is_straight: bool) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
 		_clear_path()
+
+func set_node_glow(node: Node, glow: bool, color: Color = Color(0.0, 0.8, 1.0)) -> void:
+	if node is MeshInstance3D:
+		for i in range(node.mesh.get_surface_count() if node.mesh else 0):
+			var mat = node.get_active_material(i)
+			if not mat:
+				mat = StandardMaterial3D.new()
+			if mat and mat is BaseMaterial3D:
+				var dup_mat = mat.duplicate() as BaseMaterial3D
+				dup_mat.emission_enabled = glow
+				if glow:
+					dup_mat.emission = color
+					dup_mat.emission_energy_multiplier = 3.0  # high glowing intensity
+				node.set_surface_override_material(i, dup_mat)
+	for child in node.get_children():
+		set_node_glow(child, glow, color)
+
+func _update_tutorial_blinking_highlights() -> void:
+	# USB Device: cyan glow when current_step == Step.PICKUP_USB and usb_quest_state == USBQuestState.NOT_STARTED
+	var usb_pickup_active = (current_step == Step.PICKUP_USB and usb_quest_state == USBQuestState.NOT_STARTED)
+	if usb_node:
+		set_node_blink_glow(usb_node, usb_pickup_active, Color(0.0, 0.85, 1.0))
+
+	# USB Port: amber glow when current_step == Step.INSERT_USB and usb_quest_state == USBQuestState.HAS_USB
+	var usb_insert_active = (current_step == Step.INSERT_USB and usb_quest_state == USBQuestState.HAS_USB)
+	if usb_insert_node:
+		if usb_insert_active:
+			if usb_insert_node.get_child_count() == 0:
+				var indicator = MeshInstance3D.new()
+				var sphere = SphereMesh.new()
+				sphere.radius = 0.12
+				sphere.height = 0.24
+				
+				var mat = StandardMaterial3D.new()
+				mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				mat.albedo_color = Color(1.0, 0.8, 0.0, 0.5)
+				mat.emission_enabled = true
+				mat.emission = Color(1.0, 0.8, 0.0)
+				mat.emission_energy_multiplier = 4.0
+				sphere.material = mat
+				
+				indicator.mesh = sphere
+				usb_insert_node.add_child(indicator)
+				indicator.position = Vector3.ZERO
+				print("[Tutorial] Spawned glowing USB insert indicator mesh.")
+			set_node_blink_glow(usb_insert_node, true, Color(1.0, 0.8, 0.0))
+		else:
+			set_node_blink_glow(usb_insert_node, false)
+			for child in usb_insert_node.get_children():
+				child.queue_free()
+
+	# Router: cyan glow when current_step == Step.CONNECT_ETHERNET_ROUTER
+	var router_active = (current_step == Step.CONNECT_ETHERNET_ROUTER)
+	var router_node = get_node_or_null("Router")
+	if router_node:
+		set_node_blink_glow(router_node, router_active, Color(0.0, 0.85, 1.0))
+
+	# PC Port: amber glow when current_step == Step.CONNECT_ETHERNET_PC
+	var pc_active = (current_step == Step.CONNECT_ETHERNET_PC)
+	var pc_port = get_node_or_null("SnapZone_EthernetPort")
+	if pc_port:
+		set_node_blink_glow(pc_port, pc_active, Color(1.0, 0.8, 0.0))
+
+	# RJ45 Cable Model: cyan glow when current_step == Step.CRIMPING_PICKUP_CABLE and not yet picked up
+	var rj45_pickup_active = (current_step == Step.CRIMPING_PICKUP_CABLE and not Global.rj45_cable_built)
+	var rj46_node = get_node_or_null("rj46")
+	if rj46_node:
+		set_node_blink_glow(rj46_node, rj45_pickup_active, Color(0.0, 0.85, 1.0))
