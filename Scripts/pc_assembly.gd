@@ -68,15 +68,34 @@ var _power_hover_rect: MeshInstance3D = null
 var _arms_node: Node3D = null
 var _arms_anim_player: AnimationPlayer = null
 
-# Mobile Touch Controls
-var mobile_up: Button = null
-var mobile_down: Button = null
-var mobile_left: Button = null
-var mobile_right: Button = null
-var mobile_interact: Button = null
-var mobile_place: Button = null
-var mobile_stand_up: Button = null
-var mobile_controls_container: Control = null
+# Mobile Touch Controls — managed by mobile_controls.gd
+# The old per-button variables are kept as null stubs so subclasses (quest.gd,
+# tutorial.gd) that reference them don't break. Movement now comes from
+# _mobile_ctrl.joystick_vector instead.
+var mobile_up: Button = null            ## DEPRECATED — kept for subclass compat
+var mobile_down: Button = null          ## DEPRECATED
+var mobile_left: Button = null          ## DEPRECATED
+var mobile_right: Button = null         ## DEPRECATED
+var mobile_interact: Button = null      ## DEPRECATED
+var mobile_place: Button = null         ## DEPRECATED
+var mobile_stand_up: Button = null      ## DEPRECATED
+var mobile_controls_container: Control = null  ## DEPRECATED container ref
+var _mobile_ctrl = null                 ## Kept for subclass compatibility
+
+# Integrated Mobile Controls Nodes & State
+var _mobile_joystick_container : Control = null
+var _mobile_joystick_pad       : Panel = null
+var _mobile_joystick_nub       : Panel = null
+var _mobile_interact_btn       : Button = null
+var _mobile_stand_up_btn       : Button = null
+var _mobile_place_btn          : Button = null
+var _mobile_pause_btn          : Button = null
+
+var _mobile_joystick_touch_index : int   = -1
+var _mobile_joystick_origin      : Vector2 = Vector2.ZERO
+var _mobile_joystick_radius      : float   = 80.0
+var _mobile_look_touch_index     : int   = -1
+var _mobile_joystick_vector      : Vector2 = Vector2.ZERO
 
 
 var spawn_positions: Array[Vector3] = [
@@ -463,6 +482,9 @@ func _setup_design_pcs() -> void:
 	screen_material = original_screen_mat
 
 func _setup_pause_button() -> void:
+	if Global.is_mobile and _mobile_ctrl != null:
+		return
+
 	var ui_node = get_node_or_null("UI")
 	if not ui_node:
 		return
@@ -564,23 +586,25 @@ func _initialize_pc_case() -> void:
 			
 		# Check if snap zone already exists
 		var snap_zone_name: String = "SnapZone_" + pname
-		if parent.has_node(snap_zone_name):
+		if has_node(snap_zone_name):
 			continue
 			
 		var snap_zone := Area3D.new()
 		snap_zone.name = snap_zone_name
 		snap_zone.set_script(load("res://Scripts/SnapZone.gd"))
 		snap_zone.set("part_name", pname)
+		snap_zone.set("target_node", part_node)
 		
 		# Set specific collision settings for direct raycast targeting
 		snap_zone.collision_layer = 16 # Layer 5 (for crosshair raycasts)
 		snap_zone.collision_mask = 0
 		
-		# Align SnapZone transform with the target node's transform
-		snap_zone.transform = part_node.transform
+		# Add to the scene root (self) to keep global scale at (1, 1, 1)
+		# This prevents Godot physics raycast scaling bugs.
+		add_child(snap_zone)
 		
-		# Add to tree
-		parent.add_child(snap_zone)
+		# Align SnapZone transform with the target node's global transform (scale 1)
+		snap_zone.global_transform = Transform3D(part_node.global_transform.basis.orthonormalized(), part_node.global_position)
 		
 		# Calculate exact scale recursively to get accurate size in meters
 		var g_scale = _get_global_scale_recursive(part_node)
@@ -595,23 +619,19 @@ func _initialize_pc_case() -> void:
 		var box := BoxShape3D.new()
 		col_shape.shape = box
 		
-		# Position the box collider at the local center of the mesh AABB
-		col_shape.position = center
-		
-		# Ensure box collider has a minimum thickness of 0.1m (10cm) in all axes globally
-		var min_local_size = Vector3(
-			0.1 / max(g_scale.x, 0.001),
-			0.1 / max(g_scale.y, 0.001),
-			0.1 / max(g_scale.z, 0.001)
+		# Set size directly in global meters (at least 0.6m in all directions)
+		var global_size = Vector3(
+			max(aabb.size.x * g_scale.x, 0.6),
+			max(aabb.size.y * g_scale.y, 0.6),
+			max(aabb.size.z * g_scale.z, 0.6)
 		)
+		box.size = global_size
 		
-		var box_size = aabb.size
-		box_size.x = max(box_size.x, min_local_size.x)
-		box_size.y = max(box_size.y, min_local_size.y)
-		box_size.z = max(box_size.z, min_local_size.z)
-		box.size = box_size
-		
+		# Add collider shape as a child of snap_zone first
 		snap_zone.add_child(col_shape)
+		# Position the box collider at the global center of the mesh AABB
+		# Since snap_zone scale is 1, we can set its global position directly
+		col_shape.global_position = part_node.global_transform * center
 		
 		# Set initial visibility of target mesh
 		if sm:
@@ -918,7 +938,7 @@ func update_hud() -> void:
 	if scroll_container:
 		scroll_container.visible = is_assembly_mode
 
-	var parts_list = get_node_or_null("UI/Crosshair/PartsList")
+	var parts_list = get_node_or_null("UI/ScrollContainer/PartsList")
 	if parts_list:
 		parts_list.visible = is_assembly_mode
 		for child in parts_list.get_children():
@@ -1303,11 +1323,10 @@ func _physics_process(delta: float) -> void:
 		if Input.is_key_pressed(KEY_W): z -= 1.0
 		if Input.is_key_pressed(KEY_S): z += 1.0
 		
-		# Check mobile DPad button presses
-		if mobile_up and mobile_up.is_pressed(): z -= 1.0
-		if mobile_down and mobile_down.is_pressed(): z += 1.0
-		if mobile_left and mobile_left.is_pressed(): x -= 1.0
-		if mobile_right and mobile_right.is_pressed(): x += 1.0
+		# --- Integrated joystick controls ---
+		if Global.is_mobile:
+			x += _mobile_joystick_vector.x
+			z += _mobile_joystick_vector.y
 		
 		input_dir = Vector2(x, z).normalized()
 
@@ -1434,6 +1453,49 @@ func _equip_part_by_index(index: int) -> void:
 func _input(event: InputEvent) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+
+	# --- Integrated Mobile Joystick Touch/Drag ---
+	if Global.is_mobile and is_instance_valid(_mobile_joystick_container) and _mobile_joystick_container.visible:
+		if event is InputEventScreenTouch:
+			if event.pressed:
+				if _mobile_joystick_touch_index == -1:
+					var global_rect = _mobile_joystick_container.get_global_rect()
+					if global_rect.has_point(event.position):
+						_mobile_joystick_touch_index = event.index
+						_update_mobile_joystick(event.position - _mobile_joystick_container.global_position)
+						_animate_mobile_joystick_press(true)
+						get_viewport().set_input_as_handled()
+			elif event.index == _mobile_joystick_touch_index:
+				_mobile_joystick_touch_index = -1
+				_reset_mobile_joystick()
+				_animate_mobile_joystick_press(false)
+				get_viewport().set_input_as_handled()
+				
+		elif event is InputEventScreenDrag:
+			if event.index == _mobile_joystick_touch_index:
+				_update_mobile_joystick(event.position - _mobile_joystick_container.global_position)
+				get_viewport().set_input_as_handled()
+				
+		# Desktop mouse emulation support for testing in editor
+		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				if _mobile_joystick_touch_index == -1:
+					var global_rect = _mobile_joystick_container.get_global_rect()
+					if global_rect.has_point(event.position):
+						_mobile_joystick_touch_index = 999
+						_update_mobile_joystick(event.position - _mobile_joystick_container.global_position)
+						_animate_mobile_joystick_press(true)
+						get_viewport().set_input_as_handled()
+			elif _mobile_joystick_touch_index == 999:
+				_mobile_joystick_touch_index = -1
+				_reset_mobile_joystick()
+				_animate_mobile_joystick_press(false)
+				get_viewport().set_input_as_handled()
+				
+		elif event is InputEventMouseMotion and _mobile_joystick_touch_index == 999:
+			_update_mobile_joystick(event.position - _mobile_joystick_container.global_position)
+			get_viewport().set_input_as_handled()
+
 		
 	# Scroll wheel zoom (only allowed when seated and assembling the PC)
 	if is_assembly_mode and event is InputEventMouseButton and event.pressed:
@@ -1453,11 +1515,14 @@ func _input(event: InputEvent) -> void:
 			if vp: vp.set_input_as_handled()
 		return
 		
-	# Handle screen drag looking around for mobile devices in both walking and assembly mode (except crimping)
-	if event is InputEventScreenDrag and not is_crimping_mode:
+	# Handle screen drag looking around — only when mobile controls are NOT active.
+	# When mobile is active it handles camera look via _unhandled_input itself,
+	# so we must NOT consume the event here or the joystick/buttons will be blocked.
+	if event is InputEventScreenDrag and not is_crimping_mode and not Global.is_mobile:
 		player_body.rotate_y(-event.relative.x * Global.mouse_sensitivity * 0.5)
 		player_camera.rotate_x(-event.relative.y * Global.mouse_sensitivity * 0.5)
 		player_camera.rotation.x = clamp(player_camera.rotation.x, -deg_to_rad(90), deg_to_rad(90))
+		get_viewport().set_input_as_handled()
 		
 	# Mouse look: always enabled if captured, in both walking and assembly mode
 	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
@@ -1467,11 +1532,12 @@ func _input(event: InputEvent) -> void:
 		
 	if not is_assembly_mode:
 		if event is InputEventMouseButton and event.pressed:
-			if Input.get_mouse_mode() == Input.MOUSE_MODE_VISIBLE:
+			# Only capture mouse when mobile controls are NOT present (desktop keyboard+mouse mode)
+			if Input.get_mouse_mode() == Input.MOUSE_MODE_VISIBLE and not Global.is_mobile:
 				Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-			elif is_near_chair:
+			elif is_near_chair and not Global.is_mobile:
 				enter_assembly_mode()
-			elif is_near_rj45 and not Global.is_rj45_crimped:
+			elif is_near_rj45 and not Global.is_rj45_crimped and not Global.is_mobile:
 				enter_crimping_mode()
 				
 		if event is InputEventKey and event.pressed and event.keycode == KEY_E:
@@ -1496,7 +1562,14 @@ func _input(event: InputEvent) -> void:
 
 func _handle_interact() -> void:
 	if is_assembly_mode:
-		exit_assembly_mode()
+		var is_holding = false
+		for child in get_children():
+			if child is DraggableComponent and child.is_dragging:
+				is_holding = true
+				child.try_placement_snap()
+				break
+		if not is_holding:
+			exit_assembly_mode()
 	elif is_crimping_mode:
 		exit_crimping_mode()
 	else:
@@ -1563,271 +1636,18 @@ func _handle_interact() -> void:
 					cm.transition_to_state(1) # CableState.CABLE_HELD
 
 func _setup_mobile_controls() -> void:
-	var ui = get_node_or_null("UI")
-	if not ui:
+	var ui_node = get_node_or_null("UI")
+	if not ui_node:
+		printerr("[Mobile] Could not find UI node to attach mobile controls")
 		return
 		
-	# Create a main container for mobile controls
-	mobile_controls_container = Control.new()
-	mobile_controls_container.name = "MobileControls"
-	mobile_controls_container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mobile_controls_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ui.add_child(mobile_controls_container)
+	_build_mobile_joystick(ui_node)
+	_build_mobile_action_buttons(ui_node)
+	_build_mobile_pause_button(ui_node)
+	_update_mobile_layouts()
 	
-	# --- D-Pad: anchored to BOTTOM-LEFT ---
-	var dpad = Control.new()
-	dpad.name = "DPad"
-	dpad.anchor_left   = 0.0
-	dpad.anchor_right  = 0.0
-	dpad.anchor_top    = 1.0
-	dpad.anchor_bottom = 1.0
-	dpad.offset_left   = 30
-	dpad.offset_top    = -220
-	dpad.offset_right  = 200
-	dpad.offset_bottom = -30
-	dpad.grow_horizontal = Control.GROW_DIRECTION_END  # grow right
-	dpad.grow_vertical   = Control.GROW_DIRECTION_BEGIN  # grow up
-	dpad.custom_minimum_size = Vector2(160, 160)
-	dpad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mobile_controls_container.add_child(dpad)
-	
-	# Style for DPad buttons
-	var style_normal = StyleBoxFlat.new()
-	style_normal.bg_color = Color(0.18, 0.22, 0.33, 0.6) # Sleek transparent dark blue
-	style_normal.corner_radius_top_left = 12
-	style_normal.corner_radius_top_right = 12
-	style_normal.corner_radius_bottom_left = 12
-	style_normal.corner_radius_bottom_right = 12
-	style_normal.border_width_left = 1
-	style_normal.border_width_top = 1
-	style_normal.border_width_right = 1
-	style_normal.border_width_bottom = 1
-	style_normal.border_color = Color(1.0, 1.0, 1.0, 0.15)
-	
-	var style_pressed = StyleBoxFlat.new()
-	style_pressed.bg_color = Color(0.0, 0.55, 1.0, 0.8) # Glowing cyan
-	style_pressed.corner_radius_top_left = 12
-	style_pressed.corner_radius_top_right = 12
-	style_pressed.corner_radius_bottom_left = 12
-	style_pressed.corner_radius_bottom_right = 12
-	style_pressed.border_width_left = 1
-	style_pressed.border_width_top = 1
-	style_pressed.border_width_right = 1
-	style_pressed.border_width_bottom = 1
-	style_pressed.border_color = Color(1.0, 1.0, 1.0, 0.3)
-	style_pressed.shadow_color = Color(0.0, 0.55, 1.0, 0.4)
-	style_pressed.shadow_size = 6
-	
-	# Inline creation of D-Pad buttons to avoid closure/lambda overhead on mobile runtimes
-	mobile_up = Button.new()
-	mobile_up.name = "UpButton"
-	mobile_up.text = "▲"
-	mobile_up.position = Vector2(55, 0)
-	mobile_up.custom_minimum_size = Vector2(55, 55)
-	mobile_up.add_theme_stylebox_override("normal", style_normal)
-	mobile_up.add_theme_stylebox_override("hover", style_normal)
-	mobile_up.add_theme_stylebox_override("pressed", style_pressed)
-	mobile_up.add_theme_font_size_override("font_size", 20)
-	mobile_up.focus_mode = Control.FOCUS_NONE
-	dpad.add_child(mobile_up)
+	print("[Mobile] Integrated mobile controls loaded successfully.")
 
-	mobile_down = Button.new()
-	mobile_down.name = "DownButton"
-	mobile_down.text = "▼"
-	mobile_down.position = Vector2(55, 110)
-	mobile_down.custom_minimum_size = Vector2(55, 55)
-	mobile_down.add_theme_stylebox_override("normal", style_normal)
-	mobile_down.add_theme_stylebox_override("hover", style_normal)
-	mobile_down.add_theme_stylebox_override("pressed", style_pressed)
-	mobile_down.add_theme_font_size_override("font_size", 20)
-	mobile_down.focus_mode = Control.FOCUS_NONE
-	dpad.add_child(mobile_down)
-
-	mobile_left = Button.new()
-	mobile_left.name = "LeftButton"
-	mobile_left.text = "◀"
-	mobile_left.position = Vector2(0, 55)
-	mobile_left.custom_minimum_size = Vector2(55, 55)
-	mobile_left.add_theme_stylebox_override("normal", style_normal)
-	mobile_left.add_theme_stylebox_override("hover", style_normal)
-	mobile_left.add_theme_stylebox_override("pressed", style_pressed)
-	mobile_left.add_theme_font_size_override("font_size", 20)
-	mobile_left.focus_mode = Control.FOCUS_NONE
-	dpad.add_child(mobile_left)
-
-	mobile_right = Button.new()
-	mobile_right.name = "RightButton"
-	mobile_right.text = "▶"
-	mobile_right.position = Vector2(110, 55)
-	mobile_right.custom_minimum_size = Vector2(55, 55)
-	mobile_right.add_theme_stylebox_override("normal", style_normal)
-	mobile_right.add_theme_stylebox_override("hover", style_normal)
-	mobile_right.add_theme_stylebox_override("pressed", style_pressed)
-	mobile_right.add_theme_font_size_override("font_size", 20)
-	mobile_right.focus_mode = Control.FOCUS_NONE
-	dpad.add_child(mobile_right)
-	
-	# --- Interact Button: anchored to BOTTOM-RIGHT ---
-	mobile_interact = Button.new()
-	mobile_interact.name = "InteractButton"
-	mobile_interact.text = "[E] Interact"
-	mobile_interact.anchor_left   = 1.0
-	mobile_interact.anchor_right  = 1.0
-	mobile_interact.anchor_top    = 1.0
-	mobile_interact.anchor_bottom = 1.0
-	mobile_interact.offset_left   = -170
-	mobile_interact.offset_top    = -110
-	mobile_interact.offset_right  = -20
-	mobile_interact.offset_bottom = -40
-	mobile_interact.grow_horizontal = Control.GROW_DIRECTION_BEGIN  # grow left
-	mobile_interact.grow_vertical   = Control.GROW_DIRECTION_BEGIN  # grow up
-	mobile_interact.custom_minimum_size = Vector2(150, 65)
-	mobile_interact.focus_mode = Control.FOCUS_NONE
-	
-	# Style for Interact button (amber theme)
-	var style_interact_normal = StyleBoxFlat.new()
-	style_interact_normal.bg_color = Color(0.35, 0.28, 0.08, 0.6) # Amber transparent
-	style_interact_normal.corner_radius_top_left = 16
-	style_interact_normal.corner_radius_top_right = 16
-	style_interact_normal.corner_radius_bottom_left = 16
-	style_interact_normal.corner_radius_bottom_right = 16
-	style_interact_normal.border_width_left = 2
-	style_interact_normal.border_width_top = 2
-	style_interact_normal.border_width_right = 2
-	style_interact_normal.border_width_bottom = 2
-	style_interact_normal.border_color = Color(1.0, 0.8, 0.2, 0.4)
-	style_interact_normal.shadow_color = Color(0.0, 0.0, 0.0, 0.2)
-	style_interact_normal.shadow_size = 4
-	
-	var style_interact_pressed = StyleBoxFlat.new()
-	style_interact_pressed.bg_color = Color(1.0, 0.8, 0.2, 0.85) # Amber glow
-	style_interact_pressed.corner_radius_top_left = 16
-	style_interact_pressed.corner_radius_top_right = 16
-	style_interact_pressed.corner_radius_bottom_left = 16
-	style_interact_pressed.corner_radius_bottom_right = 16
-	style_interact_pressed.border_width_left = 2
-	style_interact_pressed.border_width_top = 2
-	style_interact_pressed.border_width_right = 2
-	style_interact_pressed.border_width_bottom = 2
-	style_interact_pressed.border_color = Color(1.0, 1.0, 1.0, 0.6)
-	style_interact_pressed.shadow_color = Color(1.0, 0.8, 0.2, 0.5)
-	style_interact_pressed.shadow_size = 8
-	
-	mobile_interact.add_theme_stylebox_override("normal",  style_interact_normal)
-	mobile_interact.add_theme_stylebox_override("hover",   style_interact_normal)
-	mobile_interact.add_theme_stylebox_override("pressed", style_interact_pressed)
-	mobile_interact.add_theme_font_size_override("font_size", 18)
-	
-	mobile_controls_container.add_child(mobile_interact)
-	mobile_interact.pressed.connect(_handle_interact)
-	
-	# --- Place Button: anchored to BOTTOM-RIGHT (left of Interact) ---
-	mobile_place = Button.new()
-	mobile_place.name = "PlaceButton"
-	mobile_place.text = "✓ Place Part"
-	mobile_place.anchor_left   = 1.0
-	mobile_place.anchor_right  = 1.0
-	mobile_place.anchor_top    = 1.0
-	mobile_place.anchor_bottom = 1.0
-	mobile_place.offset_left   = -330
-	mobile_place.offset_top    = -110
-	mobile_place.offset_right  = -180
-	mobile_place.offset_bottom = -40
-	mobile_place.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	mobile_place.grow_vertical   = Control.GROW_DIRECTION_BEGIN
-	mobile_place.custom_minimum_size = Vector2(150, 65)
-	mobile_place.focus_mode = Control.FOCUS_NONE
-	mobile_place.visible = false # Only show when dragging a component
-
-	var style_place_normal = StyleBoxFlat.new()
-	style_place_normal.bg_color = Color(0.08, 0.35, 0.18, 0.6) # Green transparent
-	style_place_normal.corner_radius_top_left = 16
-	style_place_normal.corner_radius_top_right = 16
-	style_place_normal.corner_radius_bottom_left = 16
-	style_place_normal.corner_radius_bottom_right = 16
-	style_place_normal.border_width_left = 2
-	style_place_normal.border_width_top = 2
-	style_place_normal.border_width_right = 2
-	style_place_normal.border_width_bottom = 2
-	style_place_normal.border_color = Color(0.2, 1.0, 0.4, 0.4)
-	style_place_normal.shadow_color = Color(0.0, 0.0, 0.0, 0.2)
-	style_place_normal.shadow_size = 4
-
-	var style_place_pressed = StyleBoxFlat.new()
-	style_place_pressed.bg_color = Color(0.2, 1.0, 0.4, 0.85) # Green glow
-	style_place_pressed.corner_radius_top_left = 16
-	style_place_pressed.corner_radius_top_right = 16
-	style_place_pressed.corner_radius_bottom_left = 16
-	style_place_pressed.corner_radius_bottom_right = 16
-	style_place_pressed.border_width_left = 2
-	style_place_pressed.border_width_top = 2
-	style_place_pressed.border_width_right = 2
-	style_place_pressed.border_width_bottom = 2
-	style_place_pressed.border_color = Color(1.0, 1.0, 1.0, 0.6)
-	style_place_pressed.shadow_color = Color(0.2, 1.0, 0.4, 0.5)
-	style_place_pressed.shadow_size = 8
-
-	mobile_place.add_theme_stylebox_override("normal",  style_place_normal)
-	mobile_place.add_theme_stylebox_override("hover",   style_place_normal)
-	mobile_place.add_theme_stylebox_override("pressed", style_place_pressed)
-	mobile_place.add_theme_font_size_override("font_size", 18)
-
-	mobile_controls_container.add_child(mobile_place)
-	mobile_place.pressed.connect(_on_mobile_place_pressed)
-
-	# --- Stand Up Button: anchored to BOTTOM-RIGHT (above Interact) ---
-	mobile_stand_up = Button.new()
-	mobile_stand_up.name = "StandUpButton"
-	mobile_stand_up.text = "🚪 Stand Up"
-	mobile_stand_up.anchor_left   = 1.0
-	mobile_stand_up.anchor_right  = 1.0
-	mobile_stand_up.anchor_top    = 1.0
-	mobile_stand_up.anchor_bottom = 1.0
-	mobile_stand_up.offset_left   = -170
-	mobile_stand_up.offset_top    = -185
-	mobile_stand_up.offset_right  = -20
-	mobile_stand_up.offset_bottom = -115
-	mobile_stand_up.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	mobile_stand_up.grow_vertical   = Control.GROW_DIRECTION_BEGIN
-	mobile_stand_up.custom_minimum_size = Vector2(150, 65)
-	mobile_stand_up.focus_mode = Control.FOCUS_NONE
-	mobile_stand_up.visible = false # Only show during assembly/crimping
-
-	var style_stand_normal = StyleBoxFlat.new()
-	style_stand_normal.bg_color = Color(0.35, 0.12, 0.12, 0.6) # Red/brown transparent
-	style_stand_normal.corner_radius_top_left = 16
-	style_stand_normal.corner_radius_top_right = 16
-	style_stand_normal.corner_radius_bottom_left = 16
-	style_stand_normal.corner_radius_bottom_right = 16
-	style_stand_normal.border_width_left = 2
-	style_stand_normal.border_width_top = 2
-	style_stand_normal.border_width_right = 2
-	style_stand_normal.border_width_bottom = 2
-	style_stand_normal.border_color = Color(1.0, 0.3, 0.3, 0.4)
-	style_stand_normal.shadow_color = Color(0.0, 0.0, 0.0, 0.2)
-	style_stand_normal.shadow_size = 4
-
-	var style_stand_pressed = StyleBoxFlat.new()
-	style_stand_pressed.bg_color = Color(1.0, 0.3, 0.3, 0.85) # Red glow
-	style_stand_pressed.corner_radius_top_left = 16
-	style_stand_pressed.corner_radius_top_right = 16
-	style_stand_pressed.corner_radius_bottom_left = 16
-	style_stand_pressed.corner_radius_bottom_right = 16
-	style_stand_pressed.border_width_left = 2
-	style_stand_pressed.border_width_top = 2
-	style_stand_pressed.border_width_right = 2
-	style_stand_pressed.border_width_bottom = 2
-	style_stand_pressed.border_color = Color(1.0, 1.0, 1.0, 0.6)
-	style_stand_pressed.shadow_color = Color(1.0, 0.3, 0.3, 0.5)
-	style_stand_pressed.shadow_size = 8
-
-	mobile_stand_up.add_theme_stylebox_override("normal",  style_stand_normal)
-	mobile_stand_up.add_theme_stylebox_override("hover",   style_stand_normal)
-	mobile_stand_up.add_theme_stylebox_override("pressed", style_stand_pressed)
-	mobile_stand_up.add_theme_font_size_override("font_size", 18)
-
-	mobile_controls_container.add_child(mobile_stand_up)
-	mobile_stand_up.pressed.connect(_handle_stand_up)
 
 func _handle_stand_up() -> void:
 	if is_assembly_mode:
@@ -2012,20 +1832,37 @@ func _unhandled_input(event: InputEvent) -> void:
 		var vp = get_viewport()
 		if vp: vp.set_input_as_handled()
 		open_pause_menu()
+		
+	# --- Integrated Mobile Camera Look ---
+	if Global.is_mobile:
+		if event is InputEventScreenDrag:
+			if event.index != _mobile_joystick_touch_index:
+				if _mobile_look_touch_index == -1:
+					_mobile_look_touch_index = event.index
+				if event.index == _mobile_look_touch_index:
+					if not is_crimping_mode:
+						player_body.rotate_y(-event.relative.x * Global.mouse_sensitivity * 0.5)
+						player_camera.rotate_x(-event.relative.y * Global.mouse_sensitivity * 0.5)
+						player_camera.rotation.x = clamp(player_camera.rotation.x, -deg_to_rad(90), deg_to_rad(90))
+					get_viewport().set_input_as_handled()
+			
+		elif event is InputEventScreenTouch and not event.pressed:
+			if event.index == _mobile_look_touch_index:
+				_mobile_look_touch_index = -1
 
 func _process(delta: float) -> void:
 	if player_camera and DisplayServer.get_name() != "headless":
 		player_camera.fov = lerp(player_camera.fov, target_fov, 10.0 * delta)
 		
-	if mobile_controls_container:
+	# -----------------------------------------------------------------
+	# Integrated Mobile Controls Layout & Visibility Update
+	# -----------------------------------------------------------------
+	if Global.is_mobile:
+		_update_mobile_layouts()
 		var show_dpad = not is_assembly_mode and not is_crimping_mode
 		if get("is_dialogue_active") != null and get("is_dialogue_active") == true:
 			show_dpad = false
-		# Hide D-pad during assembly/crimping but keep the container visible
-		var dpad = mobile_controls_container.get_node_or_null("DPad")
-		if dpad:
-			dpad.visible = show_dpad
-			
+		
 		# Check if a component is actively being held/dragged
 		var is_holding_component = false
 		if is_assembly_mode:
@@ -2033,43 +1870,37 @@ func _process(delta: float) -> void:
 				if child is DraggableComponent and child.is_dragging:
 					is_holding_component = true
 					break
-
-		# 1. Update mobile_stand_up (only visible in assembly or crimping mode)
-		if mobile_stand_up:
-			mobile_stand_up.visible = is_assembly_mode or is_crimping_mode
-			
-		# 2. Update mobile_place (only visible when dragging/holding a part)
-		if mobile_place:
-			mobile_place.visible = is_holding_component
-			
-		# 3. Update mobile_interact (the contextual action button)
-		if mobile_interact:
-			if is_assembly_mode:
-				if is_holding_component:
-					mobile_interact.visible = true
-					mobile_interact.text = "Place Part"
-				else:
-					# Contextual text in Quest 1 assembly mode
-					if get("selected_part_name") != null and get("selected_part_name") != "":
-						var sm = get_state_manager()
-						if sm and sm.is_part_installed(get("selected_part_name")):
-							mobile_interact.visible = true
-							mobile_interact.text = "Remove Part"
-						else:
-							mobile_interact.visible = true
-							mobile_interact.text = "Install Part"
-					elif get("pointed_ram_name") != null and get("pointed_ram_name") != "":
-						mobile_interact.visible = true
-						mobile_interact.text = "Remove " + get("pointed_ram_name")
-					else:
-						mobile_interact.visible = false
-			elif is_crimping_mode:
-				mobile_interact.visible = false
+		
+		set_mobile_show_dpad(show_dpad)
+		set_mobile_show_stand_up(is_assembly_mode or is_crimping_mode)
+		set_mobile_show_place_part(is_holding_component)
+		
+		var interact_visible := false
+		var interact_label   := "⚡ Interact"
+		if is_assembly_mode:
+			if is_holding_component:
+				interact_visible = true
+				interact_label   = "✓ Place Part"
 			else:
-				mobile_interact.visible = show_dpad
-				mobile_interact.text = "[E] Interact"
-				
-		mobile_controls_container.visible = true
+				if get("selected_part_name") != null and get("selected_part_name") != "":
+					var sm = get_state_manager()
+					if sm and sm.is_part_installed(get("selected_part_name")):
+						interact_visible = true
+						interact_label   = "🔧 Remove Part"
+					else:
+						interact_visible = true
+						interact_label   = "🔧 Install Part"
+				elif get("pointed_ram_name") != null and get("pointed_ram_name") != "":
+					interact_visible = true
+					interact_label   = "🔧 Remove " + get("pointed_ram_name")
+				else:
+					interact_visible = false
+		elif is_crimping_mode:
+			interact_visible = false
+		else:
+			interact_visible = show_dpad
+			interact_label   = "⚡ Interact"
+		set_mobile_show_interact(interact_visible, interact_label)
 
 	_update_power_button_hover()
 	_update_usb_crosshair_hover()
@@ -2646,3 +2477,292 @@ func _update_node_emission_multiplier(node: Node, intensity: float) -> void:
 				mat.emission_energy_multiplier = intensity
 	for child in node.get_children():
 		_update_node_emission_multiplier(child, intensity)
+
+# ===========================================================================
+# INTEGRATED MOBILE CONTROLS SYSTEM (VECTOR-DRAWN, NO EXTERNAL ASSETS)
+# ===========================================================================
+
+func _update_mobile_layouts() -> void:
+	var vp = get_viewport()
+	if not vp: return
+	var vp_size = vp.get_visible_rect().size
+	if vp_size == Vector2.ZERO: return
+	
+	# Position & Size Joystick Container
+	if is_instance_valid(_mobile_joystick_container):
+		_mobile_joystick_container.position = Vector2(30, vp_size.y - 220)
+		_mobile_joystick_container.size = Vector2(190, 190)
+		
+	# Position & Size Interact Button
+	if is_instance_valid(_mobile_interact_btn):
+		_mobile_interact_btn.position = Vector2(vp_size.x - 180, vp_size.y - 115)
+		_mobile_interact_btn.size = Vector2(160, 75)
+			
+	# Position & Size Stand Up Button
+	if is_instance_valid(_mobile_stand_up_btn):
+		_mobile_stand_up_btn.position = Vector2(vp_size.x - 180, vp_size.y - 200)
+		_mobile_stand_up_btn.size = Vector2(160, 75)
+			
+	# Position & Size Place Part Button
+	if is_instance_valid(_mobile_place_btn):
+		_mobile_place_btn.position = Vector2(vp_size.x - 370, vp_size.y - 115)
+		_mobile_place_btn.size = Vector2(160, 75)
+			
+	# Position & Size Pause Button
+	if is_instance_valid(_mobile_pause_btn):
+		_mobile_pause_btn.position = Vector2(vp_size.x - 85, 20)
+		_mobile_pause_btn.size = Vector2(65, 65)
+
+func _create_btn_style(bg_color: Color, border_color: Color) -> StyleBoxFlat:
+	var style = StyleBoxFlat.new()
+	style.bg_color = bg_color
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = border_color
+	style.corner_radius_top_left = 24
+	style.corner_radius_top_right = 24
+	style.corner_radius_bottom_left = 24
+	style.corner_radius_bottom_right = 24
+	style.anti_aliasing = true
+	style.shadow_color = Color(border_color.r, border_color.g, border_color.b, 0.15)
+	style.shadow_size = 4
+	return style
+
+func _build_mobile_action_button(
+	btn_name: String,
+	label_text: String,
+	normal_style: StyleBoxFlat,
+	pressed_style: StyleBoxFlat,
+	text_color_normal: Color,
+	parent: Node
+) -> Button:
+	var btn = Button.new()
+	btn.name = btn_name
+	btn.text = label_text
+	btn.custom_minimum_size = Vector2(160, 75)
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	
+	btn.add_theme_stylebox_override("normal", normal_style)
+	btn.add_theme_stylebox_override("hover", normal_style)
+	btn.add_theme_stylebox_override("pressed", pressed_style)
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	
+	btn.add_theme_color_override("font_color", text_color_normal)
+	btn.add_theme_color_override("font_hover_color", text_color_normal)
+	btn.add_theme_color_override("font_pressed_color", Color.WHITE)
+	btn.add_theme_font_size_override("font_size", 18)
+	
+	btn.pivot_offset = Vector2(160, 75) / 2.0
+	
+	btn.button_down.connect(func():
+		var tween = btn.create_tween().set_parallel(true)
+		tween.tween_property(btn, "scale", Vector2(0.90, 0.90), 0.08).set_trans(Tween.TRANS_SINE)
+	)
+	btn.button_up.connect(func():
+		var tween = btn.create_tween().set_parallel(true)
+		tween.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	)
+	
+	parent.add_child(btn)
+	return btn
+
+func _build_mobile_joystick(parent: Node) -> void:
+	_mobile_joystick_container = Control.new()
+	_mobile_joystick_container.name = "MobileJoystickContainer"
+	_mobile_joystick_container.custom_minimum_size = Vector2(190, 190)
+	_mobile_joystick_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(_mobile_joystick_container)
+
+	var pad_size = Vector2(190, 190)
+	var nub_size = Vector2(80, 80)
+
+	_mobile_joystick_pad = Panel.new()
+	_mobile_joystick_pad.name = "JoystickPad"
+	_mobile_joystick_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	
+	var pad_style = StyleBoxFlat.new()
+	pad_style.bg_color = Color(0.1, 0.12, 0.2, 0.3)
+	pad_style.border_width_left = 3
+	pad_style.border_width_top = 3
+	pad_style.border_width_right = 3
+	pad_style.border_width_bottom = 3
+	pad_style.border_color = Color(0.15, 0.60, 1.0, 0.55)
+	pad_style.corner_radius_top_left = 95
+	pad_style.corner_radius_top_right = 95
+	pad_style.corner_radius_bottom_left = 95
+	pad_style.corner_radius_bottom_right = 95
+	pad_style.anti_aliasing = true
+	_mobile_joystick_pad.add_theme_stylebox_override("panel", pad_style)
+	_mobile_joystick_container.add_child(_mobile_joystick_pad)
+	_mobile_joystick_pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	_mobile_joystick_nub = Panel.new()
+	_mobile_joystick_nub.name = "JoystickNub"
+	_mobile_joystick_nub.custom_minimum_size = nub_size
+	_mobile_joystick_nub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mobile_joystick_nub.pivot_offset = nub_size / 2.0
+	
+	var nub_style = StyleBoxFlat.new()
+	nub_style.bg_color = Color(0.0, 0.85, 1.0, 0.85)
+	nub_style.border_width_left = 2
+	nub_style.border_width_top = 2
+	nub_style.border_width_right = 2
+	nub_style.border_width_bottom = 2
+	nub_style.border_color = Color(1.0, 1.0, 1.0, 0.9)
+	nub_style.corner_radius_top_left = 40
+	nub_style.corner_radius_top_right = 40
+	nub_style.corner_radius_bottom_left = 40
+	nub_style.corner_radius_bottom_right = 40
+	nub_style.anti_aliasing = true
+	_mobile_joystick_nub.add_theme_stylebox_override("panel", nub_style)
+	_mobile_joystick_container.add_child(_mobile_joystick_nub)
+	
+	_mobile_joystick_origin = pad_size / 2.0
+	_mobile_joystick_nub.position = _mobile_joystick_origin - nub_size / 2.0
+
+
+func _update_mobile_joystick(touch_pos: Vector2) -> void:
+	var delta = touch_pos - _mobile_joystick_origin
+	var dist  = delta.length()
+
+	if dist > _mobile_joystick_radius:
+		delta = delta.normalized() * _mobile_joystick_radius
+
+	var nub_size = _mobile_joystick_nub.custom_minimum_size
+	_mobile_joystick_nub.position = _mobile_joystick_origin + delta - nub_size / 2.0
+	_mobile_joystick_vector = delta / _mobile_joystick_radius
+
+func _reset_mobile_joystick() -> void:
+	var nub_size = _mobile_joystick_nub.custom_minimum_size
+	_mobile_joystick_nub.position = _mobile_joystick_origin - nub_size / 2.0
+	_mobile_joystick_vector = Vector2.ZERO
+
+func _animate_mobile_joystick_press(pressed: bool) -> void:
+	if not _mobile_joystick_pad or not _mobile_joystick_nub:
+		return
+	var pad_style = _mobile_joystick_pad.get_theme_stylebox("panel") as StyleBoxFlat
+	var nub_style = _mobile_joystick_nub.get_theme_stylebox("panel") as StyleBoxFlat
+	if not pad_style or not nub_style:
+		return
+		
+	var t = create_tween().set_parallel(true)
+	if pressed:
+		t.tween_property(pad_style, "border_color", Color(0.0, 1.0, 0.8, 0.85), 0.15)
+		t.tween_property(nub_style, "bg_color", Color(0.0, 1.0, 0.8, 0.95), 0.15)
+		t.tween_property(_mobile_joystick_nub, "scale", Vector2(1.1, 1.1), 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	else:
+		t.tween_property(pad_style, "border_color", Color(0.15, 0.60, 1.0, 0.55), 0.15)
+		t.tween_property(nub_style, "bg_color", Color(0.0, 0.85, 1.0, 0.85), 0.15)
+		t.tween_property(_mobile_joystick_nub, "scale", Vector2(1.0, 1.0), 0.15).set_trans(Tween.TRANS_SINE)
+
+func _build_mobile_action_buttons(parent: Node) -> void:
+	# --- Interact button ---
+	var norm_interact = _create_btn_style(Color(1.0, 0.80, 0.20, 0.20), Color(1.0, 0.80, 0.20, 0.70))
+	var press_interact = _create_btn_style(Color(1.0, 0.80, 0.20, 0.85), Color(1.0, 0.90, 0.50, 0.95))
+	_mobile_interact_btn = _build_mobile_action_button(
+		"MobileInteractBtn",
+		"⚡ Interact",
+		norm_interact,
+		press_interact,
+		Color(1.0, 0.85, 0.30),
+		parent
+	)
+	_mobile_interact_btn.pressed.connect(_handle_interact)
+
+	# --- Stand Up button ---
+	var norm_stand = _create_btn_style(Color(1.0, 0.35, 0.35, 0.20), Color(1.0, 0.35, 0.35, 0.70))
+	var press_stand = _create_btn_style(Color(1.0, 0.35, 0.35, 0.85), Color(1.0, 0.60, 0.60, 0.95))
+	_mobile_stand_up_btn = _build_mobile_action_button(
+		"MobileStandUpBtn",
+		"🚪 Stand Up",
+		norm_stand,
+		press_stand,
+		Color(1.0, 0.50, 0.50),
+		parent
+	)
+	_mobile_stand_up_btn.visible = false
+	_mobile_stand_up_btn.pressed.connect(_handle_stand_up)
+
+	# --- Place Part button ---
+	var norm_place = _create_btn_style(Color(0.20, 0.85, 0.45, 0.20), Color(0.20, 0.85, 0.45, 0.70))
+	var press_place = _create_btn_style(Color(0.20, 0.85, 0.45, 0.85), Color(0.50, 1.0, 0.70, 0.95))
+	_mobile_place_btn = _build_mobile_action_button(
+		"MobilePlaceBtn",
+		"✓ Place Part",
+		norm_place,
+		press_place,
+		Color(0.40, 1.0, 0.60),
+		parent
+	)
+	_mobile_place_btn.visible = false
+	_mobile_place_btn.pressed.connect(_on_mobile_place_pressed)
+
+func _build_mobile_pause_button(parent: Node) -> void:
+	_mobile_pause_btn = Button.new()
+	_mobile_pause_btn.name = "MobilePauseBtn"
+	_mobile_pause_btn.text = "||"
+	_mobile_pause_btn.custom_minimum_size = Vector2(65, 65)
+	_mobile_pause_btn.focus_mode = Control.FOCUS_NONE
+	_mobile_pause_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	
+	var norm = _create_btn_style(Color(0.15, 0.60, 1.0, 0.20), Color(0.15, 0.60, 1.0, 0.70))
+	norm.corner_radius_top_left = 32
+	norm.corner_radius_top_right = 32
+	norm.corner_radius_bottom_left = 32
+	norm.corner_radius_bottom_right = 32
+	
+	var press = _create_btn_style(Color(0.15, 0.60, 1.0, 0.85), Color(0.50, 0.85, 1.0, 0.95))
+	press.corner_radius_top_left = 32
+	press.corner_radius_top_right = 32
+	press.corner_radius_bottom_left = 32
+	press.corner_radius_bottom_right = 32
+	
+	_mobile_pause_btn.add_theme_stylebox_override("normal", norm)
+	_mobile_pause_btn.add_theme_stylebox_override("hover", norm)
+	_mobile_pause_btn.add_theme_stylebox_override("pressed", press)
+	_mobile_pause_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	
+	_mobile_pause_btn.add_theme_color_override("font_color", Color(0.40, 0.85, 1.0))
+	_mobile_pause_btn.add_theme_color_override("font_hover_color", Color(0.40, 0.85, 1.0))
+	_mobile_pause_btn.add_theme_color_override("font_pressed_color", Color.WHITE)
+	_mobile_pause_btn.add_theme_font_size_override("font_size", 22)
+	
+	_mobile_pause_btn.pivot_offset = Vector2(65, 65) / 2.0
+	
+	_mobile_pause_btn.button_down.connect(func():
+		var tween = _mobile_pause_btn.create_tween().set_parallel(true)
+		tween.tween_property(_mobile_pause_btn, "scale", Vector2(0.90, 0.90), 0.08).set_trans(Tween.TRANS_SINE)
+	)
+	_mobile_pause_btn.button_up.connect(func():
+		var tween = _mobile_pause_btn.create_tween().set_parallel(true)
+		tween.tween_property(_mobile_pause_btn, "scale", Vector2(1.0, 1.0), 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	)
+	
+	parent.add_child(_mobile_pause_btn)
+	_mobile_pause_btn.pressed.connect(func():
+		Global.play_click()
+		open_pause_menu()
+	)
+
+func set_mobile_show_dpad(v: bool) -> void:
+	if is_instance_valid(_mobile_joystick_container):
+		_mobile_joystick_container.visible = v
+
+func set_mobile_show_interact(v: bool, label: String = "") -> void:
+	if is_instance_valid(_mobile_interact_btn):
+		_mobile_interact_btn.visible = v
+		if label != "":
+			_mobile_interact_btn.text = label
+
+func set_mobile_show_stand_up(v: bool) -> void:
+	if is_instance_valid(_mobile_stand_up_btn):
+		_mobile_stand_up_btn.visible = v
+
+func set_mobile_show_place_part(v: bool) -> void:
+	if is_instance_valid(_mobile_place_btn):
+		_mobile_place_btn.visible = v
+
+

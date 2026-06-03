@@ -2,6 +2,7 @@
 extends Area3D
 
 @export var part_name: String = ""
+var target_node: Node3D = null
 
 var cached_position: Vector3
 var cached_rotation: Vector3
@@ -40,7 +41,8 @@ func _ready() -> void:
 	area_entered.connect(_on_area_entered)
 	
 	# Initially hide the target visual mesh in the case if it's not installed yet
-	var target_node = get_parent().get_node_or_null(part_name)
+	if not target_node:
+		target_node = get_parent().get_node_or_null(part_name)
 	if target_node:
 		var sm = get_state_manager()
 		if sm:
@@ -56,7 +58,8 @@ func _on_area_entered(_area: Area3D) -> void:
 	pass
 
 func set_hologram_visible(p_visible: bool) -> void:
-	var target_node = get_parent().get_node_or_null(part_name)
+	if not target_node:
+		target_node = get_parent().get_node_or_null(part_name)
 	if not target_node:
 		return
 		
@@ -130,7 +133,8 @@ func try_snap_component(body: Node3D) -> bool:
 func _handle_snapped_completion(tween: Tween, body: Node3D) -> void:
 	await tween.finished
 	if is_instance_valid(body):
-		var target_node = get_parent().get_node_or_null(part_name)
+		if not target_node:
+			target_node = get_parent().get_node_or_null(part_name)
 		if target_node:
 			# Ensure we clear the hologram material override on snap completion
 			_apply_material_override_recursive(target_node, null)

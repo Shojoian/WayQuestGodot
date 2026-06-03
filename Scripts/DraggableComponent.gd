@@ -22,6 +22,7 @@ var visual_offset: Vector3 = Vector3.ZERO
 
 # Defer snap click checks to physics_process to avoid query blocks during input stage
 var pending_snap_click: bool = false
+var snap_click_pos = null
 
 func _ready() -> void:
 	input_ray_pickable = true
@@ -69,15 +70,17 @@ func _unhandled_input(event: InputEvent) -> void:
 					touch_started = false
 					if total_move < 15.0:
 						pending_snap_click = true
+						snap_click_pos = event.position
 	else:
 		# Left click schedules a snap placement check in the next physics frame
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 			pending_snap_click = true
+			snap_click_pos = event.position
 
 func _physics_process(_delta: float) -> void:
 	if pending_snap_click:
 		pending_snap_click = false
-		try_placement_snap()
+		try_placement_snap(snap_click_pos)
 
 func _process(_delta: float) -> void:
 	# Keep the held component locked directly to the camera's center forward POV
@@ -89,18 +92,25 @@ func _process(_delta: float) -> void:
 			# Align the component's rotation to match the camera's orientation
 			global_transform.basis = camera.global_transform.basis
 
-func try_placement_snap() -> void:
+func try_placement_snap(custom_screen_pos = null) -> void:
 	var did_snap := false
 	var camera := get_viewport().get_camera_3d()
 	if camera:
-		# Raycast originates from the center of the viewport (where the crosshair is located)
-		var center_pos = get_viewport().size / 2.0
-		var ray_origin := camera.project_ray_origin(center_pos)
-		var ray_dir := camera.project_ray_normal(center_pos)
+		var target_pos: Vector2
+		if custom_screen_pos != null:
+			target_pos = custom_screen_pos
+		elif Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED or Global.is_mobile:
+			target_pos = get_viewport().size / 2.0
+		else:
+			target_pos = get_viewport().get_mouse_position()
+			
+		var ray_origin := camera.project_ray_origin(target_pos)
+		var ray_dir := camera.project_ray_normal(target_pos)
 		
 		# Log active snap zones state
 		var snap_zones = get_tree().get_nodes_in_group("snap_zones")
 		print("[SNAP DEBUG] --- Click Snap Check ---")
+		print("[SNAP DEBUG] Target Screen Pos: ", target_pos)
 		print("[SNAP DEBUG] Ray Origin: ", ray_origin, " Ray Dir: ", ray_dir)
 		for zone in snap_zones:
 			var col_shape = zone.get_node_or_null("CollisionShape3D")
@@ -127,9 +137,28 @@ func try_placement_snap() -> void:
 			if zone.has_method("try_snap_component"):
 				if zone.call("try_snap_component", self):
 					did_snap = true
-					print("[SNAP DEBUG] Snap Succeeded!")
+					print("[SNAP DEBUG] Snap Succeeded via Raycast!")
 				else:
 					print("[SNAP DEBUG] Snap Failed (method returned false).")
+					
+		# Fail-safe Fallback: Angle-based check to bypass stretched screen/raycast bugs
+		if not did_snap and component_data:
+			var cam_forward = -camera.global_transform.basis.z.normalized()
+			for zone in snap_zones:
+				var col_shape = zone.get_node_or_null("CollisionShape3D")
+				var is_enabled = not col_shape.disabled if col_shape else false
+				if is_enabled and zone.get("part_name") == component_data.part_name:
+					var to_zone = (zone.global_position - camera.global_position).normalized()
+					var dot_prod = cam_forward.dot(to_zone)
+					print("[SNAP DEBUG] Fail-safe Check - Zone: ", zone.name, " Dot Product: ", dot_prod)
+					# dot product of 0.82 corresponds to a ~35 degree cone
+					if dot_prod > 0.82:
+						print("[SNAP DEBUG] Fail-safe Triggered! Snapping component...")
+						if zone.has_method("try_snap_component"):
+							if zone.call("try_snap_component", self):
+								did_snap = true
+								print("[SNAP DEBUG] Snap Succeeded via Fail-safe!")
+								break
 					
 	# Secondary Fallback: Use standard physics area overlaps (critical for headless tests)
 	if not did_snap:

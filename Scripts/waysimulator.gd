@@ -147,7 +147,7 @@ func _start_step(step: Step) -> void:
 			_set_status_label("🔌 Quest: Walk to the crimping table and press E to start!")
 			var rj45_node = get_node_or_null("rj45")
 			if rj45_node: _draw_path_to(rj45_node.global_position)
-		Step.CRIMPING_EXPLAIN, Step.CRIMPING_T568B_ORDER:
+		Step.CRIMPING_CHOOSE_TYPE, Step.CRIMPING_EXPLAIN_TYPE, Step.CRIMPING_T568B_ORDER:
 			_set_status_label("🔌 Quest: Arrange wires in T568B order, then click Crimp!")
 		Step.CRIMPING_SUCCESS:
 			_set_status_label("✅ Cable crimped! Press E or Stand Up button to get up.")
@@ -343,6 +343,7 @@ func _handle_interact() -> void:
 # --- Override: Process (for path animation) ---
 
 func _process(delta: float) -> void:
+	super(delta)
 	# Only animate the path
 	_animate_path(delta)
 	# Keep status panel visible

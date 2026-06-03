@@ -683,7 +683,7 @@ func _process(delta: float) -> void:
 			var ray_origin = camera.project_ray_origin(center_pos)
 			var ray_dir = camera.project_ray_normal(center_pos)
 			var space_state = camera.get_world_3d().direct_space_state
-			var query = PhysicsRayQueryParameters3D.create(ray_origin, ray_origin + (ray_dir * 5.0))
+			var query = PhysicsRayQueryParameters3D.create(ray_origin, ray_origin + (ray_dir * 25.0))
 			query.collide_with_areas = true
 			query.collide_with_bodies = false
 			query.collision_mask = 16 # Target ONLY SnapZones
@@ -721,9 +721,7 @@ func _input(event: InputEvent) -> void:
 			elif event.keycode == KEY_TAB or event.keycode == KEY_I or event.keycode == KEY_E:
 				get_viewport().set_input_as_handled()
 				return
-		if event is InputEventMouseButton and event.pressed:
-			get_viewport().set_input_as_handled()
-			return
+
 
 	# Advance dialogue
 	if is_dialogue_active:
@@ -817,6 +815,11 @@ func _input(event: InputEvent) -> void:
 	super(event)
 
 func _handle_interact() -> void:
+	if waiting_to_approach_model:
+		if is_near_quest_model:
+			_on_player_approached_model()
+		return
+
 	if is_assembly_mode:
 		if selected_part_name != "":
 			_trigger_interact_selected_part()
@@ -1732,7 +1735,7 @@ func _update_hud_diagnosis_mode() -> void:
 	if not sm:
 		return
 
-	var parts_list = get_node_or_null("UI/Crosshair/PartsList")
+	var parts_list = get_node_or_null("UI/ScrollContainer/PartsList")
 	if parts_list:
 		parts_list.visible = true
 		for child in parts_list.get_children():
