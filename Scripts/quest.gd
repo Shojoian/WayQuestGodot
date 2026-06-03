@@ -67,7 +67,6 @@ var pointed_ram_name: String = ""
 var quest_board_ui: CanvasLayer = null
 var inventory_ui: CanvasLayer = null
 
-var selected_part_name: String = ""
 var has_replaced_ram: bool = false
 var has_exchanged_ram: bool = false
 var ram_being_replaced: String = ""
@@ -374,9 +373,29 @@ func _spawn_quest_model(quest_id: int) -> void:
 			-aabb.position.y * scale_val,
 			-center.z * scale_val
 		)
+		_create_static_collision(quest_model_instance)
 		print("[Quest] Spawned quest model: ", path, " scale: ", scale_val, " position: ", quest_model_instance.position)
 	else:
 		printerr("[Quest] Failed to load quest model at: ", path)
+
+func _create_static_collision(node: Node) -> void:
+	if node is MeshInstance3D:
+		if node.mesh:
+			var has_body = false
+			for c in node.get_children():
+				if c is StaticBody3D:
+					has_body = true
+					break
+			if not has_body:
+				var static_body = StaticBody3D.new()
+				node.add_child(static_body)
+				var col_shape = CollisionShape3D.new()
+				var shape = node.mesh.create_convex_shape()
+				col_shape.shape = shape
+				static_body.add_child(col_shape)
+				print("[Quest] Created programmatic collider for MeshInstance3D: ", node.name)
+	for child in node.get_children():
+		_create_static_collision(child)
 
 func _process_quest_model_visuals(_delta: float) -> void:
 	# Visual updates for model (keep static on stand, glow ring removed)
@@ -512,33 +531,47 @@ func _add_inventory_hud_button() -> void:
 		return
 	var btn = Button.new()
 	btn.name = "InventoryBtn"
-	btn.text = "[I] Inventory"
+	btn.text = "Inventory"
 	btn.focus_mode = Control.FOCUS_NONE
-	# Style: translucent dark pill button
+	
+	var icon_tex = load("res://assets/INVENTORY_V2.png")
+	if icon_tex:
+		btn.icon = icon_tex
+		btn.expand_icon = true
+		btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	
+	# Solid premium dark stylebox with high contrast blue border
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.08, 0.1, 0.18, 0.85)
+	style.bg_color = Color(0.08, 0.12, 0.22, 1.0)
 	style.border_width_left = 2
 	style.border_width_top = 2
 	style.border_width_right = 2
 	style.border_width_bottom = 2
-	style.border_color = Color(0.2, 0.6, 1.0, 0.8)
+	style.border_color = Color(0.2, 0.6, 1.0, 1.0)
 	style.corner_radius_top_left = 10
 	style.corner_radius_top_right = 10
 	style.corner_radius_bottom_left = 10
 	style.corner_radius_bottom_right = 10
+	
 	btn.add_theme_stylebox_override("normal", style)
 	btn.add_theme_stylebox_override("hover", style)
 	var pressed_style = style.duplicate() as StyleBoxFlat
-	pressed_style.bg_color = Color(0.1, 0.3, 0.7, 0.95)
+	pressed_style.bg_color = Color(0.12, 0.25, 0.45, 1.0)
 	btn.add_theme_stylebox_override("pressed", pressed_style)
-	btn.add_theme_color_override("font_color", Color(0.7, 0.9, 1.0))
-	btn.add_theme_font_size_override("font_size", 15)
-	# Position center-right
+	
+	btn.add_theme_color_override("font_color", Color(0.85, 0.95, 1.0))
+	btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
+	btn.add_theme_color_override("font_pressed_color", Color(0.7, 0.9, 1.0))
+	btn.add_theme_font_size_override("font_size", 11)
+	
+	# Position center-right as a square button
 	btn.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
-	btn.offset_left = -130
-	btn.offset_right = -10
-	btn.offset_top = -16
-	btn.offset_bottom = 16
+	btn.offset_left = -90
+	btn.offset_right = -20
+	btn.offset_top = -37
+	btn.offset_bottom = 38
+	
 	ui.add_child(btn)
 	btn.pressed.connect(func():
 		if inventory_ui:
@@ -589,10 +622,10 @@ func _physics_process(delta: float) -> void:
 	# Overwrite status label text depending on our active state
 	var status_lbl = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if status_lbl:
-		if is_near_slot_0 and _is_ram_in_slot("DEFECTIVE PARTS SLOT"):
+		if is_near_slot_0 and _is_ram_in_slot("DEFECTIVE PARTS SLOT") and Global.active_simulator_quest != 1:
 			status_lbl.text = "Press [E] to return RAM_000 to the PC"
 			status_lbl.modulate = Color(0.0, 1.0, 0.5) # Bright green
-		elif is_near_slot_1 and _is_ram_in_slot("DEFECTIVE PARTS SLOT 2"):
+		elif is_near_slot_1 and _is_ram_in_slot("DEFECTIVE PARTS SLOT 2") and Global.active_simulator_quest != 1:
 			status_lbl.text = "Press [E] to return RAM_001 to the PC"
 			status_lbl.modulate = Color(0.0, 1.0, 0.5) # Bright green
 		elif is_near_board and Global.active_simulator_quest == 0:
@@ -659,7 +692,7 @@ func _physics_process(delta: float) -> void:
 			elif usb_quest_state == USBQuestState.HAS_USB and is_near_usb_insert:
 				status_lbl.text = "Press E to insert recovery USB"
 				status_lbl.modulate = Color(1.0, 0.8, 0.2)
-			elif is_near_chair:
+			elif is_near_chair and Global.active_simulator_quest != 2:
 				status_lbl.text = "Press [E] to Sit Down and Assemble PC"
 				status_lbl.modulate = Color(1.0, 0.8, 0.2)
 			else:
@@ -774,11 +807,11 @@ func _input(event: InputEvent) -> void:
 			
 	# Interact key (E) handler for physical boards
 	if event is InputEventKey and event.pressed and event.keycode == KEY_E:
-		if is_near_slot_0 and _is_ram_in_slot("DEFECTIVE PARTS SLOT"):
+		if is_near_slot_0 and _is_ram_in_slot("DEFECTIVE PARTS SLOT") and Global.active_simulator_quest != 1:
 			get_viewport().set_input_as_handled()
 			_return_ram_to_motherboard("RAM_000")
 			return
-		elif is_near_slot_1 and _is_ram_in_slot("DEFECTIVE PARTS SLOT 2"):
+		elif is_near_slot_1 and _is_ram_in_slot("DEFECTIVE PARTS SLOT 2") and Global.active_simulator_quest != 1:
 			get_viewport().set_input_as_handled()
 			_return_ram_to_motherboard("RAM_001")
 			return
@@ -815,6 +848,11 @@ func _input(event: InputEvent) -> void:
 	super(event)
 
 func _handle_interact() -> void:
+	if Global.active_simulator_quest == 1 and is_near_monitor:
+		return
+	if Global.active_simulator_quest == 2 and is_near_chair:
+		return
+
 	if waiting_to_approach_model:
 		if is_near_quest_model:
 			_on_player_approached_model()
@@ -829,10 +867,10 @@ func _handle_interact() -> void:
 			_trigger_interact_selected_part()
 			return
 
-	if is_near_slot_0 and _is_ram_in_slot("DEFECTIVE PARTS SLOT"):
+	if is_near_slot_0 and _is_ram_in_slot("DEFECTIVE PARTS SLOT") and Global.active_simulator_quest != 1:
 		_return_ram_to_motherboard("RAM_000")
 		return
-	elif is_near_slot_1 and _is_ram_in_slot("DEFECTIVE PARTS SLOT 2"):
+	elif is_near_slot_1 and _is_ram_in_slot("DEFECTIVE PARTS SLOT 2") and Global.active_simulator_quest != 1:
 		_return_ram_to_motherboard("RAM_001")
 		return
 	elif is_near_board and Global.active_simulator_quest == 0:
@@ -879,6 +917,12 @@ func _handle_interact() -> void:
 		update_hud()
 		return
 		
+	super()
+
+func enter_assembly_mode() -> void:
+	if Global.active_simulator_quest == 2:
+		print("[Quest] Blocked entering assembly mode in Quest 2")
+		return
 	super()
 
 func exit_assembly_mode() -> void:
@@ -1735,6 +1779,22 @@ func _update_hud_diagnosis_mode() -> void:
 	if not sm:
 		return
 
+	var panel = get_node_or_null("UI/Panel")
+	if panel:
+		panel.visible = true
+		if Global.is_mobile:
+			panel.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+			panel.offset_right = 260
+			
+	var scroll_container = get_node_or_null("UI/ScrollContainer")
+	if scroll_container:
+		scroll_container.visible = true
+		if Global.is_mobile:
+			scroll_container.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+			scroll_container.offset_top = 60
+			scroll_container.offset_right = 250
+			scroll_container.offset_bottom = -20
+
 	var parts_list = get_node_or_null("UI/ScrollContainer/PartsList")
 	if parts_list:
 		parts_list.visible = true
@@ -1841,9 +1901,6 @@ func _play_chime() -> void:
 		ap.finished.connect(ap.queue_free)
 
 func _setup_design_pcs() -> void:
-	if Global.is_mobile:
-		print("[Quest] Mobile detected: skipping background design PC instantiations to prevent memory crash.")
-		return
 		
 	var pc_scene_path := "res://assets/computer-parts/source/Sketchfab_2016_09_29_11_20_37.glb"
 	var pc_scene = load(pc_scene_path)
@@ -1903,6 +1960,11 @@ func _trigger_interact_selected_part() -> void:
 				)
 			update_hud()
 	else:
+		if Global.active_simulator_quest == 1:
+			if (selected_part_name == "RAM_000" and not exchanged_ram_0) or (selected_part_name == "RAM_001" and not exchanged_ram_1):
+				_show_dialogue("You cannot reinstall the faulty RAM module. You must exchange it at the model stand first.", "res://assets/QUEST 1/THINKING.png", "John")
+				return
+				
 		# If they want to install CasePanel, we must verify that the RAM has been replaced first!
 		if selected_part_name == "CasePanel" and not has_replaced_ram:
 			_show_dialogue(
@@ -1967,6 +2029,23 @@ func can_remove_part(pname: String) -> Dictionary:
 	return {"allowed": true, "reason": ""}
 
 func _use_part_from_inventory(item_name: String) -> void:
+	if Global.active_simulator_quest == 1:
+		# If selecting RAM from inventory and using it, recognize it as a working replacement
+		if item_name == "RAM_000":
+			exchanged_ram_0 = true
+			has_exchanged_ram = true
+			if ITEM_DETAILS.has("RAM_000"):
+				ITEM_DETAILS["RAM_000"]["name"] = "RAM_000 - Working Replacement"
+				ITEM_DETAILS["RAM_000"]["description"] = "A brand new 8GB DDR4 RAM stick ready to be installed as a replacement for the faulty module."
+				ITEM_DETAILS["RAM_000"]["causes"] = ["None. This component is brand new and fully functional."]
+		elif item_name == "RAM_001":
+			exchanged_ram_1 = true
+			has_exchanged_ram = true
+			if ITEM_DETAILS.has("RAM_001"):
+				ITEM_DETAILS["RAM_001"]["name"] = "RAM_001 - Working Replacement"
+				ITEM_DETAILS["RAM_001"]["description"] = "A brand new 8GB DDR4 RAM stick ready to be installed as a replacement for the faulty module."
+				ITEM_DETAILS["RAM_001"]["causes"] = ["None. This component is brand new and fully functional."]
+			
 	print("[Quest] Using part from inventory: ", item_name)
 	
 	# 1. Close inventory
@@ -1998,28 +2077,15 @@ func _use_part_from_inventory(item_name: String) -> void:
 			_spawn_single_draggable(target_data)
 			if item_name != "USB Bootable Drive":
 				ram_being_replaced = item_name
-				# In Quest 1: if the player uses a RAM from inventory to install, the defective
-				# RAM is already set aside in the Defective Parts Slot — mark this as exchanged
-				# so the system recognizes the installed stick as a working replacement.
+				# Mark as exchanged just in case (redundant but safe)
 				if Global.active_simulator_quest == 1 and (item_name == "RAM_000" or item_name == "RAM_001"):
-					var is_exchanged = false
-					if item_name == "RAM_000" and (_is_ram_in_slot("DEFECTIVE PARTS SLOT") or exchanged_ram_0):
+					has_exchanged_ram = true
+					if item_name == "RAM_000":
 						exchanged_ram_0 = true
-						is_exchanged = true
-					elif item_name == "RAM_001" and (_is_ram_in_slot("DEFECTIVE PARTS SLOT 2") or exchanged_ram_1):
+					elif item_name == "RAM_001":
 						exchanged_ram_1 = true
-						is_exchanged = true
-					
-					if is_exchanged:
-						has_exchanged_ram = true
-						# Update ITEM_DETAILS to reflect this is now a working replacement
-						if ITEM_DETAILS.has(item_name):
-							ITEM_DETAILS[item_name]["name"] = item_name + " - Working Replacement"
-							ITEM_DETAILS[item_name]["description"] = "A brand new 8GB DDR4 RAM stick ready to be installed as a replacement for the faulty module."
-							ITEM_DETAILS[item_name]["causes"] = ["None. This component is brand new and fully functional."]
-						print("[Quest] Player is installing RAM from inventory with defective slot occupied — marking as exchanged for: ", item_name)
-				else:
-					ram_being_replaced = ""
+			else:
+				ram_being_replaced = ""
 			print("[Quest] Spawning draggable for holding: ", item_name)
 			
 	update_hud()
@@ -2067,6 +2133,7 @@ func _clear_held_draggable() -> void:
 func _show_good_job_popup() -> void:
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	var popup_layer = CanvasLayer.new()
+	popup_layer.name = "GoodJobPopup"
 	popup_layer.layer = 100 # Draw on top of everything
 	add_child(popup_layer)
 	
@@ -2380,6 +2447,8 @@ func _setup_slot_detection_areas() -> void:
 		)
 
 func _return_ram_to_motherboard(ram_name: String) -> void:
+	if Global.active_simulator_quest == 1:
+		return
 	var sm = get_state_manager()
 	if sm:
 		if not sm.is_part_installed(ram_name):

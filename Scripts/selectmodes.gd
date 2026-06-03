@@ -16,7 +16,7 @@ func _ready() -> void:
 	
 	var bg = get_node_or_null("Background")
 	if bg:
-		bg.visible = Global.is_mobile
+		bg.visible = false
 	
 	# Connect hover animations ONCE here — _update_layout is called repeatedly
 	call_deferred("_connect_button_hovers")

@@ -28,6 +28,7 @@ var avr_power_on: bool = false
 var tutorial_step: int = 0
 var tutorial_backup_global: Dictionary = {}
 var tutorial_backup_asm_mgr: Dictionary = {}
+var active_pano_spheres: Array = []
 var view_mode: String = ""
 var player_position: Vector3 = Vector3.ZERO
 
@@ -390,3 +391,65 @@ func get_teenage_female_voice() -> String:
 		return voices[0].get("id", "")
 		
 	return ""
+
+func setup_mobile_panorama(parent: Node, texture_path: String, radius: float = 100.0, rotation_vec: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	if not (is_mobile or OS.has_feature("mobile")):
+		return null
+		
+	var camera: Camera3D = null
+	for child in parent.get_children():
+		if child is Camera3D:
+			camera = child
+			break
+	if not camera:
+		for child in parent.get_children():
+			var cam = child.find_child("*", true, false)
+			if cam is Camera3D:
+				camera = cam
+				break
+	if not camera and parent is Camera3D:
+		camera = parent
+		
+	if not camera:
+		return null
+		
+	var sphere = MeshInstance3D.new()
+	sphere.name = "MobilePanoramaSphere"
+	
+	var sphere_mesh = SphereMesh.new()
+	sphere_mesh.radius = radius
+	sphere_mesh.height = radius * 2.0
+	sphere.mesh = sphere_mesh
+	
+	var material = StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.cull_mode = BaseMaterial3D.CULL_FRONT
+	
+	var tex = load(texture_path)
+	if tex:
+		material.albedo_texture = tex
+		
+	sphere.material_override = material
+	
+	# Add to the current scene root to avoid inheriting any parent scale/rotation
+	var target_parent = parent.get_tree().current_scene if parent.is_inside_tree() and parent.get_tree() else parent
+	if not target_parent:
+		target_parent = parent
+	target_parent.add_child(sphere)
+	
+	sphere.scale = Vector3.ONE
+	sphere.global_position = camera.global_position
+	sphere.rotation = rotation_vec
+	
+	active_pano_spheres.append({"sphere": sphere, "camera": camera})
+	return sphere
+
+func _process(_delta: float) -> void:
+	var valid_entries = []
+	for entry in active_pano_spheres:
+		var sphere = entry.get("sphere")
+		var camera = entry.get("camera")
+		if is_instance_valid(sphere) and is_instance_valid(camera):
+			sphere.global_position = camera.global_position
+			valid_entries.append(entry)
+	active_pano_spheres = valid_entries

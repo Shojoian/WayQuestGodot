@@ -2,6 +2,9 @@ extends Control
 
 const MAIN_MENU = "res://scenes/panomenu.tscn"
 
+var fullscreen_btn: CheckBox = null
+var borderless_btn: CheckBox = null
+
 func _ready() -> void:
 	# Fade in panel
 	$MenuPanel.modulate.a = 0
@@ -45,12 +48,86 @@ func _ready() -> void:
 		if pct: pct.text = "%d%%" % int(Global.speech_volume * 100)
 		speech_slider.value_changed.connect(_on_speech_volume_changed)
 	
+	if not Global.is_mobile:
+		_initialize_screen_settings()
+	
 	# Add micro-animations to buttons
 	var back_btn = %BackButton
 	if back_btn:
 		back_btn.mouse_entered.connect(_on_button_hover.bind(back_btn))
 		back_btn.mouse_exited.connect(_on_button_unhover.bind(back_btn))
 		back_btn.pivot_offset = back_btn.size / 2
+
+func _initialize_screen_settings() -> void:
+	var scroll_vbox = get_node_or_null("MenuPanel/MarginContainer/VBoxContainer/ScrollContainer/ScrollVBox")
+	if not scroll_vbox:
+		return
+		
+	var label_settings_normal = LabelSettings.new()
+	label_settings_normal.font_color = Color(0.8, 0.9, 1, 0.9)
+	
+	var screen_label = Label.new()
+	screen_label.text = "🖥️  SCREEN SETTINGS"
+	screen_label.label_settings = label_settings_normal
+	scroll_vbox.add_child(screen_label)
+	
+	var screen_row = HBoxContainer.new()
+	screen_row.add_theme_constant_override("separation", 20)
+	scroll_vbox.add_child(screen_row)
+	
+	fullscreen_btn = CheckBox.new()
+	fullscreen_btn.text = "Fullscreen"
+	fullscreen_btn.focus_mode = Control.FOCUS_NONE
+	fullscreen_btn.add_theme_color_override("font_color", Color(0.8, 0.9, 1, 0.9))
+	fullscreen_btn.add_theme_color_override("font_hover_color", Color(0.6, 0.8, 1, 1))
+	fullscreen_btn.add_theme_color_override("font_pressed_color", Color(0.4, 0.7, 1, 1))
+	fullscreen_btn.add_theme_font_size_override("font_size", 14)
+	screen_row.add_child(fullscreen_btn)
+	
+	borderless_btn = CheckBox.new()
+	borderless_btn.text = "Borderless Window"
+	borderless_btn.focus_mode = Control.FOCUS_NONE
+	borderless_btn.add_theme_color_override("font_color", Color(0.8, 0.9, 1, 0.9))
+	borderless_btn.add_theme_color_override("font_hover_color", Color(0.6, 0.8, 1, 1))
+	borderless_btn.add_theme_color_override("font_pressed_color", Color(0.4, 0.7, 1, 1))
+	borderless_btn.add_theme_font_size_override("font_size", 14)
+	screen_row.add_child(borderless_btn)
+	
+	# Set initial state
+	var current_mode = DisplayServer.WINDOW_MODE_WINDOWED
+	var is_borderless = false
+	if DisplayServer.get_name() != "headless":
+		current_mode = DisplayServer.window_get_mode()
+		is_borderless = DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_BORDERLESS)
+	
+	fullscreen_btn.button_pressed = (current_mode == DisplayServer.WINDOW_MODE_FULLSCREEN or current_mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
+	borderless_btn.button_pressed = is_borderless
+	
+	# Connections
+	fullscreen_btn.toggled.connect(_on_fullscreen_toggled)
+	borderless_btn.toggled.connect(_on_borderless_toggled)
+
+func _on_fullscreen_toggled(toggled_on: bool) -> void:
+	Global.play_click()
+	if DisplayServer.get_name() != "headless":
+		if toggled_on:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+			if borderless_btn:
+				borderless_btn.set_pressed_no_signal(false)
+		else:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+
+func _on_borderless_toggled(toggled_on: bool) -> void:
+	Global.play_click()
+	if DisplayServer.get_name() != "headless":
+		if toggled_on:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, true)
+			if fullscreen_btn:
+				fullscreen_btn.set_pressed_no_signal(false)
+		else:
+			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
 
 func _update_layout(is_portrait: bool) -> void:
 	var panel = get_node_or_null("%MenuPanel")

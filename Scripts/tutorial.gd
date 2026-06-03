@@ -198,7 +198,18 @@ func _input(event: InputEvent) -> void:
 			if vp: vp.set_input_as_handled()
 			return
 
-	
+	# If we are in the color-coding steps and dialogue is dismissed (is_dialogue_active is false),
+	# allow manual advance via Enter/Space (ui_accept)
+	if not is_dialogue_active and (current_step == Step.CRIMPING_T568A_ORDER or current_step == Step.CRIMPING_T568B_ORDER):
+		if event.is_action_pressed("ui_accept"):
+			if current_step == Step.CRIMPING_T568A_ORDER:
+				_start_step(Step.CRIMPING_T568B_ORDER)
+			else:
+				_start_step(Step.CRIMPING_USE_TESTER)
+			var vp = get_viewport()
+			if vp: vp.set_input_as_handled()
+			return
+
 	if is_dialogue_active:
 		# When the cable selection menu is showing, let mouse/touch events pass through
 		# to the cable selection card UI instead of consuming them for dialogue advancement
@@ -279,7 +290,11 @@ func _process(delta: float) -> void:
 func _start_step(step: Step) -> void:
 	current_step = step
 	Global.tutorial_step = step
-	is_dialogue_active = true
+	
+	if step == Step.INTRO_APPROACH_TEACHER or step == Step.OS_INSTALLING:
+		is_dialogue_active = false
+	else:
+		is_dialogue_active = true
 	
 	# Release mouse captures for dialog menus if needed
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
@@ -288,18 +303,7 @@ func _start_step(step: Step) -> void:
 	_clear_path()
 	
 	# Configure dialogue skip capabilities based on whether it is dialogue-only
-	var dialogue_only = [
-		Step.INTRO_WELCOME,
-		Step.INTRO_GOALS,
-		Step.CRIMPING_EXPLAIN_TYPE,
-		Step.CRIMPING_FAIL,
-		Step.CRIMPING_SUCCESS,
-		Step.ASSEMBLY_WELCOME,
-		Step.ASSEMBLY_COMPLETE,
-		Step.OS_COMPLETED,
-		Step.OUTRO_CONGRATS
-	]
-	var can_adv = step in dialogue_only
+	var can_adv = (step != Step.CRIMPING_CHOOSE_TYPE and step != Step.INTRO_APPROACH_TEACHER and step != Step.OS_INSTALLING)
 	if _teacher_ui:
 		_teacher_ui.set_can_advance(can_adv)
 	
@@ -324,8 +328,6 @@ func _start_step(step: Step) -> void:
 				"default"
 			)
 		Step.INTRO_WALK_CRIMP:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			if saved_crimping_step != Step.INTRO_WALK_CRIMP:
 				_teacher_ui.display_message(
 					"Please return to the RJ45 cabling table, sit down, and complete the crimping process!",
@@ -363,8 +365,6 @@ func _start_step(step: Step) -> void:
 			_teacher_ui.set_can_advance(true)
 			
 		Step.CRIMPING_T568A_ORDER:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 			var prefix = "Let's try again. For End A of a Crossover cable, arrange" if was_crimping_failed else "For End A of a Crossover cable, arrange"
 			_teacher_ui.display_message(
 				prefix + " wires from left to right: [color=green]White-Green, Green[/color], [color=orange]White-Orange[/color], [color=blue]Blue, White-Blue[/color], [color=orange]Orange[/color], [color=brown]White-Brown, Brown[/color]. Click [color=cyan]Crimp[/color]!",
@@ -375,8 +375,6 @@ func _start_step(step: Step) -> void:
 			was_crimping_failed = false
 			
 		Step.CRIMPING_T568B_ORDER:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 			var suffix = " of a Crossover cable" if Global.selected_cable_type == "crossover" else ""
 			var is_phase_b = (active_crimping_game != null and active_crimping_game.current_end_phase == "B")
 			var prefix = ""
@@ -402,8 +400,6 @@ func _start_step(step: Step) -> void:
 			)
 			
 		Step.CRIMPING_USE_TESTER:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 			_teacher_ui.display_message(
 				"Both ends are now crimped! Let's verify our work. Click the [color=cyan]Cable Test[/color] button to see if the signals pass correctly from pins 1 to 8.",
 				"happy"
@@ -411,17 +407,13 @@ func _start_step(step: Step) -> void:
 			_set_status_label("Objective: Click the Cable Test button to test your cable.")
 			
 		Step.CRIMPING_PLUG_TESTER:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 			_teacher_ui.display_message(
 				"Click on the cable to plug it on the tester and test it.",
 				"default"
 			)
 			_set_status_label("Objective: Click on the cable to plug it on the tester.")
-
+ 
 		Step.CRIMPING_TESTER_TURN_ON:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 			_teacher_ui.display_message(
 				"Now, click the [color=cyan]ON[/color] button on the Master tester to run the diagnostics test!",
 				"happy"
@@ -436,8 +428,6 @@ func _start_step(step: Step) -> void:
 			_set_status_label("Objective: Press E or click Stand Up to stand up.")
 			
 		Step.CRIMPING_PICKUP_CABLE:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Look at the newly crimped RJ45 cable lying on the table and press [color=yellow][E][/color] (or click it) to pick it up and place it in your inventory.",
 				"default_body"
@@ -449,8 +439,6 @@ func _start_step(step: Step) -> void:
 				_draw_path_to(cables_node.global_position)
 			
 		Step.WALK_TO_ASSEMBLY:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			if saved_assembly_step != Step.WALK_TO_ASSEMBLY:
 				_teacher_ui.display_message(
 					"Please return to the PC building chair, sit down, and complete the assembly!",
@@ -472,8 +460,6 @@ func _start_step(step: Step) -> void:
 				"default"
 			)
 		Step.ASSEMBLY_MOTHERBOARD:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Select the [color=cyan]Motherboard[/color] from the left panel (or press [color=yellow][1][/color]), then left-click its glowing blue hologram in the case. The motherboard links all hardware together!",
 				"default_body"
@@ -481,8 +467,6 @@ func _start_step(step: Step) -> void:
 			_set_status_label("Objective: Select Motherboard (1) and snap it into the chassis.")
 			
 		Step.ASSEMBLY_CPU:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Next, let's install the [color=cyan]CPU[/color] (Central Processing Unit) in the center socket. Select it (or press [color=yellow][2][/color]). It serves as the brain of our system!",
 				"hmm"
@@ -490,8 +474,6 @@ func _start_step(step: Step) -> void:
 			_set_status_label("Objective: Select CPU (2) and snap it into the socket.")
 			
 		Step.ASSEMBLY_COOLER:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Now install the [color=cyan]CPU Cooler[/color] over the CPU by selecting it (or pressing [color=yellow][3][/color]). This fan disperses heat. (In real life, never forget thermal paste!)",
 				"default"
@@ -499,8 +481,6 @@ func _start_step(step: Step) -> void:
 			_set_status_label("Objective: Select CPU Cooler (3) and snap it over the CPU.")
 			
 		Step.ASSEMBLY_RAM:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Install both [color=cyan]RAM sticks[/color] into their slots by selecting them (or pressing [color=yellow][4][/color] and [color=yellow][5][/color]). RAM provides high-speed temporary memory for running applications.",
 				"default_body"
@@ -508,8 +488,6 @@ func _start_step(step: Step) -> void:
 			_set_status_label("Objective: Select and snap RAM stick 1 (4) and RAM stick 2 (5).")
 			
 		Step.ASSEMBLY_PSU:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Select the [color=cyan]PSU[/color] (Power Supply Unit) (or press [color=yellow][6][/color]) and snap it in. It converts outlet electricity into safe power for our computer.",
 				"default"
@@ -517,8 +495,6 @@ func _start_step(step: Step) -> void:
 			_set_status_label("Objective: Select PSU (6) and snap it into the bottom of the case.")
 			
 		Step.ASSEMBLY_STORAGE:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Install the storage drives by selecting the [color=cyan]SSD[/color] (or press [color=yellow][7][/color]) and [color=cyan]HDD[/color] (or press [color=yellow][8][/color]). The SSD stores the OS, while the HDD holds files.",
 				"hmm"
@@ -526,8 +502,6 @@ func _start_step(step: Step) -> void:
 			_set_status_label("Objective: Select and snap SSD (7) and HDD (8).")
 			
 		Step.ASSEMBLY_PANEL:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Finally, seal the computer by selecting the [color=cyan]Case Panel[/color] (or pressing [color=yellow][9][/color]) to attach the outer panel. This keeps out dust and maintains airflow.",
 				"default_body"
@@ -540,8 +514,6 @@ func _start_step(step: Step) -> void:
 				"happy"
 			)
 		Step.ASSEMBLY_STANDUP:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Now, let's stand up. Press [color=yellow][E][/color] or click the [color=cyan]Stand Up[/color] button to return to room exploration mode.",
 				"default"
@@ -549,8 +521,6 @@ func _start_step(step: Step) -> void:
 			_set_status_label("Objective: Press E or click Stand Up to exit assembly view.")
 			
 		Step.CONNECT_ETHERNET_ROUTER:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Let's wire our network. We are holding one end of our blue RJ45 cable. Walk to the [color=cyan]Router[/color] on the table shelf and press [color=yellow][E][/color] to plug it in.",
 				"thats_it"
@@ -561,8 +531,6 @@ func _start_step(step: Step) -> void:
 				_draw_path_to(router_node.global_position)
 			
 		Step.CONNECT_ETHERNET_PC:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Awesome. Now, walk to the [color=cyan]back of our PC tower[/color] and press [color=yellow][E][/color] to plug in the other end of the cable to complete the connection.",
 				"default_body"
@@ -573,8 +541,6 @@ func _start_step(step: Step) -> void:
 				_draw_path_to(pc_port.global_position)
 			
 		Step.PICKUP_USB:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Before we can boot, we need operating system installer files. Find the [color=cyan]USB Flash Drive[/color] on the desk and press [color=yellow][E][/color] to pick it up.",
 				"thats_it"
@@ -585,8 +551,6 @@ func _start_step(step: Step) -> void:
 				_draw_path_to(usb.global_position)
 			
 		Step.INSERT_USB:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"Now plug the USB installer into the PC. Approach the front/top of the PC case and press [color=yellow][E][/color] at the USB slot.",
 				"default"
@@ -597,8 +561,6 @@ func _start_step(step: Step) -> void:
 				_draw_path_to(usb_insert.global_position)
 			
 		Step.PRESS_POWER:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"All set! Let's power it up. Approach the glowing red [color=cyan]Power Button[/color] on the PC case and press [color=yellow][E][/color] to turn the computer on.",
 				"thats_it"
@@ -609,8 +571,6 @@ func _start_step(step: Step) -> void:
 				_draw_path_to(power_btn.global_position)
 			
 		Step.GO_TO_MONITOR:
-			is_dialogue_active = false
-			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			_teacher_ui.display_message(
 				"The system is powered! Look at the [color=cyan]Monitor screen[/color] and press [color=yellow][E][/color] to enter the OS simulation interface.",
 				"happy"
@@ -636,6 +596,35 @@ func _start_step(step: Step) -> void:
 			)
 
 func _on_dialogue_advanced() -> void:
+	var dialogue_only = [
+		Step.INTRO_WELCOME,
+		Step.INTRO_GOALS,
+		Step.CRIMPING_EXPLAIN_TYPE,
+		Step.CRIMPING_FAIL,
+		Step.CRIMPING_SUCCESS,
+		Step.ASSEMBLY_WELCOME,
+		Step.ASSEMBLY_COMPLETE,
+		Step.OS_COMPLETED,
+		Step.OUTRO_CONGRATS
+	]
+	
+	if not current_step in dialogue_only:
+		# Objective step! Hide dialogue and allow action.
+		is_dialogue_active = false
+		
+		# Keep dialogue visible for T568A and T568B color coding instructions!
+		var is_color_coding = (current_step == Step.CRIMPING_T568A_ORDER or current_step == Step.CRIMPING_T568B_ORDER)
+		if _teacher_ui and not is_color_coding:
+			_teacher_ui.show_ui(false)
+			
+		if is_assembly_mode and not Global.is_mobile:
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		elif is_assembly_mode or is_crimping_mode or Global.is_mobile:
+			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		else:
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		return
+		
 	match current_step:
 		Step.INTRO_APPROACH_TEACHER:
 			_start_step(Step.INTRO_WELCOME)
@@ -650,28 +639,15 @@ func _on_dialogue_advanced() -> void:
 				_start_step(Step.CRIMPING_T568A_ORDER)
 			else:
 				_start_step(Step.CRIMPING_T568B_ORDER)
-		Step.CRIMPING_T568A_ORDER:
-			if active_crimping_game and active_crimping_game.current_end_phase == "B":
-				_start_step(Step.CRIMPING_T568B_ORDER)
-			else:
-				is_dialogue_active = false
-				Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-		Step.CRIMPING_T568B_ORDER:
-			if active_crimping_game and active_crimping_game.current_end_phase == "B" and is_dialogue_active:
-				_start_step(Step.CRIMPING_T568B_ORDER)
-			else:
-				is_dialogue_active = false
-				Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		Step.CRIMPING_FAIL:
 			if Global.selected_cable_type == "crossover" and active_crimping_game and active_crimping_game.current_end_phase == "A":
 				_start_step(Step.CRIMPING_T568A_ORDER)
 			else:
 				_start_step(Step.CRIMPING_T568B_ORDER)
 		Step.CRIMPING_SUCCESS:
-			# Dialogue dismissed — player now needs to press E / Stand Up
-			# The passive trigger (_check_passive_step_triggers) will advance
-			# to CRIMPING_PICKUP_CABLE once is_crimping_mode becomes false.
 			is_dialogue_active = false
+			if _teacher_ui:
+				_teacher_ui.show_ui(false)
 			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		Step.ASSEMBLY_WELCOME:
 			_start_step(Step.ASSEMBLY_MOTHERBOARD)
@@ -1032,7 +1008,7 @@ func _handle_interact() -> void:
 			return
 		else:
 			return
-	elif current_step < Step.CRIMPING_PICKUP_CABLE:
+	elif is_near_rj45 and Global.is_rj45_crimped and current_step < Step.CRIMPING_PICKUP_CABLE:
 		# Block picking up cable early
 		return
 
@@ -1071,7 +1047,14 @@ func enter_assembly_mode() -> void:
 		Step.ASSEMBLY_COMPLETE
 	]
 	if current_step in allowed_steps:
-		super()
+		await super()
+		if current_step == Step.WALK_TO_ASSEMBLY:
+			if saved_assembly_step != Step.WALK_TO_ASSEMBLY:
+				var next_step = saved_assembly_step
+				saved_assembly_step = Step.WALK_TO_ASSEMBLY
+				_start_step(next_step)
+			else:
+				_start_step(Step.ASSEMBLY_WELCOME)
 	else:
 		print("[Tutorial] Blocked entering assembly mode: current step is ", current_step)
 
@@ -1088,14 +1071,30 @@ func enter_crimping_mode() -> void:
 		Step.CRIMPING_TESTER_TURN_ON
 	]
 	if current_step in allowed_steps:
-		super()
+		await super()
+		if current_step == Step.INTRO_WALK_CRIMP:
+			if saved_crimping_step != Step.INTRO_WALK_CRIMP:
+				var next_step = saved_crimping_step
+				if next_step == Step.CRIMPING_FAIL:
+					next_step = Step.CRIMPING_T568A_ORDER if Global.selected_cable_type == "crossover" else Step.CRIMPING_T568B_ORDER
+				saved_crimping_step = Step.INTRO_WALK_CRIMP
+				_start_step(next_step)
+			else:
+				_start_step(Step.CRIMPING_CHOOSE_TYPE)
 	else:
 		print("[Tutorial] Blocked entering crimping mode: current step is ", current_step)
+
+func exit_assembly_mode() -> void:
+	super()
+	if current_step == Step.ASSEMBLY_STANDUP:
+		_start_step(Step.INTRO_WALK_CRIMP)
 
 func exit_crimping_mode() -> void:
 	if active_crimping_game and active_crimping_game.has_signal("phase_changed") and active_crimping_game.phase_changed.is_connected(_on_crimping_phase_changed):
 		active_crimping_game.phase_changed.disconnect(_on_crimping_phase_changed)
-	super()
+	await super()
+	if current_step == Step.CRIMPING_SUCCESS:
+		_start_step(Step.CRIMPING_PICKUP_CABLE)
 
 func _ensure_crimping_game_instantiated() -> void:
 	var newly_created = (active_crimping_game == null)

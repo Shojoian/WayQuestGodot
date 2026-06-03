@@ -17,7 +17,7 @@ func _ready() -> void:
 	
 	var bg = get_node_or_null("BG")
 	if bg:
-		bg.visible = Global.is_mobile
+		bg.visible = false
 	
 	Global.orientation_changed.connect(_update_layout)
 	_update_layout(Global.is_portrait)

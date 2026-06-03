@@ -10,6 +10,8 @@ var is_assembly_mode: bool = false
 var screen_material: BaseMaterial3D = null
 var original_camera_transform: Transform3D
 var original_player_transform: Transform3D
+var mobile_pano_sphere: MeshInstance3D = null
+var selected_part_name: String = ""
 
 # Movement settings
 @export var speed: float = 4.0
@@ -122,6 +124,9 @@ func _ready() -> void:
 	# Set up PSX first-person arms on the camera
 	_setup_player_arms()
 	
+	if Global.is_mobile:
+		mobile_pano_sphere = Global.setup_mobile_panorama(self, "res://assets/panorama_bg.jpg", 150.0, Vector3.ZERO)
+	
 	# Dynamic environment overrides on mobile to prevent pitch black rooms
 	if Global.is_mobile:
 		var env_node = get_node_or_null("WorldEnvironment")
@@ -138,6 +143,7 @@ func _ready() -> void:
 	var is_mobile = Global.is_mobile
 	if is_mobile and DisplayServer.get_name() != "headless":
 		_setup_mobile_controls()
+		_reset_joystick_state()
 		
 	_initialize_pc_case()
 	_setup_design_pcs()
@@ -162,7 +168,7 @@ func _ready() -> void:
 		# Add a programmatically larger collision shape to make it easier to sit and pick up the crimped cable
 		var col_shape = CollisionShape3D.new()
 		var sphere = SphereShape3D.new()
-		sphere.radius = 1.2
+		sphere.radius = 4.0
 		col_shape.shape = sphere
 		rj45_area.add_child(col_shape)
 		
@@ -171,7 +177,7 @@ func _ready() -> void:
 	
 	# Automatically generate solid collisions for the room's walls, floor, and furniture.
 	# The main room model is named "schoolroom1_chartables" in the scene tree.
-	var env_nodes_to_collide := ["schoolroom1_chartables", "CHAIRS_2", "TABLE_2"]
+	var env_nodes_to_collide := ["schoolroom1_chartables", "CHAIRS_2", "TABLE_2", "DOOR"]
 	for env_node_name in env_nodes_to_collide:
 		var env_node = get_node_or_null(env_node_name)
 		if env_node:
@@ -439,10 +445,6 @@ func _get_global_scale_recursive(node: Node3D) -> Vector3:
 	return s
 
 func _setup_design_pcs() -> void:
-	# Skip design PCs on mobile to avoid high memory usage and crashes
-	if Global.is_mobile:
-		print("[PC Assembly] Mobile detected: skipping background design PC instantiations to prevent memory crash.")
-		return
 
 	# If we are in Quest mode (which has PC_1 to PC_4 nodes), skip instantiating the base pc_1 to pc_4 nodes
 	# to avoid double-rendering and Z-fighting at the same locations.
@@ -482,9 +484,6 @@ func _setup_design_pcs() -> void:
 	screen_material = original_screen_mat
 
 func _setup_pause_button() -> void:
-	if Global.is_mobile and _mobile_ctrl != null:
-		return
-
 	var ui_node = get_node_or_null("UI")
 	if not ui_node:
 		return
@@ -495,7 +494,9 @@ func _setup_pause_button() -> void:
 	var btn = TextureButton.new()
 	btn.name = "PauseButton"
 	btn.texture_normal = load("res://assets/Pause_Icon.png")
-	btn.custom_minimum_size = Vector2(40, 40)
+	
+	# Sized 65x65 matching mobile pause circle
+	btn.custom_minimum_size = Vector2(65, 65)
 	btn.ignore_texture_size = true
 	btn.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
 	
@@ -503,10 +504,12 @@ func _setup_pause_button() -> void:
 	btn.anchor_right = 1.0
 	btn.anchor_top = 0.0
 	btn.anchor_bottom = 0.0
-	btn.offset_left = -50
-	btn.offset_top = 10
-	btn.offset_right = -10
-	btn.offset_bottom = 50
+	
+	# Margin 24px from top and right, shifted slightly left
+	btn.offset_left = -89
+	btn.offset_top = 24
+	btn.offset_right = -24
+	btn.offset_bottom = 89
 	
 	btn.mouse_filter = Control.MOUSE_FILTER_STOP
 	
@@ -922,6 +925,8 @@ func _on_view_cpu_pressed() -> void:
 func _on_part_snapped(part_name: String) -> void:
 	print("Part successfully snapped: ", part_name)
 	clear_all_holograms()
+	if Global.is_tutorial_mode:
+		selected_part_name = ""
 	update_hud()
 
 func update_hud() -> void:
@@ -933,10 +938,18 @@ func update_hud() -> void:
 	var panel = get_node_or_null("UI/Panel")
 	if panel:
 		panel.visible = is_assembly_mode
+		if is_assembly_mode and Global.is_mobile:
+			panel.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+			panel.offset_right = 260
 		
 	var scroll_container = get_node_or_null("UI/ScrollContainer")
 	if scroll_container:
 		scroll_container.visible = is_assembly_mode
+		if is_assembly_mode and Global.is_mobile:
+			scroll_container.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+			scroll_container.offset_top = 60
+			scroll_container.offset_right = 250
+			scroll_container.offset_bottom = -20
 
 	var parts_list = get_node_or_null("UI/ScrollContainer/PartsList")
 	if parts_list:
@@ -953,13 +966,31 @@ func update_hud() -> void:
 				var btn := Button.new()
 				btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 				
-				var prefix := "[%d] " % key_num
+				var prefix := ""
+				if selected_part_name == data.part_name:
+					prefix = "> "
+				else:
+					prefix = "[%d] " % key_num
 				key_num += 1
 				
 				if is_installed:
 					btn.text = prefix + "✓ %s" % data.part_name
-					btn.disabled = true
-					btn.modulate = Color(0.4, 1.0, 0.5) # Light Green
+					if Global.is_tutorial_mode:
+						btn.disabled = true
+						btn.modulate = Color(0.4, 1.0, 0.5, 0.6) # Slightly transparent green, disabled
+					else:
+						btn.disabled = false
+						if selected_part_name == data.part_name:
+							btn.modulate = Color(1.0, 0.8, 0.2) # Glowing gold for selection
+						else:
+							btn.modulate = Color(0.4, 1.0, 0.5) # Light Green
+						btn.pressed.connect(func():
+							if selected_part_name == data.part_name:
+								selected_part_name = ""
+							else:
+								selected_part_name = data.part_name
+							update_hud()
+						)
 				elif not deps_met:
 					btn.text = prefix + "🔒 %s" % data.part_name
 					btn.disabled = true
@@ -967,11 +998,19 @@ func update_hud() -> void:
 				else:
 					btn.text = prefix + "📦 %s" % data.part_name
 					btn.disabled = false
-					btn.modulate = Color(1.0, 0.9, 0.6) # Highlighted yellow-ish
+					if selected_part_name == data.part_name:
+						btn.modulate = Color(1.0, 0.8, 0.2) # Glowing gold for selection
+					else:
+						btn.modulate = Color(1.0, 0.9, 0.6) # Highlighted yellow-ish
 					
 					# Connect button click to spawn the draggable component
 					btn.pressed.connect(func():
-						_spawn_single_draggable(data)
+						if selected_part_name == data.part_name:
+							selected_part_name = ""
+						else:
+							selected_part_name = data.part_name
+							_spawn_single_draggable(data)
+						update_hud()
 					)
 					
 				parts_list.add_child(btn)
@@ -984,10 +1023,15 @@ func update_hud() -> void:
 				if sm.are_dependencies_met(data.required_dependencies):
 					next_part = data.part_name
 					break
-		if next_part != "":
+		var is_pc_assembly_scene = not Global.is_tutorial_mode and Global.active_simulator_quest == 0
+		if is_pc_assembly_scene and selected_part_name != "" and sm.is_part_installed(selected_part_name):
+			status_label.text = "Press E to Remove"
+		elif next_part != "":
 			status_label.text = "Install the %s next." % next_part
 		else:
 			status_label.text = "All parts installed successfully!"
+			
+	_update_part_highlights()
 			
 	# Toggle screen power and power button light dynamically based on PC power state
 	_set_pc_power_visuals(Global.is_pc_power_on)
@@ -1001,6 +1045,9 @@ func _on_rj45_body_exited(body: Node3D) -> void:
 		is_near_rj45 = false
 
 func enter_crimping_mode() -> void:
+	if Global.active_simulator_quest == 1 or Global.active_simulator_quest == 2:
+		return
+		
 	is_crimping_mode = true
 	player_body.velocity = Vector3.ZERO
 	original_player_transform = player_body.global_transform
@@ -1310,6 +1357,8 @@ func _on_cable_ready_for_test() -> void:
 	pass # Overridden in tutorial.gd
 
 func _physics_process(delta: float) -> void:
+	if has_node("GoodJobPopup") or has_node("TutorialExitPopupLayer") or get_node_or_null("PauseMenuCanvas") != null:
+		return
 	if is_assembly_mode or is_crimping_mode or DisplayServer.get_name() == "headless":
 		return
 		
@@ -1325,8 +1374,9 @@ func _physics_process(delta: float) -> void:
 		
 		# --- Integrated joystick controls ---
 		if Global.is_mobile:
-			x += _mobile_joystick_vector.x
-			z += _mobile_joystick_vector.y
+			if is_instance_valid(_mobile_joystick_container) and _mobile_joystick_container.visible:
+				x += _mobile_joystick_vector.x
+				z += _mobile_joystick_vector.y
 		
 		input_dir = Vector2(x, z).normalized()
 
@@ -1351,7 +1401,7 @@ func _physics_process(delta: float) -> void:
 			status_label.text = "Press E to insert"
 		elif usb_quest_state == USBQuestState.INSERTING:
 			status_label.text = "Inserting USB..."
-		elif is_near_monitor and Global.is_pc_power_on:
+		elif is_near_monitor and Global.is_pc_power_on and Global.active_simulator_quest != 1:
 			status_label.text = "Press E to go to monitor."
 		elif is_near_power_button and not _power_button_is_hovered:
 			# Near the button but not looking directly at it — show a soft hint
@@ -1365,7 +1415,10 @@ func _physics_process(delta: float) -> void:
 		elif is_near_chair:
 			status_label.text = "Press [E] to Sit Down and Assemble PC"
 		elif is_near_rj45:
-			if not Global.is_rj45_crimped:
+			if Global.active_simulator_quest == 1 or Global.active_simulator_quest == 2:
+				status_label.text = "RJ45 crimping is disabled during this Quest"
+				status_label.modulate = Color(1.0, 0.4, 0.4)
+			elif not Global.is_rj45_crimped:
 				status_label.text = "Press [E] to Sit Down and Crimp RJ45 Cable"
 			elif not Global.rj45_cable_built:
 				status_label.text = "Press E to pick up RJ45 cable"
@@ -1445,12 +1498,23 @@ func _equip_part_by_index(index: int) -> void:
 	var is_installed = sm.is_part_installed(data.part_name)
 	var deps_met = sm.are_dependencies_met(data.required_dependencies)
 	
-	if is_installed or not deps_met:
+	if is_installed:
+		if not Global.is_tutorial_mode and Global.active_simulator_quest == 0:
+			if selected_part_name == data.part_name:
+				selected_part_name = ""
+			else:
+				selected_part_name = data.part_name
+			update_hud()
+		return
+		
+	if not deps_met:
 		return
 		
 	_spawn_single_draggable(data)
 
 func _input(event: InputEvent) -> void:
+	if has_node("GoodJobPopup") or has_node("TutorialExitPopupLayer") or get_node_or_null("PauseMenuCanvas") != null:
+		return
 	if DisplayServer.get_name() == "headless":
 		return
 
@@ -1569,7 +1633,12 @@ func _handle_interact() -> void:
 				child.try_placement_snap()
 				break
 		if not is_holding:
-			exit_assembly_mode()
+			var sm = get_state_manager()
+			if sm and selected_part_name != "" and sm.is_part_installed(selected_part_name):
+				if not Global.is_tutorial_mode:
+					_remove_part_in_assembly(selected_part_name)
+			else:
+				exit_assembly_mode()
 	elif is_crimping_mode:
 		exit_crimping_mode()
 	else:
@@ -1610,7 +1679,7 @@ func _handle_interact() -> void:
 		elif usb_quest_state == USBQuestState.HAS_USB and is_near_usb_insert:
 			_insert_usb()
 			
-		elif is_near_monitor and Global.is_pc_power_on:
+		elif is_near_monitor and Global.is_pc_power_on and Global.active_simulator_quest != 1:
 			# Save player transform so they remain in front of the monitor on return
 			if player_body:
 				Global.saved_player_transform = player_body.global_transform
@@ -1627,13 +1696,59 @@ func _handle_interact() -> void:
 		elif is_near_chair:
 			enter_assembly_mode()
 		elif is_near_rj45:
-			if not Global.is_rj45_crimped:
+			if Global.active_simulator_quest == 1 or Global.active_simulator_quest == 2:
+				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+				if status_label:
+					status_label.text = "RJ45 crimping is disabled during this Quest."
+					status_label.modulate = Color(1.0, 0.4, 0.4)
+			elif not Global.is_rj45_crimped:
 				enter_crimping_mode()
 			elif not Global.rj45_cable_built:
 				pick_up_rj45_cable()
 				cm = get_node_or_null("CableManager")
 				if cm:
 					cm.transition_to_state(1) # CableState.CABLE_HELD
+
+func _remove_part_in_assembly(pname: String) -> void:
+	var sm = get_state_manager()
+	if not sm:
+		return
+		
+	var check = can_remove_part_assembly(pname)
+	if not check["allowed"]:
+		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+		if status_label:
+			status_label.text = "Cannot remove: %s" % check["reason"]
+			status_label.modulate = Color(1.0, 0.4, 0.4)
+		return
+		
+	sm.installed_parts.erase(pname)
+	
+	var target_node = parts_map.get(pname)
+	if target_node:
+		target_node.visible = false
+		
+	selected_part_name = ""
+	update_hud()
+
+func can_remove_part_assembly(pname: String) -> Dictionary:
+	if Global.is_tutorial_mode:
+		return {"allowed": false, "reason": "Cannot remove parts in tutorial"}
+		
+	var sm = get_state_manager()
+	if not sm:
+		return {"allowed": false, "reason": "No State Manager"}
+		
+	if Global.active_simulator_quest == 1:
+		if has_method("can_remove_part"):
+			return call("can_remove_part", pname)
+			
+	for data in sm.inventory:
+		if sm.is_part_installed(data.part_name):
+			if pname in data.required_dependencies:
+				return {"allowed": false, "reason": "Must remove %s first" % data.part_name}
+				
+	return {"allowed": true, "reason": ""}
 
 func _setup_mobile_controls() -> void:
 	var ui_node = get_node_or_null("UI")
@@ -1643,7 +1758,6 @@ func _setup_mobile_controls() -> void:
 		
 	_build_mobile_joystick(ui_node)
 	_build_mobile_action_buttons(ui_node)
-	_build_mobile_pause_button(ui_node)
 	_update_mobile_layouts()
 	
 	print("[Mobile] Integrated mobile controls loaded successfully.")
@@ -1828,6 +1942,8 @@ func _on_return_button_pressed() -> void:
 		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 
 func _unhandled_input(event: InputEvent) -> void:
+	if has_node("GoodJobPopup") or has_node("TutorialExitPopupLayer") or get_node_or_null("PauseMenuCanvas") != null:
+		return
 	if event.is_action_pressed("ui_cancel"):
 		var vp = get_viewport()
 		if vp: vp.set_input_as_handled()
@@ -1835,22 +1951,31 @@ func _unhandled_input(event: InputEvent) -> void:
 		
 	# --- Integrated Mobile Camera Look ---
 	if Global.is_mobile:
-		if event is InputEventScreenDrag:
-			if event.index != _mobile_joystick_touch_index:
+		var vp_size = get_viewport().get_visible_rect().size
+		if event is InputEventScreenTouch:
+			if event.pressed:
+				# Only register touch if it starts on the right half of the screen
+				if event.position.x >= vp_size.x * 0.5 and event.index != _mobile_joystick_touch_index:
+					_mobile_look_touch_index = event.index
+			elif event.index == _mobile_look_touch_index:
+				_mobile_look_touch_index = -1
+				
+		elif event is InputEventScreenDrag:
+			if event.index == _mobile_look_touch_index or (event.index != _mobile_joystick_touch_index and _mobile_look_touch_index == -1 and event.position.x >= vp_size.x * 0.5):
 				if _mobile_look_touch_index == -1:
 					_mobile_look_touch_index = event.index
-				if event.index == _mobile_look_touch_index:
-					if not is_crimping_mode:
-						player_body.rotate_y(-event.relative.x * Global.mouse_sensitivity * 0.5)
-						player_camera.rotate_x(-event.relative.y * Global.mouse_sensitivity * 0.5)
-						player_camera.rotation.x = clamp(player_camera.rotation.x, -deg_to_rad(90), deg_to_rad(90))
-					get_viewport().set_input_as_handled()
-			
-		elif event is InputEventScreenTouch and not event.pressed:
-			if event.index == _mobile_look_touch_index:
-				_mobile_look_touch_index = -1
+				if not is_crimping_mode:
+					player_body.rotate_y(-event.relative.x * Global.mouse_sensitivity * 0.5)
+					player_camera.rotate_x(-event.relative.y * Global.mouse_sensitivity * 0.5)
+					player_camera.rotation.x = clamp(player_camera.rotation.x, -deg_to_rad(90), deg_to_rad(90))
+				get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
+	if has_node("GoodJobPopup") or has_node("TutorialExitPopupLayer") or get_node_or_null("PauseMenuCanvas") != null:
+		return
+	if is_instance_valid(mobile_pano_sphere) and player_camera:
+		mobile_pano_sphere.global_position = player_camera.global_position
+
 	if player_camera and DisplayServer.get_name() != "headless":
 		player_camera.fov = lerp(player_camera.fov, target_fov, 10.0 * delta)
 		
@@ -1879,20 +2004,26 @@ func _process(delta: float) -> void:
 		var interact_label   := "⚡ Interact"
 		if is_assembly_mode:
 			if is_holding_component:
-				interact_visible = true
+				interact_visible = false
 				interact_label   = "✓ Place Part"
 			else:
 				if get("selected_part_name") != null and get("selected_part_name") != "":
 					var sm = get_state_manager()
 					if sm and sm.is_part_installed(get("selected_part_name")):
-						interact_visible = true
-						interact_label   = "🔧 Remove Part"
+						if Global.is_tutorial_mode:
+							interact_visible = false
+						else:
+							interact_visible = true
+							interact_label   = "🔧 Remove Part"
 					else:
 						interact_visible = true
 						interact_label   = "🔧 Install Part"
 				elif get("pointed_ram_name") != null and get("pointed_ram_name") != "":
-					interact_visible = true
-					interact_label   = "🔧 Remove " + get("pointed_ram_name")
+					if Global.is_tutorial_mode:
+						interact_visible = false
+					else:
+						interact_visible = true
+						interact_label   = "🔧 Remove " + get("pointed_ram_name")
 				else:
 					interact_visible = false
 		elif is_crimping_mode:
@@ -2490,22 +2621,22 @@ func _update_mobile_layouts() -> void:
 	
 	# Position & Size Joystick Container
 	if is_instance_valid(_mobile_joystick_container):
-		_mobile_joystick_container.position = Vector2(30, vp_size.y - 220)
+		_mobile_joystick_container.position = Vector2(110, vp_size.y - 240)
 		_mobile_joystick_container.size = Vector2(190, 190)
 		
 	# Position & Size Interact Button
 	if is_instance_valid(_mobile_interact_btn):
-		_mobile_interact_btn.position = Vector2(vp_size.x - 180, vp_size.y - 115)
+		_mobile_interact_btn.position = Vector2(vp_size.x - 220, vp_size.y - 115)
 		_mobile_interact_btn.size = Vector2(160, 75)
 			
 	# Position & Size Stand Up Button
 	if is_instance_valid(_mobile_stand_up_btn):
-		_mobile_stand_up_btn.position = Vector2(vp_size.x - 180, vp_size.y - 200)
+		_mobile_stand_up_btn.position = Vector2(vp_size.x - 220, vp_size.y - 200)
 		_mobile_stand_up_btn.size = Vector2(160, 75)
 			
 	# Position & Size Place Part Button
 	if is_instance_valid(_mobile_place_btn):
-		_mobile_place_btn.position = Vector2(vp_size.x - 370, vp_size.y - 115)
+		_mobile_place_btn.position = Vector2(vp_size.x - 400, vp_size.y - 115)
 		_mobile_place_btn.size = Vector2(160, 75)
 			
 	# Position & Size Pause Button
@@ -2552,7 +2683,7 @@ func _build_mobile_action_button(
 	
 	btn.add_theme_color_override("font_color", text_color_normal)
 	btn.add_theme_color_override("font_hover_color", text_color_normal)
-	btn.add_theme_color_override("font_pressed_color", Color.WHITE)
+	btn.add_theme_color_override("font_pressed_color", text_color_normal)
 	btn.add_theme_font_size_override("font_size", 18)
 	
 	btn.pivot_offset = Vector2(160, 75) / 2.0
@@ -2584,12 +2715,12 @@ func _build_mobile_joystick(parent: Node) -> void:
 	_mobile_joystick_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	
 	var pad_style = StyleBoxFlat.new()
-	pad_style.bg_color = Color(0.1, 0.12, 0.2, 0.3)
+	pad_style.bg_color = Color(0.03, 0.05, 0.12, 0.45)
 	pad_style.border_width_left = 3
 	pad_style.border_width_top = 3
 	pad_style.border_width_right = 3
 	pad_style.border_width_bottom = 3
-	pad_style.border_color = Color(0.15, 0.60, 1.0, 0.55)
+	pad_style.border_color = Color(1.0, 1.0, 1.0, 0.3)
 	pad_style.corner_radius_top_left = 95
 	pad_style.corner_radius_top_right = 95
 	pad_style.corner_radius_bottom_left = 95
@@ -2606,12 +2737,12 @@ func _build_mobile_joystick(parent: Node) -> void:
 	_mobile_joystick_nub.pivot_offset = nub_size / 2.0
 	
 	var nub_style = StyleBoxFlat.new()
-	nub_style.bg_color = Color(0.0, 0.85, 1.0, 0.85)
+	nub_style.bg_color = Color(1.0, 1.0, 1.0, 0.85)
 	nub_style.border_width_left = 2
 	nub_style.border_width_top = 2
 	nub_style.border_width_right = 2
 	nub_style.border_width_bottom = 2
-	nub_style.border_color = Color(1.0, 1.0, 1.0, 0.9)
+	nub_style.border_color = Color(0.15, 0.45, 0.9, 0.6)
 	nub_style.corner_radius_top_left = 40
 	nub_style.corner_radius_top_right = 40
 	nub_style.corner_radius_bottom_left = 40
@@ -2650,51 +2781,53 @@ func _animate_mobile_joystick_press(pressed: bool) -> void:
 		
 	var t = create_tween().set_parallel(true)
 	if pressed:
-		t.tween_property(pad_style, "border_color", Color(0.0, 1.0, 0.8, 0.85), 0.15)
-		t.tween_property(nub_style, "bg_color", Color(0.0, 1.0, 0.8, 0.95), 0.15)
+		t.tween_property(pad_style, "border_color", Color(0.15, 0.60, 1.0, 0.8), 0.15)
+		t.tween_property(nub_style, "bg_color", Color(0.15, 0.60, 1.0, 0.95), 0.15)
+		t.tween_property(nub_style, "border_color", Color(1.0, 1.0, 1.0, 0.9), 0.15)
 		t.tween_property(_mobile_joystick_nub, "scale", Vector2(1.1, 1.1), 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	else:
-		t.tween_property(pad_style, "border_color", Color(0.15, 0.60, 1.0, 0.55), 0.15)
-		t.tween_property(nub_style, "bg_color", Color(0.0, 0.85, 1.0, 0.85), 0.15)
+		t.tween_property(pad_style, "border_color", Color(1.0, 1.0, 1.0, 0.3), 0.15)
+		t.tween_property(nub_style, "bg_color", Color(1.0, 1.0, 1.0, 0.85), 0.15)
+		t.tween_property(nub_style, "border_color", Color(0.15, 0.45, 0.9, 0.6), 0.15)
 		t.tween_property(_mobile_joystick_nub, "scale", Vector2(1.0, 1.0), 0.15).set_trans(Tween.TRANS_SINE)
 
 func _build_mobile_action_buttons(parent: Node) -> void:
 	# --- Interact button ---
-	var norm_interact = _create_btn_style(Color(1.0, 0.80, 0.20, 0.20), Color(1.0, 0.80, 0.20, 0.70))
-	var press_interact = _create_btn_style(Color(1.0, 0.80, 0.20, 0.85), Color(1.0, 0.90, 0.50, 0.95))
+	var norm_interact = _create_btn_style(Color(1.0, 0.75, 0.0, 1.0), Color(0.8, 0.55, 0.0, 1.0))
+	var press_interact = _create_btn_style(Color(1.0, 0.85, 0.2, 1.0), Color(0.9, 0.65, 0.0, 1.0))
 	_mobile_interact_btn = _build_mobile_action_button(
 		"MobileInteractBtn",
 		"⚡ Interact",
 		norm_interact,
 		press_interact,
-		Color(1.0, 0.85, 0.30),
+		Color.BLACK,
 		parent
 	)
 	_mobile_interact_btn.pressed.connect(_handle_interact)
 
 	# --- Stand Up button ---
-	var norm_stand = _create_btn_style(Color(1.0, 0.35, 0.35, 0.20), Color(1.0, 0.35, 0.35, 0.70))
-	var press_stand = _create_btn_style(Color(1.0, 0.35, 0.35, 0.85), Color(1.0, 0.60, 0.60, 0.95))
+	var norm_stand = _create_btn_style(Color(0.9, 0.3, 0.3, 1.0), Color(0.7, 0.2, 0.2, 1.0))
+	var press_stand = _create_btn_style(Color(1.0, 0.4, 0.4, 1.0), Color(0.8, 0.3, 0.3, 1.0))
 	_mobile_stand_up_btn = _build_mobile_action_button(
 		"MobileStandUpBtn",
 		"🚪 Stand Up",
 		norm_stand,
 		press_stand,
-		Color(1.0, 0.50, 0.50),
+		Color.BLACK,
 		parent
 	)
 	_mobile_stand_up_btn.visible = false
 	_mobile_stand_up_btn.pressed.connect(_handle_stand_up)
 
 	# --- Place Part button ---
-	var norm_place = _create_btn_style(Color(0.20, 0.85, 0.45, 0.20), Color(0.20, 0.85, 0.45, 0.70))
-	var press_place = _create_btn_style(Color(0.20, 0.85, 0.45, 0.85), Color(0.50, 1.0, 0.70, 0.95))
+	var norm_place = _create_btn_style(Color(0.15, 0.75, 0.35, 1.0), Color(0.1, 0.55, 0.25, 1.0))
+	var press_place = _create_btn_style(Color(0.25, 0.85, 0.45, 1.0), Color(0.15, 0.65, 0.35, 1.0))
 	_mobile_place_btn = _build_mobile_action_button(
 		"MobilePlaceBtn",
 		"✓ Place Part",
 		norm_place,
 		press_place,
-		Color(0.40, 1.0, 0.60),
+		Color.BLACK,
 		parent
 	)
 	_mobile_place_btn.visible = false
@@ -2750,6 +2883,8 @@ func _build_mobile_pause_button(parent: Node) -> void:
 func set_mobile_show_dpad(v: bool) -> void:
 	if is_instance_valid(_mobile_joystick_container):
 		_mobile_joystick_container.visible = v
+		if not v:
+			_reset_joystick_state()
 
 func set_mobile_show_interact(v: bool, label: String = "") -> void:
 	if is_instance_valid(_mobile_interact_btn):
@@ -2765,4 +2900,50 @@ func set_mobile_show_place_part(v: bool) -> void:
 	if is_instance_valid(_mobile_place_btn):
 		_mobile_place_btn.visible = v
 
+func _reset_joystick_state() -> void:
+	_mobile_joystick_touch_index = -1
+	_mobile_look_touch_index = -1
+	_mobile_joystick_vector = Vector2.ZERO
+	if is_instance_valid(_mobile_joystick_nub):
+		_reset_mobile_joystick()
+	if is_instance_valid(_mobile_joystick_pad) and is_instance_valid(_mobile_joystick_nub):
+		_animate_mobile_joystick_press(false)
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_reset_joystick_state()
+
+var red_highlight_material: StandardMaterial3D = null
+
+func get_red_highlight_material() -> StandardMaterial3D:
+	if not red_highlight_material:
+		red_highlight_material = StandardMaterial3D.new()
+		red_highlight_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		red_highlight_material.albedo_color = Color(1.0, 0.0, 0.0, 0.4) # Transparent red
+		red_highlight_material.emission_enabled = true
+		red_highlight_material.emission = Color(1.0, 0.0, 0.0) # Red emission glow
+		red_highlight_material.emission_energy_multiplier = 2.0
+		red_highlight_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return red_highlight_material
+
+func _apply_material_override_recursive(node: Node, mat: Material) -> void:
+	if node is MeshInstance3D:
+		node.set_material_override(mat)
+	for child in node.get_children():
+		_apply_material_override_recursive(child, mat)
+
+func _update_part_highlights() -> void:
+	var is_pc_assembly_scene = not Global.is_tutorial_mode and Global.active_simulator_quest == 0
+	for pname in parts_map:
+		var part_node = parts_map[pname]
+		if not is_instance_valid(part_node):
+			continue
+		var should_highlight_red = false
+		if is_pc_assembly_scene and selected_part_name == pname:
+			var sm = get_state_manager()
+			if sm and sm.is_part_installed(pname):
+				should_highlight_red = true
+		if should_highlight_red:
+			_apply_material_override_recursive(part_node, get_red_highlight_material())
+		else:
+			_apply_material_override_recursive(part_node, null)

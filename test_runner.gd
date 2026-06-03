@@ -31,9 +31,13 @@ func _ready() -> void:
 	
 	var motherboard_parent = inst.parts_map["Motherboard"].get_parent()
 	var snap_zone_motherboard = motherboard_parent.get_node_or_null("SnapZone_Motherboard")
+	if not snap_zone_motherboard:
+		snap_zone_motherboard = inst.get_node_or_null("SnapZone_Motherboard")
 	
 	var cpu_parent = inst.parts_map["CPU"].get_parent()
 	var snap_zone_cpu = cpu_parent.get_node_or_null("SnapZone_CPU")
+	if not snap_zone_cpu:
+		snap_zone_cpu = inst.get_node_or_null("SnapZone_CPU")
 	
 	if not snap_zone_motherboard or not snap_zone_cpu:
 		print("ERROR: SnapZone nodes not found in scene tree.")

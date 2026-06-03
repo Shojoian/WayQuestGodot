@@ -5,6 +5,9 @@ var previous_mouse_mode: Input.MouseMode = Input.MOUSE_MODE_VISIBLE
 var pause_panel: PanelContainer
 var settings_panel: PanelContainer
 
+var fullscreen_btn: CheckBox = null
+var borderless_btn: CheckBox = null
+
 # Title labels at the top
 var pause_title: Label
 var settings_title: Label
@@ -191,24 +194,34 @@ func _ready() -> void:
 	settings_panel.anchor_right = 0.5
 	settings_panel.anchor_top = 0.5
 	settings_panel.anchor_bottom = 0.5
-	settings_panel.offset_left = -200
-	settings_panel.offset_right = 200
-	settings_panel.offset_top = -270
-	settings_panel.offset_bottom = 270
+	settings_panel.offset_left = -180
+	settings_panel.offset_right = 180
+	settings_panel.offset_top = -150
+	settings_panel.offset_bottom = 240
 	settings_panel.add_theme_stylebox_override("panel", glass_style)
 	settings_panel.visible = false
 	add_child(settings_panel)
+	
+	var scroll_container = ScrollContainer.new()
+	scroll_container.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll_container.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	settings_panel.add_child(scroll_container)
 	
 	var settings_margin = MarginContainer.new()
 	settings_margin.add_theme_constant_override("margin_left", 30)
 	settings_margin.add_theme_constant_override("margin_right", 30)
 	settings_margin.add_theme_constant_override("margin_top", 30)
 	settings_margin.add_theme_constant_override("margin_bottom", 30)
-	settings_panel.add_child(settings_margin)
+	settings_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	settings_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll_container.add_child(settings_margin)
 	
 	var settings_vbox = VBoxContainer.new()
 	settings_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	settings_vbox.add_theme_constant_override("separation", 20)
+	settings_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	settings_margin.add_child(settings_vbox)
 	
 	# Music Volume Row
@@ -373,6 +386,54 @@ func _ready() -> void:
 	separator5.modulate = Color(0.3, 0.5, 0.8, 0.4)
 	settings_vbox.add_child(separator5)
 	
+	if not Global.is_mobile:
+		# Add Screen Settings
+		var screen_label = Label.new()
+		screen_label.text = "🖥️  SCREEN SETTINGS"
+		screen_label.label_settings = label_settings_normal
+		settings_vbox.add_child(screen_label)
+		
+		var screen_row = HBoxContainer.new()
+		screen_row.add_theme_constant_override("separation", 20)
+		settings_vbox.add_child(screen_row)
+		
+		fullscreen_btn = CheckBox.new()
+		fullscreen_btn.text = "Fullscreen"
+		fullscreen_btn.focus_mode = Control.FOCUS_NONE
+		fullscreen_btn.add_theme_color_override("font_color", Color(0.8, 0.9, 1, 0.9))
+		fullscreen_btn.add_theme_color_override("font_hover_color", Color(0.6, 0.8, 1, 1))
+		fullscreen_btn.add_theme_color_override("font_pressed_color", Color(0.4, 0.7, 1, 1))
+		fullscreen_btn.add_theme_font_size_override("font_size", 14)
+		screen_row.add_child(fullscreen_btn)
+		
+		borderless_btn = CheckBox.new()
+		borderless_btn.text = "Borderless Window"
+		borderless_btn.focus_mode = Control.FOCUS_NONE
+		borderless_btn.add_theme_color_override("font_color", Color(0.8, 0.9, 1, 0.9))
+		borderless_btn.add_theme_color_override("font_hover_color", Color(0.6, 0.8, 1, 1))
+		borderless_btn.add_theme_color_override("font_pressed_color", Color(0.4, 0.7, 1, 1))
+		borderless_btn.add_theme_font_size_override("font_size", 14)
+		screen_row.add_child(borderless_btn)
+		
+		# Set initial state
+		var current_mode = DisplayServer.WINDOW_MODE_WINDOWED
+		var is_borderless = false
+		if DisplayServer.get_name() != "headless":
+			current_mode = DisplayServer.window_get_mode()
+			is_borderless = DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_BORDERLESS)
+		
+		fullscreen_btn.button_pressed = (current_mode == DisplayServer.WINDOW_MODE_FULLSCREEN or current_mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
+		borderless_btn.button_pressed = is_borderless
+		
+		# Connections
+		fullscreen_btn.toggled.connect(_on_fullscreen_toggled)
+		borderless_btn.toggled.connect(_on_borderless_toggled)
+		
+		# Separator after Screen Settings before back button
+		var separator_back = HSeparator.new()
+		separator_back.modulate = Color(0.3, 0.5, 0.8, 0.4)
+		settings_vbox.add_child(separator_back)
+	
 	# Settings Back Button (Identical to "RETURN TO MENU" in styling, but returns to Pause panel)
 	var btn_settings_back = Button.new()
 	btn_settings_back.text = "BACK"
@@ -494,3 +555,25 @@ func _update_sens_label(value: float) -> void:
 		sens_pct.text = "FAST"
 	else:
 		sens_pct.text = "MAX"
+
+func _on_fullscreen_toggled(toggled_on: bool) -> void:
+	Global.play_click()
+	if DisplayServer.get_name() != "headless":
+		if toggled_on:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+			if borderless_btn:
+				borderless_btn.set_pressed_no_signal(false)
+		else:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+
+func _on_borderless_toggled(toggled_on: bool) -> void:
+	Global.play_click()
+	if DisplayServer.get_name() != "headless":
+		if toggled_on:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, true)
+			if fullscreen_btn:
+				fullscreen_btn.set_pressed_no_signal(false)
+		else:
+			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
