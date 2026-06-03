@@ -184,18 +184,38 @@ func _build_ui():
 
 	# ON button (clickable overlay positioned directly over the switch slot)
 	_on_button = Control.new()
-	_on_button.position = Vector2(_slot_x - 10.0, _slot_y - 10.0)
-	_on_button.size = Vector2(_slot_w + 20.0, _slot_h + 20.0)
+	if Global.is_mobile:
+		# Centered larger tap area for mobile touch devices
+		var touch_w = max(_slot_w + 40.0, 80.0)
+		var touch_h = max(_slot_h + 40.0, 80.0)
+		_on_button.size = Vector2(touch_w, touch_h)
+		_on_button.position = Vector2(_slot_x + _slot_w / 2.0 - touch_w / 2.0, _slot_y + _slot_h / 2.0 - touch_h / 2.0)
+	else:
+		_on_button.position = Vector2(_slot_x - 10.0, _slot_y - 10.0)
+		_on_button.size = Vector2(_slot_w + 20.0, _slot_h + 20.0)
 	_on_button.mouse_filter = Control.MOUSE_FILTER_STOP
 	_on_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_on_button.gui_input.connect(_on_power_button_input)
 	_on_button.modulate.a = 0.0   # Hidden until both plugs inserted
 	_master_container.add_child(_on_button)
 
-	# ON button highlight glow
-	var btn_highlight = ColorRect.new()
+	# ON button highlight glow - upgraded to a rounded glowing panel
+	var btn_highlight = Panel.new()
 	btn_highlight.name = "Highlight"
-	btn_highlight.color = Color(0.0, 1.0, 0.3, 0.0)
+	var hl_style = StyleBoxFlat.new()
+	hl_style.bg_color = Color(0.0, 1.0, 0.3, 0.15) # Light translucent green
+	hl_style.border_width_left = 1
+	hl_style.border_width_top = 1
+	hl_style.border_width_right = 1
+	hl_style.border_width_bottom = 1
+	hl_style.border_color = Color(0.0, 1.0, 0.3, 0.4)
+	hl_style.corner_radius_top_left = 6
+	hl_style.corner_radius_top_right = 6
+	hl_style.corner_radius_bottom_left = 6
+	hl_style.corner_radius_bottom_right = 6
+	hl_style.shadow_color = Color(0.0, 1.0, 0.3, 0.25)
+	hl_style.shadow_size = 6
+	btn_highlight.add_theme_stylebox_override("panel", hl_style)
 	btn_highlight.size = _on_button.size
 	btn_highlight.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_on_button.add_child(btn_highlight)
@@ -562,11 +582,12 @@ func _check_both_inserted():
 
 	# Pulse the button highlight
 	var highlight = _on_button.get_node("Highlight")
+	highlight.modulate.a = 0.0
 	var pulse = create_tween().set_loops()
-	pulse.tween_property(highlight, "color", Color(0.0, 1.0, 0.3, 0.35), 0.5) \
-		.set_trans(Tween.TRANS_SINE)
-	pulse.tween_property(highlight, "color", Color(0.0, 1.0, 0.3, 0.0), 0.5) \
-		.set_trans(Tween.TRANS_SINE)
+	pulse.tween_property(highlight, "modulate:a", 1.0, 0.5) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	pulse.tween_property(highlight, "modulate:a", 0.0, 0.5) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 	plugs_inserted.emit()
 
@@ -593,7 +614,8 @@ func _on_power_button_input(event: InputEvent):
 	# Stop highlight pulse
 	var highlight = _on_button.get_node("Highlight")
 	if highlight:
-		highlight.color = Color(0, 0, 0, 0)
+		highlight.modulate.a = 0.0
+		highlight.hide()
 
 	# Click sound & visual switch sliding feedback!
 	Global.play_click()
@@ -772,7 +794,7 @@ func _run_test_sequence():
 	await get_tree().create_timer(0.5).timeout
 	
 	if all_correct:
-		test_completed.emit(true)
+		_show_test_finished_button()
 	else:
 		test_completed.emit(false)
 
@@ -782,55 +804,108 @@ func _show_test_finished_button() -> void:
 	btn.name = "TestFinishedButton"
 	btn.text = "Test Finished"
 	
-	# Premium Styling
-	btn.custom_minimum_size = Vector2(240, 60)
-	btn.add_theme_font_size_override("font_size", 20)
+	# Premium Font & Outlines
+	var font_bold = load("res://FONTS/tt_bells_2/TT Bells Trial Bold.otf")
+	if font_bold:
+		btn.add_theme_font_override("font", font_bold)
+	btn.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.75))
+	btn.add_theme_constant_override("shadow_offset_x", 1)
+	btn.add_theme_constant_override("shadow_offset_y", 1)
+	btn.add_theme_constant_override("outline_size", 3)
+	btn.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
 	
-	# Set flat stylebox for normal, hover, pressed states
+	# Set flat stylebox for normal, hover, pressed states - Emerald/Mint Green
 	var style_normal = StyleBoxFlat.new()
-	style_normal.bg_color = Color(0.12, 0.65, 0.35, 0.85) # Harmonic emerald green
-	style_normal.corner_radius_top_left = 12
-	style_normal.corner_radius_top_right = 12
-	style_normal.corner_radius_bottom_left = 12
-	style_normal.corner_radius_bottom_right = 12
-	style_normal.shadow_color = Color(0.12, 0.65, 0.35, 0.4)
-	style_normal.shadow_size = 8
+	style_normal.bg_color = Color(0.05, 0.45, 0.25, 0.45) # emerald glass
+	style_normal.corner_radius_top_left = 16
+	style_normal.corner_radius_top_right = 16
+	style_normal.corner_radius_bottom_left = 16
+	style_normal.corner_radius_bottom_right = 16
+	style_normal.border_width_left = 2
+	style_normal.border_width_top = 2
+	style_normal.border_width_right = 2
+	style_normal.border_width_bottom = 2
+	style_normal.border_color = Color(0.3, 0.85, 0.5, 0.6)
+	style_normal.shadow_color = Color(0.0, 0.8, 0.3, 0.22) # glow
+	style_normal.shadow_size = 12
 	btn.add_theme_stylebox_override("normal", style_normal)
 	
 	var style_hover = StyleBoxFlat.new()
-	style_hover.bg_color = Color(0.15, 0.75, 0.4, 0.95) # Lighter emerald on hover
-	style_hover.corner_radius_top_left = 12
-	style_hover.corner_radius_top_right = 12
-	style_hover.corner_radius_bottom_left = 12
-	style_hover.corner_radius_bottom_right = 12
-	style_hover.shadow_color = Color(0.15, 0.75, 0.4, 0.6)
-	style_hover.shadow_size = 12
+	style_hover.bg_color = Color(0.08, 0.55, 0.32, 0.6)
+	style_hover.corner_radius_top_left = 16
+	style_hover.corner_radius_top_right = 16
+	style_hover.corner_radius_bottom_left = 16
+	style_hover.corner_radius_bottom_right = 16
+	style_hover.border_width_left = 2
+	style_hover.border_width_top = 2
+	style_hover.border_width_right = 2
+	style_hover.border_width_bottom = 2
+	style_hover.border_color = Color(0.5, 1.0, 0.7, 0.8)
+	style_hover.shadow_color = Color(0.0, 0.8, 0.3, 0.35)
+	style_hover.shadow_size = 16
 	btn.add_theme_stylebox_override("hover", style_hover)
 	
 	var style_pressed = StyleBoxFlat.new()
-	style_pressed.bg_color = Color(0.08, 0.55, 0.3, 0.9) # Darker green when pressed
-	style_pressed.corner_radius_top_left = 12
-	style_pressed.corner_radius_top_right = 12
-	style_pressed.corner_radius_bottom_left = 12
-	style_pressed.corner_radius_bottom_right = 12
-	style_pressed.shadow_size = 4
+	style_pressed.bg_color = Color(0.03, 0.35, 0.18, 0.75)
+	style_pressed.corner_radius_top_left = 16
+	style_pressed.corner_radius_top_right = 16
+	style_pressed.corner_radius_bottom_left = 16
+	style_pressed.corner_radius_bottom_right = 16
+	style_pressed.border_width_left = 2
+	style_pressed.border_width_top = 2
+	style_pressed.border_width_right = 2
+	style_pressed.border_width_bottom = 2
+	style_pressed.border_color = Color(0.2, 0.7, 0.4, 0.8)
+	style_pressed.shadow_color = Color(0.0, 0.8, 0.3, 0.15)
+	style_pressed.shadow_size = 6
 	btn.add_theme_stylebox_override("pressed", style_pressed)
 	
 	# Hover scaling / micro-animation
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	btn.mouse_entered.connect(func():
 		var t = create_tween()
-		t.tween_property(btn, "scale", Vector2(1.05, 1.05), 0.15).set_trans(Tween.TRANS_SINE)
+		t.tween_property(btn, "scale", Vector2(1.05, 1.05), 0.12).set_trans(Tween.TRANS_SINE)
 	)
 	btn.mouse_exited.connect(func():
 		var t = create_tween()
-		t.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.15).set_trans(Tween.TRANS_SINE)
+		t.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.12).set_trans(Tween.TRANS_SINE)
+	)
+	btn.button_down.connect(func():
+		var t = create_tween()
+		t.tween_property(btn, "scale", Vector2(0.92, 0.92), 0.08).set_trans(Tween.TRANS_SINE)
+	)
+	btn.button_up.connect(func():
+		var t = create_tween()
+		var target_scale = Vector2(1.05, 1.05) if btn.is_hovered() else Vector2(1.0, 1.0)
+		t.tween_property(btn, "scale", target_scale, 0.08).set_trans(Tween.TRANS_SINE)
 	)
 	
-	# Positioning in the bottom center
-	var vp = get_viewport_rect().size
-	btn.pivot_offset = Vector2(120, 30)
-	btn.position = Vector2((vp.x - 240) / 2.0, vp.y - 120)
+	# Positioning responsively at the bottom center
+	btn.anchor_left = 0.5
+	btn.anchor_right = 0.5
+	btn.anchor_top = 1.0
+	btn.anchor_bottom = 1.0
+	btn.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	btn.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	
+	if Global.is_mobile:
+		btn.custom_minimum_size = Vector2(260, 72)
+		btn.size = Vector2(260, 72)
+		btn.add_theme_font_size_override("font_size", 22)
+		btn.offset_left = -130
+		btn.offset_right = 130
+		btn.offset_top = -120
+		btn.offset_bottom = -48
+	else:
+		btn.custom_minimum_size = Vector2(220, 56)
+		btn.size = Vector2(220, 56)
+		btn.add_theme_font_size_override("font_size", 18)
+		btn.offset_left = -110
+		btn.offset_right = 110
+		btn.offset_top = -100
+		btn.offset_bottom = -44
+	
+	btn.pivot_offset = btn.size / 2.0
 	add_child(btn)
 	
 	# Fading in with standard elegant transition

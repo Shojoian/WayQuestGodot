@@ -105,6 +105,7 @@ var last_click_pos := Vector3.ZERO
 var pano_orig_transform: Transform3D
 var pano_back_orig_transform: Transform3D
 var transition_tween: Tween
+var fov_cone_node: Node2D = null
 
 # --- QUEST MARKER STATE ---
 var quest_marker_btn: Button = null
@@ -115,6 +116,13 @@ func _ready() -> void:
 	_bind_nodes()
 	_initialize_material()
 	_setup_connections()
+	
+	# Initialize FOV Cone
+	fov_cone_node = FOVCone.new()
+	var map_texture_node = get_node_or_null("%MapTexture")
+	if map_texture_node:
+		map_texture_node.add_child(fov_cone_node)
+		map_texture_node.move_child(fov_cone_node, 0)
 	
 	# Allow rotation (default portrait but sensor-based)
 	Global.set_sensor()
@@ -173,6 +181,12 @@ func _process(delta: float) -> void:
 	
 	if mini_map:
 		mini_map.update_rotation(yaw)
+	
+	if map_open and fov_cone_node:
+		var normal_angle = wrapf(-yaw, 0.0, 360.0)
+		fov_cone_node.angle = normal_angle + 90.0
+		fov_cone_node.fov_width = camera.fov
+		fov_cone_node.queue_redraw()
 	
 	# Smooth zoom interpolation
 	camera.fov = lerp(camera.fov, target_fov, damping * delta)
@@ -355,6 +369,11 @@ func _setup_connections():
 	var map_btn = get_node_or_null("UI/HUD/TopBar/HBoxContainer/MapButton")
 	if map_btn and not map_btn.pressed.is_connected(toggle_map):
 		map_btn.pressed.connect(toggle_map)
+	
+	if mini_map and mini_map.has_signal("clicked"):
+		if not mini_map.clicked.is_connected(open_map):
+			mini_map.clicked.connect(open_map)
+			mini_map.clicked.connect(Global.play_click)
 	
 	var back_btn = get_node_or_null("UI/HUD/TopBar/HBoxContainer/BackButton")
 	if back_btn and not back_btn.pressed.is_connected(_go_back):
@@ -1684,6 +1703,9 @@ func _update_layout(is_portrait_in: bool) -> void:
 	var overlay = get_node_or_null("UI/HUD/AivenOverlay")
 	var mini_map_node = get_node_or_null("UI/HUD/MiniMap")
 	
+	print("[DEBUG Layout] _update_layout called. is_portrait: ", is_portrait_in)
+	print("[DEBUG Layout] overlay: ", overlay, " | mini_map_node: ", mini_map_node)
+	
 	# CRITICAL: Ensure hidden overlay panels NEVER intercept touch/mouse events.
 	# Setting anchor_top/bottom on an invisible PanelContainer makes it full-height,
 	# silently swallowing all touch events below it.
@@ -1699,19 +1721,26 @@ func _update_layout(is_portrait_in: bool) -> void:
 		
 		if title_label: title_label.visible = false
 		if overlay:
-			overlay.position.y = 120
+			overlay.anchor_left   = 0.0
+			overlay.anchor_right  = 0.0
+			overlay.anchor_top    = 1.0
+			overlay.anchor_bottom = 1.0
+			overlay.offset_left   = 10
+			overlay.offset_top    = -210
+			overlay.offset_right  = 150
+			overlay.offset_bottom = -150
 			overlay.scale = Vector2(1.2, 1.2)
 		
-		# MiniMap: bottom-left, smaller in portrait
+		# MiniMap: top-left in portrait
 		if mini_map_node:
 			mini_map_node.anchor_left   = 0.0
 			mini_map_node.anchor_right  = 0.0
-			mini_map_node.anchor_top    = 1.0
-			mini_map_node.anchor_bottom = 1.0
+			mini_map_node.anchor_top    = 0.0
+			mini_map_node.anchor_bottom = 0.0
 			mini_map_node.offset_left   = 10
-			mini_map_node.offset_top    = -180
+			mini_map_node.offset_top    = 110
 			mini_map_node.offset_right  = 170
-			mini_map_node.offset_bottom = -140
+			mini_map_node.offset_bottom = 270
 		
 		# Buttons: Large touch targets
 		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/BackButton"]:
@@ -1742,19 +1771,26 @@ func _update_layout(is_portrait_in: bool) -> void:
 		
 		if title_label: title_label.visible = true
 		if overlay:
-			overlay.position.y = 70
+			overlay.anchor_left   = 0.0
+			overlay.anchor_right  = 0.0
+			overlay.anchor_top    = 1.0
+			overlay.anchor_bottom = 1.0
+			overlay.offset_left   = 20
+			overlay.offset_top    = -160
+			overlay.offset_right  = 160
+			overlay.offset_bottom = -100
 			overlay.scale = Vector2(1, 1)
 		
-		# MiniMap: bottom-left, standard
+		# MiniMap: top-left, standard
 		if mini_map_node:
 			mini_map_node.anchor_left   = 0.0
 			mini_map_node.anchor_right  = 0.0
-			mini_map_node.anchor_top    = 1.0
-			mini_map_node.anchor_bottom = 1.0
+			mini_map_node.anchor_top    = 0.0
+			mini_map_node.anchor_bottom = 0.0
 			mini_map_node.offset_left   = 20
-			mini_map_node.offset_top    = -280
-			mini_map_node.offset_right  = 200
-			mini_map_node.offset_bottom = -100
+			mini_map_node.offset_top    = 70
+			mini_map_node.offset_right  = 220
+			mini_map_node.offset_bottom = 270
 		
 		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/BackButton"]:
 			var btn = get_node_or_null(btn_path)
@@ -1774,87 +1810,7 @@ func _update_layout(is_portrait_in: bool) -> void:
 
 
 	
-	if is_portrait:
-		# --- PORTRAIT (MOBILE) ---
-		if top_bar: top_bar.custom_minimum_size.y = 100
-		if bottom_bar: bottom_bar.custom_minimum_size.y = 130
-		
-		if title_label: title_label.visible = false
-		if overlay:
-			overlay.position.y = 120
-			overlay.scale = Vector2(1.2, 1.2)
-		
-		# MiniMap: bottom-left, smaller in portrait
-		if mini_map_node:
-			mini_map_node.anchor_left   = 0.0
-			mini_map_node.anchor_right  = 0.0
-			mini_map_node.anchor_top    = 1.0
-			mini_map_node.anchor_bottom = 1.0
-			mini_map_node.offset_left   = 10
-			mini_map_node.offset_top    = -180
-			mini_map_node.offset_right  = 170
-			mini_map_node.offset_bottom = -140
-		
-		# Buttons: Large touch targets
-		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/BackButton"]:
-			var btn = get_node_or_null(btn_path)
-			if btn:
-				btn.custom_minimum_size = Vector2(120, 68)
-				btn.add_theme_font_size_override("font_size", 18)
-		
-		# Zoom Buttons: Hidden on mobile
-		if zoom_controls: zoom_controls.visible = false
-		
-		if location_label:
-			location_label.add_theme_font_size_override("font_size", 26)
-		
-		target_fov = 85.0
-		if map_panel:
-			map_panel.anchor_left = 0.03
-			map_panel.anchor_right = 0.97
-			map_panel.anchor_top = 0.05
-			map_panel.anchor_bottom = 0.95
-		if search_panel:
-			search_panel.anchor_left = 0.03
-			search_panel.anchor_right = 0.97
-			search_panel.anchor_top = 0.05
-			search_panel.anchor_bottom = 0.95
-	else:
-		# --- LANDSCAPE (DESKTOP / LANDSCAPE MOBILE) ---
-		if top_bar: top_bar.custom_minimum_size.y = 64
-		if bottom_bar: bottom_bar.custom_minimum_size.y = 80
-		
-		if title_label: title_label.visible = true
-		if overlay:
-			overlay.position.y = 70
-			overlay.scale = Vector2(1, 1)
-		
-		# MiniMap: bottom-left, standard
-		if mini_map_node:
-			mini_map_node.anchor_left   = 0.0
-			mini_map_node.anchor_right  = 0.0
-			mini_map_node.anchor_top    = 1.0
-			mini_map_node.anchor_bottom = 1.0
-			mini_map_node.offset_left   = 20
-			mini_map_node.offset_top    = -280
-			mini_map_node.offset_right  = 200
-			mini_map_node.offset_bottom = -100
-		
-		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/BackButton"]:
-			var btn = get_node_or_null(btn_path)
-			if btn:
-				btn.custom_minimum_size = Vector2(100, 44)
-				btn.add_theme_font_size_override("font_size", 13)
-		
-		if location_label:
-			location_label.add_theme_font_size_override("font_size", 20)
-		
-		if map_panel:
-			map_panel.anchor_left  = 0.1
-			map_panel.anchor_right = 0.9
-		if search_panel:
-			search_panel.anchor_left  = 0.1
-			search_panel.anchor_right = 0.9
+
 
 # ------------------------------------------------------------------------------
 # INTERACTIVE MAP LOGIC
@@ -1937,8 +1893,11 @@ func _update_map_pin():
 	
 	if mx == 0 and my == 0:
 		current_location_pin.visible = false
+		if fov_cone_node: fov_cone_node.visible = false
 	else:
 		current_location_pin.visible = true
+		if fov_cone_node: fov_cone_node.visible = true
+		
 		var map_size = map_nodes_parent.size
 		var svg_size = Vector2(2000, 2000)
 		if mini_map and mini_map.map_texture:
@@ -1946,7 +1905,48 @@ func _update_map_pin():
 			
 		var nx = mx / svg_size.x
 		var ny = my / svg_size.y
-		# With 32x32 size and Bottom-Center alignment:
-		# nx - 16 centers it horizontally
-		# ny - 32 puts the bottom tip at the coordinate
-		current_location_pin.position = Vector2(nx * map_size.x - 16, ny * map_size.y - 32)
+		
+		var coord = Vector2(nx * map_size.x, ny * map_size.y)
+		current_location_pin.position = Vector2(coord.x - 16, coord.y - 32)
+		if fov_cone_node:
+			fov_cone_node.position = coord
+
+# Inner class for rendering the FOVCone
+class FOVCone extends Node2D:
+	var angle: float = 0.0
+	var fov_width: float = 65.0
+	var radius: float = 75.0
+	var color: Color = Color(0.0, 0.7, 1.0, 0.25)
+	var border_color: Color = Color(0.0, 0.7, 1.0, 0.7)
+	
+	func _draw() -> void:
+		var points = PackedVector2Array()
+		var colors = PackedColorArray()
+		
+		# Center point of the cone
+		points.append(Vector2.ZERO)
+		colors.append(color)
+		
+		var start_angle = angle - (fov_width / 2.0)
+		var end_angle = angle + (fov_width / 2.0)
+		var segments = 24
+		
+		for i in range(segments + 1):
+			var a = deg_to_rad(start_angle + (end_angle - start_angle) * float(i) / segments)
+			var p = Vector2(cos(a), sin(a)) * radius
+			points.append(p)
+			colors.append(color)
+			
+		draw_polygon(points, colors)
+		
+		# Outer border lines
+		var left_rad = deg_to_rad(start_angle)
+		var right_rad = deg_to_rad(end_angle)
+		draw_line(Vector2.ZERO, Vector2(cos(left_rad), sin(left_rad)) * radius, border_color, 1.5, true)
+		draw_line(Vector2.ZERO, Vector2(cos(right_rad), sin(right_rad)) * radius, border_color, 1.5, true)
+		
+		# Arc outline
+		for i in range(segments):
+			var a1 = deg_to_rad(start_angle + (end_angle - start_angle) * float(i) / segments)
+			var a2 = deg_to_rad(start_angle + (end_angle - start_angle) * float(i + 1) / segments)
+			draw_line(Vector2(cos(a1), sin(a1)) * radius, Vector2(cos(a2), sin(a2)) * radius, border_color, 1.5, true)

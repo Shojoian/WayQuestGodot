@@ -106,6 +106,7 @@ void fragment() {
 	blur_mat.shader = blur_shader
 	$Background.material = blur_mat
 	crimp_button.pressed.connect(_on_crimp_button_pressed)
+	_style_crimp_button()
 	# Hide crimp button and zero its alpha so it fades in smoothly later
 	crimp_button.modulate.a = 0.0
 	crimp_button.hide()
@@ -438,11 +439,107 @@ func _show_cable_test_button():
 	var test_btn = Button.new()
 	test_btn.name = "CableTestButton"
 	test_btn.text = "  Cable Test  "
-	test_btn.custom_minimum_size = Vector2(200, 55)
-	test_btn.add_theme_font_size_override("font_size", 22)
-
-	var vp = get_viewport_rect().size
-	test_btn.position = Vector2(40, vp.y / 2.0 - 28)
+	
+	# Premium Font & Outlines
+	var font_bold = load("res://FONTS/tt_bells_2/TT Bells Trial Bold.otf")
+	if font_bold:
+		test_btn.add_theme_font_override("font", font_bold)
+	test_btn.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.75))
+	test_btn.add_theme_constant_override("shadow_offset_x", 1)
+	test_btn.add_theme_constant_override("shadow_offset_y", 1)
+	test_btn.add_theme_constant_override("outline_size", 3)
+	test_btn.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+	
+	# Premium success green glassmorphism styling
+	var style_normal = StyleBoxFlat.new()
+	style_normal.bg_color = Color(0.05, 0.45, 0.25, 0.45) # Success green glass
+	style_normal.corner_radius_top_left = 16
+	style_normal.corner_radius_top_right = 16
+	style_normal.corner_radius_bottom_left = 16
+	style_normal.corner_radius_bottom_right = 16
+	style_normal.border_width_left = 2
+	style_normal.border_width_top = 2
+	style_normal.border_width_right = 2
+	style_normal.border_width_bottom = 2
+	style_normal.border_color = Color(0.3, 0.85, 0.5, 0.6)
+	style_normal.shadow_color = Color(0.0, 0.8, 0.3, 0.22) # Emerald glow
+	style_normal.shadow_size = 12
+	test_btn.add_theme_stylebox_override("normal", style_normal)
+	
+	var style_hover = StyleBoxFlat.new()
+	style_hover.bg_color = Color(0.08, 0.55, 0.32, 0.6)
+	style_hover.corner_radius_top_left = 16
+	style_hover.corner_radius_top_right = 16
+	style_hover.corner_radius_bottom_left = 16
+	style_hover.corner_radius_bottom_right = 16
+	style_hover.border_width_left = 2
+	style_hover.border_width_top = 2
+	style_hover.border_width_right = 2
+	style_hover.border_width_bottom = 2
+	style_hover.border_color = Color(0.5, 1.0, 0.7, 0.8)
+	style_hover.shadow_color = Color(0.0, 0.8, 0.3, 0.35)
+	style_hover.shadow_size = 16
+	test_btn.add_theme_stylebox_override("hover", style_hover)
+	
+	var style_pressed = StyleBoxFlat.new()
+	style_pressed.bg_color = Color(0.03, 0.35, 0.18, 0.75)
+	style_pressed.corner_radius_top_left = 16
+	style_pressed.corner_radius_top_right = 16
+	style_pressed.corner_radius_bottom_left = 16
+	style_pressed.corner_radius_bottom_right = 16
+	style_pressed.border_width_left = 2
+	style_pressed.border_width_top = 2
+	style_pressed.border_width_right = 2
+	style_pressed.border_width_bottom = 2
+	style_pressed.border_color = Color(0.2, 0.7, 0.4, 0.8)
+	style_pressed.shadow_color = Color(0.0, 0.8, 0.3, 0.15)
+	style_pressed.shadow_size = 6
+	test_btn.add_theme_stylebox_override("pressed", style_pressed)
+	
+	test_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	test_btn.mouse_entered.connect(func():
+		var t = create_tween()
+		t.tween_property(test_btn, "scale", Vector2(1.05, 1.05), 0.12).set_trans(Tween.TRANS_SINE)
+	)
+	test_btn.mouse_exited.connect(func():
+		var t = create_tween()
+		t.tween_property(test_btn, "scale", Vector2(1.0, 1.0), 0.12).set_trans(Tween.TRANS_SINE)
+	)
+	test_btn.button_down.connect(func():
+		var t = create_tween()
+		t.tween_property(test_btn, "scale", Vector2(0.92, 0.92), 0.08).set_trans(Tween.TRANS_SINE)
+	)
+	test_btn.button_up.connect(func():
+		var t = create_tween()
+		var target_scale = Vector2(1.05, 1.05) if test_btn.is_hovered() else Vector2(1.0, 1.0)
+		t.tween_property(test_btn, "scale", target_scale, 0.08).set_trans(Tween.TRANS_SINE)
+	)
+	
+	# Responsive anchors on left middle side of screen
+	test_btn.anchor_left = 0.0
+	test_btn.anchor_right = 0.0
+	test_btn.anchor_top = 0.5
+	test_btn.anchor_bottom = 0.5
+	
+	if Global.is_mobile:
+		test_btn.custom_minimum_size = Vector2(240, 72)
+		test_btn.size = Vector2(240, 72)
+		test_btn.add_theme_font_size_override("font_size", 22)
+		test_btn.offset_left = 40
+		test_btn.offset_right = 280
+		test_btn.offset_top = -36
+		test_btn.offset_bottom = 36
+	else:
+		test_btn.custom_minimum_size = Vector2(200, 55)
+		test_btn.size = Vector2(200, 55)
+		test_btn.add_theme_font_size_override("font_size", 20)
+		test_btn.offset_left = 40
+		test_btn.offset_right = 240
+		test_btn.offset_top = -27.5
+		test_btn.offset_bottom = 27.5
+		
+	test_btn.pivot_offset = test_btn.size / 2.0
+	
 	var ui_layer = get_node_or_null("UILayer")
 	if ui_layer:
 		ui_layer.add_child(test_btn)
@@ -647,63 +744,106 @@ func _add_stand_up_button() -> void:
 	btn.name = "StandUpButton"
 	btn.text = "[E] Stand Up"
 	
-	# Styling
-	btn.custom_minimum_size = Vector2(200, 45)
-	btn.add_theme_font_size_override("font_size", 16)
+	# Premium Font & Outlines
+	var font_bold = load("res://FONTS/tt_bells_2/TT Bells Trial Bold.otf")
+	if font_bold:
+		btn.add_theme_font_override("font", font_bold)
+	btn.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.75))
+	btn.add_theme_constant_override("shadow_offset_x", 1)
+	btn.add_theme_constant_override("shadow_offset_y", 1)
+	btn.add_theme_constant_override("outline_size", 3)
+	btn.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
 	
+	# Styling - Premium Ruby Red Glassmorphism
 	var style_normal = StyleBoxFlat.new()
-	style_normal.bg_color = Color(0.33, 0.18, 0.18, 0.75) # Slate red-ish
-	style_normal.corner_radius_top_left = 8
-	style_normal.corner_radius_top_right = 8
-	style_normal.corner_radius_bottom_left = 8
-	style_normal.corner_radius_bottom_right = 8
-	style_normal.border_width_left = 1
-	style_normal.border_width_top = 1
-	style_normal.border_width_right = 1
-	style_normal.border_width_bottom = 1
-	style_normal.border_color = Color(1.0, 1.0, 1.0, 0.15)
-	style_normal.shadow_color = Color(1.0, 0.3, 0.3, 0.15) # Red-ish glow
-	style_normal.shadow_size = 6
+	style_normal.bg_color = Color(0.42, 0.12, 0.12, 0.45) # Red glass
+	style_normal.corner_radius_top_left = 16
+	style_normal.corner_radius_top_right = 16
+	style_normal.corner_radius_bottom_left = 16
+	style_normal.corner_radius_bottom_right = 16
+	style_normal.border_width_left = 2
+	style_normal.border_width_top = 2
+	style_normal.border_width_right = 2
+	style_normal.border_width_bottom = 2
+	style_normal.border_color = Color(1.0, 0.35, 0.35, 0.6)
+	style_normal.shadow_color = Color(1.0, 0.2, 0.2, 0.22) # Ruby glow
+	style_normal.shadow_size = 12
 	btn.add_theme_stylebox_override("normal", style_normal)
 	
 	var style_hover = StyleBoxFlat.new()
-	style_hover.bg_color = Color(0.44, 0.22, 0.22, 0.85)
-	style_hover.corner_radius_top_left = 8
-	style_hover.corner_radius_top_right = 8
-	style_hover.corner_radius_bottom_left = 8
-	style_hover.corner_radius_bottom_right = 8
-	style_hover.border_width_left = 1
-	style_hover.border_width_top = 1
-	style_hover.border_width_right = 1
-	style_hover.border_width_bottom = 1
-	style_hover.border_color = Color(1.0, 1.0, 1.0, 0.3)
-	style_hover.shadow_color = Color(1.0, 0.3, 0.3, 0.3)
-	style_hover.shadow_size = 10
+	style_hover.bg_color = Color(0.55, 0.16, 0.16, 0.6)
+	style_hover.corner_radius_top_left = 16
+	style_hover.corner_radius_top_right = 16
+	style_hover.corner_radius_bottom_left = 16
+	style_hover.corner_radius_bottom_right = 16
+	style_hover.border_width_left = 2
+	style_hover.border_width_top = 2
+	style_hover.border_width_right = 2
+	style_hover.border_width_bottom = 2
+	style_hover.border_color = Color(1.0, 0.5, 0.5, 0.8)
+	style_hover.shadow_color = Color(1.0, 0.2, 0.2, 0.35)
+	style_hover.shadow_size = 16
 	btn.add_theme_stylebox_override("hover", style_hover)
 	
 	var style_pressed = StyleBoxFlat.new()
-	style_pressed.bg_color = Color(0.24, 0.12, 0.12, 0.8)
-	style_pressed.corner_radius_top_left = 8
-	style_pressed.corner_radius_top_right = 8
-	style_pressed.corner_radius_bottom_left = 8
-	style_pressed.corner_radius_bottom_right = 8
-	style_pressed.shadow_size = 2
+	style_pressed.bg_color = Color(0.32, 0.08, 0.08, 0.75)
+	style_pressed.corner_radius_top_left = 16
+	style_pressed.corner_radius_top_right = 16
+	style_pressed.corner_radius_bottom_left = 16
+	style_pressed.corner_radius_bottom_right = 16
+	style_pressed.border_width_left = 2
+	style_pressed.border_width_top = 2
+	style_pressed.border_width_right = 2
+	style_pressed.border_width_bottom = 2
+	style_pressed.border_color = Color(0.85, 0.25, 0.25, 0.8)
+	style_pressed.shadow_color = Color(1.0, 0.2, 0.2, 0.15)
+	style_pressed.shadow_size = 6
 	btn.add_theme_stylebox_override("pressed", style_pressed)
 	
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	btn.mouse_entered.connect(func():
 		var t = create_tween()
-		t.tween_property(btn, "scale", Vector2(1.04, 1.04), 0.12).set_trans(Tween.TRANS_SINE)
+		t.tween_property(btn, "scale", Vector2(1.05, 1.05), 0.12).set_trans(Tween.TRANS_SINE)
 	)
 	btn.mouse_exited.connect(func():
 		var t = create_tween()
 		t.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.12).set_trans(Tween.TRANS_SINE)
 	)
+	btn.button_down.connect(func():
+		var t = create_tween()
+		t.tween_property(btn, "scale", Vector2(0.92, 0.92), 0.08).set_trans(Tween.TRANS_SINE)
+	)
+	btn.button_up.connect(func():
+		var t = create_tween()
+		var target_scale = Vector2(1.05, 1.05) if btn.is_hovered() else Vector2(1.0, 1.0)
+		t.tween_property(btn, "scale", target_scale, 0.08).set_trans(Tween.TRANS_SINE)
+	)
 	
-	# Position at top-right corner
-	var vp = get_viewport_rect().size
-	btn.pivot_offset = Vector2(100, 22.5)
-	btn.position = Vector2(vp.x - 230, 30)
+	# Position responsively using anchors at top-right corner
+	btn.anchor_left = 1.0
+	btn.anchor_right = 1.0
+	btn.anchor_top = 0.0
+	btn.anchor_bottom = 0.0
+	
+	if Global.is_mobile:
+		btn.custom_minimum_size = Vector2(240, 68)
+		btn.size = Vector2(240, 68)
+		btn.add_theme_font_size_override("font_size", 20)
+		btn.offset_left = -260
+		btn.offset_right = -20
+		btn.offset_top = 30
+		btn.offset_bottom = 98
+	else:
+		btn.custom_minimum_size = Vector2(200, 45)
+		btn.size = Vector2(200, 45)
+		btn.add_theme_font_size_override("font_size", 16)
+		btn.offset_left = -220
+		btn.offset_right = -20
+		btn.offset_top = 30
+		btn.offset_bottom = 75
+		
+	btn.pivot_offset = btn.size / 2.0
+	
 	var ui_layer = get_node_or_null("UILayer")
 	if ui_layer:
 		ui_layer.add_child(btn)
@@ -716,3 +856,121 @@ func _add_stand_up_button() -> void:
 		if parent and parent.has_method("exit_crimping_mode"):
 			parent.exit_crimping_mode()
 	)
+
+func _style_crimp_button() -> void:
+	var btn = crimp_button
+	if not btn: return
+	
+	# Premium Font & Outlines
+	var font_bold = load("res://FONTS/tt_bells_2/TT Bells Trial Bold.otf")
+	if font_bold:
+		btn.add_theme_font_override("font", font_bold)
+	btn.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.75))
+	btn.add_theme_constant_override("shadow_offset_x", 1)
+	btn.add_theme_constant_override("shadow_offset_y", 1)
+	btn.add_theme_constant_override("outline_size", 3)
+	btn.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+	
+	# Premium glassmorphic style - Teal/Cyan Blue
+	var style_normal = StyleBoxFlat.new()
+	style_normal.bg_color = Color(0.05, 0.35, 0.65, 0.45) # Cyan/Blue glass
+	style_normal.corner_radius_top_left = 16
+	style_normal.corner_radius_top_right = 16
+	style_normal.corner_radius_bottom_left = 16
+	style_normal.corner_radius_bottom_right = 16
+	style_normal.border_width_left = 2
+	style_normal.border_width_top = 2
+	style_normal.border_width_right = 2
+	style_normal.border_width_bottom = 2
+	style_normal.border_color = Color(0.3, 0.75, 1.0, 0.6)
+	style_normal.shadow_color = Color(0.0, 0.5, 1.0, 0.22)
+	style_normal.shadow_size = 12
+	btn.add_theme_stylebox_override("normal", style_normal)
+	
+	var style_hover = StyleBoxFlat.new()
+	style_hover.bg_color = Color(0.08, 0.45, 0.78, 0.6)
+	style_hover.corner_radius_top_left = 16
+	style_hover.corner_radius_top_right = 16
+	style_hover.corner_radius_bottom_left = 16
+	style_hover.corner_radius_bottom_right = 16
+	style_hover.border_width_left = 2
+	style_hover.border_width_top = 2
+	style_hover.border_width_right = 2
+	style_hover.border_width_bottom = 2
+	style_hover.border_color = Color(0.5, 0.85, 1.0, 0.8)
+	style_hover.shadow_color = Color(0.0, 0.5, 1.0, 0.35)
+	style_hover.shadow_size = 16
+	btn.add_theme_stylebox_override("hover", style_hover)
+	
+	var style_pressed = StyleBoxFlat.new()
+	style_pressed.bg_color = Color(0.02, 0.25, 0.5, 0.75)
+	style_pressed.corner_radius_top_left = 16
+	style_pressed.corner_radius_top_right = 16
+	style_pressed.corner_radius_bottom_left = 16
+	style_pressed.corner_radius_bottom_right = 16
+	style_pressed.border_width_left = 2
+	style_pressed.border_width_top = 2
+	style_pressed.border_width_right = 2
+	style_pressed.border_width_bottom = 2
+	style_pressed.border_color = Color(0.2, 0.6, 0.9, 0.8)
+	style_pressed.shadow_color = Color(0.0, 0.5, 1.0, 0.15)
+	style_pressed.shadow_size = 6
+	btn.add_theme_stylebox_override("pressed", style_pressed)
+	
+	var style_disabled = StyleBoxFlat.new()
+	style_disabled.bg_color = Color(0.12, 0.12, 0.15, 0.4)
+	style_disabled.corner_radius_top_left = 16
+	style_disabled.corner_radius_top_right = 16
+	style_disabled.corner_radius_bottom_left = 16
+	style_disabled.corner_radius_bottom_right = 16
+	style_disabled.border_width_left = 1
+	style_disabled.border_width_top = 1
+	style_disabled.border_width_right = 1
+	style_disabled.border_width_bottom = 1
+	style_disabled.border_color = Color(0.25, 0.25, 0.25, 0.3)
+	style_disabled.shadow_size = 0
+	btn.add_theme_stylebox_override("disabled", style_disabled)
+	
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.mouse_entered.connect(func():
+		var t = create_tween()
+		t.tween_property(btn, "scale", Vector2(1.05, 1.05), 0.12).set_trans(Tween.TRANS_SINE)
+	)
+	btn.mouse_exited.connect(func():
+		var t = create_tween()
+		t.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.12).set_trans(Tween.TRANS_SINE)
+	)
+	btn.button_down.connect(func():
+		var t = create_tween()
+		t.tween_property(btn, "scale", Vector2(0.92, 0.92), 0.08).set_trans(Tween.TRANS_SINE)
+	)
+	btn.button_up.connect(func():
+		var t = create_tween()
+		var target_scale = Vector2(1.05, 1.05) if btn.is_hovered() else Vector2(1.0, 1.0)
+		t.tween_property(btn, "scale", target_scale, 0.08).set_trans(Tween.TRANS_SINE)
+	)
+	
+	# Position responsively using anchors at bottom-right corner
+	btn.anchor_left = 1.0
+	btn.anchor_right = 1.0
+	btn.anchor_top = 1.0
+	btn.anchor_bottom = 1.0
+	
+	if Global.is_mobile:
+		btn.custom_minimum_size = Vector2(240, 72)
+		btn.size = Vector2(240, 72)
+		btn.add_theme_font_size_override("font_size", 24)
+		btn.offset_left = -260
+		btn.offset_right = -20
+		btn.offset_top = -340
+		btn.offset_bottom = -268
+	else:
+		btn.custom_minimum_size = Vector2(200, 60)
+		btn.size = Vector2(200, 60)
+		btn.add_theme_font_size_override("font_size", 18)
+		btn.offset_left = -220
+		btn.offset_right = -20
+		btn.offset_top = -290
+		btn.offset_bottom = -230
+		
+	btn.pivot_offset = btn.size / 2.0

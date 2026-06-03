@@ -20,7 +20,15 @@ extends Control
 
 var current_node_pos := Vector2.ZERO
 
+signal clicked
+
 func _ready() -> void:
+	# Ensure root Control node catches input
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	
+	# Recursively set mouse_filter to IGNORE on all child controls
+	_set_ignore_mouse_recursive(self)
+
 	if map_texture:
 		map_sprite.texture = map_texture
 		var tex_size = map_texture.get_size()
@@ -30,9 +38,24 @@ func _ready() -> void:
 		
 	if player_icon_texture:
 		player_icon.texture = player_icon_texture
-		player_icon.self_modulate = Color(1.0, 0.2, 0.4)
+		if player_icon_texture.resource_path.contains("MINI_MAP_ICON.png") or player_icon_texture.resource_path.contains("minimapiconv2.png"):
+			player_icon.self_modulate = Color.WHITE
+			player_icon.scale = Vector2(0.15, 0.15)
+		else:
+			player_icon.self_modulate = Color(1.0, 0.2, 0.4)
+			player_icon.scale = Vector2(0.25, 0.25)
 	
 	_update_panning(current_node_pos, true)
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		clicked.emit()
+
+func _set_ignore_mouse_recursive(node: Node) -> void:
+	if node is Control and node != self:
+		node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for child in node.get_children():
+		_set_ignore_mouse_recursive(child)
 
 func update_player_position(map_x: float, map_y: float) -> void:
 	if map_x == 0 and map_y == 0:
