@@ -298,6 +298,7 @@ func _on_free_build_pressed() -> void:
 # --- BACK NAVIGATION ---
 func _on_back_pressed() -> void:
 	print("Back to Main Menu...")
+	Global.clear_pano_spheres()
 	get_tree().change_scene_to_file("res://scenes/panomenu.tscn")
 
 func _on_exit_pressed() -> void:

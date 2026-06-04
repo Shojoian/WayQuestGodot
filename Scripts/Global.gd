@@ -121,6 +121,26 @@ func _ready() -> void:
 	call_deferred("check_orientation")
 	call_deferred("apply_graphics_settings", graphics_quality)
 	call_deferred("_load_best_times")
+	
+	# Free stale panorama spheres when the scene changes
+	get_tree().node_removed.connect(_on_node_removed)
+
+func _on_node_removed(_node: Node) -> void:
+	# Clean up any panorama spheres that belonged to the removed scene
+	var valid_entries: Array = []
+	for entry in active_pano_spheres:
+		var sphere = entry.get("sphere")
+		if is_instance_valid(sphere):
+			valid_entries.append(entry)
+	active_pano_spheres = valid_entries
+
+## Frees and clears all tracked mobile panorama spheres immediately.
+func clear_pano_spheres() -> void:
+	for entry in active_pano_spheres:
+		var sphere = entry.get("sphere")
+		if is_instance_valid(sphere):
+			sphere.queue_free()
+	active_pano_spheres.clear()
 
 func check_orientation() -> void:
 	var size = get_viewport().get_visible_rect().size
@@ -203,6 +223,9 @@ func apply_graphics_settings(level: int) -> void:
 	print("[Graphics] Applied quality level: ", level)
 
 func reset_mode_states() -> void:
+	# Free any leftover panorama spheres from the previous scene
+	clear_pano_spheres()
+	
 	is_network_wired = false
 	is_rj45_crimped = false
 	is_tutorial_mode = false
@@ -275,16 +298,16 @@ func get_female_voice() -> String:
 	for key in premium_names:
 		for voice in voices:
 			var lang = str(voice.get("language", "")).to_lower()
-			var name = str(voice.get("name", "")).to_lower()
-			if ("en" in lang) and (key in name):
+			var vname = str(voice.get("name", "")).to_lower()
+			if ("en" in lang) and (key in vname):
 				return voice.get("id", "")
 				
 	# Priority 2: General English Female check
 	for voice in voices:
 		var lang = str(voice.get("language", "")).to_lower()
 		var gender = str(voice.get("gender", "")).to_lower()
-		var name = str(voice.get("name", "")).to_lower()
-		if ("en" in lang) and (gender == "female" or "female" in name):
+		var vname = str(voice.get("name", "")).to_lower()
+		if ("en" in lang) and (gender == "female" or "female" in vname):
 			return voice.get("id", "")
 			
 	# Priority 3: Any English voice
@@ -320,16 +343,16 @@ func get_teenage_male_voice() -> String:
 	for key in premium_names:
 		for voice in voices:
 			var lang = str(voice.get("language", "")).to_lower()
-			var name = str(voice.get("name", "")).to_lower()
-			if ("en" in lang) and (key in name):
+			var vname = str(voice.get("name", "")).to_lower()
+			if ("en" in lang) and (key in vname):
 				return voice.get("id", "")
 				
 	# Priority 2: General English Male check
 	for voice in voices:
 		var lang = str(voice.get("language", "")).to_lower()
 		var gender = str(voice.get("gender", "")).to_lower()
-		var name = str(voice.get("name", "")).to_lower()
-		if ("en" in lang) and (gender == "male" or "male" in name):
+		var vname = str(voice.get("name", "")).to_lower()
+		if ("en" in lang) and (gender == "male" or "male" in vname):
 			return voice.get("id", "")
 			
 	# Priority 3: Any English voice
@@ -368,16 +391,16 @@ func get_teenage_female_voice() -> String:
 	for key in premium_names:
 		for voice in voices:
 			var lang = str(voice.get("language", "")).to_lower()
-			var name = str(voice.get("name", "")).to_lower()
-			if ("en" in lang) and (key in name):
+			var vname = str(voice.get("name", "")).to_lower()
+			if ("en" in lang) and (key in vname):
 				return voice.get("id", "")
 				
 	# Priority 2: General English Female check
 	for voice in voices:
 		var lang = str(voice.get("language", "")).to_lower()
 		var gender = str(voice.get("gender", "")).to_lower()
-		var name = str(voice.get("name", "")).to_lower()
-		if ("en" in lang) and (gender == "female" or "female" in name):
+		var vname = str(voice.get("name", "")).to_lower()
+		if ("en" in lang) and (gender == "female" or "female" in vname):
 			return voice.get("id", "")
 			
 	# Priority 3: Any English voice

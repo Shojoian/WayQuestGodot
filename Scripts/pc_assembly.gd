@@ -1363,6 +1363,9 @@ func _physics_process(delta: float) -> void:
 		return
 		
 	# Keyboard movement controls (WASD/Arrows)
+	# get_vector(neg_x, pos_x, neg_y, pos_y):
+	#   ui_up   → y = -1  (W / forward)
+	#   ui_down → y = +1  (S / backward)
 	var input_dir := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	if input_dir == Vector2.ZERO:
 		var x := 0.0
@@ -1380,13 +1383,17 @@ func _physics_process(delta: float) -> void:
 		
 		input_dir = Vector2(x, z).normalized()
 
-	var direction := (player_body.transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
+	# In Godot, local +Z is FORWARD on a CharacterBody3D.
+	# get_vector ui_up = y:-1 (forward), ui_down = y:+1 (backward).
+	# We negate y so that ui_up/-Z gives forward movement and S/+Z gives backward.
+	var direction := (player_body.transform.basis * Vector3(input_dir.x, 0, -input_dir.y)).normalized()
 	if direction != Vector3.ZERO:
 		player_body.velocity.x = direction.x * speed
 		player_body.velocity.z = direction.z * speed
 	else:
-		player_body.velocity.x = move_toward(player_body.velocity.x, 0, speed)
-		player_body.velocity.z = move_toward(player_body.velocity.z, 0, speed)
+		# Decelerate smoothly (delta-scaled so it's frame-rate independent)
+		player_body.velocity.x = move_toward(player_body.velocity.x, 0, speed * delta * 12.0)
+		player_body.velocity.z = move_toward(player_body.velocity.z, 0, speed * delta * 12.0)
 
 	if not player_body.is_on_floor():
 		player_body.velocity.y -= 9.8 * delta
