@@ -597,8 +597,8 @@ func show_quest_elements() -> void:
 		get_node("WIRES").visible = false
 
 func _physics_process(delta: float) -> void:
-	if is_dialogue_active or quest_board_ui or inventory_ui:
-		# Block player movement completely while UI/Dialog is open
+	if is_dialogue_active or quest_board_ui or inventory_ui or is_chairs3_mode:
+		# Block player movement completely while UI/Dialog/Sit mode is open
 		return
 	
 	super(delta)
@@ -745,6 +745,10 @@ func _process(delta: float) -> void:
 				pointed_ram_name = ""
 
 func _input(event: InputEvent) -> void:
+	if is_chairs3_mode:
+		super(event)
+		return
+
 	if waiting_to_approach_model:
 		if event is InputEventKey and event.pressed:
 			if event.keycode == KEY_E and is_near_quest_model:

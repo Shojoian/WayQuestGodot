@@ -4,6 +4,12 @@ var previous_mouse_mode: Input.MouseMode = Input.MOUSE_MODE_VISIBLE
 
 var pause_panel: PanelContainer
 var settings_panel: PanelContainer
+var profile_panel: PanelContainer
+var profile_title: Label
+var profile_details_lbl: Label
+var leaderboard_status_lbl: Label
+var leaderboard_list: VBoxContainer
+var leaderboard_http: HTTPRequest
 
 var fullscreen_btn: CheckBox = null
 var borderless_btn: CheckBox = null
@@ -137,6 +143,19 @@ func _ready() -> void:
 	settings_title.visible = false
 	add_child(settings_title)
 	
+	profile_title = Label.new()
+	profile_title.text = "PROFILE"
+	profile_title.label_settings = label_settings_title
+	profile_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	profile_title.anchor_left = 0.5
+	profile_title.anchor_right = 0.5
+	profile_title.offset_left = -180
+	profile_title.offset_top = 60
+	profile_title.offset_right = 180
+	profile_title.offset_bottom = 137
+	profile_title.visible = false
+	add_child(profile_title)
+	
 	# --------------------
 	# 1. MAIN PAUSE PANEL
 	# --------------------
@@ -178,6 +197,14 @@ func _ready() -> void:
 	_style_button(btn_settings, btn_normal, btn_hover, btn_pressed)
 	btn_settings.pressed.connect(_on_settings_pressed)
 	pause_vbox.add_child(btn_settings)
+	
+	if Global.is_logged_in():
+		var btn_profile = Button.new()
+		btn_profile.text = "PROFILE"
+		btn_profile.custom_minimum_size = Vector2(0, 45)
+		_style_button(btn_profile, btn_normal, btn_hover, btn_pressed)
+		btn_profile.pressed.connect(_on_profile_pressed)
+		pause_vbox.add_child(btn_profile)
 	
 	var btn_menu = Button.new()
 	btn_menu.text = "BACK TO MENU"
@@ -441,6 +468,109 @@ func _ready() -> void:
 	_style_button(btn_settings_back, btn_normal, btn_hover, btn_pressed)
 	btn_settings_back.pressed.connect(_on_settings_back_pressed)
 	settings_vbox.add_child(btn_settings_back)
+	
+	# --------------------
+	# 3. PROFILE PANEL
+	# --------------------
+	profile_panel = PanelContainer.new()
+	profile_panel.anchor_left = 0.5
+	profile_panel.anchor_right = 0.5
+	profile_panel.anchor_top = 0.5
+	profile_panel.anchor_bottom = 0.5
+	profile_panel.offset_left = -220
+	profile_panel.offset_right = 220
+	profile_panel.offset_top = -180
+	profile_panel.offset_bottom = 220
+	profile_panel.add_theme_stylebox_override("panel", glass_style)
+	profile_panel.visible = false
+	add_child(profile_panel)
+	
+	var profile_scroll = ScrollContainer.new()
+	profile_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	profile_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	profile_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	profile_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	profile_panel.add_child(profile_scroll)
+
+	var profile_margin = MarginContainer.new()
+	profile_margin.add_theme_constant_override("margin_left", 24)
+	profile_margin.add_theme_constant_override("margin_right", 24)
+	profile_margin.add_theme_constant_override("margin_top", 20)
+	profile_margin.add_theme_constant_override("margin_bottom", 20)
+	profile_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	profile_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	profile_scroll.add_child(profile_margin)
+
+	var profile_vbox = VBoxContainer.new()
+	profile_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	profile_vbox.add_theme_constant_override("separation", 14)
+	profile_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	profile_margin.add_child(profile_vbox)
+
+	# User Details Title
+	var details_title_lbl = Label.new()
+	details_title_lbl.text = "👤 User Details"
+	details_title_lbl.label_settings = label_settings_normal
+	details_title_lbl.add_theme_font_size_override("font_size", 16)
+	profile_vbox.add_child(details_title_lbl)
+
+	# User Details Label
+	profile_details_lbl = Label.new()
+	profile_details_lbl.text = ""
+	profile_details_lbl.label_settings = label_settings_normal
+	profile_details_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	profile_vbox.add_child(profile_details_lbl)
+
+	# Take Quizzes Button
+	var btn_take_quizzes = Button.new()
+	btn_take_quizzes.text = "📝 Take Quizzes"
+	btn_take_quizzes.custom_minimum_size = Vector2(0, 40)
+	_style_button(btn_take_quizzes, btn_normal, btn_hover, btn_pressed)
+	btn_take_quizzes.pressed.connect(_on_take_quizzes_pressed)
+	profile_vbox.add_child(btn_take_quizzes)
+
+	# Separator
+	var separator_prof = HSeparator.new()
+	separator_prof.modulate = Color(0.3, 0.5, 0.8, 0.4)
+	profile_vbox.add_child(separator_prof)
+
+	# Leaderboard Title
+	var leaderboard_title_lbl = Label.new()
+	leaderboard_title_lbl.text = "🏆 Top Players"
+	leaderboard_title_lbl.label_settings = label_settings_normal
+	leaderboard_title_lbl.add_theme_font_size_override("font_size", 16)
+	profile_vbox.add_child(leaderboard_title_lbl)
+
+	# Leaderboard Status / Loading Label
+	leaderboard_status_lbl = Label.new()
+	leaderboard_status_lbl.text = ""
+	leaderboard_status_lbl.label_settings = label_settings_normal
+	leaderboard_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	profile_vbox.add_child(leaderboard_status_lbl)
+
+	# Leaderboard List VBox
+	leaderboard_list = VBoxContainer.new()
+	leaderboard_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	leaderboard_list.add_theme_constant_override("separation", 6)
+	profile_vbox.add_child(leaderboard_list)
+
+	# Separator 2
+	var separator_prof2 = HSeparator.new()
+	separator_prof2.modulate = Color(0.3, 0.5, 0.8, 0.4)
+	profile_vbox.add_child(separator_prof2)
+
+	# Back button
+	var btn_profile_back = Button.new()
+	btn_profile_back.text = "BACK"
+	btn_profile_back.custom_minimum_size = Vector2(0, 40)
+	_style_button(btn_profile_back, btn_normal, btn_hover, btn_pressed)
+	btn_profile_back.pressed.connect(_on_profile_back_pressed)
+	profile_vbox.add_child(btn_profile_back)
+
+	# Setup Leaderboard HTTP node
+	leaderboard_http = HTTPRequest.new()
+	add_child(leaderboard_http)
+	leaderboard_http.request_completed.connect(_on_leaderboard_loaded)
 
 func _style_button(btn: Button, normal: StyleBox, hover: StyleBox, pressed: StyleBox) -> void:
 	btn.add_theme_stylebox_override("normal", normal)
@@ -527,8 +657,95 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		if settings_panel.visible:
 			_on_settings_back_pressed()
+		elif profile_panel != null and profile_panel.visible:
+			_on_profile_back_pressed()
 		else:
 			resume_game()
+
+func _on_profile_pressed() -> void:
+	Global.play_click()
+	pause_title.visible = false
+	pause_panel.visible = false
+	profile_title.visible = true
+	profile_panel.visible = true
+	
+	# Update user details text
+	var profile_text = "Name: %s\nRole: %s\n" % [Global.logged_in_full_name, _get_friendly_role(Global.logged_in_role)]
+	if Global.logged_in_grade_level != "" or Global.logged_in_section != "":
+		profile_text += "Class: %s - %s\n" % [Global.logged_in_grade_level, Global.logged_in_section]
+	if Global.is_senior_high():
+		profile_text += "Current XP: %d XP" % Global.logged_in_xp
+	profile_details_lbl.text = profile_text
+	
+	# Fetch leaderboard
+	leaderboard_status_lbl.text = "Loading leaderboard..."
+	for child in leaderboard_list.get_children():
+		child.queue_free()
+	var url = Global.api_base + "/leaderboard.php"
+	leaderboard_http.request(url)
+
+func _on_leaderboard_loaded(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
+		leaderboard_status_lbl.text = "Failed to load leaderboard."
+		return
+	
+	var json = JSON.parse_string(body.get_string_from_utf8())
+	if not json is Dictionary or not json.get("success", false):
+		leaderboard_status_lbl.text = "Failed to load leaderboard."
+		return
+		
+	leaderboard_status_lbl.text = ""
+	var list = json.get("leaderboard", [])
+	if list.size() == 0:
+		leaderboard_status_lbl.text = "No players found."
+		return
+		
+	var rank = 1
+	for entry in list:
+		var row = HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		
+		var rank_lbl = Label.new()
+		rank_lbl.text = "%d." % rank
+		rank_lbl.custom_minimum_size = Vector2(25, 0)
+		row.add_child(rank_lbl)
+		
+		var name_lbl = Label.new()
+		name_lbl.text = entry.get("full_name", "")
+		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(name_lbl)
+		
+		var xp_lbl = Label.new()
+		xp_lbl.text = "%d XP" % int(entry.get("xp_points", 0))
+		row.add_child(xp_lbl)
+		
+		leaderboard_list.add_child(row)
+		rank += 1
+
+func _on_profile_back_pressed() -> void:
+	Global.play_click()
+	profile_title.visible = false
+	profile_panel.visible = false
+	pause_title.visible = true
+	pause_panel.visible = true
+
+func _on_take_quizzes_pressed() -> void:
+	Global.play_click()
+	var quiz_scene = load("res://scenes/quiz.tscn")
+	if quiz_scene:
+		var quiz_instance = quiz_scene.instantiate()
+		add_child(quiz_instance)
+		quiz_instance.show_quiz_list()
+	else:
+		printerr("[Pause Menu] Failed to load quiz.tscn")
+
+func _get_friendly_role(role: String) -> String:
+	match role:
+		"grade7_student": return "Grade 7 Student"
+		"seniorhigh_student": return "Senior High Student"
+		"teacher": return "Teacher"
+		"admin": return "Administrator"
+		_: return "Guest"
 
 func _on_speech_volume_changed(value: float) -> void:
 	Global.speech_volume = value

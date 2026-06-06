@@ -14,6 +14,79 @@ var is_rj45_crimped: bool = false
 var is_tutorial_mode: bool = false
 var selected_cable_type: String = ""
 
+# --- AUTH / LOGIN STATE ---
+var api_base: String = "http://localhost/Wayquest/api"  # Change to your server URL
+var logged_in_user_id: int = -1
+var logged_in_full_name: String = ""
+var logged_in_role: String = ""  # grade7_student | seniorhigh_student | teacher | admin
+var logged_in_grade_level: String = ""
+var logged_in_section: String = ""
+var logged_in_xp: int = 0
+var auth_token: String = ""
+
+func is_logged_in() -> bool:
+	return auth_token != "" and logged_in_user_id > 0
+
+func is_senior_high() -> bool:
+	return logged_in_role == "seniorhigh_student"
+
+func is_grade7() -> bool:
+	return logged_in_role == "grade7_student"
+
+func is_teacher() -> bool:
+	return logged_in_role == "teacher"
+
+func is_admin() -> bool:
+	return logged_in_role == "admin"
+
+func clear_auth() -> void:
+	logged_in_user_id = -1
+	logged_in_full_name = ""
+	logged_in_role = ""
+	logged_in_grade_level = ""
+	logged_in_section = ""
+	logged_in_xp = 0
+	auth_token = ""
+	_save_auth()
+
+func _save_auth() -> void:
+	var f = FileAccess.open("user://auth.dat", FileAccess.WRITE)
+	if f:
+		var d = {
+			"token": auth_token,
+			"user_id": logged_in_user_id,
+			"full_name": logged_in_full_name,
+			"role": logged_in_role,
+			"grade_level": logged_in_grade_level,
+			"section": logged_in_section,
+			"xp": logged_in_xp,
+		}
+		f.store_string(JSON.stringify(d))
+
+func _load_auth() -> void:
+	if not FileAccess.file_exists("user://auth.dat"): return
+	var f = FileAccess.open("user://auth.dat", FileAccess.READ)
+	if f:
+		var parsed = JSON.parse_string(f.get_as_text())
+		if parsed is Dictionary:
+			auth_token          = parsed.get("token", "")
+			logged_in_user_id   = int(parsed.get("user_id", -1))
+			logged_in_full_name = parsed.get("full_name", "")
+			logged_in_role      = parsed.get("role", "")
+			logged_in_grade_level = parsed.get("grade_level", "")
+			logged_in_section   = parsed.get("section", "")
+			logged_in_xp        = int(parsed.get("xp", 0))
+
+func set_auth_from_json(data: Dictionary) -> void:
+	logged_in_user_id   = int(data.get("user_id", -1))
+	logged_in_full_name = data.get("full_name", "")
+	logged_in_role      = data.get("role", "")
+	logged_in_grade_level = data.get("grade_level", "")
+	logged_in_section   = data.get("section", "")
+	logged_in_xp        = int(data.get("xp_points", 0))
+	auth_token          = data.get("token", "")
+	_save_auth()
+
 enum CableState { UNCRIMPED, CRIMPED, INSERTED, TESTING }
 var cable_state: CableState = CableState.UNCRIMPED
 
@@ -121,6 +194,7 @@ func _ready() -> void:
 	call_deferred("check_orientation")
 	call_deferred("apply_graphics_settings", graphics_quality)
 	call_deferred("_load_best_times")
+	call_deferred("_load_auth")
 	
 	# Free stale panorama spheres when the scene changes
 	get_tree().node_removed.connect(_on_node_removed)

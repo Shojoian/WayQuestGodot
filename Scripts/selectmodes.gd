@@ -1,8 +1,8 @@
 extends Control
 
-# Preloading the heavy 3D Wayfinder scene prevents the "freeze" when clicking
-const WAYFINDER_SCENE = preload("res://scenes/wayfinder.tscn")
-const MAIN_MENU = preload("res://scenes/panomenu.tscn")
+# Using string paths resolved at runtime avoids compile-time circular dependency loops
+const WAYFINDER_SCENE_PATH = "res://scenes/wayfinder.tscn"
+const MAIN_MENU_PATH = "res://scenes/panomenu.tscn"
 
 @export_file("*.tscn") var simulation_scene_path: String
 
@@ -80,7 +80,7 @@ func _on_button_unhover(btn: Button) -> void:
 func _on_wayfinder_pressed() -> void:
 	print("Transitioning to Wayfinder...")
 	Global.stop_music()
-	get_tree().change_scene_to_packed(WAYFINDER_SCENE)
+	get_tree().change_scene_to_file(WAYFINDER_SCENE_PATH)
 
 func _on_start_pressed() -> void:
 	_on_wayfinder_pressed()

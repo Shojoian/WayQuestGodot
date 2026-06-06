@@ -45,6 +45,11 @@ var is_crimping_mode: bool = false
 var active_crimping_game: Node = null
 @onready var rj45_area: Area3D = $rj45
 
+var is_near_chairs3: bool = false
+var is_chairs3_mode: bool = false
+var chairs3_global_pos: Vector3 = Vector3.ZERO
+var pc_parts_popup: CanvasLayer = null
+
 # USB Quest variables
 var usb_node: Node3D = null
 var usb_insert_node: Node3D = null
@@ -176,8 +181,8 @@ func _ready() -> void:
 		rj45_area.body_exited.connect(_on_rj45_body_exited)
 	
 	# Automatically generate solid collisions for the room's walls, floor, and furniture.
-	# The main room model is named "schoolroom1_chartables" in the scene tree.
-	var env_nodes_to_collide := ["schoolroom1_chartables", "CHAIRS_2", "TABLE_2", "DOOR"]
+	# Supports both "schoolroom1_chartables" and "schoolroom1_nochairs" room model variations.
+	var env_nodes_to_collide := ["schoolroom1_chartables", "schoolroom1_nochairs", "CHAIRS_2", "TABLE_2", "DOOR"]
 	for env_node_name in env_nodes_to_collide:
 		var env_node = get_node_or_null(env_node_name)
 		if env_node:
@@ -185,6 +190,11 @@ func _ready() -> void:
 			print("[PC Assembly] Generated collisions for: ", env_node_name)
 		else:
 			print("[PC Assembly] Environment node not found (skipped): ", env_node_name)
+	
+	# Dynamic setup for CHAIRS_3 node if present in the scene
+	var chairs3 = find_child("CHAIRS_3", true, false)
+	if chairs3:
+		_setup_chairs3_interaction(chairs3)
 	
 	# Auto-populate the inventory with all parts if it is empty so the player already has them
 	var sm = get_state_manager()
@@ -201,6 +211,8 @@ func _ready() -> void:
 	
 	# Align the VGA-style connector horizontally
 	var vga_node = get_node_or_null("schoolroom1_chartables/Node_0/Assembly-38/Node18")
+	if not vga_node:
+		vga_node = get_node_or_null("schoolroom1_nochairs/Node_0/Assembly-38/Node18")
 	if vga_node:
 		vga_node.rotate_object_local(Vector3.FORWARD, deg_to_rad(90))
 	
@@ -1359,7 +1371,7 @@ func _on_cable_ready_for_test() -> void:
 func _physics_process(delta: float) -> void:
 	if has_node("GoodJobPopup") or has_node("TutorialExitPopupLayer") or get_node_or_null("PauseMenuCanvas") != null:
 		return
-	if is_assembly_mode or is_crimping_mode or DisplayServer.get_name() == "headless":
+	if is_assembly_mode or is_crimping_mode or is_chairs3_mode or DisplayServer.get_name() == "headless":
 		return
 		
 	# Keyboard movement controls (WASD/Arrows)
@@ -1383,10 +1395,10 @@ func _physics_process(delta: float) -> void:
 		
 		input_dir = Vector2(x, z).normalized()
 
-	# In Godot, local +Z is FORWARD on a CharacterBody3D.
+	# In Godot, local -Z is FORWARD on a CharacterBody3D.
 	# get_vector ui_up = y:-1 (forward), ui_down = y:+1 (backward).
-	# We negate y so that ui_up/-Z gives forward movement and S/+Z gives backward.
-	var direction := (player_body.transform.basis * Vector3(input_dir.x, 0, -input_dir.y)).normalized()
+	# We use y directly so that ui_up/-Z gives forward movement and S/+Z gives backward.
+	var direction := (player_body.transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
 	if direction != Vector3.ZERO:
 		player_body.velocity.x = direction.x * speed
 		player_body.velocity.z = direction.z * speed
@@ -1399,6 +1411,13 @@ func _physics_process(delta: float) -> void:
 		player_body.velocity.y -= 9.8 * delta
 
 	player_body.move_and_slide()
+	
+	if chairs3_global_pos != Vector3.ZERO:
+		var diff = player_body.global_position - chairs3_global_pos
+		var dist_xz = Vector2(diff.x, diff.z).length()
+		is_near_chairs3 = (dist_xz < 4.0 and abs(diff.y) < 5.0)
+		if Engine.get_physics_frames() % 60 == 0 and dist_xz < 15.0:
+			print("[DEBUG CHAIR] dist_xz: ", dist_xz, " dist_y: ", abs(diff.y), " player_pos: ", player_body.global_position, " chair_pos: ", chairs3_global_pos, " is_near: ", is_near_chairs3)
 	
 	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if status_label:
@@ -1421,6 +1440,8 @@ func _physics_process(delta: float) -> void:
 			status_label.text = "USB inserted successfully"
 		elif is_near_chair:
 			status_label.text = "Press [E] to Sit Down and Assemble PC"
+		elif is_near_chairs3:
+			status_label.text = "Press [E] to Sit Down and view PC Parts Info"
 		elif is_near_rj45:
 			if Global.active_simulator_quest == 1 or Global.active_simulator_quest == 2:
 				status_label.text = "RJ45 crimping is disabled during this Quest"
@@ -1585,6 +1606,13 @@ func _input(event: InputEvent) -> void:
 			var vp = get_viewport()
 			if vp: vp.set_input_as_handled()
 		return
+
+	if is_chairs3_mode:
+		if event is InputEventKey and event.pressed and event.keycode == KEY_E:
+			exit_chairs3_mode()
+			var vp = get_viewport()
+			if vp: vp.set_input_as_handled()
+		return
 		
 	# Handle screen drag looking around — only when mobile controls are NOT active.
 	# When mobile is active it handles camera look via _unhandled_input itself,
@@ -1610,6 +1638,8 @@ func _input(event: InputEvent) -> void:
 				enter_assembly_mode()
 			elif is_near_rj45 and not Global.is_rj45_crimped and not Global.is_mobile:
 				enter_crimping_mode()
+			elif is_near_chairs3 and not Global.is_mobile:
+				enter_chairs3_mode()
 				
 		if event is InputEventKey and event.pressed and event.keycode == KEY_E:
 			_handle_interact()
@@ -1648,6 +1678,8 @@ func _handle_interact() -> void:
 				exit_assembly_mode()
 	elif is_crimping_mode:
 		exit_crimping_mode()
+	elif is_chairs3_mode:
+		exit_chairs3_mode()
 	else:
 		# Check if CableManager has any active interaction prompts and trigger them
 		var cm = get_node_or_null("CableManager")
@@ -1702,6 +1734,8 @@ func _handle_interact() -> void:
 			
 		elif is_near_chair:
 			enter_assembly_mode()
+		elif is_near_chairs3:
+			enter_chairs3_mode()
 		elif is_near_rj45:
 			if Global.active_simulator_quest == 1 or Global.active_simulator_quest == 2:
 				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
@@ -2954,3 +2988,439 @@ func _update_part_highlights() -> void:
 			_apply_material_override_recursive(part_node, get_red_highlight_material())
 		else:
 			_apply_material_override_recursive(part_node, null)
+
+
+# --- Dynamic CHAIRS_3 sit interaction & PC Parts info popup ---
+
+var pc_parts_info = {
+	"Motherboard": {
+		"title": "Motherboard (Mainboard)",
+		"desc": "The main printed circuit board (PCB) of the computer. It holds and allows communication between many of the crucial electronic components of a system, such as the CPU and memory, and provides connectors for other peripherals.",
+		"facts": [
+			"Acts as the central nervous system of the PC.",
+			"Determines the form factor (size) of your computer case.",
+			"Hosts the BIOS/UEFI firmware which initializes hardware during boot."
+		]
+	},
+	"CPU": {
+		"title": "CPU (Central Processing Unit)",
+		"desc": "The primary component of a computer that acts as its \"brain.\" It performs most of the processing inside the computer by executing instructions, running calculations, and managing the flow of data.",
+		"facts": [
+			"Performance is measured in clock speed (Gigahertz / GHz) and cores.",
+			"Generates significant heat and requires a dedicated cooler.",
+			"Executes billions of instructions per second."
+		]
+	},
+	"CPUCooler": {
+		"title": "CPU Cooler (Heatsink & Fan)",
+		"desc": "A device designed to draw heat away from the system processor (CPU) and other components. It uses a metal heatsink combined with a fan or liquid cooling loops to dissipate thermal energy safely.",
+		"facts": [
+			"Critical for preventing thermal throttling and CPU damage.",
+			"Requires thermal paste to fill micro-gaps between the CPU and cooler.",
+			"Can be air-based (heatsink + fan) or liquid-based (All-in-One loops)."
+		]
+	},
+	"RAM": {
+		"title": "RAM (Random Access Memory)",
+		"desc": "A type of high-speed temporary computer data storage. It holds data and program code currently being used by the CPU, allowing fast read and write access for active multitasking and gaming.",
+		"facts": [
+			"Volatile memory: loses all stored data when the PC is powered off.",
+			"Running dual-channel (two sticks) significantly improves speed.",
+			"Higher capacity allows you to open more applications simultaneously."
+		]
+	},
+	"PSU": {
+		"title": "PSU (Power Supply Unit)",
+		"desc": "The component that converts alternating current (AC) power from your wall outlet into usable direct current (DC) power for the internal components of the computer.",
+		"facts": [
+			"Rated by wattage (e.g., 500W, 750W) and efficiency (80 Plus ratings).",
+			"A failure can damage other sensitive components in the system.",
+			"Modular PSUs allow you to detach unused cables to save case space."
+		]
+	},
+	"SSD": {
+		"title": "SSD (Solid State Drive)",
+		"desc": "A high-performance storage device that uses flash memory to store persistent data. Because it has no moving parts, it offers extremely fast read/write speeds, silent operation, and quick boot times.",
+		"facts": [
+			"Much faster than traditional HDDs for loading games and booting the OS.",
+			"Reads and writes data electronically rather than mechanically.",
+			"Available in SATA (2.5\" drives) and NVMe (M.2 slots) form factors."
+		]
+	},
+	"HDD": {
+		"title": "HDD (Hard Disk Drive)",
+		"desc": "A traditional magnetic storage device. It uses rapidly rotating platters and read/write heads to store and retrieve digital data, offering large storage capacities at a very cost-effective price point.",
+		"facts": [
+			"Non-volatile memory: retains data even when powered off.",
+			"Features mechanical moving parts, making it slower and louder than SSDs.",
+			"Excellent for storing large archives, backup files, and mass media."
+		]
+	},
+	"CasePanel": {
+		"title": "Case Panel (Chassis Cover)",
+		"desc": "The external side panel of the computer case. It seals the chassis to protect internal components from dust, debris, and physical damage while directing internal fan airflow.",
+		"facts": [
+			"Helps direct airflow through intake and exhaust fans.",
+			"Tempered glass panels allow viewing of custom RGB lighting.",
+			"Shields internal hardware from electromagnetic interference (EMI)."
+		]
+	}
+}
+
+func _setup_chairs3_interaction(chairs3_node: Node3D) -> void:
+	# Find the first MeshInstance3D descendant to get the actual visual center
+	var mesh_pos = _get_mesh_global_position(chairs3_node)
+	if mesh_pos != Vector3.ZERO:
+		chairs3_global_pos = mesh_pos
+		print("[PC Assembly] Using MeshInstance3D visual center for CHAIRS_3 at: ", chairs3_global_pos)
+	else:
+		chairs3_global_pos = chairs3_node.global_position
+		print("[PC Assembly] Setting up interaction for CHAIRS_3 at: ", chairs3_global_pos)
+	_disable_collisions_recursive(chairs3_node)
+
+func _get_mesh_global_position(node: Node) -> Vector3:
+	if node is MeshInstance3D:
+		return node.global_position
+	for child in node.get_children():
+		var pos = _get_mesh_global_position(child)
+		if pos != Vector3.ZERO:
+			return pos
+	return Vector3.ZERO
+
+func _disable_collisions_recursive(node: Node) -> void:
+	if node is CollisionShape3D:
+		node.disabled = true
+	for child in node.get_children():
+		_disable_collisions_recursive(child)
+
+func enter_chairs3_mode() -> void:
+	is_chairs3_mode = true
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	
+	original_camera_transform = player_camera.transform
+	original_player_transform = player_body.global_transform
+	
+	# Disable player velocity during sit down
+	player_body.velocity = Vector3.ZERO
+	
+	# Disable player collision shape so they don't get stuck in surrounding geometry
+	var col = player_body.get_node_or_null("CollisionShape3D")
+	if col:
+		col.disabled = true
+	
+	# Sit position slightly above the chair's origin
+	var sit_pos = chairs3_global_pos + Vector3(0, 1.2, 0)
+	
+	var tween = create_tween().set_parallel(true)
+	tween.tween_property(player_body, "global_position", sit_pos, 0.5)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tween.tween_property(player_camera, "rotation:x", -0.2, 0.5)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		
+	await tween.finished
+	
+	_show_pc_parts_popup()
+
+func exit_chairs3_mode() -> void:
+	is_chairs3_mode = false
+	Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	
+	# Restore transforms
+	player_body.global_transform = original_player_transform
+	player_camera.transform = original_camera_transform
+	
+	# Re-enable player collision shape
+	var col = player_body.get_node_or_null("CollisionShape3D")
+	if col:
+		col.disabled = false
+	
+	_close_pc_parts_popup()
+
+func _show_pc_parts_popup() -> void:
+	if pc_parts_popup != null:
+		return
+		
+	pc_parts_popup = CanvasLayer.new()
+	pc_parts_popup.name = "PCPartsPopupLayer"
+	pc_parts_popup.layer = 50
+	add_child(pc_parts_popup)
+	
+	var control = Control.new()
+	control.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pc_parts_popup.add_child(control)
+	
+	# Glassmorphism blurred background
+	var bg = ColorRect.new()
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var blur_shader = Shader.new()
+	blur_shader.code = """
+shader_type canvas_item;
+uniform float lod : hint_range(0.0, 5.0) = 2.5;
+uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
+void fragment() {
+	vec4 color = textureLod(screen_texture, SCREEN_UV, lod);
+	COLOR = mix(color, vec4(0.03, 0.04, 0.08, 0.65), 0.6);
+}
+"""
+	var blur_mat = ShaderMaterial.new()
+	blur_mat.shader = blur_shader
+	bg.material = blur_mat
+	control.add_child(bg)
+	
+	# Main Panel Container
+	var panel = PanelContainer.new()
+	panel.anchor_left = 0.5
+	panel.anchor_right = 0.5
+	panel.anchor_top = 0.5
+	panel.anchor_bottom = 0.5
+	panel.offset_left = -425
+	panel.offset_right = 425
+	panel.offset_top = -275
+	panel.offset_bottom = 275
+	panel.pivot_offset = Vector2(425, 275)
+	
+	var ps = StyleBoxFlat.new()
+	ps.bg_color = Color(0.05, 0.07, 0.14, 0.96)
+	ps.border_width_left = 2
+	ps.border_width_right = 2
+	ps.border_width_top = 2
+	ps.border_width_bottom = 2
+	ps.border_color = Color(0.0, 0.85, 1.0, 0.85)
+	ps.corner_radius_top_left = 18
+	ps.corner_radius_top_right = 18
+	ps.corner_radius_bottom_left = 18
+	ps.corner_radius_bottom_right = 18
+	ps.shadow_color = Color(0, 0, 0, 0.7)
+	ps.shadow_size = 18
+	panel.add_theme_stylebox_override("panel", ps)
+	control.add_child(panel)
+	
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 24)
+	margin.add_theme_constant_override("margin_right", 24)
+	margin.add_theme_constant_override("margin_top", 20)
+	margin.add_theme_constant_override("margin_bottom", 20)
+	panel.add_child(margin)
+	
+	var main_vbox = VBoxContainer.new()
+	main_vbox.add_theme_constant_override("separation", 12)
+	margin.add_child(main_vbox)
+	
+	# Header title
+	var title = Label.new()
+	title.text = "📘  PC PARTS DICTIONARY"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_color_override("font_color", Color(0.0, 0.9, 1.0))
+	title.add_theme_color_override("font_shadow_color", Color.BLACK)
+	title.add_theme_constant_override("shadow_outline_size", 4)
+	main_vbox.add_child(title)
+	
+	var subtitle = Label.new()
+	subtitle.text = "Select a component from the list to view its description and functions"
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle.add_theme_font_size_override("font_size", 13)
+	subtitle.add_theme_color_override("font_color", Color(0.65, 0.68, 0.78))
+	main_vbox.add_child(subtitle)
+	
+	main_vbox.add_child(HSeparator.new())
+	
+	# HBox content
+	var content_hbox = HBoxContainer.new()
+	content_hbox.add_theme_constant_override("separation", 20)
+	content_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	main_vbox.add_child(content_hbox)
+	
+	# Left list panel
+	var scroll = ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(250, 0)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content_hbox.add_child(scroll)
+	
+	var buttons_vbox = VBoxContainer.new()
+	buttons_vbox.add_theme_constant_override("separation", 6)
+	buttons_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(buttons_vbox)
+	
+	# Right details card
+	var details_panel = PanelContainer.new()
+	details_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	details_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var ds = StyleBoxFlat.new()
+	ds.bg_color = Color(0.08, 0.11, 0.2, 0.9)
+	ds.corner_radius_top_left = 12
+	ds.corner_radius_top_right = 12
+	ds.corner_radius_bottom_left = 12
+	ds.corner_radius_bottom_right = 12
+	ds.border_width_left = 1
+	ds.border_width_right = 1
+	ds.border_width_top = 1
+	ds.border_width_bottom = 1
+	ds.border_color = Color(0.2, 0.3, 0.5, 0.4)
+	details_panel.add_theme_stylebox_override("panel", ds)
+	content_hbox.add_child(details_panel)
+	
+	var details_margin = MarginContainer.new()
+	details_margin.add_theme_constant_override("margin_left", 20)
+	details_margin.add_theme_constant_override("margin_right", 20)
+	details_margin.add_theme_constant_override("margin_top", 18)
+	details_margin.add_theme_constant_override("margin_bottom", 18)
+	details_panel.add_child(details_margin)
+	
+	var details_vbox = VBoxContainer.new()
+	details_vbox.add_theme_constant_override("separation", 10)
+	details_margin.add_child(details_vbox)
+	
+	var part_title_label = Label.new()
+	part_title_label.text = "Select a Part"
+	part_title_label.add_theme_font_size_override("font_size", 20)
+	part_title_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.1))
+	details_vbox.add_child(part_title_label)
+	
+	var sep_details = HSeparator.new()
+	details_vbox.add_child(sep_details)
+	
+	var part_desc_label = Label.new()
+	part_desc_label.text = "Click one of the components on the left to see its description and facts."
+	part_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	part_desc_label.add_theme_font_size_override("font_size", 14)
+	part_desc_label.add_theme_color_override("font_color", Color(0.8, 0.85, 0.95))
+	details_vbox.add_child(part_desc_label)
+	
+	# Facts VBox
+	var facts_title = Label.new()
+	facts_title.text = "Key Facts:"
+	facts_title.add_theme_font_size_override("font_size", 13)
+	facts_title.add_theme_color_override("font_color", Color(0.0, 0.9, 1.0))
+	facts_title.visible = false
+	details_vbox.add_child(facts_title)
+	
+	var facts_vbox = VBoxContainer.new()
+	facts_vbox.add_theme_constant_override("separation", 4)
+	details_vbox.add_child(facts_vbox)
+	
+	# Footer
+	main_vbox.add_child(HSeparator.new())
+	
+	var footer_hbox = HBoxContainer.new()
+	footer_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	main_vbox.add_child(footer_hbox)
+	
+	var close_btn = Button.new()
+	close_btn.text = "✕  Stand Up (E)"
+	close_btn.add_theme_font_size_override("font_size", 15)
+	close_btn.custom_minimum_size = Vector2(160, 40)
+	
+	var cs_btn = StyleBoxFlat.new()
+	cs_btn.bg_color = Color(0.2, 0.05, 0.05, 0.9)
+	cs_btn.border_width_left = 1
+	cs_btn.border_width_right = 1
+	cs_btn.border_width_top = 1
+	cs_btn.border_width_bottom = 1
+	cs_btn.border_color = Color(1.0, 0.3, 0.3, 0.8)
+	cs_btn.corner_radius_top_left = 8
+	cs_btn.corner_radius_top_right = 8
+	cs_btn.corner_radius_bottom_left = 8
+	cs_btn.corner_radius_bottom_right = 8
+	
+	var cs_btn_hover = cs_btn.duplicate()
+	cs_btn_hover.bg_color = Color(0.35, 0.08, 0.08, 0.95)
+	cs_btn_hover.border_color = Color(1.0, 0.5, 0.5, 1.0)
+	
+	close_btn.add_theme_stylebox_override("normal", cs_btn)
+	close_btn.add_theme_stylebox_override("hover", cs_btn_hover)
+	close_btn.add_theme_stylebox_override("pressed", cs_btn)
+	close_btn.pressed.connect(func():
+		Global.play_click()
+		exit_chairs3_mode()
+	)
+	footer_hbox.add_child(close_btn)
+	
+	# Populate part buttons
+	var keys = ["Motherboard", "CPU", "CPUCooler", "RAM", "PSU", "SSD", "HDD", "CasePanel"]
+	var buttons_map = {}
+	
+	var select_part = func(part_key: String):
+		var info = pc_parts_info[part_key]
+		part_title_label.text = info["title"]
+		part_desc_label.text = info["desc"]
+		
+		# Show facts
+		facts_title.visible = true
+		for child in facts_vbox.get_children():
+			child.queue_free()
+		for fact in info["facts"]:
+			var f_lbl = Label.new()
+			f_lbl.text = "• " + fact
+			f_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			f_lbl.add_theme_font_size_override("font_size", 12)
+			f_lbl.add_theme_color_override("font_color", Color(0.72, 0.75, 0.85))
+			facts_vbox.add_child(f_lbl)
+			
+		# Update active button styles
+		for pk in buttons_map:
+			var btn = buttons_map[pk]
+			var bs = btn.get_theme_stylebox("normal") as StyleBoxFlat
+			if pk == part_key:
+				bs.bg_color = Color(0.12, 0.25, 0.45, 0.9)
+				bs.border_color = Color(0.0, 0.85, 1.0, 0.85)
+			else:
+				bs.bg_color = Color(0.08, 0.12, 0.22, 0.85)
+				bs.border_color = Color(1.0, 1.0, 1.0, 0.12)
+	
+	for pk in keys:
+		var btn = Button.new()
+		btn.text = pk
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.custom_minimum_size = Vector2(0, 42)
+		btn.add_theme_font_size_override("font_size", 14)
+		
+		var bs_btn = StyleBoxFlat.new()
+		bs_btn.bg_color = Color(0.08, 0.12, 0.22, 0.85)
+		bs_btn.border_width_left = 1
+		bs_btn.border_width_right = 1
+		bs_btn.border_width_top = 1
+		bs_btn.border_width_bottom = 1
+		bs_btn.border_color = Color(1.0, 1.0, 1.0, 0.12)
+		bs_btn.corner_radius_top_left = 6
+		bs_btn.corner_radius_top_right = 6
+		bs_btn.corner_radius_bottom_left = 6
+		bs_btn.corner_radius_bottom_right = 6
+		bs_btn.set_content_margin_all(8)
+		
+		var bs_btn_hover = bs_btn.duplicate()
+		bs_btn_hover.border_color = Color(0.0, 0.85, 1.0, 0.85)
+		
+		btn.add_theme_stylebox_override("normal", bs_btn)
+		btn.add_theme_stylebox_override("hover", bs_btn_hover)
+		btn.add_theme_stylebox_override("pressed", bs_btn)
+		
+		btn.pressed.connect(func(key=pk):
+			Global.play_click()
+			select_part.call(key)
+		)
+		buttons_vbox.add_child(btn)
+		buttons_map[pk] = btn
+		
+	# Select Motherboard by default
+	select_part.call("Motherboard")
+	
+	# Open Animation
+	control.modulate.a = 0.0
+	panel.scale = Vector2(0.85, 0.85)
+	var f_tween = create_tween().set_parallel(true)
+	f_tween.tween_property(control, "modulate:a", 1.0, 0.3).set_trans(Tween.TRANS_SINE)
+	f_tween.tween_property(panel, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func _close_pc_parts_popup() -> void:
+	if pc_parts_popup == null:
+		return
+		
+	var layer = pc_parts_popup
+	pc_parts_popup = null
+	
+	var tween = create_tween().set_parallel(true)
+	tween.tween_property(layer.get_child(0), "modulate:a", 0.0, 0.25).set_trans(Tween.TRANS_SINE)
+	tween.tween_property(layer.get_child(0).get_child(1), "scale", Vector2(0.85, 0.85), 0.25).set_trans(Tween.TRANS_SINE)
+	await tween.finished
+	layer.queue_free()

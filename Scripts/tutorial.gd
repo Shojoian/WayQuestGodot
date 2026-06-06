@@ -197,6 +197,11 @@ func _input(event: InputEvent) -> void:
 			var vp = get_viewport()
 			if vp: vp.set_input_as_handled()
 			return
+		elif is_chairs3_mode:
+			exit_chairs3_mode()
+			var vp = get_viewport()
+			if vp: vp.set_input_as_handled()
+			return
 
 	# If we are in the color-coding steps and dialogue is dismissed (is_dialogue_active is false),
 	# allow manual advance via Enter/Space (ui_accept)
@@ -260,7 +265,10 @@ func _physics_process(delta: float) -> void:
 	# Override status label for teacher interaction or current step objective
 	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if status_label:
-		if is_near_teacher and current_step == Step.INTRO_APPROACH_TEACHER:
+		if is_near_chairs3:
+			status_label.text = "Press [E] to Sit Down and view PC Parts Info"
+			status_label.modulate = Color(0.0, 0.9, 1.0)
+		elif is_near_teacher and current_step == Step.INTRO_APPROACH_TEACHER:
 			status_label.text = "Press E to Talk to Ms. Sophie"
 			status_label.modulate = Color(1.0, 0.8, 0.2)
 		elif current_step == Step.INTRO_APPROACH_TEACHER:
@@ -945,6 +953,10 @@ func _set_status_label(text: String) -> void:
 		label.modulate = Color.WHITE
 
 func _handle_interact() -> void:
+	if is_near_chairs3:
+		super()
+		return
+
 	if is_near_teacher:
 		if current_step == Step.INTRO_APPROACH_TEACHER:
 			_clear_path()

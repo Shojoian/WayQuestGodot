@@ -1,8 +1,8 @@
 extends Control
 
-# Preloading these into constants makes the transition instant
-const SELECT_MODES = preload("res://scenes/panoselectmodes.tscn")
-const SETTINGS_MENU = preload("res://scenes/settings.tscn")
+# Using paths to load at runtime prevents compile-time dependency loops
+const SELECT_MODES_PATH = "res://scenes/panoselectmodes.tscn"
+const SETTINGS_MENU_PATH = "res://scenes/settings.tscn"
 
 func _ready() -> void:
 	# Fade in panel
@@ -84,12 +84,11 @@ func _on_button_unhover(btn: Button) -> void:
 	tween.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.1).set_trans(Tween.TRANS_SINE)
 
 func _on_start_pressed() -> void:
-	get_tree().change_scene_to_packed(SELECT_MODES)
+	get_tree().change_scene_to_file(SELECT_MODES_PATH)
 
 func _on_settings_pressed() -> void:
-	if ResourceLoader.exists("res://scenes/settings.tscn"):
-		# Use change_scene_to_file for safety if the constant isn't preloaded
-		get_tree().change_scene_to_file("res://scenes/settings.tscn")
+	if ResourceLoader.exists(SETTINGS_MENU_PATH):
+		get_tree().change_scene_to_file(SETTINGS_MENU_PATH)
 	else:
 		print("Settings scene not found!")
 

@@ -15,6 +15,10 @@ var timer_label: Label = null
 var quest_badge: Label = null
 var results_overlay: CanvasLayer = null
 
+# --- EXP logging ---
+var _exp_http: HTTPRequest = null
+var _exp_earned_this_run: int = 0
+
 # --- Teleport Destinations (tuned to pc_assembly scene) ---
 const SPAWN_CRIMP      := Vector3(-2.0, 4.4, 5.0)   # Near RJ45 table
 const SPAWN_ASSEMBLY   := Vector3(-2.0, 4.4, -5.0)  # Near assembly desk
@@ -52,6 +56,11 @@ func _ready() -> void:
 		_configure_quest()
 		_begin_timer()
 	)
+
+	# EXP HTTP request node
+	_exp_http = HTTPRequest.new()
+	add_child(_exp_http)
+	_exp_http.request_completed.connect(_on_exp_logged)
 
 func _configure_quest() -> void:
 	match quest_type:
@@ -472,7 +481,54 @@ func _complete_quest() -> void:
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 	var is_new_record = Global.update_best_time(quest_type, quest_elapsed)
+
+	# Log EXP to server for Senior High students
+	_exp_earned_this_run = 0
+	if Global.is_senior_high() and Global.is_logged_in():
+		_log_exp_to_server(quest_type, quest_elapsed)
+
 	_show_results_screen(is_new_record)
+
+func _log_exp_to_server(qt: String, time_s: float) -> void:
+	if not _exp_http: return
+	var body = JSON.stringify({
+		"token":        Global.auth_token,
+		"quest_type":   qt,
+		"time_seconds": time_s,
+	})
+	var headers = ["Content-Type: application/json"]
+	_exp_http.request(
+		Global.api_base + "/exp_log.php",
+		headers,
+		HTTPClient.METHOD_POST,
+		body
+	)
+
+func _on_exp_logged(_result: int, _code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
+	var json = JSON.parse_string(body.get_string_from_utf8())
+	if json is Dictionary and json.get("success", false):
+		_exp_earned_this_run = int(json.get("exp_earned", 0))
+		Global.logged_in_xp  = int(json.get("new_total_xp", Global.logged_in_xp))
+		Global._save_auth()
+		# Show XP popup if results overlay is visible
+		_add_xp_label_to_results()
+	print("[EXP] Server response: ", json)
+
+var _xp_label_added := false
+func _add_xp_label_to_results() -> void:
+	if _xp_label_added or results_overlay == null or _exp_earned_this_run <= 0: return
+	_xp_label_added = true
+	for child in results_overlay.get_children():
+		var vbox = child.find_child("VBoxContainer", true, false)
+		if vbox:
+			var xp_lbl = Label.new()
+			xp_lbl.text = "⭐ +%d XP  (Total: %d XP)" % [_exp_earned_this_run, Global.logged_in_xp]
+			xp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			xp_lbl.add_theme_font_size_override("font_size", 20)
+			xp_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.1))
+			vbox.add_child(xp_lbl)
+			vbox.move_child(xp_lbl, 4)  # Insert after best time
+			break
 
 func _show_results_screen(is_new_record: bool) -> void:
 	results_overlay = CanvasLayer.new()
