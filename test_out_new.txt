@@ -1,0 +1,38 @@
+Godot Engine v4.6.2.stable.official.71f334935 - https://godotengine.org
+
+--- Running 3D Snapping & Dependency System Tests ---
+[PC Assembly] Instantiated design PC model in pc_1
+[PC Assembly] Instantiated design PC model in pc_2
+[PC Assembly] Instantiated design PC model in pc_3
+[PC Assembly] Instantiated design PC model in pc_4
+[PC Assembly] Instantiated design PC model in pc_5
+[PC Assembly] Instantiated design PC model in pc_6
+[PC Assembly] Instantiated design PC model in pc_7
+[PC Assembly] Instantiated design PC model in pc_8
+[PC Assembly] Environment node not found (skipped): schoolroom1_chartables
+[PC Assembly] Generated collisions for: schoolroom1_nochairs
+[PC Assembly] Generated collisions for: CHAIRS_2
+[PC Assembly] Generated collisions for: TABLE_2
+[PC Assembly] Generated collisions for: DOOR
+[Cabling] Positioned PC snap zone at physical socket: Rj45 socket
+[Cabling] Positioned Router snap zone at physical socket: RJ45 SOCKET ROUTER
+[CableManager] Transitioned to state: 0
+[USB] Reparented USB INSERT to AssemblyArea
+Scene loaded in tree.
+Scene is now ready.
+Simulated 'View CPU' transition.
+Found draggable components and snap zones.
+
+[TEST 1] Snapping CPU without Motherboard...
+SUCCESS: CPU snap failed correctly due to missing dependency.
+
+[TEST 2] Snapping Motherboard...
+SUCCESS: Motherboard snapped successfully.
+SUCCESS: Motherboard registered in AssemblyStateManager.
+
+[TEST 3] Snapping CPU after Motherboard installation...
+SUCCESS: CPU snapped successfully after dependency satisfied.
+SUCCESS: CPU registered in AssemblyStateManager.
+
+--- All 3D PC Snapping & Dependency Tests Passed! ---
+[Graphics] Applied quality level: 2

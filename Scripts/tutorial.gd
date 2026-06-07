@@ -8,11 +8,22 @@ var backup_asm_mgr: Dictionary = {}
 # Teacher UI Reference
 var _teacher_ui: CanvasLayer = null
 var is_dialogue_active: bool = false
+var is_sitting_animation_completed: bool = false
+var is_animating_transition: bool = false
 
 enum Step {
 	INTRO_APPROACH_TEACHER,
 	INTRO_WELCOME,
 	INTRO_GOALS,
+	WALK_TO_CHAIR3,
+	EXPLAIN_MOTHERBOARD,
+	EXPLAIN_CPU,
+	EXPLAIN_COOLER,
+	EXPLAIN_RAM,
+	EXPLAIN_PSU,
+	EXPLAIN_SSD,
+	EXPLAIN_HDD,
+	EXPLAIN_PANEL,
 	WALK_TO_ASSEMBLY,
 	ASSEMBLY_WELCOME,
 	ASSEMBLY_MOTHERBOARD,
@@ -45,6 +56,17 @@ enum Step {
 	OS_COMPLETED,  # Returning from monitor
 	OUTRO_CONGRATS
 }
+
+# Component presentation variables
+var floating_part: Node3D = null
+var floating_time: float = 0.0
+var base_floating_pos: Vector3 = Vector3.ZERO
+var is_dragging_part: bool = false
+var saved_explain_step: Step = Step.EXPLAIN_MOTHERBOARD
+var rotation_blend_progress: float = 1.0
+var spawn_start_quat: Quaternion = Quaternion.IDENTITY
+var spawn_target_quat: Quaternion = Quaternion.IDENTITY
+var is_blending_rotation: bool = false
 
 # 3D Teacher & Path Guide variables
 var teacher_3d: Node3D = null
@@ -185,6 +207,30 @@ func _input(event: InputEvent) -> void:
 		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		return
 
+	# Part rotation logic in presentation mode
+	if floating_part and is_instance_valid(floating_part) and not is_animating_transition:
+		if event is InputEventMouseButton:
+			if event.button_index == MOUSE_BUTTON_LEFT:
+				is_dragging_part = event.pressed
+		elif event is InputEventScreenTouch:
+			is_dragging_part = event.pressed
+		elif event is InputEventMouseMotion and is_dragging_part:
+			var rot_speed = 0.007
+			var camera = player_camera
+			if camera:
+				var cam_up = camera.global_transform.basis.y.normalized()
+				var cam_right = camera.global_transform.basis.x.normalized()
+				floating_part.rotate(cam_up, event.relative.x * rot_speed)
+				floating_part.rotate(cam_right, event.relative.y * rot_speed)
+		elif event is InputEventScreenDrag:
+			var rot_speed = 0.007
+			var camera = player_camera
+			if camera:
+				var cam_up = camera.global_transform.basis.y.normalized()
+				var cam_right = camera.global_transform.basis.x.normalized()
+				floating_part.rotate(cam_up, event.relative.x * rot_speed)
+				floating_part.rotate(cam_right, event.relative.y * rot_speed)
+
 	# If player is in assembly or crimping mode, pressing E stands up immediately, no questions asked
 	if (InputMap.has_action("interact") and event.is_action_pressed("interact")) or (event is InputEventKey and event.pressed and event.keycode == KEY_E):
 		if is_assembly_mode:
@@ -199,6 +245,7 @@ func _input(event: InputEvent) -> void:
 			return
 		elif is_chairs3_mode:
 			exit_chairs3_mode()
+			_cleanup_floating_part() # Clean up floating part on standup
 			var vp = get_viewport()
 			if vp: vp.set_input_as_handled()
 			return
@@ -222,6 +269,34 @@ func _input(event: InputEvent) -> void:
 			if event is InputEventMouseButton or event is InputEventScreenTouch:
 				super(event)
 				return
+				
+		var is_explain_step = current_step in [
+			Step.EXPLAIN_MOTHERBOARD, Step.EXPLAIN_CPU, Step.EXPLAIN_COOLER,
+			Step.EXPLAIN_RAM, Step.EXPLAIN_PSU, Step.EXPLAIN_SSD,
+			Step.EXPLAIN_HDD, Step.EXPLAIN_PANEL
+		]
+		
+		if is_explain_step:
+			if is_animating_transition:
+				var vp = get_viewport()
+				if vp: vp.set_input_as_handled()
+				return
+				
+			var should_advance = false
+			if event.is_action_pressed("ui_accept") or (event is InputEventKey and event.pressed and event.keycode == KEY_E):
+				should_advance = true
+			elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+				if _teacher_ui and _teacher_ui.has_node("Control/DialogueBox"):
+					var db = _teacher_ui.get_node("Control/DialogueBox") as Control
+					if db and db.get_global_rect().has_point(event.position):
+						should_advance = true
+						
+			if should_advance:
+				if _teacher_ui:
+					var vp = get_viewport()
+					if vp: vp.set_input_as_handled()
+					_teacher_ui.advance()
+			return
 		
 		# Accept input to advance dialogue (Space, Enter, Left Click, Screen Touch, or E key)
 		if event.is_action_pressed("ui_accept") or \
@@ -231,9 +306,9 @@ func _input(event: InputEvent) -> void:
 			
 			# If they press E near the chair during intro dialogues, transition straight to assembly!
 			if event is InputEventKey and event.pressed and event.keycode == KEY_E:
-				if is_near_chair and (current_step == Step.INTRO_WELCOME or current_step == Step.INTRO_GOALS):
-					_start_step(Step.WALK_TO_ASSEMBLY)
-					enter_assembly_mode()
+				if is_near_chairs3 and (current_step == Step.INTRO_WELCOME or current_step == Step.INTRO_GOALS):
+					_start_step(Step.WALK_TO_CHAIR3)
+					enter_chairs3_mode()
 					var vp = get_viewport()
 					if vp: vp.set_input_as_handled()
 					return
@@ -245,6 +320,12 @@ func _input(event: InputEvent) -> void:
 		# Block other interactive inputs
 		return
 		
+	if is_chairs3_mode:
+		if event is InputEventMouseMotion or event is InputEventScreenDrag:
+			var vp = get_viewport()
+			if vp: vp.set_input_as_handled()
+			return
+
 	# Handle standard input
 	super(event)
 
@@ -280,24 +361,65 @@ func _process(delta: float) -> void:
 		return
 		
 	super(delta)
+	
+	# Automatic camera focus during explanation steps
+	var is_explain_step = current_step in [
+		Step.EXPLAIN_MOTHERBOARD, Step.EXPLAIN_CPU, Step.EXPLAIN_COOLER,
+		Step.EXPLAIN_RAM, Step.EXPLAIN_PSU, Step.EXPLAIN_SSD,
+		Step.EXPLAIN_HDD, Step.EXPLAIN_PANEL
+	]
+	if is_chairs3_mode and is_explain_step:
+		_look_at_active_component(delta)
+		
 	# Check for passive state changes in tutorial steps
 	_check_passive_step_triggers()
 	
 	# Control status panel visibility dynamically to prevent dialogue overlap
 	var status_panel = get_node_or_null("UI/StatusPanel")
 	if status_panel:
-		status_panel.visible = not is_dialogue_active
+		status_panel.visible = not is_dialogue_active or is_explain_step
+		if is_explain_step:
+			# Keep status panel at the bottom
+			status_panel.offset_top = -110
+			status_panel.offset_bottom = -50
+			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+			if status_label:
+				status_label.text = "Click and drag to rotate the component or press Space to proceed"
+				status_label.modulate = Color(0.0, 0.9, 1.0)
+		else:
+			# Reset status panel position
+			status_panel.offset_top = -110
+			status_panel.offset_bottom = -50
 		
 	# Animate the guide path dots
 	_animate_path(delta)
 	
 	_update_tutorial_blinking_highlights()
 
+	# Animate the floating part in presentation mode
+	if floating_part and is_instance_valid(floating_part):
+		if is_blending_rotation:
+			# Spherical linear interpolation (slerp) for rotation data to gracefully blend orientation
+			var current_quat = spawn_start_quat.slerp(spawn_target_quat, rotation_blend_progress).normalized()
+			floating_part.global_transform.basis = Basis(current_quat)
+		elif not is_animating_transition:
+			floating_time += delta
+			var camera = player_camera
+			if camera:
+				var cam_up = camera.global_transform.basis.y.normalized()
+				var offset_y = sin(floating_time * 2.0) * 0.02
+				floating_part.global_position = base_floating_pos + cam_up * offset_y
+				
+				if not is_dragging_part:
+					floating_part.rotate(cam_up, delta * 0.15)
+
 # --- TUTORIAL STATE MACHINE ---
 
 func _start_step(step: Step) -> void:
 	current_step = step
 	Global.tutorial_step = step
+	
+	_update_table_nodes_visibility_and_glow(step)
 	
 	if step == Step.INTRO_APPROACH_TEACHER or step == Step.OS_INSTALLING:
 		is_dialogue_active = false
@@ -334,6 +456,65 @@ func _start_step(step: Step) -> void:
 			_teacher_ui.display_message(
 				"We are going to learn three essential IT skills: [color=cyan]RJ45 ethernet cabling[/color], assembling hardware components ([color=cyan]PC building[/color]), and installing an operating system ([color=cyan]OS installation[/color])!",
 				"default"
+			)
+		Step.WALK_TO_CHAIR3:
+			is_dialogue_active = true
+			if _teacher_ui:
+				_teacher_ui.display_message(
+					"Before we begin building, let's learn about each PC component. Walk over to the presentation chair (Chair 3) in front of the parts shelves, and press [color=yellow][E][/color] to sit down.",
+					"thats_it"
+				)
+			_set_status_label("Objective: Go to Chair 3 at the component shelves and press E to sit down.")
+			if chairs3_global_pos != Vector3.ZERO:
+				_draw_path_to(chairs3_global_pos)
+				
+		Step.EXPLAIN_MOTHERBOARD:
+			_spawn_floating_part("Motherboard")
+			_teacher_ui.display_message(
+				"Let's start with the [color=cyan]Motherboard[/color]. It is the main circuit board of the computer, acting as the nervous system that connects and allows all other hardware components to communicate with each other.",
+				"hello"
+			)
+		Step.EXPLAIN_CPU:
+			_spawn_floating_part("CPU")
+			_teacher_ui.display_message(
+				"This is the [color=cyan]CPU[/color] (Central Processing Unit), the brain of the computer. It executes instructions, runs calculations, and processes data at billions of operations per second.",
+				"thats_it"
+			)
+		Step.EXPLAIN_COOLER:
+			_spawn_floating_part("CPUCooler")
+			_teacher_ui.display_message(
+				"This is the [color=cyan]CPU Cooler[/color]. The CPU gets extremely hot during operation, so this heatsink and fan drawing heat away is critical to prevent thermal throttling and hardware damage.",
+				"default"
+			)
+		Step.EXPLAIN_RAM:
+			_spawn_floating_part("RAM_000")
+			_teacher_ui.display_message(
+				"These are the [color=cyan]RAM[/color] (Random Access Memory) sticks. RAM is high-speed temporary memory that stores active data for running applications and games, enabling fast multitasking.",
+				"happy"
+			)
+		Step.EXPLAIN_PSU:
+			_spawn_floating_part("PSU")
+			_teacher_ui.display_message(
+				"This is the [color=cyan]PSU[/color] (Power Supply Unit). It converts high-voltage alternating current (AC) from the wall outlet into low-voltage direct current (DC) power required by all internal PC components.",
+				"default"
+			)
+		Step.EXPLAIN_SSD:
+			_spawn_floating_part("SSD")
+			_teacher_ui.display_message(
+				"This is the [color=cyan]SSD[/color] (Solid State Drive). It uses flash memory with no moving parts to store data persistently, offering extremely fast boot times and loading speeds.",
+				"happy"
+			)
+		Step.EXPLAIN_HDD:
+			_spawn_floating_part("HDD")
+			_teacher_ui.display_message(
+				"This is the [color=cyan]HDD[/color] (Hard Disk Drive). Unlike the SSD, it uses rotating magnetic platters and read/write heads. It's slower, but provides massive, cost-effective storage for archives.",
+				"hmm"
+			)
+		Step.EXPLAIN_PANEL:
+			_cleanup_floating_part()
+			_teacher_ui.display_message(
+				"Lastly, this is the [color=cyan]Case Panel[/color]. It seals the computer chassis, protecting the internal components from dust and damage while ensuring the cooling fans direct airflow efficiently.",
+				"good_job"
 			)
 		Step.INTRO_WALK_CRIMP:
 			if saved_crimping_step != Step.INTRO_WALK_CRIMP:
@@ -604,9 +785,25 @@ func _start_step(step: Step) -> void:
 			)
 
 func _on_dialogue_advanced() -> void:
+	var is_explain_step = current_step in [
+		Step.EXPLAIN_MOTHERBOARD, Step.EXPLAIN_CPU, Step.EXPLAIN_COOLER,
+		Step.EXPLAIN_RAM, Step.EXPLAIN_PSU, Step.EXPLAIN_SSD,
+		Step.EXPLAIN_HDD
+	]
+	if is_explain_step:
+		await _animate_return(current_step)
+
 	var dialogue_only = [
 		Step.INTRO_WELCOME,
 		Step.INTRO_GOALS,
+		Step.EXPLAIN_MOTHERBOARD,
+		Step.EXPLAIN_CPU,
+		Step.EXPLAIN_COOLER,
+		Step.EXPLAIN_RAM,
+		Step.EXPLAIN_PSU,
+		Step.EXPLAIN_SSD,
+		Step.EXPLAIN_HDD,
+		Step.EXPLAIN_PANEL,
 		Step.CRIMPING_EXPLAIN_TYPE,
 		Step.CRIMPING_FAIL,
 		Step.CRIMPING_SUCCESS,
@@ -639,6 +836,26 @@ func _on_dialogue_advanced() -> void:
 		Step.INTRO_WELCOME:
 			_start_step(Step.INTRO_GOALS)
 		Step.INTRO_GOALS:
+			_start_step(Step.WALK_TO_CHAIR3)
+		Step.WALK_TO_CHAIR3:
+			pass
+		Step.EXPLAIN_MOTHERBOARD:
+			_start_step(Step.EXPLAIN_CPU)
+		Step.EXPLAIN_CPU:
+			_start_step(Step.EXPLAIN_COOLER)
+		Step.EXPLAIN_COOLER:
+			_start_step(Step.EXPLAIN_RAM)
+		Step.EXPLAIN_RAM:
+			_start_step(Step.EXPLAIN_PSU)
+		Step.EXPLAIN_PSU:
+			_start_step(Step.EXPLAIN_SSD)
+		Step.EXPLAIN_SSD:
+			_start_step(Step.EXPLAIN_HDD)
+		Step.EXPLAIN_HDD:
+			_start_step(Step.EXPLAIN_PANEL)
+		Step.EXPLAIN_PANEL:
+			_cleanup_floating_part()
+			exit_chairs3_mode()
 			_start_step(Step.WALK_TO_ASSEMBLY)
 		Step.CRIMPING_CHOOSE_TYPE:
 			pass
@@ -667,6 +884,23 @@ func _on_dialogue_advanced() -> void:
 			exit_tutorial()
 
 func _check_passive_step_triggers() -> void:
+	# Handle accidental standup during PC component explanation
+	var active_explain_steps = [
+		Step.EXPLAIN_MOTHERBOARD,
+		Step.EXPLAIN_CPU,
+		Step.EXPLAIN_COOLER,
+		Step.EXPLAIN_RAM,
+		Step.EXPLAIN_PSU,
+		Step.EXPLAIN_SSD,
+		Step.EXPLAIN_HDD,
+		Step.EXPLAIN_PANEL
+	]
+	if current_step in active_explain_steps and not is_chairs3_mode:
+		saved_explain_step = current_step
+		_cleanup_floating_part()
+		_start_step(Step.WALK_TO_CHAIR3)
+		return
+
 	# Handle accidental standup during crimping
 	var active_crimping_steps = [
 		Step.CRIMPING_CHOOSE_TYPE,
@@ -702,6 +936,15 @@ func _check_passive_step_triggers() -> void:
 
 	# Check progress states to advance the guide dialogues
 	match current_step:
+		Step.WALK_TO_CHAIR3:
+			if is_chairs3_mode and is_sitting_animation_completed:
+				if saved_explain_step != Step.EXPLAIN_MOTHERBOARD:
+					var next_step = saved_explain_step
+					saved_explain_step = Step.EXPLAIN_MOTHERBOARD
+					_start_step(next_step)
+				else:
+					_start_step(Step.EXPLAIN_MOTHERBOARD)
+
 		Step.INTRO_WALK_CRIMP:
 			if is_crimping_mode:
 				if saved_crimping_step != Step.INTRO_WALK_CRIMP:
@@ -954,7 +1197,8 @@ func _set_status_label(text: String) -> void:
 
 func _handle_interact() -> void:
 	if is_near_chairs3:
-		super()
+		if current_step == Step.WALK_TO_CHAIR3:
+			super()
 		return
 
 	if is_near_teacher:
@@ -1107,6 +1351,53 @@ func exit_crimping_mode() -> void:
 	await super()
 	if current_step == Step.CRIMPING_SUCCESS:
 		_start_step(Step.CRIMPING_PICKUP_CABLE)
+
+func enter_chairs3_mode() -> void:
+	if Global.is_tutorial_mode:
+		is_chairs3_mode = true
+		is_sitting_animation_completed = false
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		
+		original_camera_transform = player_camera.transform
+		original_player_transform = player_body.global_transform
+		
+		player_body.velocity = Vector3.ZERO
+		
+		var col = player_body.get_node_or_null("CollisionShape3D")
+		if col:
+			col.disabled = true
+			
+		var sit_pos = chairs3_global_pos + Vector3(0, 1.2, 0)
+		var chairs3_node = find_child("CHAIRS_3", true, false)
+		var sit_node = chairs3_node.get_node_or_null("SIT") if chairs3_node else null
+		
+		var tween = create_tween().set_parallel(true)
+		if sit_node:
+			sit_pos = sit_node.global_position
+			tween.tween_property(player_body, "global_position", sit_pos, 0.5)\
+				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			tween.tween_property(player_body, "global_rotation:y", sit_node.global_rotation.y, 0.5)\
+				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			var target_camera_x = sit_node.rotation.x if sit_node.rotation.x != 0.0 else -0.2
+			tween.tween_property(player_camera, "rotation:x", target_camera_x, 0.5)\
+				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		else:
+			tween.tween_property(player_body, "global_position", sit_pos, 0.5)\
+				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			tween.tween_property(player_camera, "rotation:x", -0.2, 0.5)\
+				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			
+		await tween.finished
+		is_sitting_animation_completed = true
+		# In tutorial mode, we do NOT show the pc_parts_popup.
+		# The step transition is handled passively by _check_passive_step_triggers.
+	else:
+		await super()
+
+func exit_chairs3_mode() -> void:
+	super()
+	is_sitting_animation_completed = false
+	_update_table_nodes_visibility_and_glow(Step.INTRO_APPROACH_TEACHER)
 
 func _ensure_crimping_game_instantiated() -> void:
 	var newly_created = (active_crimping_game == null)
@@ -1385,3 +1676,256 @@ func _update_tutorial_blinking_highlights() -> void:
 	var rj46_node = get_node_or_null("rj46")
 	if rj46_node:
 		set_node_blink_glow(rj46_node, rj45_pickup_active, Color(0.0, 0.85, 1.0))
+
+func _spawn_floating_part(part_name: String) -> void:
+	_cleanup_floating_part()
+	
+	var target_node = parts_map.get(part_name)
+	if not target_node:
+		printerr("[Tutorial] Floating part target not found in parts_map: ", part_name)
+		return
+		
+	floating_part = Node3D.new()
+	floating_part.name = "FloatingPart_" + part_name
+	add_child(floating_part)
+	
+	# Duplicate visual mesh
+	var mesh_dup = target_node.duplicate()
+	_set_visible_recursive(mesh_dup, true)
+	mesh_dup.transform = Transform3D.IDENTITY
+	
+	# Center visual mesh around floating_part origin
+	var aabb = _get_aabb_recursive(mesh_dup)
+	var center = aabb.get_center()
+	
+	var size = aabb.size.length()
+	var scale_multiplier = 1.0
+	if size > 0.01:
+		var target_sizes = {
+			"Motherboard": 0.85,
+			"CPU": 0.35,
+			"CPUCooler": 0.55,
+			"RAM_000": 0.45,
+			"PSU": 0.55,
+			"SSD": 0.4,
+			"HDD": 0.45
+		}
+		var target_visual_size = target_sizes.get(part_name, 0.5)
+		scale_multiplier = target_visual_size / size
+		
+	mesh_dup.scale = Vector3.ONE * scale_multiplier
+	mesh_dup.position = -center * mesh_dup.scale
+	
+	floating_part.add_child(mesh_dup)
+	
+	# Position in front of the camera
+	var camera = player_camera
+	if camera:
+		var cam_forward = -camera.global_transform.basis.z.normalized()
+		var cam_up = camera.global_transform.basis.y.normalized()
+		
+		# Position closer (0.75m instead of 1.1m) to avoid clipping with table/teacher
+		base_floating_pos = camera.global_position + (cam_forward * 0.75) + (cam_up * -0.02)
+		
+		# Find the table node to animate from
+		var table_map = {
+			"Motherboard": "PartsArea/MOTHERBOARD",
+			"CPU": "PartsArea/PROCESSOR",
+			"CPUCooler": "PartsArea/CPU FAN",
+			"RAM_000": "PartsArea/RAM",
+			"PSU": "PartsArea/PSU",
+			"SSD": "PartsArea/SSD2",
+			"HDD": "PartsArea/HDD2"
+		}
+		var table_node: Node3D = null
+		if table_map.has(part_name):
+			table_node = get_node_or_null(table_map[part_name])
+			
+		if table_node:
+			# Start at table node's global position and rotation, scale tiny
+			floating_part.global_position = table_node.global_position
+			floating_part.global_rotation = table_node.global_rotation
+			floating_part.scale = Vector3(0.001, 0.001, 0.001)
+			
+			# Capture rotation blending states for Quaternion slerp in _process
+			spawn_start_quat = table_node.global_transform.basis.get_rotation_quaternion()
+			var target_rot = camera.global_rotation + Vector3(deg_to_rad(15), deg_to_rad(15), 0.0)
+			spawn_target_quat = Quaternion.from_euler(target_rot)
+			rotation_blend_progress = 0.0
+			is_blending_rotation = true
+			
+			is_animating_transition = true
+			var tween = create_tween().set_parallel(true)
+			
+			# Smoothly rise and position in front of camera
+			tween.tween_property(floating_part, "global_position", base_floating_pos, 1.2)\
+				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+				
+			# Smoothly scale up to 1.0 (relative to already-scaled child mesh)
+			tween.tween_property(floating_part, "scale", Vector3.ONE, 1.2)\
+				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+				
+			# Spherical linear interpolation progress tween
+			tween.tween_property(self, "rotation_blend_progress", 1.0, 1.2)\
+				.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+				
+			# Unlock controls and disable blending after rise completes
+			tween.chain().tween_callback(func():
+				is_animating_transition = false
+				is_blending_rotation = false
+			)
+		else:
+			# Fallback if no table node exists (immediate positioning)
+			floating_part.global_position = base_floating_pos
+			floating_part.global_transform.basis = camera.global_transform.basis
+			floating_part.scale = Vector3.ONE
+			floating_part.rotate(cam_up, deg_to_rad(15))
+			floating_part.rotate(camera.global_transform.basis.x.normalized(), deg_to_rad(15))
+			
+	floating_time = 0.0
+
+func _cleanup_floating_part() -> void:
+	if floating_part and is_instance_valid(floating_part):
+		floating_part.queue_free()
+	floating_part = null
+	is_dragging_part = false
+	floating_time = 0.0
+
+func _update_table_nodes_visibility_and_glow(new_step: Step) -> void:
+	var table_map = {
+		Step.EXPLAIN_MOTHERBOARD: "PartsArea/MOTHERBOARD",
+		Step.EXPLAIN_CPU: "PartsArea/PROCESSOR",
+		Step.EXPLAIN_COOLER: "PartsArea/CPU FAN",
+		Step.EXPLAIN_RAM: "PartsArea/RAM",
+		Step.EXPLAIN_PSU: "PartsArea/PSU",
+		Step.EXPLAIN_SSD: "PartsArea/SSD2",
+		Step.EXPLAIN_HDD: "PartsArea/HDD2",
+		Step.EXPLAIN_PANEL: "PartsArea/PC_CASE"
+	}
+	
+	# Reset all table nodes to visible and turn off glow
+	for s in table_map:
+		var path = table_map[s]
+		var node = get_node_or_null(path)
+		if node:
+			_set_visible_recursive(node, true)
+			set_node_blink_glow(node, false)
+			
+	# Hide the active floating component's table node
+	if new_step in table_map and new_step != Step.EXPLAIN_PANEL:
+		var active_path = table_map[new_step]
+		var active_node = get_node_or_null(active_path)
+		if active_node:
+			_set_visible_recursive(active_node, false)
+			
+	# Enable glow for the PC Case during its explanation step
+	if new_step == Step.EXPLAIN_PANEL:
+		var case_node = get_node_or_null("PartsArea/PC_CASE")
+		if case_node:
+			set_node_blink_glow(case_node, true, Color(0.0, 0.9, 1.0))
+
+func _look_at_active_component(delta: float) -> void:
+	var camera = player_camera
+	if not camera or not player_body:
+		return
+		
+	var target_pos = Vector3.ZERO
+	
+	if current_step == Step.EXPLAIN_PANEL:
+		var case_node = get_node_or_null("PartsArea/PC_CASE")
+		if case_node:
+			# Look higher (+0.35m) to tilt camera up, pushing case higher on screen and clearing dialogue box
+			target_pos = case_node.global_position + Vector3(0, 0.35, 0)
+	else:
+		if floating_part and is_instance_valid(floating_part):
+			target_pos = floating_part.global_position
+		else:
+			# Fallback to the table node position if the floating part is not spawned yet
+			var table_map = {
+				Step.EXPLAIN_MOTHERBOARD: "PartsArea/MOTHERBOARD",
+				Step.EXPLAIN_CPU: "PartsArea/PROCESSOR",
+				Step.EXPLAIN_COOLER: "PartsArea/CPU FAN",
+				Step.EXPLAIN_RAM: "PartsArea/RAM",
+				Step.EXPLAIN_PSU: "PartsArea/PSU",
+				Step.EXPLAIN_SSD: "PartsArea/SSD2",
+				Step.EXPLAIN_HDD: "PartsArea/HDD2"
+			}
+			if table_map.has(current_step):
+				var node = get_node_or_null(table_map[current_step])
+				if node:
+					target_pos = node.global_position
+					
+	if target_pos == Vector3.ZERO:
+		return
+		
+	var cam_pos = camera.global_position
+	var to_target = target_pos - cam_pos
+	if to_target.length() < 0.01:
+		return
+		
+	var dir = to_target.normalized()
+	
+	# Target Y rotation for player body
+	var target_y = atan2(-dir.x, -dir.z)
+	# Target X rotation for player camera
+	var target_x = asin(dir.y)
+	
+	# Smoothly interpolate rotations (yaw and pitch) using lerp_angle to avoid spinning glitches
+	player_body.global_rotation.y = lerp_angle(player_body.global_rotation.y, target_y, delta * 3.5)
+	camera.rotation.x = lerp_angle(camera.rotation.x, target_x, delta * 3.5)
+
+func _animate_return(step: Step) -> void:
+	if is_animating_transition:
+		return
+	is_animating_transition = true
+	
+	# Determine part name based on step
+	var part_name = ""
+	match step:
+		Step.EXPLAIN_MOTHERBOARD: part_name = "Motherboard"
+		Step.EXPLAIN_CPU: part_name = "CPU"
+		Step.EXPLAIN_COOLER: part_name = "CPUCooler"
+		Step.EXPLAIN_RAM: part_name = "RAM_000"
+		Step.EXPLAIN_PSU: part_name = "PSU"
+		Step.EXPLAIN_SSD: part_name = "SSD"
+		Step.EXPLAIN_HDD: part_name = "HDD"
+		
+	# Find the table node to animate back to
+	var table_map = {
+		"Motherboard": "PartsArea/MOTHERBOARD",
+		"CPU": "PartsArea/PROCESSOR",
+		"CPUCooler": "PartsArea/CPU FAN",
+		"RAM_000": "PartsArea/RAM",
+		"PSU": "PartsArea/PSU",
+		"SSD": "PartsArea/SSD2",
+		"HDD": "PartsArea/HDD2"
+	}
+	var table_node: Node3D = null
+	if table_map.has(part_name):
+		table_node = get_node_or_null(table_map[part_name])
+		
+	if floating_part and is_instance_valid(floating_part) and table_node:
+		var tween = create_tween().set_parallel(true)
+		
+		# Animate back to table position
+		tween.tween_property(floating_part, "global_position", table_node.global_position, 0.8)\
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+			
+		# Scale down to zero
+		tween.tween_property(floating_part, "scale", Vector3.ZERO, 0.8)\
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+			
+		# Rotate back to table rotation
+		tween.tween_property(floating_part, "global_rotation", table_node.global_rotation, 0.8)\
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+			
+		await tween.finished
+		
+	# Clean up the floating part
+	_cleanup_floating_part()
+	
+	# Make the table node visible again immediately
+	if table_node:
+		_set_visible_recursive(table_node, true)
+		
+	is_animating_transition = false
