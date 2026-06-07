@@ -15,7 +15,7 @@ var is_tutorial_mode: bool = false
 var selected_cable_type: String = ""
 
 # --- AUTH / LOGIN STATE ---
-var api_base: String = "http://localhost/Wayquest/api"  # Change to your server URL
+var api_base: String = "https://wayquest.onrender.com/api"  # Change to your server URL
 var logged_in_user_id: int = -1
 var logged_in_full_name: String = ""
 var logged_in_role: String = ""  # grade7_student | seniorhigh_student | teacher | admin
@@ -121,7 +121,11 @@ var saved_player_transform: Transform3D = Transform3D.IDENTITY
 var has_saved_player_transform: bool = false
 var graphics_quality: int = 2 # 0: Low, 1: Medium, 2: High, 3: Ultra
 var mouse_sensitivity: float = 0.003 # Range: 0.001 (slow) – 0.010 (fast)
-var speech_volume: float = 1.0 # Range: 0.0 (mute) - 1.0 (max)
+var speech_volume: float = 1.0  # Range: 0.0 (mute) - 1.0 (max)
+var music_volume: float = 0.6   # Range: 0.0 (mute) - 1.0 (max)
+var sfx_volume: float = 0.8     # Range: 0.0 (mute) - 1.0 (max)
+var is_fullscreen: bool = false
+var is_borderless: bool = false
 
 # --- WAYSIMULATOR STATE VARIABLES ---
 var is_simulator_mode: bool = false
@@ -160,6 +164,62 @@ func _load_best_times() -> void:
 		if parsed is Dictionary:
 			simulator_best_times = parsed
 
+# ── Settings persistence ──────────────────────────────────────────────────────
+func save_settings() -> void:
+	var f = FileAccess.open("user://settings.dat", FileAccess.WRITE)
+	if f:
+		var d = {
+			"graphics_quality":  graphics_quality,
+			"mouse_sensitivity": mouse_sensitivity,
+			"speech_volume":     speech_volume,
+			"music_volume":      music_volume,
+			"sfx_volume":        sfx_volume,
+			"is_fullscreen":     is_fullscreen,
+			"is_borderless":     is_borderless,
+		}
+		f.store_string(JSON.stringify(d))
+
+func load_settings() -> void:
+	if not FileAccess.file_exists("user://settings.dat"): return
+	var f = FileAccess.open("user://settings.dat", FileAccess.READ)
+	if not f: return
+	var parsed = JSON.parse_string(f.get_as_text())
+	if not parsed is Dictionary: return
+
+	graphics_quality  = int(parsed.get("graphics_quality",  graphics_quality))
+	mouse_sensitivity = float(parsed.get("mouse_sensitivity", mouse_sensitivity))
+	speech_volume     = float(parsed.get("speech_volume",     speech_volume))
+	music_volume      = float(parsed.get("music_volume",      music_volume))
+	sfx_volume        = float(parsed.get("sfx_volume",        sfx_volume))
+	is_fullscreen     = bool(parsed.get("is_fullscreen",      is_fullscreen))
+	is_borderless     = bool(parsed.get("is_borderless",      is_borderless))
+
+	# Apply audio volumes immediately
+	_apply_saved_audio()
+	# Apply screen mode (desktop only)
+	if not is_mobile and DisplayServer.get_name() != "headless":
+		if is_fullscreen:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+		elif is_borderless:
+			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, true)
+
+# Apply stored audio levels to AudioServer buses
+func _apply_saved_audio() -> void:
+	var music_idx = AudioServer.get_bus_index("Music")
+	if music_idx >= 0:
+		if music_volume <= 0.01:
+			AudioServer.set_bus_mute(music_idx, true)
+		else:
+			AudioServer.set_bus_mute(music_idx, false)
+			AudioServer.set_bus_volume_db(music_idx, linear_to_db(music_volume))
+	var sfx_idx = AudioServer.get_bus_index("SFX")
+	if sfx_idx >= 0:
+		if sfx_volume <= 0.01:
+			AudioServer.set_bus_mute(sfx_idx, true)
+		else:
+			AudioServer.set_bus_mute(sfx_idx, false)
+			AudioServer.set_bus_volume_db(sfx_idx, linear_to_db(sfx_volume))
+
 
 # --- AUDIO SYSTEM ---
 @onready var click_player: AudioStreamPlayer = AudioStreamPlayer.new()
@@ -192,6 +252,7 @@ func _ready() -> void:
 	# Orientation detection — deferred so viewport is fully sized first
 	get_viewport().size_changed.connect(check_orientation)
 	call_deferred("check_orientation")
+	call_deferred("load_settings")          # restores audio, graphics, sensitivity
 	call_deferred("apply_graphics_settings", graphics_quality)
 	call_deferred("_load_best_times")
 	call_deferred("_load_auth")

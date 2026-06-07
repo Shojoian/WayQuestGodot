@@ -22,6 +22,12 @@ var exchanged_ram_1: bool = false
 var replaced_ram_0: bool = false
 var replaced_ram_1: bool = false
 
+# --- EXP & Quiz Integration ---
+var quest_start_time: float = 0.0
+var _exp_http: HTTPRequest = null
+var success_exp_label: Label = null
+var success_time_label: Label = null
+
 func _get_slot_node(slot_name: String) -> Node3D:
 	var node = get_node_or_null(slot_name)
 	if not node:
@@ -225,6 +231,11 @@ func _ready() -> void:
 	else:
 		printerr("[Quest] Failed to load teacher UI scene!")
 		
+	# Setup EXP HTTP Request Node
+	_exp_http = HTTPRequest.new()
+	add_child(_exp_http)
+	_exp_http.request_completed.connect(_on_exp_logged)
+		
 	# 4. Hide default simulator components initially
 	hide_quest_elements()
 	
@@ -240,8 +251,20 @@ func _ready() -> void:
 		if Global.is_os_installed:
 			get_tree().create_timer(1.0).timeout.connect(func():
 				show_quest_elements()
+				
+				var dialogue_text = ""
+				if Global.player_name != "":
+					dialogue_text = "Thank you so much, %s! The PC is booting perfectly now! " % Global.player_name
+				else:
+					dialogue_text = "Thank you so much! The PC is booting perfectly now! "
+					
+				if Global.os_installed_disk == "SSD":
+					dialogue_text += "Installing the operating system on the SSD was a great choice—it boots up in no time!"
+				else:
+					dialogue_text += "It boots up a bit slowly because it's running from the mechanical HDD, but I'm just glad it works!"
+					
 				_show_dialogue(
-					"Thank you.",
+					dialogue_text,
 					"res://assets/QUEST 2/HAPPY.png", "Marie"
 				)
 			)
@@ -1058,13 +1081,30 @@ func _press_power_button() -> void:
 
 func _set_pc_power_visuals(on: bool) -> void:
 	super(on)
-	if on and Global.active_simulator_quest == 1 and has_replaced_ram:
-		if screen_material:
-			screen_material.albedo_color = Color(1, 1, 1, 1)
-			screen_material.albedo_texture = null
-			screen_material.emission_enabled = true
-			screen_material.emission = Color(1, 1, 1, 1)
-			screen_material.emission_texture = null
+	if on:
+		if Global.active_simulator_quest == 1 and has_replaced_ram:
+			if screen_material:
+				screen_material.albedo_color = Color(1, 1, 1, 1)
+				screen_material.albedo_texture = null
+				screen_material.emission_enabled = true
+				screen_material.emission = Color(1, 1, 1, 1)
+				screen_material.emission_texture = null
+		elif Global.active_simulator_quest == 2:
+			if screen_material:
+				if Global.is_os_installed:
+					# Handled by super (shows MAIN SCREEN)
+					pass
+				elif Global.usb_quest_state == 3:
+					# Handled by super (shows BOOT SCREEN)
+					pass
+				else:
+					# Stuck in BSOD: Show Blue Screen of Death in 3D!
+					screen_material.albedo_color = Color(1, 1, 1, 1)
+					var tex = _load_rotated_texture("res://assets/Screens/BLUE SCREEN.png")
+					screen_material.albedo_texture = tex
+					screen_material.emission_enabled = true
+					screen_material.emission = Color(1, 1, 1, 1)
+					screen_material.emission_texture = tex
 
 func _on_dialogue_advanced() -> void:
 	if Global.active_simulator_quest == 1:
@@ -1635,6 +1675,7 @@ func _start_quest(quest_id: int) -> void:
 		q1_state = Quest1State.INTRO_FAULTY_RAM
 		
 	elif quest_id == 2:
+		Global.bios_boot_device = "SSD 128GB"
 		if sm:
 			sm.installed_parts = ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD", "CasePanel"] as Array[String]
 			# Pre-populate the player inventory with the USB drive
@@ -1668,6 +1709,9 @@ func _start_quest(quest_id: int) -> void:
 		print("[Quest] Dialogue postponed. Waiting for player to approach the model stand.")
 	else:
 		waiting_to_approach_model = false
+		
+	# Record quest starting time for metric evaluation
+	quest_start_time = Time.get_ticks_msec() / 1000.0
 
 func _setup_usb_detection_area() -> void:
 	if usb_detection_area:
@@ -2156,7 +2200,7 @@ func _show_good_job_popup() -> void:
 	root_ctrl.add_child(center)
 	
 	var panel = PanelContainer.new()
-	panel.custom_minimum_size = Vector2(450, 250)
+	panel.custom_minimum_size = Vector2(480, 320)
 	
 	var style = StyleBoxFlat.new()
 	style.bg_color = Color(0.08, 0.1, 0.15, 0.95)
@@ -2180,7 +2224,7 @@ func _show_good_job_popup() -> void:
 	panel.add_child(margin)
 	
 	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 20)
+	vbox.add_theme_constant_override("separation", 14)
 	margin.add_child(vbox)
 	
 	var active_q = Global.active_simulator_quest
@@ -2202,9 +2246,35 @@ func _show_good_job_popup() -> void:
 	subtitle.add_theme_font_size_override("font_size", 16)
 	subtitle.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
 	vbox.add_child(subtitle)
+
+	# Timer Evaluation Metric
+	var elapsed_time = (Time.get_ticks_msec() / 1000.0) - quest_start_time
+	var minutes = int(elapsed_time) / 60
+	var seconds = int(elapsed_time) % 60
+	var time_str = "%02d:%02d" % [minutes, seconds]
+
+	success_time_label = Label.new()
+	success_time_label.text = "⏱️ Completion Time: " + time_str
+	success_time_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	success_time_label.add_theme_font_size_override("font_size", 14)
+	success_time_label.add_theme_color_override("font_color", Color(0.7, 0.8, 0.9))
+	vbox.add_child(success_time_label)
 	
+	# EXP Status Label — shows sync status only (XP is earned via quiz)
+	success_exp_label = Label.new()
+	success_exp_label.text = "Syncing your progress..."
+	success_exp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	success_exp_label.add_theme_font_size_override("font_size", 13)
+	success_exp_label.add_theme_color_override("font_color", Color(0.5, 0.6, 0.7))
+	vbox.add_child(success_exp_label)
+
+	# Log quest completion timing to server (analytics only — XP comes from quiz)
+	var quest_type_str = "assembly" if (active_q == 1) else "os"
+	_log_exp_to_server(quest_type_str, elapsed_time)
+
+	# Button Layout HBox
 	var button_hbox = HBoxContainer.new()
-	button_hbox.add_theme_constant_override("separation", 20)
+	button_hbox.add_theme_constant_override("separation", 16)
 	button_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_child(button_hbox)
 	
@@ -2214,129 +2284,167 @@ func _show_good_job_popup() -> void:
 	btn_style.border_width_top = 2
 	btn_style.border_width_right = 2
 	btn_style.border_width_bottom = 2
-	btn_style.border_color = Color(0.0, 1.0, 0.5, 0.8)
+	btn_style.border_color = Color(0.0, 0.85, 1.0, 0.6) # Tech cyan
 	btn_style.corner_radius_top_left = 8
 	btn_style.corner_radius_top_right = 8
 	btn_style.corner_radius_bottom_left = 8
 	btn_style.corner_radius_bottom_right = 8
 	
-	var return_board_btn = Button.new()
-	return_board_btn.text = "Return to Quest Board"
-	return_board_btn.custom_minimum_size = Vector2(230, 45)
-	return_board_btn.add_theme_stylebox_override("normal", btn_style)
-	return_board_btn.add_theme_stylebox_override("hover", btn_style)
-	return_board_btn.add_theme_font_size_override("font_size", 16)
-	return_board_btn.add_theme_color_override("font_color", Color(0.7, 1.0, 0.8))
-	button_hbox.add_child(return_board_btn)
-	return_board_btn.pressed.connect(func():
-		# 1. Close success popup
+	# Take Quiz Button
+	var take_quiz_btn = Button.new()
+	take_quiz_btn.text = "📝 Take Quiz"
+	take_quiz_btn.custom_minimum_size = Vector2(140, 45)
+	
+	var quiz_btn_style = StyleBoxFlat.new()
+	quiz_btn_style.bg_color = Color(0.08, 0.35, 0.2, 0.95) # Cyber green
+	quiz_btn_style.border_width_left = 2
+	quiz_btn_style.border_width_top = 2
+	quiz_btn_style.border_width_right = 2
+	quiz_btn_style.border_width_bottom = 2
+	quiz_btn_style.border_color = Color(0.0, 1.0, 0.5, 0.9)
+	quiz_btn_style.corner_radius_top_left = 8
+	quiz_btn_style.corner_radius_top_right = 8
+	quiz_btn_style.corner_radius_bottom_left = 8
+	quiz_btn_style.corner_radius_bottom_right = 8
+	
+	take_quiz_btn.add_theme_stylebox_override("normal", quiz_btn_style)
+	take_quiz_btn.add_theme_stylebox_override("hover", quiz_btn_style)
+	take_quiz_btn.add_theme_font_size_override("font_size", 14)
+	take_quiz_btn.add_theme_color_override("font_color", Color.WHITE)
+	button_hbox.add_child(take_quiz_btn)
+	take_quiz_btn.pressed.connect(func():
+		Global.play_click()
 		popup_layer.queue_free()
+		_cleanup_quest_state()
 		
-		# 2. Reset quest states for Quest 1 and Quest 2
-		has_replaced_ram = false
-		has_exchanged_ram = false
-		exchanged_ram_0 = false
-		exchanged_ram_1 = false
-		replaced_ram_0 = false
-		replaced_ram_1 = false
-		q1_state = Quest1State.INTRO_FAULTY_RAM
-		_clear_defective_ram_slot()
-		ram_being_replaced = ""
-		selected_part_name = ""
-		waiting_to_approach_model = false
-		Global.approached_quest_model = false
-		if quest_model_stand:
-			quest_model_stand.visible = false
-		if quest_model_instance:
-			quest_model_instance.queue_free()
-			quest_model_instance = null
-		
-		# Reset all quest-specific globals so subsequent attempts start fresh
-		Global.is_os_installed = false
-		Global.is_pc_power_on = false
-		Global.usb_quest_state = 0
-		Global.bios_boot_device = "SSD 128GB"
-		Global.player_name = ""
-		Global.seen_blue_screen_loop = false
-		Global.shown_sophie_usb_dialog = false
-		Global.active_simulator_quest = 0
-		
-		# 3. Clean up assembly mode if player was seated
-		if is_assembly_mode:
-			exit_assembly_mode()
-			
-		# 4. Hide all active simulator components
-		hide_quest_elements()
-		
-		# 5. Position player standing in front of the Quest Board
-		if board_instance and player_body:
-			var teleport_node = get_node_or_null("Start Quest")
-			if not teleport_node:
-				teleport_node = board_instance.get_node_or_null("Start Quest")
-				
-			if teleport_node:
-				player_body.global_position = teleport_node.global_position
-				player_body.global_position.y = 7.1399336 # Keep standing height Y to prevent falling through the floor
-				player_body.global_transform.basis = teleport_node.global_transform.basis
-			else:
-				var board_forward = -board_instance.global_transform.basis.z.normalized()
-				player_body.global_position = board_instance.global_position + (board_forward * 2.0)
-				player_body.global_position.y = 7.1399336 # Keep standing height Y
-				
-				var look_dir = (board_instance.global_position - player_body.global_position).normalized()
-				player_body.rotation.y = atan2(-look_dir.x, -look_dir.z)
-			
-		# 6. Open the Quest Board UI automatically
-		_open_quest_board()
+		var q_scene = load("res://scenes/quiz.tscn")
+		if q_scene:
+			var quiz_instance = q_scene.instantiate()
+			add_child(quiz_instance)
+			quiz_instance.start_quiz(active_q)
+			quiz_instance.quiz_closed.connect(func(_exp):
+				_return_player_to_quest_board()
+			)
 	)
 	
+	# Return to Board Button
+	var return_board_btn = Button.new()
+	return_board_btn.text = "Quest Board"
+	return_board_btn.custom_minimum_size = Vector2(130, 45)
+	return_board_btn.add_theme_stylebox_override("normal", btn_style)
+	return_board_btn.add_theme_stylebox_override("hover", btn_style)
+	return_board_btn.add_theme_font_size_override("font_size", 14)
+	return_board_btn.add_theme_color_override("font_color", Color(0.7, 0.9, 1.0))
+	button_hbox.add_child(return_board_btn)
+	return_board_btn.pressed.connect(func():
+		popup_layer.queue_free()
+		_cleanup_quest_state()
+		_return_player_to_quest_board()
+	)
+	
+	# Return to Menu Button
 	var return_menu_btn = Button.new()
-	return_menu_btn.text = "Return to Menu"
-	return_menu_btn.custom_minimum_size = Vector2(230, 45)
+	return_menu_btn.text = "Main Menu"
+	return_menu_btn.custom_minimum_size = Vector2(130, 45)
 	var exit_style = btn_style.duplicate() as StyleBoxFlat
 	exit_style.border_color = Color(1.0, 0.4, 0.4, 0.8)
 	return_menu_btn.add_theme_stylebox_override("normal", exit_style)
 	return_menu_btn.add_theme_stylebox_override("hover", exit_style)
-	return_menu_btn.add_theme_font_size_override("font_size", 16)
+	return_menu_btn.add_theme_font_size_override("font_size", 14)
 	return_menu_btn.add_theme_color_override("font_color", Color(1.0, 0.8, 0.8))
 	button_hbox.add_child(return_menu_btn)
 	return_menu_btn.pressed.connect(func():
-		# 1. Close success popup
 		popup_layer.queue_free()
-		
-		# 2. Reset quest states for Quest 1 and Quest 2
-		has_replaced_ram = false
-		has_exchanged_ram = false
-		exchanged_ram_0 = false
-		exchanged_ram_1 = false
-		replaced_ram_0 = false
-		replaced_ram_1 = false
-		q1_state = Quest1State.INTRO_FAULTY_RAM
-		_clear_defective_ram_slot()
-		ram_being_replaced = ""
-		selected_part_name = ""
-		
-		# Reset all quest-specific globals so subsequent attempts start fresh
-		Global.is_os_installed = false
-		Global.is_pc_power_on = false
-		Global.usb_quest_state = 0
-		Global.bios_boot_device = "SSD 128GB"
-		Global.player_name = ""
-		Global.seen_blue_screen_loop = false
-		Global.shown_sophie_usb_dialog = false
-		Global.active_simulator_quest = 0
-		
-		# 3. Clean up assembly mode if player was seated
-		if is_assembly_mode:
-			exit_assembly_mode()
-			
-		# 4. Return to main menu
+		_cleanup_quest_state()
 		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		if Global.is_pc_quest_mode:
 			get_tree().change_scene_to_file("res://scenes/pc_quest.tscn")
 		else:
 			get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 	)
+
+func _log_exp_to_server(qt: String, time_s: float) -> void:
+	if not _exp_http: return
+	var body = (
+		"token=" + Global.auth_token.uri_encode() +
+		"&quest_type=" + qt.uri_encode() +
+		"&time_seconds=" + str(time_s).uri_encode()
+	)
+	var headers = ["Content-Type: application/x-www-form-urlencoded"]
+	_exp_http.request(
+		Global.api_base + "/exp_log.php",
+		headers,
+		HTTPClient.METHOD_POST,
+		body
+	)
+
+func _on_exp_logged(_result: int, _code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
+	var json = JSON.parse_string(body.get_string_from_utf8())
+	if json is Dictionary and json.get("success", false):
+		# Silently update XP from server (user sees XP only in quiz result)
+		Global.logged_in_xp = int(json.get("new_total_xp", Global.logged_in_xp))
+		Global._save_auth()
+		if success_exp_label and is_instance_valid(success_exp_label):
+			success_exp_label.text = "✓ Progress synced!"
+			success_exp_label.add_theme_color_override("font_color", Color(0.4, 0.8, 0.5))
+		print("[EXP] Quest timing logged. XP: ", Global.logged_in_xp)
+	else:
+		if success_exp_label and is_instance_valid(success_exp_label):
+			success_exp_label.text = ""  # hide on failure
+			success_exp_label.visible = false
+
+func _cleanup_quest_state() -> void:
+	has_replaced_ram = false
+	has_exchanged_ram = false
+	exchanged_ram_0 = false
+	exchanged_ram_1 = false
+	replaced_ram_0 = false
+	replaced_ram_1 = false
+	q1_state = Quest1State.INTRO_FAULTY_RAM
+	_clear_defective_ram_slot()
+	ram_being_replaced = ""
+	selected_part_name = ""
+	waiting_to_approach_model = false
+	Global.approached_quest_model = false
+	if quest_model_stand:
+		quest_model_stand.visible = false
+	if quest_model_instance:
+		quest_model_instance.queue_free()
+		quest_model_instance = null
+	
+	Global.is_os_installed = false
+	Global.is_pc_power_on = false
+	Global.usb_quest_state = 0
+	Global.bios_boot_device = "SSD 128GB"
+	Global.player_name = ""
+	Global.seen_blue_screen_loop = false
+	Global.shown_sophie_usb_dialog = false
+	Global.active_simulator_quest = 0
+	
+	if is_assembly_mode:
+		exit_assembly_mode()
+		
+	hide_quest_elements()
+
+func _return_player_to_quest_board() -> void:
+	if board_instance and player_body:
+		var teleport_node = get_node_or_null("Start Quest")
+		if not teleport_node:
+			teleport_node = board_instance.get_node_or_null("Start Quest")
+			
+		if teleport_node:
+			player_body.global_position = teleport_node.global_position
+			player_body.global_position.y = 7.1399336
+			player_body.global_transform.basis = teleport_node.global_transform.basis
+		else:
+			var board_forward = -board_instance.global_transform.basis.z.normalized()
+			player_body.global_position = board_instance.global_position + (board_forward * 2.0)
+			player_body.global_position.y = 7.1399336
+			
+			var look_dir = (board_instance.global_position - player_body.global_position).normalized()
+			player_body.rotation.y = atan2(-look_dir.x, -look_dir.z)
+		
+	_open_quest_board()
 
 func _on_return_button_pressed() -> void:
 	if is_assembly_mode:

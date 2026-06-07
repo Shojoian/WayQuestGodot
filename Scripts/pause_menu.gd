@@ -5,11 +5,13 @@ var previous_mouse_mode: Input.MouseMode = Input.MOUSE_MODE_VISIBLE
 var pause_panel: PanelContainer
 var settings_panel: PanelContainer
 var profile_panel: PanelContainer
-var profile_title: Label
 var profile_details_lbl: Label
 var leaderboard_status_lbl: Label
 var leaderboard_list: VBoxContainer
 var leaderboard_http: HTTPRequest
+var _profile_xp_bar: ProgressBar = null
+var _profile_xp_label: Label = null
+var _profile_name_label: Label = null
 
 var fullscreen_btn: CheckBox = null
 var borderless_btn: CheckBox = null
@@ -17,6 +19,7 @@ var borderless_btn: CheckBox = null
 # Title labels at the top
 var pause_title: Label
 var settings_title: Label
+var profile_title: Label  # kept for compat but hidden via panel header now
 
 # Volume sliders and percentage labels
 var music_slider: HSlider
@@ -143,18 +146,8 @@ func _ready() -> void:
 	settings_title.visible = false
 	add_child(settings_title)
 	
-	profile_title = Label.new()
-	profile_title.text = "PROFILE"
-	profile_title.label_settings = label_settings_title
-	profile_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	profile_title.anchor_left = 0.5
-	profile_title.anchor_right = 0.5
-	profile_title.offset_left = -180
-	profile_title.offset_top = 60
-	profile_title.offset_right = 180
-	profile_title.offset_bottom = 137
-	profile_title.visible = false
-	add_child(profile_title)
+	# profile_title is now embedded inside the profile_panel header
+	profile_title = Label.new()  # placeholder — not displayed as floating label
 	
 	# --------------------
 	# 1. MAIN PAUSE PANEL
@@ -267,13 +260,13 @@ func _ready() -> void:
 	music_slider.min_value = 0.0
 	music_slider.max_value = 1.0
 	music_slider.step = 0.01
-	music_slider.value = db_to_linear(AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Music")))
+	music_slider.value = Global.music_volume
 	music_slider.value_changed.connect(_on_music_volume_changed)
 	music_row.add_child(music_slider)
 	
 	music_pct = Label.new()
 	music_pct.custom_minimum_size = Vector2(55, 0)
-	music_pct.text = "%d%%" % int(music_slider.value * 100)
+	music_pct.text = "%d%%" % int(Global.music_volume * 100)
 	music_pct.label_settings = label_settings_normal
 	music_pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	music_row.add_child(music_pct)
@@ -299,13 +292,13 @@ func _ready() -> void:
 	sfx_slider.min_value = 0.0
 	sfx_slider.max_value = 1.0
 	sfx_slider.step = 0.01
-	sfx_slider.value = db_to_linear(AudioServer.get_bus_volume_db(AudioServer.get_bus_index("SFX")))
+	sfx_slider.value = Global.sfx_volume
 	sfx_slider.value_changed.connect(_on_sfx_volume_changed)
 	sfx_row.add_child(sfx_slider)
 	
 	sfx_pct = Label.new()
 	sfx_pct.custom_minimum_size = Vector2(55, 0)
-	sfx_pct.text = "%d%%" % int(sfx_slider.value * 100)
+	sfx_pct.text = "%d%%" % int(Global.sfx_volume * 100)
 	sfx_pct.label_settings = label_settings_normal
 	sfx_pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	sfx_row.add_child(sfx_pct)
@@ -469,100 +462,295 @@ func _ready() -> void:
 	btn_settings_back.pressed.connect(_on_settings_back_pressed)
 	settings_vbox.add_child(btn_settings_back)
 	
-	# --------------------
-	# 3. PROFILE PANEL
-	# --------------------
+	# -----------------------------------
+	# 3. PROFILE PANEL  (premium redesign)
+	# -----------------------------------
+	var profile_panel_style = StyleBoxFlat.new()
+	profile_panel_style.bg_color = Color(0.04, 0.07, 0.14, 0.97)
+	profile_panel_style.border_width_left = 2
+	profile_panel_style.border_width_top = 2
+	profile_panel_style.border_width_right = 2
+	profile_panel_style.border_width_bottom = 2
+	profile_panel_style.border_color = Color(0.0, 0.7, 1.0, 0.6)
+	profile_panel_style.corner_radius_top_left = 16
+	profile_panel_style.corner_radius_top_right = 16
+	profile_panel_style.corner_radius_bottom_right = 16
+	profile_panel_style.corner_radius_bottom_left = 16
+	profile_panel_style.shadow_color = Color(0.0, 0.5, 1.0, 0.25)
+	profile_panel_style.shadow_size = 18
+
 	profile_panel = PanelContainer.new()
 	profile_panel.anchor_left = 0.5
 	profile_panel.anchor_right = 0.5
 	profile_panel.anchor_top = 0.5
 	profile_panel.anchor_bottom = 0.5
-	profile_panel.offset_left = -220
-	profile_panel.offset_right = 220
-	profile_panel.offset_top = -180
-	profile_panel.offset_bottom = 220
-	profile_panel.add_theme_stylebox_override("panel", glass_style)
+	profile_panel.offset_left = -260
+	profile_panel.offset_right = 260
+	profile_panel.offset_top = -260
+	profile_panel.offset_bottom = 260
+	profile_panel.add_theme_stylebox_override("panel", profile_panel_style)
 	profile_panel.visible = false
 	add_child(profile_panel)
-	
+
+	# Root VBox (no margin — header is flush)
+	var profile_root_vbox = VBoxContainer.new()
+	profile_root_vbox.add_theme_constant_override("separation", 0)
+	profile_root_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	profile_root_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	profile_panel.add_child(profile_root_vbox)
+
+	# ── Header bar (title inside panel) ──
+	var header_rect = PanelContainer.new()
+	var header_style = StyleBoxFlat.new()
+	header_style.bg_color = Color(0.0, 0.35, 0.7, 0.9)
+	header_style.corner_radius_top_left = 14
+	header_style.corner_radius_top_right = 14
+	header_style.corner_radius_bottom_left = 0
+	header_style.corner_radius_bottom_right = 0
+	header_rect.add_theme_stylebox_override("panel", header_style)
+	header_rect.custom_minimum_size = Vector2(0, 54)
+	profile_root_vbox.add_child(header_rect)
+
+	var header_hbox = HBoxContainer.new()
+	header_hbox.add_theme_constant_override("separation", 10)
+	header_rect.add_child(header_hbox)
+
+	var header_margin = MarginContainer.new()
+	header_margin.add_theme_constant_override("margin_left", 20)
+	header_margin.add_theme_constant_override("margin_right", 20)
+	header_margin.add_theme_constant_override("margin_top", 10)
+	header_margin.add_theme_constant_override("margin_bottom", 10)
+	header_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header_rect.add_child(header_margin)
+
+	var header_inner_hbox = HBoxContainer.new()
+	header_inner_hbox.add_theme_constant_override("separation", 10)
+	header_margin.add_child(header_inner_hbox)
+
+	var header_icon = Label.new()
+	header_icon.text = "🧑‍💻"
+	header_icon.add_theme_font_size_override("font_size", 22)
+	header_icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	header_inner_hbox.add_child(header_icon)
+
+	var header_title = Label.new()
+	header_title.text = "PLAYER PROFILE"
+	header_title.add_theme_font_size_override("font_size", 20)
+	header_title.add_theme_color_override("font_color", Color.WHITE)
+	header_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	header_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header_inner_hbox.add_child(header_title)
+
+	# ── Scrollable body ──
 	var profile_scroll = ScrollContainer.new()
 	profile_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	profile_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	profile_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	profile_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	profile_panel.add_child(profile_scroll)
+	profile_root_vbox.add_child(profile_scroll)
 
 	var profile_margin = MarginContainer.new()
-	profile_margin.add_theme_constant_override("margin_left", 24)
-	profile_margin.add_theme_constant_override("margin_right", 24)
-	profile_margin.add_theme_constant_override("margin_top", 20)
-	profile_margin.add_theme_constant_override("margin_bottom", 20)
+	profile_margin.add_theme_constant_override("margin_left", 20)
+	profile_margin.add_theme_constant_override("margin_right", 20)
+	profile_margin.add_theme_constant_override("margin_top", 16)
+	profile_margin.add_theme_constant_override("margin_bottom", 16)
 	profile_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	profile_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	profile_scroll.add_child(profile_margin)
 
 	var profile_vbox = VBoxContainer.new()
-	profile_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	profile_vbox.add_theme_constant_override("separation", 14)
 	profile_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	profile_margin.add_child(profile_vbox)
 
-	# User Details Title
-	var details_title_lbl = Label.new()
-	details_title_lbl.text = "👤 User Details"
-	details_title_lbl.label_settings = label_settings_normal
-	details_title_lbl.add_theme_font_size_override("font_size", 16)
-	profile_vbox.add_child(details_title_lbl)
+	# ── Avatar Card ──
+	var avatar_card_style = StyleBoxFlat.new()
+	avatar_card_style.bg_color = Color(0.08, 0.14, 0.26, 0.85)
+	avatar_card_style.border_width_left = 1
+	avatar_card_style.border_width_top = 1
+	avatar_card_style.border_width_right = 1
+	avatar_card_style.border_width_bottom = 1
+	avatar_card_style.border_color = Color(0.0, 0.7, 1.0, 0.4)
+	avatar_card_style.corner_radius_top_left = 12
+	avatar_card_style.corner_radius_top_right = 12
+	avatar_card_style.corner_radius_bottom_right = 12
+	avatar_card_style.corner_radius_bottom_left = 12
 
-	# User Details Label
+	var avatar_card = PanelContainer.new()
+	avatar_card.add_theme_stylebox_override("panel", avatar_card_style)
+	profile_vbox.add_child(avatar_card)
+
+	var avatar_card_margin = MarginContainer.new()
+	avatar_card_margin.add_theme_constant_override("margin_left", 16)
+	avatar_card_margin.add_theme_constant_override("margin_right", 16)
+	avatar_card_margin.add_theme_constant_override("margin_top", 14)
+	avatar_card_margin.add_theme_constant_override("margin_bottom", 14)
+	avatar_card.add_child(avatar_card_margin)
+
+	var avatar_hbox = HBoxContainer.new()
+	avatar_hbox.add_theme_constant_override("separation", 16)
+	avatar_card_margin.add_child(avatar_hbox)
+
+	var avatar_icon_lbl = Label.new()
+	avatar_icon_lbl.text = "👤"
+	avatar_icon_lbl.add_theme_font_size_override("font_size", 40)
+	avatar_icon_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	avatar_hbox.add_child(avatar_icon_lbl)
+
+	var avatar_info_vbox = VBoxContainer.new()
+	avatar_info_vbox.add_theme_constant_override("separation", 3)
+	avatar_info_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	avatar_hbox.add_child(avatar_info_vbox)
+
+	_profile_name_label = Label.new()
+	_profile_name_label.text = ""
+	_profile_name_label.add_theme_font_size_override("font_size", 18)
+	_profile_name_label.add_theme_color_override("font_color", Color.WHITE)
+	_profile_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	avatar_info_vbox.add_child(_profile_name_label)
+
 	profile_details_lbl = Label.new()
 	profile_details_lbl.text = ""
-	profile_details_lbl.label_settings = label_settings_normal
+	profile_details_lbl.add_theme_font_size_override("font_size", 12)
+	profile_details_lbl.add_theme_color_override("font_color", Color(0.6, 0.8, 1.0, 0.85))
 	profile_details_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	profile_vbox.add_child(profile_details_lbl)
+	avatar_info_vbox.add_child(profile_details_lbl)
 
-	# Take Quizzes Button
+	# ── XP Bar ──
+	var xp_bar_card_style = StyleBoxFlat.new()
+	xp_bar_card_style.bg_color = Color(0.06, 0.12, 0.22, 0.85)
+	xp_bar_card_style.border_width_left = 1
+	xp_bar_card_style.border_width_top = 1
+	xp_bar_card_style.border_width_right = 1
+	xp_bar_card_style.border_width_bottom = 1
+	xp_bar_card_style.border_color = Color(0.0, 1.0, 0.5, 0.4)
+	xp_bar_card_style.corner_radius_top_left = 10
+	xp_bar_card_style.corner_radius_top_right = 10
+	xp_bar_card_style.corner_radius_bottom_right = 10
+	xp_bar_card_style.corner_radius_bottom_left = 10
+
+	var xp_card = PanelContainer.new()
+	xp_card.add_theme_stylebox_override("panel", xp_bar_card_style)
+	profile_vbox.add_child(xp_card)
+
+	var xp_card_margin = MarginContainer.new()
+	xp_card_margin.add_theme_constant_override("margin_left", 14)
+	xp_card_margin.add_theme_constant_override("margin_right", 14)
+	xp_card_margin.add_theme_constant_override("margin_top", 12)
+	xp_card_margin.add_theme_constant_override("margin_bottom", 12)
+	xp_card.add_child(xp_card_margin)
+
+	var xp_vbox = VBoxContainer.new()
+	xp_vbox.add_theme_constant_override("separation", 8)
+	xp_card_margin.add_child(xp_vbox)
+
+	var xp_header_hbox = HBoxContainer.new()
+	xp_vbox.add_child(xp_header_hbox)
+
+	var xp_icon = Label.new()
+	xp_icon.text = "⭐  EXPERIENCE"
+	xp_icon.add_theme_font_size_override("font_size", 13)
+	xp_icon.add_theme_color_override("font_color", Color(0.0, 1.0, 0.5))
+	xp_icon.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	xp_header_hbox.add_child(xp_icon)
+
+	_profile_xp_label = Label.new()
+	_profile_xp_label.text = "0 XP"
+	_profile_xp_label.add_theme_font_size_override("font_size", 13)
+	_profile_xp_label.add_theme_color_override("font_color", Color(0.8, 1.0, 0.9))
+	_profile_xp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	xp_header_hbox.add_child(_profile_xp_label)
+
+	var xp_bar_bg = StyleBoxFlat.new()
+	xp_bar_bg.bg_color = Color(0.1, 0.15, 0.25, 0.8)
+	xp_bar_bg.corner_radius_top_left = 6
+	xp_bar_bg.corner_radius_top_right = 6
+	xp_bar_bg.corner_radius_bottom_right = 6
+	xp_bar_bg.corner_radius_bottom_left = 6
+
+	var xp_bar_fill = StyleBoxFlat.new()
+	xp_bar_fill.bg_color = Color(0.0, 0.9, 0.5, 0.9)
+	xp_bar_fill.corner_radius_top_left = 6
+	xp_bar_fill.corner_radius_top_right = 6
+	xp_bar_fill.corner_radius_bottom_right = 6
+	xp_bar_fill.corner_radius_bottom_left = 6
+
+	_profile_xp_bar = ProgressBar.new()
+	_profile_xp_bar.custom_minimum_size = Vector2(0, 14)
+	_profile_xp_bar.show_percentage = false
+	_profile_xp_bar.min_value = 0.0
+	_profile_xp_bar.max_value = 1000.0  # filled every 1000 XP
+	_profile_xp_bar.value = 0.0
+	_profile_xp_bar.add_theme_stylebox_override("background", xp_bar_bg)
+	_profile_xp_bar.add_theme_stylebox_override("fill", xp_bar_fill)
+	xp_vbox.add_child(_profile_xp_bar)
+
+	# ── Take Quiz Button ──
+	var quiz_btn_style = StyleBoxFlat.new()
+	quiz_btn_style.bg_color = Color(0.05, 0.3, 0.18, 0.95)
+	quiz_btn_style.border_width_left = 2
+	quiz_btn_style.border_width_top = 2
+	quiz_btn_style.border_width_right = 2
+	quiz_btn_style.border_width_bottom = 2
+	quiz_btn_style.border_color = Color(0.0, 1.0, 0.5, 0.8)
+	quiz_btn_style.corner_radius_top_left = 10
+	quiz_btn_style.corner_radius_top_right = 10
+	quiz_btn_style.corner_radius_bottom_right = 10
+	quiz_btn_style.corner_radius_bottom_left = 10
+
+	var quiz_btn_hover = quiz_btn_style.duplicate() as StyleBoxFlat
+	quiz_btn_hover.bg_color = Color(0.08, 0.45, 0.26, 0.95)
+	quiz_btn_hover.border_color = Color(0.0, 1.0, 0.5, 1.0)
+
 	var btn_take_quizzes = Button.new()
-	btn_take_quizzes.text = "📝 Take Quizzes"
-	btn_take_quizzes.custom_minimum_size = Vector2(0, 40)
-	_style_button(btn_take_quizzes, btn_normal, btn_hover, btn_pressed)
+	btn_take_quizzes.text = "📝  Take Quizzes"
+	btn_take_quizzes.custom_minimum_size = Vector2(0, 44)
+	btn_take_quizzes.add_theme_stylebox_override("normal", quiz_btn_style)
+	btn_take_quizzes.add_theme_stylebox_override("hover", quiz_btn_hover)
+	btn_take_quizzes.add_theme_stylebox_override("pressed", quiz_btn_style)
+	btn_take_quizzes.add_theme_color_override("font_color", Color(0.8, 1.0, 0.9))
+	btn_take_quizzes.add_theme_color_override("font_hover_color", Color.WHITE)
+	btn_take_quizzes.add_theme_font_size_override("font_size", 15)
 	btn_take_quizzes.pressed.connect(_on_take_quizzes_pressed)
 	profile_vbox.add_child(btn_take_quizzes)
 
-	# Separator
-	var separator_prof = HSeparator.new()
-	separator_prof.modulate = Color(0.3, 0.5, 0.8, 0.4)
-	profile_vbox.add_child(separator_prof)
+	# ── Leaderboard Section ──
+	var divider_rect = ColorRect.new()
+	divider_rect.custom_minimum_size = Vector2(0, 1)
+	divider_rect.color = Color(0.0, 0.7, 1.0, 0.25)
+	profile_vbox.add_child(divider_rect)
 
-	# Leaderboard Title
-	var leaderboard_title_lbl = Label.new()
-	leaderboard_title_lbl.text = "🏆 Top Players"
-	leaderboard_title_lbl.label_settings = label_settings_normal
-	leaderboard_title_lbl.add_theme_font_size_override("font_size", 16)
-	profile_vbox.add_child(leaderboard_title_lbl)
+	var lb_header_hbox = HBoxContainer.new()
+	profile_vbox.add_child(lb_header_hbox)
 
-	# Leaderboard Status / Loading Label
+	var lb_title_lbl = Label.new()
+	lb_title_lbl.text = "🏆  TOP PLAYERS"
+	lb_title_lbl.add_theme_font_size_override("font_size", 14)
+	lb_title_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	lb_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lb_header_hbox.add_child(lb_title_lbl)
+
 	leaderboard_status_lbl = Label.new()
 	leaderboard_status_lbl.text = ""
-	leaderboard_status_lbl.label_settings = label_settings_normal
+	leaderboard_status_lbl.add_theme_font_size_override("font_size", 12)
+	leaderboard_status_lbl.add_theme_color_override("font_color", Color(0.7, 0.8, 0.9, 0.7))
 	leaderboard_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	profile_vbox.add_child(leaderboard_status_lbl)
 
-	# Leaderboard List VBox
 	leaderboard_list = VBoxContainer.new()
 	leaderboard_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	leaderboard_list.add_theme_constant_override("separation", 6)
 	profile_vbox.add_child(leaderboard_list)
 
-	# Separator 2
-	var separator_prof2 = HSeparator.new()
-	separator_prof2.modulate = Color(0.3, 0.5, 0.8, 0.4)
-	profile_vbox.add_child(separator_prof2)
+	# ── Divider + Back Button ──
+	var divider_rect2 = ColorRect.new()
+	divider_rect2.custom_minimum_size = Vector2(0, 1)
+	divider_rect2.color = Color(0.0, 0.7, 1.0, 0.2)
+	profile_vbox.add_child(divider_rect2)
 
-	# Back button
 	var btn_profile_back = Button.new()
-	btn_profile_back.text = "BACK"
-	btn_profile_back.custom_minimum_size = Vector2(0, 40)
+	btn_profile_back.text = "← BACK"
+	btn_profile_back.custom_minimum_size = Vector2(0, 42)
 	_style_button(btn_profile_back, btn_normal, btn_hover, btn_pressed)
 	btn_profile_back.pressed.connect(_on_profile_back_pressed)
 	profile_vbox.add_child(btn_profile_back)
@@ -621,6 +809,7 @@ func _on_back_to_menu_pressed() -> void:
 	get_tree().change_scene_to_file("res://scenes/panomenu.tscn")
 
 func _on_music_volume_changed(value: float) -> void:
+	Global.music_volume = value
 	var bus_idx = AudioServer.get_bus_index("Music")
 	if value <= 0.01:
 		AudioServer.set_bus_mute(bus_idx, true)
@@ -628,8 +817,10 @@ func _on_music_volume_changed(value: float) -> void:
 		AudioServer.set_bus_mute(bus_idx, false)
 		AudioServer.set_bus_volume_db(bus_idx, linear_to_db(value))
 	music_pct.text = "%d%%" % int(value * 100)
+	Global.save_settings()
 
 func _on_sfx_volume_changed(value: float) -> void:
+	Global.sfx_volume = value
 	var bus_idx = AudioServer.get_bus_index("SFX")
 	if value <= 0.01:
 		AudioServer.set_bus_mute(bus_idx, true)
@@ -638,12 +829,14 @@ func _on_sfx_volume_changed(value: float) -> void:
 		AudioServer.set_bus_volume_db(bus_idx, linear_to_db(value))
 	Global.play_click()
 	sfx_pct.text = "%d%%" % int(value * 100)
+	Global.save_settings()
 
 func _on_graphics_quality_changed(value: float) -> void:
 	var level = int(value)
 	Global.apply_graphics_settings(level)
 	_update_graphics_label(level)
 	Global.play_click()
+	Global.save_settings()
 
 func _update_graphics_label(level: int) -> void:
 	match level:
@@ -655,7 +848,7 @@ func _update_graphics_label(level: int) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
-		if settings_panel.visible:
+		if settings_panel and settings_panel.visible:
 			_on_settings_back_pressed()
 		elif profile_panel != null and profile_panel.visible:
 			_on_profile_back_pressed()
@@ -666,19 +859,39 @@ func _on_profile_pressed() -> void:
 	Global.play_click()
 	pause_title.visible = false
 	pause_panel.visible = false
-	profile_title.visible = true
 	profile_panel.visible = true
-	
-	# Update user details text
-	var profile_text = "Name: %s\nRole: %s\n" % [Global.logged_in_full_name, _get_friendly_role(Global.logged_in_role)]
-	if Global.logged_in_grade_level != "" or Global.logged_in_section != "":
-		profile_text += "Class: %s - %s\n" % [Global.logged_in_grade_level, Global.logged_in_section]
-	if Global.is_senior_high():
-		profile_text += "Current XP: %d XP" % Global.logged_in_xp
-	profile_details_lbl.text = profile_text
-	
-	# Fetch leaderboard
-	leaderboard_status_lbl.text = "Loading leaderboard..."
+
+	# ── Populate avatar card ──
+	if _profile_name_label:
+		_profile_name_label.text = Global.logged_in_full_name
+
+	var role_str = _get_friendly_role(Global.logged_in_role)
+	# Build class line — grade_level already contains "Grade X" from the server
+	var class_str = ""
+	if Global.logged_in_grade_level != "" and Global.logged_in_section != "":
+		class_str = "%s  ·  %s" % [Global.logged_in_grade_level, Global.logged_in_section]
+	elif Global.logged_in_grade_level != "":
+		class_str = Global.logged_in_grade_level
+	elif Global.logged_in_section != "":
+		class_str = Global.logged_in_section
+
+	if profile_details_lbl:
+		if class_str != "":
+			profile_details_lbl.text = "%s  |  %s" % [role_str, class_str]
+		else:
+			profile_details_lbl.text = role_str
+
+	# ── Populate XP bar (500 XP per tier) ──
+	var current_xp = Global.logged_in_xp
+	if _profile_xp_label:
+		_profile_xp_label.text = "%d XP" % current_xp
+	if _profile_xp_bar:
+		var tier_size: float = 500.0
+		_profile_xp_bar.max_value = tier_size
+		_profile_xp_bar.value = float(current_xp % int(tier_size))
+
+	# ── Fetch leaderboard ──
+	leaderboard_status_lbl.text = "⏳  Loading leaderboard..."
 	for child in leaderboard_list.get_children():
 		child.queue_free()
 	var url = Global.api_base + "/leaderboard.php"
@@ -700,31 +913,85 @@ func _on_leaderboard_loaded(result: int, response_code: int, _headers: PackedStr
 		leaderboard_status_lbl.text = "No players found."
 		return
 		
+	# Medal colours for top 3
+	var medal_icons = ["🥇", "🥈", "🥉"]
+	var rank_colors = [
+		Color(1.0, 0.85, 0.2),   # gold
+		Color(0.75, 0.75, 0.8),  # silver
+		Color(0.85, 0.5, 0.3),   # bronze
+	]
+
 	var rank = 1
 	for entry in list:
+		# Row card
+		var row_card_style = StyleBoxFlat.new()
+		var is_me = (entry.get("full_name", "") == Global.logged_in_full_name)
+		if is_me:
+			row_card_style.bg_color = Color(0.0, 0.35, 0.55, 0.45)
+			row_card_style.border_color = Color(0.0, 0.8, 1.0, 0.5)
+		else:
+			row_card_style.bg_color = Color(0.08, 0.12, 0.22, 0.55)
+			row_card_style.border_color = Color(0.2, 0.3, 0.5, 0.3)
+		row_card_style.border_width_left = 1
+		row_card_style.border_width_top = 1
+		row_card_style.border_width_right = 1
+		row_card_style.border_width_bottom = 1
+		row_card_style.corner_radius_top_left = 8
+		row_card_style.corner_radius_top_right = 8
+		row_card_style.corner_radius_bottom_right = 8
+		row_card_style.corner_radius_bottom_left = 8
+
+		var row_card = PanelContainer.new()
+		row_card.add_theme_stylebox_override("panel", row_card_style)
+		leaderboard_list.add_child(row_card)
+
+		var row_margin = MarginContainer.new()
+		row_margin.add_theme_constant_override("margin_left", 10)
+		row_margin.add_theme_constant_override("margin_right", 10)
+		row_margin.add_theme_constant_override("margin_top", 8)
+		row_margin.add_theme_constant_override("margin_bottom", 8)
+		row_card.add_child(row_margin)
+
 		var row = HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
-		
+		row_margin.add_child(row)
+
+		# Rank / Medal
 		var rank_lbl = Label.new()
-		rank_lbl.text = "%d." % rank
-		rank_lbl.custom_minimum_size = Vector2(25, 0)
+		if rank <= 3:
+			rank_lbl.text = medal_icons[rank - 1]
+		else:
+			rank_lbl.text = "%d." % rank
+		rank_lbl.custom_minimum_size = Vector2(28, 0)
+		rank_lbl.add_theme_font_size_override("font_size", 14)
+		rank_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		row.add_child(rank_lbl)
-		
+
+		# Name
 		var name_lbl = Label.new()
 		name_lbl.text = entry.get("full_name", "")
 		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_lbl.add_theme_font_size_override("font_size", 13)
+		if is_me:
+			name_lbl.add_theme_color_override("font_color", Color(0.4, 0.9, 1.0))
+		elif rank <= 3:
+			name_lbl.add_theme_color_override("font_color", rank_colors[rank - 1])
+		else:
+			name_lbl.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0, 0.85))
 		row.add_child(name_lbl)
-		
+
+		# XP
 		var xp_lbl = Label.new()
 		xp_lbl.text = "%d XP" % int(entry.get("xp_points", 0))
+		xp_lbl.add_theme_font_size_override("font_size", 12)
+		xp_lbl.add_theme_color_override("font_color", Color(0.0, 1.0, 0.5, 0.9))
+		xp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		row.add_child(xp_lbl)
-		
-		leaderboard_list.add_child(row)
+
 		rank += 1
 
 func _on_profile_back_pressed() -> void:
 	Global.play_click()
-	profile_title.visible = false
 	profile_panel.visible = false
 	pause_title.visible = true
 	pause_panel.visible = true
@@ -732,12 +999,27 @@ func _on_profile_back_pressed() -> void:
 func _on_take_quizzes_pressed() -> void:
 	Global.play_click()
 	var quiz_scene = load("res://scenes/quiz.tscn")
-	if quiz_scene:
-		var quiz_instance = quiz_scene.instantiate()
-		add_child(quiz_instance)
-		quiz_instance.show_quiz_list()
-	else:
+	if not quiz_scene:
 		printerr("[Pause Menu] Failed to load quiz.tscn")
+		return
+	# Hide all pause UI so quiz renders cleanly on top
+	var panels_to_hide: Array[Node] = []
+	for child in get_children():
+		if child is Control or child is PanelContainer:
+			if child.visible:
+				panels_to_hide.append(child)
+				child.visible = false
+	var quiz_instance = quiz_scene.instantiate()
+	quiz_instance.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(quiz_instance)
+	quiz_instance.show_quiz_list()
+	# Restore pause UI when quiz is closed
+	quiz_instance.quiz_closed.connect(func(_exp: int):
+		for p in panels_to_hide:
+			if is_instance_valid(p):
+				p.visible = true
+		quiz_instance.queue_free()
+	)
 
 func _get_friendly_role(role: String) -> String:
 	match role:
@@ -750,7 +1032,7 @@ func _get_friendly_role(role: String) -> String:
 func _on_speech_volume_changed(value: float) -> void:
 	Global.speech_volume = value
 	speech_pct.text = "%d%%" % int(value * 100)
-	
+	Global.save_settings()
 	# Play TTS volume preview with the friendly, natural female teacher voice
 	var tts_vol = int(value * 100)
 	DisplayServer.tts_stop()
@@ -760,6 +1042,7 @@ func _on_speech_volume_changed(value: float) -> void:
 func _on_sensitivity_changed(value: float) -> void:
 	Global.mouse_sensitivity = value
 	_update_sens_label(value)
+	Global.save_settings()
 
 func _update_sens_label(value: float) -> void:
 	if not sens_pct:
@@ -775,6 +1058,8 @@ func _update_sens_label(value: float) -> void:
 
 func _on_fullscreen_toggled(toggled_on: bool) -> void:
 	Global.play_click()
+	Global.is_fullscreen = toggled_on
+	Global.is_borderless = false
 	if DisplayServer.get_name() != "headless":
 		if toggled_on:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
@@ -783,9 +1068,13 @@ func _on_fullscreen_toggled(toggled_on: bool) -> void:
 				borderless_btn.set_pressed_no_signal(false)
 		else:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	Global.save_settings()
 
 func _on_borderless_toggled(toggled_on: bool) -> void:
 	Global.play_click()
+	Global.is_borderless = toggled_on
+	if toggled_on:
+		Global.is_fullscreen = false
 	if DisplayServer.get_name() != "headless":
 		if toggled_on:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
@@ -794,3 +1083,4 @@ func _on_borderless_toggled(toggled_on: bool) -> void:
 				fullscreen_btn.set_pressed_no_signal(false)
 		else:
 			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
+	Global.save_settings()

@@ -53,11 +53,21 @@ var welcome_title: Label = null
 var fade_rect: ColorRect = null
 var bsod_tween: Tween = null
 var is_ssd_formatted: bool = false
+var is_ssd_deleted: bool = false
 var format_btn: Button = null
+var delete_btn: Button = null
 var install_status_lbl: Label = null
 var sophie_guidance_box: PanelContainer = null
 
-enum SIM_STAGE { NONE, BOOT, BIOS, INSTALL_SELECT, WELCOME, RESTARTING, MAIN }
+# USB Recovery / Startup Repair UI variables
+var usb_menu_container: VBoxContainer = null
+var repair_container: VBoxContainer = null
+var repair_progress_bar: ProgressBar = null
+var repair_progress_label: Label = null
+var repair_status_label: Label = null
+var repair_back_btn: Button = null
+
+enum SIM_STAGE { NONE, BOOT, BIOS, USB_MENU, REPAIR_SCAN, REPAIR_FAIL, INSTALL_SELECT, WELCOME, RESTARTING, MAIN }
 var sim_stage = SIM_STAGE.NONE
 var is_in_boot_phase: bool = false
 
@@ -536,7 +546,7 @@ func _setup_boot_simulation() -> void:
 	# Enable mouse clicks to trigger BIOS
 	boot_bg.gui_input.connect(func(ev):
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-			if sim_stage == SIM_STAGE.BOOT and is_in_boot_phase:
+			if (sim_stage == SIM_STAGE.BOOT or sim_stage == SIM_STAGE.RESTARTING) and is_in_boot_phase:
 				print("[Monitor Interaction] Left mouse click on boot background, entering BIOS")
 				play_click()
 				_transition_to_stage(SIM_STAGE.BIOS)
@@ -578,6 +588,8 @@ func _setup_boot_simulation() -> void:
 	
 	# Setup sub-components programmatically
 	_create_bios_ui()
+	_create_usb_menu_ui()
+	_create_repair_ui()
 	_create_install_ui()
 	_create_welcome_ui()
 	
@@ -593,72 +605,452 @@ func _create_bios_ui() -> void:
 	bios_container.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	bios_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	bios_container.grow_vertical = Control.GROW_DIRECTION_BOTH
-	bios_container.custom_minimum_size = Vector2(400, 300)
-	bios_container.offset_top += 100
-	bios_container.offset_bottom += 100
+	bios_container.custom_minimum_size = Vector2(750, 480)
 	boot_overlay.add_child(bios_container)
 	bios_container.visible = false
 	
 	var panel = PanelContainer.new()
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.05, 0.1, 0.85)
+	style.bg_color = Color(0.04, 0.05, 0.08, 0.98) # Ultra dark blue-gray
 	style.border_width_left = 2
 	style.border_width_right = 2
 	style.border_width_top = 2
 	style.border_width_bottom = 2
-	style.border_color = Color.DARK_SLATE_BLUE
-	style.corner_radius_top_left = 12
-	style.corner_radius_top_right = 12
-	style.corner_radius_bottom_left = 12
-	style.corner_radius_bottom_right = 12
+	style.border_color = Color(0.0, 0.8, 1.0, 0.85) # High-contrast cyber cyan
+	style.corner_radius_top_left = 16
+	style.corner_radius_top_right = 16
+	style.corner_radius_bottom_left = 16
+	style.corner_radius_bottom_right = 16
+	style.shadow_color = Color(0.0, 0.4, 0.8, 0.2)
+	style.shadow_size = 20
 	panel.add_theme_stylebox_override("panel", style)
 	bios_container.add_child(panel)
 	
+	var main_margin = MarginContainer.new()
+	main_margin.add_theme_constant_override("margin_left", 24)
+	main_margin.add_theme_constant_override("margin_right", 24)
+	main_margin.add_theme_constant_override("margin_top", 20)
+	main_margin.add_theme_constant_override("margin_bottom", 20)
+	panel.add_child(main_margin)
+	
 	var inner_vbox = VBoxContainer.new()
-	inner_vbox.add_theme_constant_override("separation", 15)
-	panel.add_child(inner_vbox)
+	inner_vbox.add_theme_constant_override("separation", 16)
+	main_margin.add_child(inner_vbox)
+	
+	# Header layout: Title and Motherboard info
+	var header_hbox = HBoxContainer.new()
+	header_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	inner_vbox.add_child(header_hbox)
 	
 	var title = Label.new()
-	title.text = "BIOS BOOT MANAGER"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 20)
-	title.add_theme_color_override("font_color", Color.CYAN)
-	inner_vbox.add_child(title)
+	title.text = "WAYQUEST UEFI SETUP UTILITY"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", Color(0.0, 0.85, 1.0)) # Bright Neon Cyan
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header_hbox.add_child(title)
 	
-	var subtitle = Label.new()
-	subtitle.text = "Select Boot Priority Device:"
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	inner_vbox.add_child(subtitle)
+	var bios_ver = Label.new()
+	bios_ver.text = "Version 2.41.1280"
+	bios_ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	bios_ver.add_theme_font_size_override("font_size", 12)
+	bios_ver.add_theme_color_override("font_color", Color(0.5, 0.6, 0.7))
+	header_hbox.add_child(bios_ver)
+	
+	# Separator line
+	var sep = ColorRect.new()
+	sep.custom_minimum_size = Vector2(0, 2)
+	sep.color = Color(0.0, 0.8, 1.0, 0.3)
+	inner_vbox.add_child(sep)
+	
+	# Specs box (Simulated system hardware)
+	var specs_panel = PanelContainer.new()
+	var specs_style = StyleBoxFlat.new()
+	specs_style.bg_color = Color(0.08, 0.1, 0.16, 0.6)
+	specs_style.corner_radius_top_left = 8
+	specs_style.corner_radius_top_right = 8
+	specs_style.corner_radius_bottom_left = 8
+	specs_style.corner_radius_bottom_right = 8
+	specs_style.content_margin_left = 12
+	specs_style.content_margin_top = 10
+	specs_style.content_margin_right = 12
+	specs_style.content_margin_bottom = 10
+	specs_panel.add_theme_stylebox_override("panel", specs_style)
+	inner_vbox.add_child(specs_panel)
+	
+	var specs_grid = GridContainer.new()
+	specs_grid.columns = 2
+	specs_grid.add_theme_constant_override("h_separation", 30)
+	specs_grid.add_theme_constant_override("v_separation", 6)
+	specs_panel.add_child(specs_grid)
+	
+	var add_spec = func(label_text: String, val_text: String):
+		var lbl = Label.new()
+		lbl.text = label_text
+		lbl.add_theme_color_override("font_color", Color(0.5, 0.6, 0.7))
+		lbl.add_theme_font_size_override("font_size", 12)
+		specs_grid.add_child(lbl)
+		
+		var val = Label.new()
+		val.text = val_text
+		val.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+		val.add_theme_font_size_override("font_size", 12)
+		specs_grid.add_child(val)
+		
+	add_spec.call("Processor (CPU):", "Intel(R) Core(TM) i7-12700K CPU @ 3.60GHz")
+	add_spec.call("Total Installed Memory:", "16384 MB (DDR4 3200MHz Dual Channel)")
+	
+	# Main configuration split: Options & Sidebar instructions
+	var main_hbox = HBoxContainer.new()
+	main_hbox.add_theme_constant_override("separation", 20)
+	main_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	inner_vbox.add_child(main_hbox)
+	
+	# Boot Priority List (Left Column)
+	var left_vbox = VBoxContainer.new()
+	left_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_vbox.add_theme_constant_override("separation", 8)
+	main_hbox.add_child(left_vbox)
+	
+	var boot_title = Label.new()
+	boot_title.text = "Boot Option Priorities:"
+	boot_title.add_theme_font_size_override("font_size", 14)
+	boot_title.add_theme_color_override("font_color", Color(1.0, 0.8, 0.2)) # Amber highlight
+	left_vbox.add_child(boot_title)
 	
 	bios_item_list = ItemList.new()
-	bios_item_list.custom_minimum_size = Vector2(300, 120)
-	bios_item_list.add_item("USB")
-	bios_item_list.add_item("SSD 128GB")
-	bios_item_list.add_item("HDD 552GB")
-	bios_item_list.select(1) # SSD 128GB default
-	inner_vbox.add_child(bios_item_list)
+	bios_item_list.custom_minimum_size = Vector2(0, 160)
+	bios_item_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	# Clean flat design for ItemList
+	var list_bg_style = StyleBoxFlat.new()
+	list_bg_style.bg_color = Color(0.06, 0.08, 0.12, 0.9)
+	list_bg_style.border_width_left = 1
+	list_bg_style.border_width_right = 1
+	list_bg_style.border_width_top = 1
+	list_bg_style.border_width_bottom = 1
+	list_bg_style.border_color = Color(0.0, 0.8, 1.0, 0.3)
+	list_bg_style.corner_radius_top_left = 8
+	list_bg_style.corner_radius_top_right = 8
+	list_bg_style.corner_radius_bottom_left = 8
+	list_bg_style.corner_radius_bottom_right = 8
+	bios_item_list.add_theme_stylebox_override("panel", list_bg_style)
+	
+	var list_selected_style = StyleBoxFlat.new()
+	list_selected_style.bg_color = Color(0.0, 0.4, 0.6, 0.45)
+	list_selected_style.border_width_left = 3
+	list_selected_style.border_color = Color(0.0, 0.85, 1.0, 0.9) # Glowing cursor cyan
+	bios_item_list.add_theme_stylebox_override("selected", list_selected_style)
+	bios_item_list.add_theme_stylebox_override("selected_focus", list_selected_style)
+	bios_item_list.add_theme_color_override("font_selected_color", Color.WHITE)
+	bios_item_list.add_theme_color_override("font_color", Color(0.7, 0.8, 0.9))
+	bios_item_list.add_theme_font_size_override("font_size", 13)
+	
+	left_vbox.add_child(bios_item_list)
+	
+	# Instruction Sidebar (Right Column)
+	var right_panel = PanelContainer.new()
+	right_panel.custom_minimum_size = Vector2(250, 0)
+	var right_style = StyleBoxFlat.new()
+	right_style.bg_color = Color(0.06, 0.08, 0.12, 0.6)
+	right_style.corner_radius_top_left = 8
+	right_style.corner_radius_top_right = 8
+	right_style.corner_radius_bottom_left = 8
+	right_style.corner_radius_bottom_right = 8
+	right_style.border_width_left = 1
+	right_style.border_color = Color(0.2, 0.3, 0.4, 0.3)
+	right_panel.add_theme_stylebox_override("panel", right_style)
+	main_hbox.add_child(right_panel)
+	
+	var right_margin = MarginContainer.new()
+	right_margin.add_theme_constant_override("margin_left", 14)
+	right_margin.add_theme_constant_override("margin_right", 14)
+	right_margin.add_theme_constant_override("margin_top", 12)
+	right_margin.add_theme_constant_override("margin_bottom", 12)
+	right_panel.add_child(right_margin)
+	
+	var right_vbox = VBoxContainer.new()
+	right_vbox.add_theme_constant_override("separation", 10)
+	right_margin.add_child(right_vbox)
+	
+	var instr_title = Label.new()
+	instr_title.text = "KEYS & ACTIONS"
+	instr_title.add_theme_font_size_override("font_size", 12)
+	instr_title.add_theme_color_override("font_color", Color(1.0, 0.8, 0.2))
+	right_vbox.add_child(instr_title)
+	
+	var add_key_action = func(key_text: String, desc_text: String):
+		var action_hbox = HBoxContainer.new()
+		right_vbox.add_child(action_hbox)
+		
+		var k_lbl = Label.new()
+		k_lbl.text = key_text
+		k_lbl.custom_minimum_size = Vector2(60, 0)
+		k_lbl.add_theme_color_override("font_color", Color(0.0, 0.85, 1.0))
+		k_lbl.add_theme_font_size_override("font_size", 11)
+		action_hbox.add_child(k_lbl)
+		
+		var d_lbl = Label.new()
+		d_lbl.text = desc_text
+		d_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		d_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		d_lbl.add_theme_color_override("font_color", Color(0.7, 0.75, 0.85))
+		d_lbl.add_theme_font_size_override("font_size", 11)
+		action_hbox.add_child(d_lbl)
+		
+	add_key_action.call("[↑/↓]", "Select boot device priority")
+	add_key_action.call("[F10]", "Save boot priority configuration & exit")
+	add_key_action.call("[Mouse]", "Click option to select / save")
 	
 	var save_btn = Button.new()
 	save_btn.name = "BIOS_Save_Button"
-	save_btn.text = " Save & Exit "
-	save_btn.custom_minimum_size = Vector2(160, 40)
-	save_btn.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	save_btn.offset_left = -200
-	save_btn.offset_right = -40
-	save_btn.offset_top = 40
-	save_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	save_btn.pivot_offset = Vector2(80, 20)
-	var btn_style = StyleBoxFlat.new()
-	btn_style.bg_color = Color(0.1, 0.4, 0.1, 0.9)
-	btn_style.corner_radius_top_left = 6
-	btn_style.corner_radius_top_right = 6
-	btn_style.corner_radius_bottom_left = 6
-	btn_style.corner_radius_bottom_right = 6
-	save_btn.add_theme_stylebox_override("normal", btn_style)
-	boot_overlay.add_child(save_btn)
-	save_btn.visible = false
+	save_btn.text = "Save & Exit (F10)"
+	save_btn.custom_minimum_size = Vector2(180, 42)
+	save_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	
+	# Cyber cyan glowing button style
+	var s_normal = StyleBoxFlat.new()
+	s_normal.bg_color = Color(0.08, 0.3, 0.4, 0.95)
+	s_normal.border_width_left = 2
+	s_normal.border_width_top = 2
+	s_normal.border_width_right = 2
+	s_normal.border_width_bottom = 2
+	s_normal.border_color = Color(0.0, 0.85, 1.0, 0.9)
+	s_normal.corner_radius_top_left = 8
+	s_normal.corner_radius_top_right = 8
+	s_normal.corner_radius_bottom_left = 8
+	s_normal.corner_radius_bottom_right = 8
+	save_btn.add_theme_stylebox_override("normal", s_normal)
+	save_btn.add_theme_stylebox_override("hover", s_normal)
+	
+	var s_pressed = s_normal.duplicate() as StyleBoxFlat
+	s_pressed.bg_color = Color(0.12, 0.45, 0.6, 0.95)
+	save_btn.add_theme_stylebox_override("pressed", s_pressed)
+	save_btn.add_theme_color_override("font_color", Color.WHITE)
+	save_btn.add_theme_font_size_override("font_size", 14)
+	
+	inner_vbox.add_child(save_btn)
 	save_btn.pressed.connect(_on_bios_save_pressed)
+
+func _create_usb_menu_ui() -> void:
+	usb_menu_container = VBoxContainer.new()
+	usb_menu_container.alignment = BoxContainer.ALIGNMENT_CENTER
+	usb_menu_container.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	usb_menu_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	usb_menu_container.grow_vertical = Control.GROW_DIRECTION_BOTH
+	usb_menu_container.custom_minimum_size = Vector2(650, 440)
+	boot_overlay.add_child(usb_menu_container)
+	usb_menu_container.visible = false
+	
+	var panel = PanelContainer.new()
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.04, 0.05, 0.08, 0.98) # Dark Slate Cobalt
+	style.border_width_left = 2
+	style.border_width_right = 2
+	style.border_width_top = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.0, 0.85, 1.0, 0.8) # Tech Cyan Glow
+	style.corner_radius_top_left = 16
+	style.corner_radius_top_right = 16
+	style.corner_radius_bottom_left = 16
+	style.corner_radius_bottom_right = 16
+	style.shadow_color = Color(0, 0, 0, 0.5)
+	style.shadow_size = 15
+	panel.add_theme_stylebox_override("panel", style)
+	usb_menu_container.add_child(panel)
+	
+	var main_margin = MarginContainer.new()
+	main_margin.add_theme_constant_override("margin_left", 24)
+	main_margin.add_theme_constant_override("margin_right", 24)
+	main_margin.add_theme_constant_override("margin_top", 20)
+	main_margin.add_theme_constant_override("margin_bottom", 20)
+	panel.add_child(main_margin)
+	
+	var inner_vbox = VBoxContainer.new()
+	inner_vbox.add_theme_constant_override("separation", 20)
+	main_margin.add_child(inner_vbox)
+	
+	# Title bar
+	var title = Label.new()
+	title.text = "WayOS Recovery Media Setup"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", Color(0.0, 0.85, 1.0))
+	inner_vbox.add_child(title)
+	
+	var sep = ColorRect.new()
+	sep.custom_minimum_size = Vector2(0, 2)
+	sep.color = Color(0.0, 0.8, 1.0, 0.3)
+	inner_vbox.add_child(sep)
+	
+	var subtitle = Label.new()
+	subtitle.text = "Please select an option to proceed with WayOS diagnostics or setup:"
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle.add_theme_font_size_override("font_size", 13)
+	subtitle.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
+	inner_vbox.add_child(subtitle)
+	
+	# Spacer
+	var spacer = Control.new()
+	spacer.custom_minimum_size = Vector2(0, 15)
+	inner_vbox.add_child(spacer)
+	
+	var make_btn_style = func(bg: Color, border: Color) -> StyleBoxFlat:
+		var s = StyleBoxFlat.new()
+		s.bg_color = bg
+		s.border_width_left = 2
+		s.border_width_top = 2
+		s.border_width_right = 2
+		s.border_width_bottom = 2
+		s.border_color = border
+		s.corner_radius_top_left = 8
+		s.corner_radius_top_right = 8
+		s.corner_radius_bottom_left = 8
+		s.corner_radius_bottom_right = 8
+		return s
+		
+	var clean_install_btn = Button.new()
+	clean_install_btn.text = "Begin Clean Installation"
+	clean_install_btn.custom_minimum_size = Vector2(350, 48)
+	clean_install_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	clean_install_btn.add_theme_stylebox_override("normal", make_btn_style.call(Color(0.08, 0.2, 0.3, 0.95), Color(0.0, 0.85, 1.0, 0.9)))
+	clean_install_btn.add_theme_stylebox_override("hover", make_btn_style.call(Color(0.12, 0.3, 0.45, 0.95), Color(0.0, 1.0, 1.0, 0.95)))
+	clean_install_btn.add_theme_color_override("font_color", Color.WHITE)
+	clean_install_btn.add_theme_font_size_override("font_size", 15)
+	inner_vbox.add_child(clean_install_btn)
+	clean_install_btn.pressed.connect(func():
+		play_click()
+		_transition_to_stage(SIM_STAGE.INSTALL_SELECT)
+	)
+	
+	var startup_repair_btn = Button.new()
+	startup_repair_btn.text = "Launch Startup Repair (Troubleshoot)"
+	startup_repair_btn.custom_minimum_size = Vector2(350, 48)
+	startup_repair_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	startup_repair_btn.add_theme_stylebox_override("normal", make_btn_style.call(Color(0.08, 0.2, 0.3, 0.95), Color(0.0, 0.85, 1.0, 0.9)))
+	startup_repair_btn.add_theme_stylebox_override("hover", make_btn_style.call(Color(0.12, 0.3, 0.45, 0.95), Color(0.0, 1.0, 1.0, 0.95)))
+	startup_repair_btn.add_theme_color_override("font_color", Color.WHITE)
+	startup_repair_btn.add_theme_font_size_override("font_size", 15)
+	inner_vbox.add_child(startup_repair_btn)
+	startup_repair_btn.pressed.connect(func():
+		play_click()
+		_transition_to_stage(SIM_STAGE.REPAIR_SCAN)
+	)
+
+func _create_repair_ui() -> void:
+	repair_container = VBoxContainer.new()
+	repair_container.alignment = BoxContainer.ALIGNMENT_CENTER
+	repair_container.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	repair_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	repair_container.grow_vertical = Control.GROW_DIRECTION_BOTH
+	repair_container.custom_minimum_size = Vector2(650, 440)
+	boot_overlay.add_child(repair_container)
+	repair_container.visible = false
+	
+	var panel = PanelContainer.new()
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.04, 0.05, 0.08, 0.98) # Dark Slate Cobalt
+	style.border_width_left = 2
+	style.border_width_right = 2
+	style.border_width_top = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.0, 0.85, 1.0, 0.8) # Tech Cyan Glow
+	style.corner_radius_top_left = 16
+	style.corner_radius_top_right = 16
+	style.corner_radius_bottom_left = 16
+	style.corner_radius_bottom_right = 16
+	style.shadow_color = Color(0, 0, 0, 0.5)
+	style.shadow_size = 15
+	panel.add_theme_stylebox_override("panel", style)
+	repair_container.add_child(panel)
+	
+	var main_margin = MarginContainer.new()
+	main_margin.add_theme_constant_override("margin_left", 24)
+	main_margin.add_theme_constant_override("margin_right", 24)
+	main_margin.add_theme_constant_override("margin_top", 20)
+	main_margin.add_theme_constant_override("margin_bottom", 20)
+	panel.add_child(main_margin)
+	
+	var inner_vbox = VBoxContainer.new()
+	inner_vbox.add_theme_constant_override("separation", 20)
+	main_margin.add_child(inner_vbox)
+	
+	# Title bar
+	var title = Label.new()
+	title.text = "WayOS Startup Repair"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", Color(0.0, 0.85, 1.0))
+	inner_vbox.add_child(title)
+	
+	var sep = ColorRect.new()
+	sep.custom_minimum_size = Vector2(0, 2)
+	sep.color = Color(0.0, 0.8, 1.0, 0.3)
+	inner_vbox.add_child(sep)
+	
+	repair_status_label = Label.new()
+	repair_status_label.text = "Diagnosing PC... Scanning system files for errors."
+	repair_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	repair_status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	repair_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	repair_status_label.add_theme_font_size_override("font_size", 14)
+	repair_status_label.add_theme_color_override("font_color", Color.WHITE)
+	inner_vbox.add_child(repair_status_label)
+	
+	repair_progress_bar = ProgressBar.new()
+	repair_progress_bar.custom_minimum_size = Vector2(0, 32)
+	
+	var progress_bg = StyleBoxFlat.new()
+	progress_bg.bg_color = Color(0.06, 0.08, 0.12, 0.9)
+	progress_bg.corner_radius_top_left = 6
+	progress_bg.corner_radius_top_right = 6
+	progress_bg.corner_radius_bottom_left = 6
+	progress_bg.corner_radius_bottom_right = 6
+	repair_progress_bar.add_theme_stylebox_override("background", progress_bg)
+	
+	var progress_fill = StyleBoxFlat.new()
+	progress_fill.bg_color = Color(0.0, 0.85, 1.0, 0.9)
+	progress_fill.corner_radius_top_left = 6
+	progress_fill.corner_radius_top_right = 6
+	progress_fill.corner_radius_bottom_left = 6
+	progress_fill.corner_radius_bottom_right = 6
+	repair_progress_bar.add_theme_stylebox_override("fill", progress_fill)
+	inner_vbox.add_child(repair_progress_bar)
+	
+	repair_progress_label = Label.new()
+	repair_progress_label.text = "Scanning directory structure..."
+	repair_progress_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	repair_progress_label.add_theme_font_size_override("font_size", 13)
+	repair_progress_label.add_theme_color_override("font_color", Color(0.0, 0.85, 1.0))
+	inner_vbox.add_child(repair_progress_label)
+	
+	var make_btn_style = func(bg: Color, border: Color) -> StyleBoxFlat:
+		var s = StyleBoxFlat.new()
+		s.bg_color = bg
+		s.border_width_left = 2
+		s.border_width_top = 2
+		s.border_width_right = 2
+		s.border_width_bottom = 2
+		s.border_color = border
+		s.corner_radius_top_left = 8
+		s.corner_radius_top_right = 8
+		s.corner_radius_bottom_left = 8
+		s.corner_radius_bottom_right = 8
+		return s
+		
+	repair_back_btn = Button.new()
+	repair_back_btn.text = "Back to Recovery Menu"
+	repair_back_btn.custom_minimum_size = Vector2(250, 42)
+	repair_back_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	repair_back_btn.add_theme_stylebox_override("normal", make_btn_style.call(Color(0.08, 0.2, 0.3, 0.95), Color(0.0, 0.85, 1.0, 0.9)))
+	repair_back_btn.add_theme_stylebox_override("hover", make_btn_style.call(Color(0.12, 0.3, 0.45, 0.95), Color(0.0, 1.0, 1.0, 0.95)))
+	repair_back_btn.add_theme_color_override("font_color", Color.WHITE)
+	repair_back_btn.visible = false
+	inner_vbox.add_child(repair_back_btn)
+	repair_back_btn.pressed.connect(func():
+		play_click()
+		_transition_to_stage(SIM_STAGE.USB_MENU)
+	)
 
 func _create_install_ui() -> void:
 	install_container = VBoxContainer.new()
@@ -666,44 +1058,83 @@ func _create_install_ui() -> void:
 	install_container.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	install_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	install_container.grow_vertical = Control.GROW_DIRECTION_BOTH
-	install_container.custom_minimum_size = Vector2(400, 320)
-	install_container.offset_top += 100
-	install_container.offset_bottom += 100
+	install_container.custom_minimum_size = Vector2(650, 440)
 	boot_overlay.add_child(install_container)
 	install_container.visible = false
 	
 	var panel = PanelContainer.new()
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.05, 0.05, 0.85)
+	style.bg_color = Color(0.04, 0.05, 0.08, 0.98) # Dark Slate Cobalt
 	style.border_width_left = 2
 	style.border_width_right = 2
 	style.border_width_top = 2
 	style.border_width_bottom = 2
-	style.border_color = Color.DIM_GRAY
-	style.corner_radius_top_left = 12
-	style.corner_radius_top_right = 12
-	style.corner_radius_bottom_left = 12
-	style.corner_radius_bottom_right = 12
+	style.border_color = Color(0.0, 0.85, 1.0, 0.8) # Tech Cyan Glow
+	style.corner_radius_top_left = 16
+	style.corner_radius_top_right = 16
+	style.corner_radius_bottom_left = 16
+	style.corner_radius_bottom_right = 16
+	style.shadow_color = Color(0, 0, 0, 0.5)
+	style.shadow_size = 15
 	panel.add_theme_stylebox_override("panel", style)
 	install_container.add_child(panel)
 	
-	var inner_vbox = VBoxContainer.new()
-	inner_vbox.add_theme_constant_override("separation", 15)
-	panel.add_child(inner_vbox)
+	var main_margin = MarginContainer.new()
+	main_margin.add_theme_constant_override("margin_left", 24)
+	main_margin.add_theme_constant_override("margin_right", 24)
+	main_margin.add_theme_constant_override("margin_top", 20)
+	main_margin.add_theme_constant_override("margin_bottom", 20)
+	panel.add_child(main_margin)
 	
+	var inner_vbox = VBoxContainer.new()
+	inner_vbox.add_theme_constant_override("separation", 16)
+	main_margin.add_child(inner_vbox)
+	
+	# Title bar
 	var title = Label.new()
-	title.text = "Select a Location"
+	title.text = "WayOS Setup Wizard"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 20)
-	title.add_theme_color_override("font_color", Color.WHITE)
+	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", Color(0.0, 0.85, 1.0))
 	inner_vbox.add_child(title)
 	
+	var sep = ColorRect.new()
+	sep.custom_minimum_size = Vector2(0, 2)
+	sep.color = Color(0.0, 0.8, 1.0, 0.3)
+	inner_vbox.add_child(sep)
+	
+	var subtitle = Label.new()
+	subtitle.text = "Select a target storage partition for installation:"
+	subtitle.add_theme_font_size_override("font_size", 13)
+	subtitle.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
+	inner_vbox.add_child(subtitle)
+	
 	disk_selection_list = ItemList.new()
-	disk_selection_list.custom_minimum_size = Vector2(300, 100)
-	disk_selection_list.add_item("SSD (128GB) - Corrupted")
-	disk_selection_list.add_item("HDD (552GB) - Active")
-	disk_selection_list.add_item("USB Drive (16GB) - Bootable")
-	disk_selection_list.select(0) # SSD default
+	disk_selection_list.custom_minimum_size = Vector2(0, 120)
+	
+	var list_bg_style = StyleBoxFlat.new()
+	list_bg_style.bg_color = Color(0.06, 0.08, 0.12, 0.9)
+	list_bg_style.border_width_left = 1
+	list_bg_style.border_width_right = 1
+	list_bg_style.border_width_top = 1
+	list_bg_style.border_width_bottom = 1
+	list_bg_style.border_color = Color(0.0, 0.8, 1.0, 0.3)
+	list_bg_style.corner_radius_top_left = 8
+	list_bg_style.corner_radius_top_right = 8
+	list_bg_style.corner_radius_bottom_left = 8
+	list_bg_style.corner_radius_bottom_right = 8
+	disk_selection_list.add_theme_stylebox_override("panel", list_bg_style)
+	
+	var list_selected_style = StyleBoxFlat.new()
+	list_selected_style.bg_color = Color(0.0, 0.4, 0.6, 0.45)
+	list_selected_style.border_width_left = 3
+	list_selected_style.border_color = Color(0.0, 0.85, 1.0, 0.9)
+	disk_selection_list.add_theme_stylebox_override("selected", list_selected_style)
+	disk_selection_list.add_theme_stylebox_override("selected_focus", list_selected_style)
+	disk_selection_list.add_theme_color_override("font_selected_color", Color.WHITE)
+	disk_selection_list.add_theme_color_override("font_color", Color(0.7, 0.8, 0.9))
+	disk_selection_list.add_theme_font_size_override("font_size", 13)
+	
 	inner_vbox.add_child(disk_selection_list)
 	
 	install_status_lbl = Label.new()
@@ -714,34 +1145,92 @@ func _create_install_ui() -> void:
 	install_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	inner_vbox.add_child(install_status_lbl)
 	
+	# Buttons
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_hbox.add_theme_constant_override("separation", 20)
+	inner_vbox.add_child(btn_hbox)
+	
+	var make_btn_style = func(bg: Color, border: Color) -> StyleBoxFlat:
+		var s = StyleBoxFlat.new()
+		s.bg_color = bg
+		s.border_width_left = 2
+		s.border_width_top = 2
+		s.border_width_right = 2
+		s.border_width_bottom = 2
+		s.border_color = border
+		s.corner_radius_top_left = 8
+		s.corner_radius_top_right = 8
+		s.corner_radius_bottom_left = 8
+		s.corner_radius_bottom_right = 8
+		return s
+		
 	format_btn = Button.new()
-	format_btn.text = "Format SSD"
-	format_btn.custom_minimum_size = Vector2(200, 45)
-	inner_vbox.add_child(format_btn)
+	format_btn.text = "Format Partition"
+	format_btn.custom_minimum_size = Vector2(180, 42)
+	format_btn.add_theme_stylebox_override("normal", make_btn_style.call(Color(0.08, 0.2, 0.3, 0.95), Color(0.0, 0.85, 1.0, 0.9)))
+	format_btn.add_theme_stylebox_override("hover", make_btn_style.call(Color(0.12, 0.3, 0.45, 0.95), Color(0.0, 1.0, 1.0, 0.95)))
+	format_btn.add_theme_color_override("font_color", Color.WHITE)
+	btn_hbox.add_child(format_btn)
 	format_btn.pressed.connect(_on_format_pressed)
 	
+	delete_btn = Button.new()
+	delete_btn.text = "Delete Partition"
+	delete_btn.custom_minimum_size = Vector2(180, 42)
+	delete_btn.add_theme_stylebox_override("normal", make_btn_style.call(Color(0.08, 0.2, 0.3, 0.95), Color(0.0, 0.85, 1.0, 0.9)))
+	delete_btn.add_theme_stylebox_override("hover", make_btn_style.call(Color(0.12, 0.3, 0.45, 0.95), Color(0.0, 1.0, 1.0, 0.95)))
+	delete_btn.add_theme_color_override("font_color", Color.WHITE)
+	btn_hbox.add_child(delete_btn)
+	delete_btn.pressed.connect(_on_delete_pressed)
+	
 	install_button = Button.new()
-	install_button.text = "Install OS"
-	install_button.custom_minimum_size = Vector2(200, 45)
-	install_button.visible = false
-	inner_vbox.add_child(install_button)
+	install_button.text = "Begin WayOS Installation"
+	install_button.custom_minimum_size = Vector2(220, 42)
+	install_button.add_theme_stylebox_override("normal", make_btn_style.call(Color(0.08, 0.35, 0.2, 0.95), Color(0.0, 1.0, 0.5, 0.9)))
+	install_button.add_theme_stylebox_override("hover", make_btn_style.call(Color(0.12, 0.5, 0.28, 0.95), Color(0.0, 1.0, 0.6, 0.95)))
+	install_button.add_theme_color_override("font_color", Color.WHITE)
+	install_button.visible = true
+	btn_hbox.add_child(install_button)
 	install_button.pressed.connect(_on_install_os_pressed)
 	
 	progress_bar = ProgressBar.new()
-	progress_bar.custom_minimum_size = Vector2(300, 30)
+	progress_bar.custom_minimum_size = Vector2(0, 32)
 	progress_bar.visible = false
+	
+	# Premium cyan progress bar theme
+	var progress_bg = StyleBoxFlat.new()
+	progress_bg.bg_color = Color(0.06, 0.08, 0.12, 0.9)
+	progress_bg.corner_radius_top_left = 6
+	progress_bg.corner_radius_top_right = 6
+	progress_bg.corner_radius_bottom_left = 6
+	progress_bg.corner_radius_bottom_right = 6
+	progress_bar.add_theme_stylebox_override("background", progress_bg)
+	
+	var progress_fill = StyleBoxFlat.new()
+	progress_fill.bg_color = Color(0.0, 0.85, 1.0, 0.9)
+	progress_fill.corner_radius_top_left = 6
+	progress_fill.corner_radius_top_right = 6
+	progress_fill.corner_radius_bottom_left = 6
+	progress_fill.corner_radius_bottom_right = 6
+	progress_bar.add_theme_stylebox_override("fill", progress_fill)
+	
 	inner_vbox.add_child(progress_bar)
 	
 	progress_label = Label.new()
 	progress_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	progress_label.add_theme_font_size_override("font_size", 13)
+	progress_label.add_theme_color_override("font_color", Color(0.0, 0.85, 1.0))
 	progress_label.visible = false
 	inner_vbox.add_child(progress_label)
 	
 	restart_button = Button.new()
-	restart_button.text = "Restart"
-	restart_button.custom_minimum_size = Vector2(200, 45)
+	restart_button.text = "Restart Workstation"
+	restart_button.custom_minimum_size = Vector2(220, 42)
+	restart_button.add_theme_stylebox_override("normal", make_btn_style.call(Color(0.08, 0.22, 0.35, 0.95), Color(0.0, 0.85, 1.0, 0.9)))
+	restart_button.add_theme_stylebox_override("hover", make_btn_style.call(Color(0.08, 0.22, 0.35, 0.95), Color(0.0, 0.85, 1.0, 0.9)))
+	restart_button.add_theme_color_override("font_color", Color.WHITE)
 	restart_button.visible = false
-	inner_vbox.add_child(restart_button)
+	btn_hbox.add_child(restart_button)
 	restart_button.pressed.connect(_on_install_restart_pressed)
 
 func _create_welcome_ui() -> void:
@@ -750,43 +1239,87 @@ func _create_welcome_ui() -> void:
 	welcome_container.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	welcome_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	welcome_container.grow_vertical = Control.GROW_DIRECTION_BOTH
-	welcome_container.custom_minimum_size = Vector2(400, 250)
-	welcome_container.offset_top += 100
-	welcome_container.offset_bottom += 100
+	welcome_container.custom_minimum_size = Vector2(400, 320)
 	boot_overlay.add_child(welcome_container)
 	welcome_container.visible = false
 	
 	var panel = PanelContainer.new()
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.1, 0.1, 0.1, 0.75)
-	style.corner_radius_top_left = 12
-	style.corner_radius_top_right = 12
-	style.corner_radius_bottom_left = 12
-	style.corner_radius_bottom_right = 12
+	style.bg_color = Color(0.03, 0.04, 0.07, 0.75) # Glassmorphic translucent dark background
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.border_color = Color(1.0, 1.0, 1.0, 0.15) # Thin glass border
+	style.corner_radius_top_left = 20
+	style.corner_radius_top_right = 20
+	style.corner_radius_bottom_left = 20
+	style.corner_radius_bottom_right = 20
+	style.shadow_color = Color(0, 0, 0, 0.6)
+	style.shadow_size = 25
 	panel.add_theme_stylebox_override("panel", style)
 	welcome_container.add_child(panel)
 	
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 30)
+	margin.add_theme_constant_override("margin_right", 30)
+	margin.add_theme_constant_override("margin_top", 30)
+	margin.add_theme_constant_override("margin_bottom", 30)
+	panel.add_child(margin)
+	
 	var inner_vbox = VBoxContainer.new()
-	inner_vbox.add_theme_constant_override("separation", 15)
-	panel.add_child(inner_vbox)
+	inner_vbox.add_theme_constant_override("separation", 20)
+	margin.add_child(inner_vbox)
 	
 	var title = Label.new()
 	title.name = "WelcomeTitle"
-	title.text = "Welcome"
+	title.text = "WELCOME TO WAYOS"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_color_override("font_color", Color(0.0, 0.85, 1.0))
 	inner_vbox.add_child(title)
 	welcome_title = title
 	
 	username_input = LineEdit.new()
-	username_input.placeholder_text = "Enter your name"
+	username_input.placeholder_text = "Enter a username..."
 	username_input.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	username_input.custom_minimum_size = Vector2(250, 40)
+	username_input.custom_minimum_size = Vector2(250, 42)
+	
+	# Styled line edit
+	var le_style = StyleBoxFlat.new()
+	le_style.bg_color = Color(0.05, 0.07, 0.1, 0.8)
+	le_style.border_width_bottom = 2
+	le_style.border_color = Color(0.2, 0.3, 0.4, 0.5)
+	le_style.corner_radius_top_left = 6
+	le_style.corner_radius_top_right = 6
+	username_input.add_theme_stylebox_override("normal", le_style)
+	
+	var le_focus = le_style.duplicate() as StyleBoxFlat
+	le_focus.border_color = Color(0.0, 0.85, 1.0, 0.9)
+	username_input.add_theme_stylebox_override("focus", le_focus)
+	
+	username_input.add_theme_color_override("font_color", Color.WHITE)
+	username_input.add_theme_font_size_override("font_size", 14)
 	inner_vbox.add_child(username_input)
 	
 	enter_button = Button.new()
-	enter_button.text = "Enter"
-	enter_button.custom_minimum_size = Vector2(150, 40)
+	enter_button.text = "Setup Profile"
+	enter_button.custom_minimum_size = Vector2(180, 40)
+	
+	var btn_style = StyleBoxFlat.new()
+	btn_style.bg_color = Color(0.08, 0.3, 0.4, 0.95)
+	btn_style.border_width_left = 2
+	btn_style.border_width_top = 2
+	btn_style.border_width_right = 2
+	btn_style.border_width_bottom = 2
+	btn_style.border_color = Color(0.0, 0.85, 1.0, 0.9)
+	btn_style.corner_radius_top_left = 8
+	btn_style.corner_radius_top_right = 8
+	btn_style.corner_radius_bottom_left = 8
+	btn_style.corner_radius_bottom_right = 8
+	enter_button.add_theme_stylebox_override("normal", btn_style)
+	enter_button.add_theme_stylebox_override("hover", btn_style)
+	enter_button.add_theme_color_override("font_color", Color.WHITE)
 	inner_vbox.add_child(enter_button)
 	enter_button.pressed.connect(_on_welcome_enter_pressed)
 
@@ -806,7 +1339,7 @@ func _input(event):
 				_on_back_pressed()
 				return
 			
-		if sim_stage == SIM_STAGE.BOOT:
+		if sim_stage == SIM_STAGE.BOOT or sim_stage == SIM_STAGE.RESTARTING:
 			if not is_in_boot_phase:
 				print("[Monitor Interaction] BIOS key ignored: not in boot loading screen phase.")
 				return
@@ -858,7 +1391,7 @@ func _perform_stage_switch(stage: SIM_STAGE) -> void:
 				child.color = Color.BLACK
 	
 	bios_container.visible = false
-	var save_btn = boot_overlay.get_node_or_null("BIOS_Save_Button")
+	var save_btn = bios_container.find_child("BIOS_Save_Button", true, false) if bios_container else null
 	if save_btn: save_btn.visible = false
 	install_container.visible = false
 	welcome_container.visible = false
@@ -867,14 +1400,11 @@ func _perform_stage_switch(stage: SIM_STAGE) -> void:
 	boot_label.text = ""
 	boot_label.add_theme_color_override("font_color", Color.WHITE)
 	
+	if usb_menu_container: usb_menu_container.visible = false
+	if repair_container: repair_container.visible = false
+	
 	match stage:
-		SIM_STAGE.BOOT:
-			if Global.is_simulator_mode and Global.active_simulator_quest == 2 and not Global.is_os_installed:
-				if Global.bios_boot_device != "USB":
-					Global.seen_blue_screen_loop = true
-					_run_bsod_loop()
-					return
-					
+		SIM_STAGE.BOOT, SIM_STAGE.RESTARTING:
 			# Ensure any old BootRestartButton is hidden
 			var old_btn = boot_overlay.get_node_or_null("BootRestartButton")
 			if old_btn: old_btn.visible = false
@@ -886,59 +1416,82 @@ func _perform_stage_switch(stage: SIM_STAGE) -> void:
 			boot_label.add_theme_color_override("font_color", Color.WHITE)
 			loading_spinner.visible = false
 			
-			if Global.is_tutorial_mode and Global.bios_boot_device != "USB":
-				show_sophie_guidance("Press [F12] or [Delete] on your keyboard to enter the BIOS Settings.", "default")
-				# In tutorial, first boot stops and waits indefinitely for F12 or DEL
-			else:
-				# Normal or auto-boot flow: wait 3 seconds on Boot Screen
-				show_sophie_guidance("")
+			# BSOD check: If Quest 2 and OS is not installed and first boot priority is SSD/HDD (not USB)
+			if Global.is_simulator_mode and Global.active_simulator_quest == 2 and not Global.is_os_installed:
+				if not ("USB" in Global.bios_boot_device):
+					Global.seen_blue_screen_loop = true
+					_run_bsod_loop()
+					return
+					
+			show_sophie_guidance("")
+			
+			var boot_tween = create_tween()
+			boot_tween.tween_interval(3.0)
+			boot_tween.tween_callback(func():
+				if sim_stage != stage:
+					return
+					
+				is_in_boot_phase = false
+				boot_label.text = ""
 				
-				var boot_tween = create_tween()
-				boot_tween.tween_interval(3.0)
-				boot_tween.tween_callback(func():
-					if sim_stage != SIM_STAGE.BOOT:
+				# Loading Screen
+				boot_bg.texture = load("res://assets/Screens/LOADING SCREEN.png")
+				center_message.text = "Starting"
+				loading_spinner.visible = true
+				
+				var load_tween = create_tween()
+				load_tween.tween_interval(2.0)
+				load_tween.tween_callback(func():
+					if sim_stage != stage:
 						return
+						
+					loading_spinner.visible = false
 					
-					is_in_boot_phase = false
-					boot_label.text = ""
-					show_sophie_guidance("")
-					
-					# Loading Screen
-					boot_bg.texture = load("res://assets/Screens/LOADING SCREEN.png")
-					center_message.text = "Starting"
-					loading_spinner.visible = true
-					
-					var load_tween = create_tween()
-					load_tween.tween_interval(2.0)
-					load_tween.tween_callback(func():
-						if sim_stage != SIM_STAGE.BOOT:
-							return
-							
-						loading_spinner.visible = false
-						if Global.bios_boot_device == "USB" and Global.usb_quest_state == 3:
-							_transition_to_stage(SIM_STAGE.INSTALL_SELECT)
+					if "USB" in Global.bios_boot_device:
+						if Global.usb_quest_state == 3:
+							if Global.is_os_installed:
+								_transition_to_stage(SIM_STAGE.INSTALL_SELECT)
+							else:
+								# Boot to OS Installer Recovery Menu
+								_transition_to_stage(SIM_STAGE.USB_MENU)
 						else:
+							# USB is selected but not inserted physically!
 							is_in_boot_phase = false
 							boot_bg.texture = null
-							center_message.text = "pc assembly insert bootable device"
-							boot_label.text = "No bootable device found. Please select USB in BIOS."
+							center_message.text = "Reboot and Select proper Boot device\nor Insert Boot Media in selected Boot device and press a key"
+							boot_label.text = "No bootable device found. Recovery USB is not inserted."
 							boot_label.add_theme_color_override("font_color", Color.RED)
-							show_sophie_guidance("We need to configure the boot priority. Click 'Restart PC' and press [F12] or [DEL] during the boot screen.", "hmm")
+							show_sophie_guidance("The BIOS is configured to boot from USB, but the recovery USB is missing. Go back to the classroom, open your System Inventory [I], select 'Use' on the USB drive, and plug it in.", "hmm")
 							_show_bios_restart_button()
-					)
+					else:
+						# Booting from SSD or HDD
+						if Global.is_os_installed:
+							# Boot to installed OS
+							_transition_to_stage(SIM_STAGE.WELCOME)
+						else:
+							# SSD is selected but no OS is installed!
+							is_in_boot_phase = false
+							boot_bg.texture = null
+							center_message.text = "An operating system wasn't found. Try disconnecting any drives that don't contain an operating system.\nPress Ctrl+Alt+Del to restart"
+							boot_label.text = "No operating system found on target disk."
+							boot_label.add_theme_color_override("font_color", Color.RED)
+							show_sophie_guidance("There is no operating system on this drive yet. We need to boot from the recovery USB drive. Click 'Restart PC' and enter the BIOS to select USB.", "hmm")
+							_show_bios_restart_button()
 				)
-				
+			)
+			
 		SIM_STAGE.BIOS:
 			boot_bg.texture = load("res://assets/Screens/BIOS SCREEN.png")
 			bios_container.visible = true
-			if save_btn: save_btn.visible = true
+			var sb = bios_container.find_child("BIOS_Save_Button", true, false) if bios_container else null
+			if sb: sb.visible = true
 			
 			# Show Boot Manager with USB, SSD, HDD options
 			if bios_item_list:
 				bios_item_list.clear()
-				bios_item_list.add_item("USB")
-				bios_item_list.add_item("SSD")
-				bios_item_list.add_item("HDD")
+				bios_item_list.add_item("USB: WayOS 1.0 Recovery Drive")
+				bios_item_list.add_item("SSD: WayFast 128GB SATA SSD")
+				bios_item_list.add_item("HDD: WayStore 552GB SATA HDD")
 				
 				# Load the previously saved boot device, or fallback to SSD (index 1)
 				var saved_device = Global.bios_boot_device
@@ -951,31 +1504,126 @@ func _perform_stage_switch(stage: SIM_STAGE) -> void:
 				else:
 					bios_item_list.select(1)
 			
-			show_sophie_guidance("Select 'USB' in the Boot Priority List below to boot from your installer USB, then click the 'Save & Exit' button at the top right.", "default")
+			show_sophie_guidance("Select 'USB: WayOS 1.0 Recovery Drive' in the Boot Option Priorities below to boot from your installer USB, then click the 'Save & Exit' button at the bottom.", "default")
 			
+		SIM_STAGE.USB_MENU:
+			boot_bg.texture = load("res://assets/Screens/LOADING SCREEN.png")
+			if usb_menu_container: usb_menu_container.visible = true
+			show_sophie_guidance("We've successfully booted from the recovery USB! Try running 'Startup Repair' to see if the system can diagnose and repair the corrupted boot files automatically.", "default")
+			
+		SIM_STAGE.REPAIR_SCAN:
+			boot_bg.texture = load("res://assets/Screens/LOADING SCREEN.png")
+			if repair_container: repair_container.visible = true
+			if repair_status_label:
+				repair_status_label.text = "Diagnosing PC... Scanning system files for corruptions."
+				repair_status_label.add_theme_color_override("font_color", Color.WHITE)
+			if repair_progress_bar:
+				repair_progress_bar.visible = true
+				repair_progress_bar.value = 0
+			if repair_progress_label:
+				repair_progress_label.visible = true
+				repair_progress_label.text = "Initializing directory scan..."
+			if repair_back_btn:
+				repair_back_btn.visible = false
+				
+			show_sophie_guidance("Startup Repair is scanning the drive's system files for corruptions...", "default")
+			
+			var repair_tween = create_tween()
+			repair_tween.tween_property(repair_progress_bar, "value", 100.0, 3.0)
+			
+			for i in range(1, 101):
+				var t = float(i) / 100.0 * 3.0
+				repair_tween.parallel().tween_callback(func():
+					var pct = int(repair_progress_bar.value)
+					var step_text = ""
+					if pct < 30:
+						step_text = "Scanning filesystem directory structure... %d%%" % pct
+					elif pct < 60:
+						step_text = "Checking system32/drivers/ system files... %d%%" % pct
+					elif pct < 90:
+						step_text = "Verifying kernel core binaries... %d%%" % pct
+					else:
+						step_text = "Analyzing boot sector master record... %d%%" % pct
+					if repair_progress_label:
+						repair_progress_label.text = step_text
+				).set_delay(t)
+				
+			repair_tween.chain().tween_callback(func():
+				_transition_to_stage(SIM_STAGE.REPAIR_FAIL)
+			)
+			
+		SIM_STAGE.REPAIR_FAIL:
+			boot_bg.texture = load("res://assets/Screens/LOADING SCREEN.png")
+			if repair_container: repair_container.visible = true
+			if repair_progress_bar:
+				repair_progress_bar.visible = false
+			if repair_progress_label:
+				repair_progress_label.visible = false
+			if repair_status_label:
+				repair_status_label.text = "Startup Repair could not repair your PC.\n\nDiagnosis: Severe system file corruption was detected in '/system32/drivers/ntfs.sys'. The operating system filesystem is corrupted and cannot boot.\n\nRecommendation: Proceed with a clean installation of WayOS to rebuild the operating system partitions."
+				repair_status_label.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
+			if repair_back_btn:
+				repair_back_btn.visible = true
+			
+			show_sophie_guidance("Ah, the NTFS.sys system file corruption is too severe for the repair tool to fix. We need to go back and perform a clean reinstallation of WayOS instead.", "hmm")
+
 		SIM_STAGE.INSTALL_SELECT:
 			boot_bg.texture = load("res://assets/Screens/LOADING SCREEN.png")
 			install_container.visible = true
 			disk_selection_list.visible = true
-			if install_status_lbl:
-				install_status_lbl.visible = true
-				install_status_lbl.text = "Please select the SSD and click Format SSD to prepare it."
-				install_status_lbl.add_theme_color_override("font_color", Color.YELLOW)
-			if format_btn:
-				format_btn.visible = true
-			install_button.visible = false
-			progress_bar.visible = false
-			progress_label.visible = false
-			restart_button.visible = false
-			is_ssd_formatted = false # Enforce formatting SSD requirement
 			
-			disk_selection_list.clear()
-			disk_selection_list.add_item("SSD (128GB) - Corrupted")
-			disk_selection_list.add_item("HDD (552GB) - Active")
-			disk_selection_list.select(0)
-			
-			show_sophie_guidance("Select 'SSD (128GB) - Corrupted' as your destination drive, then click the 'Format SSD' button to prepare it.", "default")
-			
+			if Global.is_os_installed:
+				if install_status_lbl:
+					install_status_lbl.visible = true
+					install_status_lbl.text = "WayOS is already installed. Please remove the USB drive or change the boot priority in BIOS to SSD."
+					install_status_lbl.add_theme_color_override("font_color", Color.YELLOW)
+				if format_btn: format_btn.visible = false
+				if delete_btn: delete_btn.visible = false
+				if install_button: install_button.visible = false
+				if progress_bar: progress_bar.visible = false
+				if progress_label: progress_label.visible = false
+				if restart_button: restart_button.visible = true
+				
+				show_sophie_guidance("The operating system is already installed! But the PC booted back into the installer because USB is still the first boot device. Click 'Restart Workstation' and press [F12] or [DEL] to enter the BIOS and select SSD.", "hmm")
+			else:
+				if install_status_lbl:
+					install_status_lbl.visible = true
+					if is_ssd_formatted or is_ssd_deleted:
+						install_status_lbl.text = "SSD partition prepared successfully. Select the partition and click Begin WayOS Installation."
+						install_status_lbl.add_theme_color_override("font_color", Color.GREEN)
+					else:
+						install_status_lbl.text = "Please select 'Drive 0 Partition 2' and format or delete it to clear the corrupted filesystem."
+						install_status_lbl.add_theme_color_override("font_color", Color.YELLOW)
+				if format_btn:
+					format_btn.visible = true
+					format_btn.disabled = false
+				if delete_btn:
+					delete_btn.visible = true
+					delete_btn.disabled = false
+				if install_button:
+					install_button.visible = true
+				progress_bar.visible = false
+				progress_label.visible = false
+				restart_button.visible = false
+				
+				disk_selection_list.clear()
+				disk_selection_list.add_item("Drive 0 Partition 1: System Reserved (100 MB) [Healthy]")
+				
+				if is_ssd_formatted:
+					disk_selection_list.add_item("Drive 0 Partition 2: WayOS System (119.9 GB) [Formatted - Empty]")
+				elif is_ssd_deleted:
+					disk_selection_list.add_item("Drive 0 Unallocated Space (120.0 GB)")
+				else:
+					disk_selection_list.add_item("Drive 0 Partition 2: WayOS System (119.9 GB) [Corrupted Filesystem]")
+					
+				disk_selection_list.add_item("Drive 1 Partition 1: WayStore Data (552.0 GB) [Healthy]")
+				disk_selection_list.select(1)
+				
+				if is_ssd_formatted or is_ssd_deleted:
+					show_sophie_guidance("Perfect! The SSD partition has been cleaned. Select it and click 'Begin WayOS Installation' to install a fresh system.", "happy-pose")
+				else:
+					show_sophie_guidance("Select 'Drive 0 Partition 2: WayOS System (119.9 GB) [Corrupted Filesystem]' as your destination partition, then click 'Format Partition' or 'Delete Partition' to prepare it.", "default")
+				
 		SIM_STAGE.WELCOME:
 			boot_bg.texture = load("res://assets/Screens/WELCOME SCREEN.png")
 			welcome_container.visible = true
@@ -999,36 +1647,10 @@ func _perform_stage_switch(stage: SIM_STAGE) -> void:
 					username_input.visible = true
 					username_input.text = ""
 					enter_button.visible = true
-					
-					# Focus on welcome input automatically
 					username_input.grab_focus()
 			
-			show_sophie_guidance("Type your desired username in the name field, then click 'Enter' to set up your user profile.", "default")
+			show_sophie_guidance("Type your desired username in the name field, then click 'Setup Profile' to set up your user account.", "default")
 				
-		SIM_STAGE.RESTARTING:
-			# Show Boot Screen for 3 seconds
-			boot_bg.texture = load("res://assets/Screens/BOOT SCREEN.png")
-			boot_label.text = "" # F12/DEL prompt is NOT shown since OS is already installed
-			center_message.text = ""
-			loading_spinner.visible = false
-			is_in_boot_phase = false
-			
-			show_sophie_guidance("")
-			
-			var t = create_tween()
-			t.tween_interval(3.0) # Boot screen shows for 3 seconds
-			t.tween_callback(func():
-				# Then Loading Screen appears with a spinner (2 seconds)
-				boot_bg.texture = load("res://assets/Screens/LOADING SCREEN.png")
-				center_message.text = "Starting"
-				loading_spinner.visible = true
-			)
-			t.tween_interval(2.0) # Loading Screen for 2 seconds
-			t.tween_callback(func():
-				# Then go to Welcome Screen
-				_transition_to_stage(SIM_STAGE.WELCOME)
-			)
-			
 		SIM_STAGE.MAIN:
 			Global.is_os_installed = true
 			boot_overlay.visible = false
@@ -1053,7 +1675,7 @@ func _on_bios_save_pressed() -> void:
 		
 	# Clear BIOS overlay UI elements
 	bios_container.visible = false
-	var save_btn = boot_overlay.get_node_or_null("BIOS_Save_Button")
+	var save_btn = bios_container.find_child("BIOS_Save_Button", true, false) if bios_container else null
 	if save_btn: save_btn.visible = false
 	
 	# Always restart to BOOT stage on Save & Exit
@@ -1063,54 +1685,101 @@ func _on_format_pressed() -> void:
 	var selected = disk_selection_list.get_selected_items()
 	if selected.size() > 0:
 		var idx = selected[0]
-		var text = disk_selection_list.get_item_text(idx)
-		if "SSD" in text:
+		if idx == 0:
+			play_click()
+			if install_status_lbl:
+				install_status_lbl.text = "Error: System Reserved partition is locked. Please format the main system partition instead."
+				install_status_lbl.add_theme_color_override("font_color", Color.RED)
+		elif idx == 2:
+			play_click()
+			if install_status_lbl:
+				install_status_lbl.text = "Warning: This partition contains important backup data (WayStore Data). Formatting it is blocked."
+				install_status_lbl.add_theme_color_override("font_color", Color.RED)
+		elif idx == 1:
 			play_click()
 			if format_btn: format_btn.disabled = true
+			if delete_btn: delete_btn.disabled = true
+			if install_button: install_button.disabled = true
 			if install_status_lbl:
-				install_status_lbl.text = "Formatting SSD..."
+				install_status_lbl.text = "Formatting SSD partition..."
 				install_status_lbl.add_theme_color_override("font_color", Color.CYAN)
 			
 			var t = create_tween()
 			t.tween_interval(1.5)
 			t.tween_callback(func():
 				is_ssd_formatted = true
-				disk_selection_list.set_item_text(0, "SSD (128GB) - Formatted (Empty)")
+				is_ssd_deleted = false
+				disk_selection_list.set_item_text(1, "Drive 0 Partition 2: WayOS System (119.9 GB) [Formatted - Empty]")
 				if install_status_lbl:
-					install_status_lbl.text = "SSD formatted successfully. Select destination and click Install OS."
+					install_status_lbl.text = "SSD partition formatted successfully. Select the partition and click Begin WayOS Installation."
 					install_status_lbl.add_theme_color_override("font_color", Color.GREEN)
-				if format_btn:
-					format_btn.disabled = false
-					format_btn.visible = false
-				if install_button:
-					install_button.visible = true
+				if format_btn: format_btn.disabled = false
+				if delete_btn: delete_btn.disabled = false
+				if install_button: install_button.disabled = false
+				show_sophie_guidance("Perfect! The SSD partition has been formatted. Select it and click 'Begin WayOS Installation' to install a fresh system.", "happy-pose")
 			)
-		else:
+
+func _on_delete_pressed() -> void:
+	var selected = disk_selection_list.get_selected_items()
+	if selected.size() > 0:
+		var idx = selected[0]
+		if idx == 0:
 			play_click()
 			if install_status_lbl:
-				install_status_lbl.text = "Quest 2: You must select and format the SSD first."
+				install_status_lbl.text = "Error: System Reserved partition is locked and cannot be deleted."
 				install_status_lbl.add_theme_color_override("font_color", Color.RED)
+		elif idx == 2:
+			play_click()
+			if install_status_lbl:
+				install_status_lbl.text = "Warning: Deleting this backup partition will result in permanent data loss. Deletion is blocked."
+				install_status_lbl.add_theme_color_override("font_color", Color.RED)
+		elif idx == 1:
+			play_click()
+			if format_btn: format_btn.disabled = true
+			if delete_btn: delete_btn.disabled = true
+			if install_button: install_button.disabled = true
+			if install_status_lbl:
+				install_status_lbl.text = "Deleting SSD partition..."
+				install_status_lbl.add_theme_color_override("font_color", Color.CYAN)
+			
+			var t = create_tween()
+			t.tween_interval(1.5)
+			t.tween_callback(func():
+				is_ssd_formatted = false
+				is_ssd_deleted = true
+				disk_selection_list.set_item_text(1, "Drive 0 Unallocated Space (120.0 GB)")
+				if install_status_lbl:
+					install_status_lbl.text = "SSD partition deleted successfully. Select the unallocated space and click Begin WayOS Installation."
+					install_status_lbl.add_theme_color_override("font_color", Color.GREEN)
+				if format_btn: format_btn.disabled = false
+				if delete_btn: delete_btn.disabled = false
+				if install_button: install_button.disabled = false
+				show_sophie_guidance("Perfect! The SSD partition has been deleted. Select the unallocated space and click 'Begin WayOS Installation' to install a fresh system.", "happy-pose")
+			)
 
 func _on_install_os_pressed() -> void:
 	play_click()
 	
-	if not is_ssd_formatted:
-		if install_status_lbl:
-			install_status_lbl.text = "Quest 2 Error: You must select and format the SSD first."
-			install_status_lbl.add_theme_color_override("font_color", Color.RED)
-		return
-	
 	var selected_items = disk_selection_list.get_selected_items()
 	if selected_items.size() > 0:
-		var index = selected_items[0]
-		var drive_text = disk_selection_list.get_item_text(index)
-		if "USB" in drive_text:
+		var idx = selected_items[0]
+		if idx == 0:
 			if install_status_lbl:
-				install_status_lbl.text = "Cannot install OS onto the installer USB!"
+				install_status_lbl.text = "Error: Cannot install operating system onto System Reserved partition."
+				install_status_lbl.add_theme_color_override("font_color", Color.RED)
+			return
+		if idx == 2:
+			if install_status_lbl:
+				install_status_lbl.text = "Error: Installation onto backup storage is blocked to prevent data loss. Please select the SSD partition."
+				install_status_lbl.add_theme_color_override("font_color", Color.RED)
+			return
+		if idx == 1 and not (is_ssd_formatted or is_ssd_deleted):
+			if install_status_lbl:
+				install_status_lbl.text = "Error: Selected partition contains a corrupted filesystem. You must format or delete the partition before installing."
 				install_status_lbl.add_theme_color_override("font_color", Color.RED)
 			return
 			
-		if "SSD" in drive_text:
+		if idx == 1:
 			Global.os_installed_disk = "SSD"
 		else:
 			Global.os_installed_disk = "HDD"
@@ -1118,6 +1787,7 @@ func _on_install_os_pressed() -> void:
 	if install_button: install_button.visible = false
 	if disk_selection_list: disk_selection_list.visible = false
 	if format_btn: format_btn.visible = false
+	if delete_btn: delete_btn.visible = false
 	if install_status_lbl: install_status_lbl.visible = false
 	
 	progress_bar.visible = true
@@ -1132,14 +1802,27 @@ func _on_install_os_pressed() -> void:
 	for i in range(1, 101):
 		var t = float(i) / 100.0 * 3.0
 		tween.parallel().tween_callback(func():
-			progress_label.text = "Installing WayOS... %d%%" % int(progress_bar.value)
+			var pct = int(progress_bar.value)
+			var status_text = "Installing WayOS..."
+			if pct < 15:
+				status_text = "Preparing drive partitions..."
+			elif pct < 45:
+				status_text = "Extracting system files..."
+			elif pct < 75:
+				status_text = "Installing core packages..."
+			elif pct < 90:
+				status_text = "Configuring system bootloader..."
+			else:
+				status_text = "Finishing installation..."
+			progress_label.text = "%s %d%%" % [status_text, pct]
 		).set_delay(t)
 		
 	tween.chain().tween_callback(func():
 		progress_label.text = "Install Successfully"
+		Global.is_os_installed = true
 		if restart_button:
 			restart_button.visible = true
-		show_sophie_guidance("Operating system files have been installed successfully! Click the 'Restart' button to reboot your PC.", "happy-pose")
+		show_sophie_guidance("Operating system files have been installed successfully! Click the 'Restart Workstation' button to reboot your PC.", "happy-pose")
 	)
 
 func _on_install_restart_pressed() -> void:

@@ -482,21 +482,21 @@ func _complete_quest() -> void:
 
 	var is_new_record = Global.update_best_time(quest_type, quest_elapsed)
 
-	# Log EXP to server for Senior High students
+	# Log EXP to server
 	_exp_earned_this_run = 0
-	if Global.is_senior_high() and Global.is_logged_in():
+	if Global.is_logged_in():
 		_log_exp_to_server(quest_type, quest_elapsed)
 
 	_show_results_screen(is_new_record)
 
 func _log_exp_to_server(qt: String, time_s: float) -> void:
 	if not _exp_http: return
-	var body = JSON.stringify({
-		"token":        Global.auth_token,
-		"quest_type":   qt,
-		"time_seconds": time_s,
-	})
-	var headers = ["Content-Type: application/json"]
+	var body = (
+		"token=" + Global.auth_token.uri_encode() +
+		"&quest_type=" + qt.uri_encode() +
+		"&time_seconds=" + str(time_s).uri_encode()
+	)
+	var headers = ["Content-Type: application/x-www-form-urlencoded"]
 	_exp_http.request(
 		Global.api_base + "/exp_log.php",
 		headers,
