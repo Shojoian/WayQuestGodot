@@ -349,12 +349,12 @@ func _show_question(idx: int) -> void:
 
 func _select_answer(choice: String) -> void:
 	Global.play_click()
-	var qid = str(_questions[_current_q].get("question_id", _current_q))
+	var qid = str(int(_questions[_current_q].get("question_id", _current_q)))
 	_answers[qid] = choice
 	_update_answer_highlights()
 
 func _update_answer_highlights() -> void:
-	var qid = str(_questions[_current_q].get("question_id", _current_q))
+	var qid = str(int(_questions[_current_q].get("question_id", _current_q)))
 	var sel = _answers.get(qid, "")
 
 	# Reset all to default style

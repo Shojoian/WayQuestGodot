@@ -14,6 +14,10 @@ var is_rj45_crimped: bool = false
 var is_tutorial_mode: bool = false
 var selected_cable_type: String = ""
 
+# --- SCENE TRANSITION OVERLAY ---
+var fade_overlay: ColorRect = null
+var fade_canvas: CanvasLayer = null
+
 # --- AUTH / LOGIN STATE ---
 var api_base: String = "https://wayquest.onrender.com/api"  # Change to your server URL
 var logged_in_user_id: int = -1
@@ -256,6 +260,19 @@ func _ready() -> void:
 	call_deferred("apply_graphics_settings", graphics_quality)
 	call_deferred("_load_best_times")
 	call_deferred("_load_auth")
+	
+	# Create persistent scene transition overlay CanvasLayer
+	fade_canvas = CanvasLayer.new()
+	fade_canvas.layer = 99
+	add_child(fade_canvas)
+	
+	fade_overlay = ColorRect.new()
+	fade_overlay.name = "FadeOverlay"
+	fade_overlay.color = Color(0.012, 0.025, 0.065, 1.0) # Matches the splash screen BG
+	fade_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fade_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fade_overlay.modulate.a = 0.0
+	fade_canvas.add_child(fade_overlay)
 	
 	# Free stale panorama spheres when the scene changes
 	get_tree().node_removed.connect(_on_node_removed)
@@ -611,3 +628,22 @@ func _process(_delta: float) -> void:
 			sphere.global_position = camera.global_position
 			valid_entries.append(entry)
 	active_pano_spheres = valid_entries
+
+func change_scene_smooth(target_path: String, fade_out_time: float = 0.4, fade_in_time: float = 0.4) -> void:
+	if not fade_overlay: return
+	fade_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	var tween = create_tween()
+	await tween.tween_property(fade_overlay, "modulate:a", 1.0, fade_out_time)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT).finished
+	
+	get_tree().change_scene_to_file(target_path)
+	
+	# Wait two frames so Godot loads the new scene environment and textures fully
+	await get_tree().process_frame
+	await get_tree().process_frame
+	
+	var tween_in = create_tween()
+	await tween_in.tween_property(fade_overlay, "modulate:a", 0.0, fade_in_time)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN).finished
+	
+	fade_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE

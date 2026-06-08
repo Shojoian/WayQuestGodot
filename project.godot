@@ -15,7 +15,7 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 [application]
 
 config/name="wayquest"
-run/main_scene="res://scenes/login.tscn"
+run/main_scene="res://scenes/splash_screen.tscn"
 config/quit_on_go_back=false
 config/features=PackedStringArray("4.6", "GL Compatibility")
 boot_splash/bg_color=Color(0.012, 0.025, 0.065, 1)

@@ -39,11 +39,19 @@ func _update_layout(is_portrait: bool) -> void:
 	if is_portrait:
 		# Portrait: full-width panel near center, logo above it
 		if panel:
+			panel.anchor_left   = 0.5
+			panel.anchor_right  = 0.5
+			panel.anchor_top    = 0.5
+			panel.anchor_bottom = 0.5
 			panel.offset_left   = -210
 			panel.offset_right  =  210
-			panel.offset_top    = -90
-			panel.offset_bottom =  175
+			panel.offset_top    = -80
+			panel.offset_bottom =  170 # Compact height (250px)
 		if title:
+			title.anchor_left   = 0.5
+			title.anchor_right  = 0.5
+			title.anchor_top    = 0.5 # Portrait logo relative to vertical center
+			title.anchor_bottom = 0.5
 			title.offset_left   = -180
 			title.offset_top    = -300
 			title.offset_right  =  180
@@ -52,8 +60,8 @@ func _update_layout(is_portrait: bool) -> void:
 		if buttons:
 			for btn in buttons.get_children():
 				if btn is Button:
-					btn.custom_minimum_size.y = 68
-					btn.add_theme_font_size_override("font_size", 20)
+					btn.custom_minimum_size.y = 56 # Snug fit for 250px panel
+					btn.add_theme_font_size_override("font_size", 18)
 		# Position profile card top-center
 		if profile_card:
 			profile_card.anchor_left = 0.5
@@ -66,11 +74,19 @@ func _update_layout(is_portrait: bool) -> void:
 	else:
 		# Landscape: compact panel, logo above
 		if panel:
+			panel.anchor_left   = 0.5
+			panel.anchor_right  = 0.5
+			panel.anchor_top    = 0.5
+			panel.anchor_bottom = 0.5
 			panel.offset_left   = -170
 			panel.offset_right  =  170
-			panel.offset_top    = -75
-			panel.offset_bottom =  160
+			panel.offset_top    = -70
+			panel.offset_bottom =  135 # Snug vertical wrapping (205px)
 		if title:
+			title.anchor_left   = 0.5
+			title.anchor_right  = 0.5
+			title.anchor_top    = 0.0 # Landscape logo relative to top
+			title.anchor_bottom = 0.0
 			title.offset_left   = -220
 			title.offset_top    =   55
 			title.offset_right  =  220
@@ -111,16 +127,16 @@ func _on_button_unhover(btn: Button) -> void:
 	tween.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.1).set_trans(Tween.TRANS_SINE)
 
 func _on_start_pressed() -> void:
-	get_tree().change_scene_to_file(SELECT_MODES_PATH)
+	Global.change_scene_smooth(SELECT_MODES_PATH, 0.4, 0.4)
 
 func _on_settings_pressed() -> void:
 	if ResourceLoader.exists(SETTINGS_MENU_PATH):
-		get_tree().change_scene_to_file(SETTINGS_MENU_PATH)
+		Global.change_scene_smooth(SETTINGS_MENU_PATH, 0.4, 0.4)
 	else:
 		print("Settings scene not found!")
 
 func _on_pc_assembly_pressed() -> void:
-	get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn")
+	Global.change_scene_smooth("res://scenes/pc_assembly.tscn", 0.4, 0.4)
 
 func _on_exit_pressed() -> void:
 	get_tree().quit()
@@ -247,7 +263,7 @@ func _setup_profile_card() -> void:
 	logout_btn.pressed.connect(func():
 		Global.play_click()
 		Global.clear_auth()
-		get_tree().change_scene_to_file("res://scenes/login.tscn")
+		Global.change_scene_smooth("res://scenes/panologin.tscn", 0.4, 0.4)
 	)
 	vbox.add_child(logout_btn)
 
