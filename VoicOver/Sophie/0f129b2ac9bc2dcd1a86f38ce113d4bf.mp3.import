@@ -2,13 +2,13 @@
 
 importer="mp3"
 type="AudioStreamMP3"
-uid="uid://ccql8qosx8jg0"
-path="res://.godot/imported/Approach the PC assembly area..mp3-7cd7670377dd8dd8edd1389c1cf1f64f.mp3str"
+uid="uid://dylvu44q0jub8"
+path="res://.godot/imported/0f129b2ac9bc2dcd1a86f38ce113d4bf.mp3-be8e53cd894df9873ac5be48baffb563.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/Approach the PC assembly area..mp3"
-dest_files=["res://.godot/imported/Approach the PC assembly area..mp3-7cd7670377dd8dd8edd1389c1cf1f64f.mp3str"]
+source_file="res://VoicOver/sophie/0f129b2ac9bc2dcd1a86f38ce113d4bf.mp3"
+dest_files=["res://.godot/imported/0f129b2ac9bc2dcd1a86f38ce113d4bf.mp3-be8e53cd894df9873ac5be48baffb563.mp3str"]
 
 [params]
 

@@ -2,13 +2,13 @@
 
 importer="mp3"
 type="AudioStreamMP3"
-uid="uid://cny34fgkc51kf"
-path="res://.godot/imported/Now that I have explained all the computer components, let's start building the computer..mp3-5d884b19039afc01cc9008be57b11ae4.mp3str"
+uid="uid://c83pkyqbriyen"
+path="res://.godot/imported/7919d7457935157b83f3384e357c0ef8.mp3-01c97a160b986ee505eef68ead8f4c21.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/Now that I have explained all the computer components, let's start building the computer..mp3"
-dest_files=["res://.godot/imported/Now that I have explained all the computer components, let's start building the computer..mp3-5d884b19039afc01cc9008be57b11ae4.mp3str"]
+source_file="res://VoicOver/sophie/7919d7457935157b83f3384e357c0ef8.mp3"
+dest_files=["res://.godot/imported/7919d7457935157b83f3384e357c0ef8.mp3-01c97a160b986ee505eef68ead8f4c21.mp3str"]
 
 [params]
 

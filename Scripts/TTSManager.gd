@@ -63,34 +63,67 @@ func speak(text: String, voice_type: String = "sophie") -> void:
 	if clean_text == "":
 		return
 		
-	# Prepare cache tracking variables
-	current_raw_text = clean_text
-	current_voice_type = voice_type
-	current_text_hash = (clean_text + "_" + voice_type).md5_text()
-	var cache_path = cache_dir + current_text_hash + ".mp3"
+	# Generate candidate texts for voiceover matching (supporting dynamic player name and RAM variables)
+	var candidates = [clean_text]
+	var global = get_node_or_null("/root/Global")
+	if global:
+		var player_name = ""
+		if "player_name" in global:
+			player_name = global.player_name
+		if player_name != "":
+			var replace_player = clean_text.replace(player_name, "[Player Name]")
+			if replace_player != clean_text:
+				candidates.append(replace_player)
+			var replace_student = clean_text.replace(player_name, "STUDENT")
+			if replace_student != clean_text:
+				candidates.append(replace_student)
+		
+		# Replace RAM references
+		var has_ram = ("RAM 1" in clean_text or "RAM 2" in clean_text)
+		if has_ram:
+			for cand in candidates.duplicate():
+				var replace_ram = cand.replace("RAM 1", "[RAM stick]").replace("RAM 2", "[RAM stick]")
+				if replace_ram != cand:
+					candidates.append(replace_ram)
 	
-	# 1. Check bundled resources first
-	var res_path = "res://VoicOver/" + voice_type.to_lower() + "/" + current_text_hash + ".mp3"
-	if FileAccess.file_exists(res_path):
-		var file = FileAccess.open(res_path, FileAccess.READ)
-		if file:
-			var bytes = file.get_buffer(file.get_length())
-			file.close()
-			_play_raw_mp3(bytes, voice_type)
-			return
+	# Check candidates against bundled voiceovers and cache
+	var matched_bytes: PackedByteArray
+	var matched_hash: String = ""
+	
+	for cand in candidates:
+		var cand_hash = (cand + "_" + voice_type).md5_text()
+		var res_path = "res://VoicOver/" + voice_type.to_lower() + "/" + cand_hash + ".mp3"
+		if FileAccess.file_exists(res_path):
+			var file = FileAccess.open(res_path, FileAccess.READ)
+			if file:
+				matched_bytes = file.get_buffer(file.get_length())
+				file.close()
+				matched_hash = cand_hash
+				break
+				
+		var cache_path = cache_dir + cand_hash + ".mp3"
+		if FileAccess.file_exists(cache_path):
+			var file = FileAccess.open(cache_path, FileAccess.READ)
+			if file:
+				matched_bytes = file.get_buffer(file.get_length())
+				file.close()
+				matched_hash = cand_hash
+				break
 
-	# 2. Check disk cache
-	if FileAccess.file_exists(cache_path):
-		var file = FileAccess.open(cache_path, FileAccess.READ)
-		if file:
-			var bytes = file.get_buffer(file.get_length())
-			file.close()
-			_play_raw_mp3(bytes, voice_type)
-			return
+	# If a match was found in files, play it!
+	if not matched_bytes.is_empty():
+		current_text_hash = matched_hash
+		_play_raw_mp3(matched_bytes, voice_type)
+		return
 			
 	# 3. Fetch from API if online
 	is_request_active = true
 	var err = OK
+	
+	# Prepare cache tracking variables for new request
+	current_raw_text = clean_text
+	current_voice_type = voice_type
+	current_text_hash = (clean_text + "_" + voice_type).md5_text()
 	
 	# Choose provider
 	if api_keys.get("openai_api_key", "") != "":

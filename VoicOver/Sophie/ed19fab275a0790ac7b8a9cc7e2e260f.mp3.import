@@ -2,13 +2,13 @@
 
 importer="mp3"
 type="AudioStreamMP3"
-uid="uid://c81wddpuopp3c"
-path="res://.godot/imported/This is the HDD (Hard Disk Drive). Unlike the SSD, it uses rotating magnetic platters and readwrite heads. It's slower, but provides massive, cost-effective storage for archives..mp3-5d5f2fa5757f56b8f7a49ede49240d4e.mp3str"
+uid="uid://bi2f68o00nnxn"
+path="res://.godot/imported/ed19fab275a0790ac7b8a9cc7e2e260f.mp3-b5e4fa2d0f0fe740e37ea838cd95d1fd.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/This is the HDD (Hard Disk Drive). Unlike the SSD, it uses rotating magnetic platters and readwrite heads. It's slower, but provides massive, cost-effective storage for archives..mp3"
-dest_files=["res://.godot/imported/This is the HDD (Hard Disk Drive). Unlike the SSD, it uses rotating magnetic platters and readwrite heads. It's slower, but provides massive, cost-effective storage for archives..mp3-5d5f2fa5757f56b8f7a49ede49240d4e.mp3str"]
+source_file="res://VoicOver/sophie/ed19fab275a0790ac7b8a9cc7e2e260f.mp3"
+dest_files=["res://.godot/imported/ed19fab275a0790ac7b8a9cc7e2e260f.mp3-b5e4fa2d0f0fe740e37ea838cd95d1fd.mp3str"]
 
 [params]
 

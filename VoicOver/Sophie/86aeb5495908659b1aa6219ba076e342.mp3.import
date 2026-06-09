@@ -2,13 +2,13 @@
 
 importer="mp3"
 type="AudioStreamMP3"
-uid="uid://dr2tlu342oti8"
-path="res://.godot/imported/Welcome to the Cable Crimping desk! Before we begin the cabling tutorial, which cable type would you like to build today Choose Straight-Through or Crossover!.mp3-97ed268f500abc4a6b769648662afff0.mp3str"
+uid="uid://cn4rrafk4vjw4"
+path="res://.godot/imported/86aeb5495908659b1aa6219ba076e342.mp3-baf178703378d0e9755ef089c7fcaf2e.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/Welcome to the Cable Crimping desk! Before we begin the cabling tutorial, which cable type would you like to build today Choose Straight-Through or Crossover!.mp3"
-dest_files=["res://.godot/imported/Welcome to the Cable Crimping desk! Before we begin the cabling tutorial, which cable type would you like to build today Choose Straight-Through or Crossover!.mp3-97ed268f500abc4a6b769648662afff0.mp3str"]
+source_file="res://VoicOver/sophie/86aeb5495908659b1aa6219ba076e342.mp3"
+dest_files=["res://.godot/imported/86aeb5495908659b1aa6219ba076e342.mp3-baf178703378d0e9755ef089c7fcaf2e.mp3str"]
 
 [params]
 

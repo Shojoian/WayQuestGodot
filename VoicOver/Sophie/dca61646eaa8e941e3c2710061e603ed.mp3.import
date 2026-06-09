@@ -2,13 +2,13 @@
 
 importer="mp3"
 type="AudioStreamMP3"
-uid="uid://cy0rjp1w8pfyr"
-path="res://.godot/imported/Look at the newly crimped RJ45 cable lying on the table and press [E] (or click it) to pick it up and place it in your inventory..mp3-7beb10777525f12efe700f14dcacda89.mp3str"
+uid="uid://crb04jf44sf3w"
+path="res://.godot/imported/dca61646eaa8e941e3c2710061e603ed.mp3-5d57c345932b004360c46f9035436fdb.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/Look at the newly crimped RJ45 cable lying on the table and press [E] (or click it) to pick it up and place it in your inventory..mp3"
-dest_files=["res://.godot/imported/Look at the newly crimped RJ45 cable lying on the table and press [E] (or click it) to pick it up and place it in your inventory..mp3-7beb10777525f12efe700f14dcacda89.mp3str"]
+source_file="res://VoicOver/sophie/dca61646eaa8e941e3c2710061e603ed.mp3"
+dest_files=["res://.godot/imported/dca61646eaa8e941e3c2710061e603ed.mp3-5d57c345932b004360c46f9035436fdb.mp3str"]
 
 [params]
 

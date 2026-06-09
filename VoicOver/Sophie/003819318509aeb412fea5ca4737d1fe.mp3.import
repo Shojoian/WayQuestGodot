@@ -2,13 +2,13 @@
 
 importer="mp3"
 type="AudioStreamMP3"
-uid="uid://cqxawg7x1g8x2"
-path="res://.godot/imported/Excellent choice! A Straight-Through cable is used to connect different devices, like a PC to a Router. We will use the T568B standard on both End A and End B. Let's start with End A!.mp3-fe607e08677f2c5c39fd73709dbe66af.mp3str"
+uid="uid://bkknqf1kfpmfj"
+path="res://.godot/imported/003819318509aeb412fea5ca4737d1fe.mp3-3b156802643923e06778a2a2e30821b3.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/Excellent choice! A Straight-Through cable is used to connect different devices, like a PC to a Router. We will use the T568B standard on both End A and End B. Let's start with End A!.mp3"
-dest_files=["res://.godot/imported/Excellent choice! A Straight-Through cable is used to connect different devices, like a PC to a Router. We will use the T568B standard on both End A and End B. Let's start with End A!.mp3-fe607e08677f2c5c39fd73709dbe66af.mp3str"]
+source_file="res://VoicOver/sophie/003819318509aeb412fea5ca4737d1fe.mp3"
+dest_files=["res://.godot/imported/003819318509aeb412fea5ca4737d1fe.mp3-3b156802643923e06778a2a2e30821b3.mp3str"]
 
 [params]
 

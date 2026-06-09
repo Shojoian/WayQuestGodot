@@ -2,13 +2,13 @@
 
 importer="mp3"
 type="AudioStreamMP3"
-uid="uid://c24s086hqpt8b"
-path="res://.godot/imported/This is the CPU (Central Processing Unit), the brain of the computer. It executes instructions, runs calculations, and processes data at billions of operations per second.mp3-73d33e8b93bba15273e688613dde75a5.mp3str"
+uid="uid://d2moetgchjbup"
+path="res://.godot/imported/d181744f32ce0d07cee210db4d5a88f8.mp3-cc7f6bf60eac040499d81582f51e8941.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/This is the CPU (Central Processing Unit), the brain of the computer. It executes instructions, runs calculations, and processes data at billions of operations per second.mp3"
-dest_files=["res://.godot/imported/This is the CPU (Central Processing Unit), the brain of the computer. It executes instructions, runs calculations, and processes data at billions of operations per second.mp3-73d33e8b93bba15273e688613dde75a5.mp3str"]
+source_file="res://VoicOver/sophie/d181744f32ce0d07cee210db4d5a88f8.mp3"
+dest_files=["res://.godot/imported/d181744f32ce0d07cee210db4d5a88f8.mp3-cc7f6bf60eac040499d81582f51e8941.mp3str"]
 
 [params]
 

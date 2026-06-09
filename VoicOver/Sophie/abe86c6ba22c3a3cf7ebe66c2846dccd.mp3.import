@@ -2,13 +2,13 @@
 
 importer="mp3"
 type="AudioStreamMP3"
-uid="uid://buj65ep6eldie"
-path="res://.godot/imported/Please return to the PC building chair, sit down, and complete the assembly!.mp3-87611ad8e8cfe9680e81061c2aeddc5f.mp3str"
+uid="uid://bhec3hbpau5o"
+path="res://.godot/imported/abe86c6ba22c3a3cf7ebe66c2846dccd.mp3-11e0601587b50477425ca47992875f7e.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/Please return to the PC building chair, sit down, and complete the assembly!.mp3"
-dest_files=["res://.godot/imported/Please return to the PC building chair, sit down, and complete the assembly!.mp3-87611ad8e8cfe9680e81061c2aeddc5f.mp3str"]
+source_file="res://VoicOver/sophie/abe86c6ba22c3a3cf7ebe66c2846dccd.mp3"
+dest_files=["res://.godot/imported/abe86c6ba22c3a3cf7ebe66c2846dccd.mp3-11e0601587b50477425ca47992875f7e.mp3str"]
 
 [params]
 

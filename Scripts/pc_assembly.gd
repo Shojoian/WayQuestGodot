@@ -97,6 +97,11 @@ var _mobile_interact_btn       : Button = null
 var _mobile_stand_up_btn       : Button = null
 var _mobile_place_btn          : Button = null
 var _mobile_pause_btn          : Button = null
+var _mobile_sprint_btn         : Button = null
+var _mobile_sprint_active      : bool   = false
+var _sprint_btn_style_normal   : StyleBoxFlat = null
+var _sprint_btn_style_active   : StyleBoxFlat = null
+var _sprint_btn_style_pressed  : StyleBoxFlat = null
 
 var _mobile_joystick_touch_index : int   = -1
 var _mobile_joystick_origin      : Vector2 = Vector2.ZERO
@@ -1395,17 +1400,29 @@ func _physics_process(delta: float) -> void:
 		
 		input_dir = Vector2(x, z).normalized()
 
+	# Determine sprint speed multiplier
+	var sprint_active = false
+	if not Global.is_mobile:
+		if Input.is_key_pressed(KEY_SHIFT):
+			sprint_active = true
+	else:
+		sprint_active = _mobile_sprint_active
+		
+	var current_speed = speed
+	if sprint_active:
+		current_speed = speed * 1.8
+
 	# In Godot, local -Z is FORWARD on a CharacterBody3D.
 	# get_vector ui_up = y:-1 (forward), ui_down = y:+1 (backward).
 	# We use y directly so that ui_up/-Z gives forward movement and S/+Z gives backward.
 	var direction := (player_body.transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
 	if direction != Vector3.ZERO:
-		player_body.velocity.x = direction.x * speed
-		player_body.velocity.z = direction.z * speed
+		player_body.velocity.x = direction.x * current_speed
+		player_body.velocity.z = direction.z * current_speed
 	else:
 		# Decelerate smoothly (delta-scaled so it's frame-rate independent)
-		player_body.velocity.x = move_toward(player_body.velocity.x, 0, speed * delta * 12.0)
-		player_body.velocity.z = move_toward(player_body.velocity.z, 0, speed * delta * 12.0)
+		player_body.velocity.x = move_toward(player_body.velocity.x, 0, current_speed * delta * 12.0)
+		player_body.velocity.z = move_toward(player_body.velocity.z, 0, current_speed * delta * 12.0)
 
 	if not player_body.is_on_floor():
 		player_body.velocity.y -= 9.8 * delta
@@ -2038,6 +2055,7 @@ func _process(delta: float) -> void:
 					break
 		
 		set_mobile_show_dpad(show_dpad)
+		set_mobile_show_sprint(show_dpad)
 		set_mobile_show_stand_up(is_assembly_mode or is_crimping_mode)
 		set_mobile_show_place_part(is_holding_component)
 		
@@ -2679,6 +2697,11 @@ func _update_mobile_layouts() -> void:
 	if is_instance_valid(_mobile_place_btn):
 		_mobile_place_btn.position = Vector2(vp_size.x - 400, vp_size.y - 115)
 		_mobile_place_btn.size = Vector2(160, 75)
+		
+	# Position & Size Sprint Button
+	if is_instance_valid(_mobile_sprint_btn):
+		_mobile_sprint_btn.position = Vector2(vp_size.x - 400, vp_size.y - 200)
+		_mobile_sprint_btn.size = Vector2(160, 75)
 			
 	# Position & Size Pause Button
 	if is_instance_valid(_mobile_pause_btn):
@@ -2874,6 +2897,46 @@ func _build_mobile_action_buttons(parent: Node) -> void:
 	_mobile_place_btn.visible = false
 	_mobile_place_btn.pressed.connect(_on_mobile_place_pressed)
 
+	# --- Sprint button ---
+	_sprint_btn_style_normal = _create_btn_style(Color(0.15, 0.45, 0.9, 0.35), Color(0.15, 0.45, 0.9, 0.7))
+	_sprint_btn_style_active = _create_btn_style(Color(0.0, 0.85, 1.0, 0.85), Color(1.0, 0.85, 0.2, 0.95))
+	_sprint_btn_style_pressed = _create_btn_style(Color(0.0, 0.85, 1.0, 0.5), Color(0.0, 0.85, 1.0, 0.8))
+	
+	_mobile_sprint_btn = Button.new()
+	_mobile_sprint_btn.name = "MobileSprintBtn"
+	_mobile_sprint_btn.toggle_mode = true
+	_mobile_sprint_btn.focus_mode = Control.FOCUS_NONE
+	_mobile_sprint_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	
+	_mobile_sprint_btn.add_theme_stylebox_override("normal", _sprint_btn_style_normal)
+	_mobile_sprint_btn.add_theme_stylebox_override("hover", _sprint_btn_style_normal)
+	_mobile_sprint_btn.add_theme_stylebox_override("pressed", _sprint_btn_style_pressed)
+	_mobile_sprint_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	
+	_mobile_sprint_btn.add_theme_color_override("font_color", Color.WHITE)
+	_mobile_sprint_btn.add_theme_font_size_override("font_size", 18)
+	
+	_mobile_sprint_btn.custom_minimum_size = Vector2(160, 75)
+	_mobile_sprint_btn.pivot_offset = Vector2(160, 75) / 2.0
+	
+	_mobile_sprint_btn.button_down.connect(func():
+		var tween = _mobile_sprint_btn.create_tween().set_parallel(true)
+		tween.tween_property(_mobile_sprint_btn, "scale", Vector2(0.90, 0.90), 0.08).set_trans(Tween.TRANS_SINE)
+	)
+	_mobile_sprint_btn.button_up.connect(func():
+		var tween = _mobile_sprint_btn.create_tween().set_parallel(true)
+		tween.tween_property(_mobile_sprint_btn, "scale", Vector2(1.0, 1.0), 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	)
+	
+	_mobile_sprint_btn.toggled.connect(func(toggled_on):
+		_mobile_sprint_active = toggled_on
+		_update_sprint_btn_style()
+		Global.play_click()
+	)
+	
+	parent.add_child(_mobile_sprint_btn)
+	_update_sprint_btn_style()
+
 func _build_mobile_pause_button(parent: Node) -> void:
 	_mobile_pause_btn = Button.new()
 	_mobile_pause_btn.name = "MobilePauseBtn"
@@ -2940,6 +3003,26 @@ func set_mobile_show_stand_up(v: bool) -> void:
 func set_mobile_show_place_part(v: bool) -> void:
 	if is_instance_valid(_mobile_place_btn):
 		_mobile_place_btn.visible = v
+
+func set_mobile_show_sprint(v: bool) -> void:
+	if is_instance_valid(_mobile_sprint_btn):
+		_mobile_sprint_btn.visible = v
+		if not v:
+			_mobile_sprint_active = false
+			_mobile_sprint_btn.button_pressed = false
+			_update_sprint_btn_style()
+
+func _update_sprint_btn_style() -> void:
+	if not is_instance_valid(_mobile_sprint_btn):
+		return
+	if _mobile_sprint_active:
+		_mobile_sprint_btn.text = "🏃 Sprint: ON"
+		_mobile_sprint_btn.add_theme_stylebox_override("normal", _sprint_btn_style_active)
+		_mobile_sprint_btn.add_theme_stylebox_override("hover", _sprint_btn_style_active)
+	else:
+		_mobile_sprint_btn.text = "🚶 Sprint: OFF"
+		_mobile_sprint_btn.add_theme_stylebox_override("normal", _sprint_btn_style_normal)
+		_mobile_sprint_btn.add_theme_stylebox_override("hover", _sprint_btn_style_normal)
 
 func _reset_joystick_state() -> void:
 	_mobile_joystick_touch_index = -1

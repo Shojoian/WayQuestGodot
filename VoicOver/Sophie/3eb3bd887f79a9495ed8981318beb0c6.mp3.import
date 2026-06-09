@@ -2,13 +2,13 @@
 
 importer="mp3"
 type="AudioStreamMP3"
-uid="uid://cishaobwx7sdo"
-path="res://.godot/imported/This is the SSD (Solid State Drive). It uses flash memory with no moving parts to store data persistently, offering extremely fast boot times and loading speeds..mp3-da7fa6e2a2d79bb98b0cee0313281d79.mp3str"
+uid="uid://beaccr87su0xb"
+path="res://.godot/imported/3eb3bd887f79a9495ed8981318beb0c6.mp3-d2307891b69551b4abe1424e68bb6a32.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/This is the SSD (Solid State Drive). It uses flash memory with no moving parts to store data persistently, offering extremely fast boot times and loading speeds..mp3"
-dest_files=["res://.godot/imported/This is the SSD (Solid State Drive). It uses flash memory with no moving parts to store data persistently, offering extremely fast boot times and loading speeds..mp3-da7fa6e2a2d79bb98b0cee0313281d79.mp3str"]
+source_file="res://VoicOver/sophie/3eb3bd887f79a9495ed8981318beb0c6.mp3"
+dest_files=["res://.godot/imported/3eb3bd887f79a9495ed8981318beb0c6.mp3-d2307891b69551b4abe1424e68bb6a32.mp3str"]
 
 [params]
 

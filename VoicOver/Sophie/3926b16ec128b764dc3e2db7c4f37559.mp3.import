@@ -2,13 +2,13 @@
 
 importer="mp3"
 type="AudioStreamMP3"
-uid="uid://4myku0wtkot6"
-path="res://.godot/imported/Oops! Let's try again..mp3-b464ecb14c70ff70a6bf19af48e9cb26.mp3str"
+uid="uid://dsy32ytfe7ja1"
+path="res://.godot/imported/3926b16ec128b764dc3e2db7c4f37559.mp3-27ab46144012e4905bba71f8e4d9c143.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/Oops! Let's try again..mp3"
-dest_files=["res://.godot/imported/Oops! Let's try again..mp3-b464ecb14c70ff70a6bf19af48e9cb26.mp3str"]
+source_file="res://VoicOver/sophie/3926b16ec128b764dc3e2db7c4f37559.mp3"
+dest_files=["res://.godot/imported/3926b16ec128b764dc3e2db7c4f37559.mp3-27ab46144012e4905bba71f8e4d9c143.mp3str"]
 
 [params]
 

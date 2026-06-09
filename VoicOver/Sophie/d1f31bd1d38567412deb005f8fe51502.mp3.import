@@ -2,13 +2,13 @@
 
 importer="mp3"
 type="AudioStreamMP3"
-uid="uid://bkbeejos3ksn5"
-path="res://.godot/imported/Now, click the ON button on the Master tester to run the diagnostics test!.mp3-0aa0e1e8b515ae05b04fb3bc83564db3.mp3str"
+uid="uid://cf1xdhgrr43s3"
+path="res://.godot/imported/d1f31bd1d38567412deb005f8fe51502.mp3-ec111a210d086e739e4bfb19fa5ac6df.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/Now, click the ON button on the Master tester to run the diagnostics test!.mp3"
-dest_files=["res://.godot/imported/Now, click the ON button on the Master tester to run the diagnostics test!.mp3-0aa0e1e8b515ae05b04fb3bc83564db3.mp3str"]
+source_file="res://VoicOver/sophie/d1f31bd1d38567412deb005f8fe51502.mp3"
+dest_files=["res://.godot/imported/d1f31bd1d38567412deb005f8fe51502.mp3-ec111a210d086e739e4bfb19fa5ac6df.mp3str"]
 
 [params]
 

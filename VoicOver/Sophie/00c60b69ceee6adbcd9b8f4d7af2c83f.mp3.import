@@ -2,13 +2,13 @@
 
 importer="mp3"
 type="AudioStreamMP3"
-uid="uid://bgp0btoi1hipq"
-path="res://.godot/imported/This is the CPU Cooler. The CPU gets extremely hot during operation, so this heatsink and fan drawing heat away is critical to prevent thermal throttling and hardware damage..mp3-382b32c2cf162a3ef7d124a92a30b720.mp3str"
+uid="uid://cmi8vf8840djg"
+path="res://.godot/imported/00c60b69ceee6adbcd9b8f4d7af2c83f.mp3-f4cb9043fa1fdf30ff4003981ed97561.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/This is the CPU Cooler. The CPU gets extremely hot during operation, so this heatsink and fan drawing heat away is critical to prevent thermal throttling and hardware damage..mp3"
-dest_files=["res://.godot/imported/This is the CPU Cooler. The CPU gets extremely hot during operation, so this heatsink and fan drawing heat away is critical to prevent thermal throttling and hardware damage..mp3-382b32c2cf162a3ef7d124a92a30b720.mp3str"]
+source_file="res://VoicOver/sophie/00c60b69ceee6adbcd9b8f4d7af2c83f.mp3"
+dest_files=["res://.godot/imported/00c60b69ceee6adbcd9b8f4d7af2c83f.mp3-f4cb9043fa1fdf30ff4003981ed97561.mp3str"]
 
 [params]
 

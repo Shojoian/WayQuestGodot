@@ -107,6 +107,7 @@ func _ready():
 	setup_ethernet_status()
 	setup_server_manager()
 	setup_os_installer()
+	_setup_mobile_exit_button()
 	
 	modulate.a = 0
 	var fade_tween = create_tween()
@@ -1375,3 +1376,54 @@ func show_sophie_guidance(text: String, _pose_name: String = "default") -> void:
 	var clean_text = regex.sub(text, "", true)
 	
 	TTSManager.speak(clean_text, "sophie")
+
+func _setup_mobile_exit_button() -> void:
+	if not Global.is_mobile:
+		return
+		
+	var cl = CanvasLayer.new()
+	cl.name = "MobileExitMonitorLayer"
+	cl.layer = 100
+	add_child(cl)
+	
+	var btn = Button.new()
+	btn.name = "MobileExitButton"
+	btn.text = "↩ Exit"
+	btn.custom_minimum_size = Vector2(100, 50)
+	
+	btn.anchor_left = 1.0
+	btn.anchor_right = 1.0
+	btn.anchor_top = 0.0
+	btn.anchor_bottom = 0.0
+	btn.offset_left = -120
+	btn.offset_top = 20
+	btn.offset_right = -20
+	btn.offset_bottom = 70
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.08, 0.18, 0.85)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.0, 0.85, 1.0, 0.8)
+	style.corner_radius_top_left = 16
+	style.corner_radius_top_right = 16
+	style.corner_radius_bottom_left = 16
+	style.corner_radius_bottom_right = 16
+	btn.add_theme_stylebox_override("normal", style)
+	btn.add_theme_stylebox_override("hover", style)
+	
+	var style_pressed = style.duplicate()
+	style_pressed.bg_color = Color(0.0, 0.85, 1.0, 0.3)
+	btn.add_theme_stylebox_override("pressed", style_pressed)
+	
+	btn.add_theme_color_override("font_color", Color.WHITE)
+	btn.add_theme_font_size_override("font_size", 16)
+	
+	btn.pressed.connect(func():
+		play_click()
+		_on_back_pressed()
+	)
+	
+	cl.add_child(btn)

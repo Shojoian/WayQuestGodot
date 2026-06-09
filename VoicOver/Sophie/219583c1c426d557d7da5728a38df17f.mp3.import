@@ -2,12 +2,13 @@
 
 importer="mp3"
 type="AudioStreamMP3"
-uid="uid://cblff8dt1kb43"
-valid=false
+uid="uid://dc0eqnlisuxdw"
+path="res://.godot/imported/219583c1c426d557d7da5728a38df17f.mp3-19d94e8ea697cbd6a6cbb742baf411e0.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/Welcome to the PC assembly workbench! Here, you'll install all the necessary hardware components into the chassis. Select a part from the left menu panel, then click its hologram slot in the case to install it..mp3"
+source_file="res://VoicOver/sophie/219583c1c426d557d7da5728a38df17f.mp3"
+dest_files=["res://.godot/imported/219583c1c426d557d7da5728a38df17f.mp3-19d94e8ea697cbd6a6cbb742baf411e0.mp3str"]
 
 [params]
 

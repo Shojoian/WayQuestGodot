@@ -2,13 +2,13 @@
 
 importer="mp3"
 type="AudioStreamMP3"
-uid="uid://bh2j46at6ijj2"
-path="res://.godot/imported/Arrange the wires [of a Crossover cable] from left to right White-Orange, Orange, White-Green, Blue, White-Blue, Green, White-Brown, Brown. Drag them into slot, then click Crimp!.mp3-b0dcf1f71a9cf640ceacf529ed2fa044.mp3str"
+uid="uid://cyj6mmn8j4xxe"
+path="res://.godot/imported/11c99aa52c2b37a29600762401a48bdb.mp3-a9cde64721078be2de022b9312012466.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/Arrange the wires [of a Crossover cable] from left to right White-Orange, Orange, White-Green, Blue, White-Blue, Green, White-Brown, Brown. Drag them into slot, then click Crimp!.mp3"
-dest_files=["res://.godot/imported/Arrange the wires [of a Crossover cable] from left to right White-Orange, Orange, White-Green, Blue, White-Blue, Green, White-Brown, Brown. Drag them into slot, then click Crimp!.mp3-b0dcf1f71a9cf640ceacf529ed2fa044.mp3str"]
+source_file="res://VoicOver/sophie/11c99aa52c2b37a29600762401a48bdb.mp3"
+dest_files=["res://.godot/imported/11c99aa52c2b37a29600762401a48bdb.mp3-a9cde64721078be2de022b9312012466.mp3str"]
 
 [params]
 

@@ -2,13 +2,13 @@
 
 importer="mp3"
 type="AudioStreamMP3"
-uid="uid://b5ix2fn3ee3uy"
-path="res://.godot/imported/Before we begin building, let's learn about each PC component. Walk over to the presentation chair (Chair 3) in front of the parts shelves, and press [E] to sit down.mp3-e8b1369f2f1ab1ebaf0eaddf3945313b.mp3str"
+uid="uid://cqjafe301krl3"
+path="res://.godot/imported/53edc1a3f0c3120ed35cd0d2e9fce835.mp3-06f7807e049b492c68c69ae6ec59ae57.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/Before we begin building, let's learn about each PC component. Walk over to the presentation chair (Chair 3) in front of the parts shelves, and press [E] to sit down.mp3"
-dest_files=["res://.godot/imported/Before we begin building, let's learn about each PC component. Walk over to the presentation chair (Chair 3) in front of the parts shelves, and press [E] to sit down.mp3-e8b1369f2f1ab1ebaf0eaddf3945313b.mp3str"]
+source_file="res://VoicOver/sophie/53edc1a3f0c3120ed35cd0d2e9fce835.mp3"
+dest_files=["res://.godot/imported/53edc1a3f0c3120ed35cd0d2e9fce835.mp3-06f7807e049b492c68c69ae6ec59ae57.mp3str"]
 
 [params]
 

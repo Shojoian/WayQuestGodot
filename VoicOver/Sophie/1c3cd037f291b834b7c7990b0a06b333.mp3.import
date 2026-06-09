@@ -2,13 +2,13 @@
 
 importer="mp3"
 type="AudioStreamMP3"
-uid="uid://cmye3g5ynqcr"
-path="res://.godot/imported/Please return to the RJ45 cabling table, sit down, and complete the crimping process!.mp3-c60511fbffa6379ba043401c582f03b6.mp3str"
+uid="uid://cwgw1b31fkxi3"
+path="res://.godot/imported/1c3cd037f291b834b7c7990b0a06b333.mp3-38f2676e67ab1cd0caa1113709cb86fd.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/Please return to the RJ45 cabling table, sit down, and complete the crimping process!.mp3"
-dest_files=["res://.godot/imported/Please return to the RJ45 cabling table, sit down, and complete the crimping process!.mp3-c60511fbffa6379ba043401c582f03b6.mp3str"]
+source_file="res://VoicOver/sophie/1c3cd037f291b834b7c7990b0a06b333.mp3"
+dest_files=["res://.godot/imported/1c3cd037f291b834b7c7990b0a06b333.mp3-38f2676e67ab1cd0caa1113709cb86fd.mp3str"]
 
 [params]
 
