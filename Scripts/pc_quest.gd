@@ -111,6 +111,8 @@ var quest_dialog: PanelContainer = null
 var current_quest_node_data: Dictionary = {}
 
 func _ready() -> void:
+	api_base_url = Global.api_base_url
+	base_github_url = Global.base_github_url
 	_bind_nodes()
 	_initialize_material()
 	_setup_connections()
@@ -398,7 +400,25 @@ func _setup_mouse_indicator():
 # --- NETWORK LOGIC ---
 
 func fetch_all_nodes():
-	api_loader.request(api_base_url + "api.php")
+	if Global.is_preloaded:
+		nodes_data = Global.nodes_data
+		image_cache = Global.image_cache
+		connection_cache = Global.connection_cache
+		
+		node_count_label.text = str(nodes_data.size()) + " Locations"
+		
+		if aiven_overlay:
+			aiven_overlay.set_health(1.0)
+			aiven_overlay.set_details("Sync: %d Nodes" % nodes_data.size())
+		
+		if map_panel and map_panel.visible:
+			_spawn_map_nodes()
+		if nodes_data.size() > 0:
+			var first_id = nodes_data.keys()[0]
+			load_location(first_id)
+	else:
+		api_loader.request(api_base_url + "api.php")
+
 
 func _on_api_data_received(_result, response_code, _headers, body):
 	if response_code == 200:
@@ -703,91 +723,100 @@ func _show_landmark_details(nid: int):
 	var data = nodes_data[nid]
 	
 	search_landmark_name.text = data.get("display_name", "Unknown Landmark")
-	search_schedule_label.text = "📅 Loading schedule..."
 	search_description_label.text = str(data.get("description", "No description available."))
-	
 	search_details_panel.visible = true
 	
-	# Clear previous schedule buttons
-	if schedule_buttons_container:
-		for child in schedule_buttons_container.get_children():
-			child.queue_free()
-	
-	# Fetch live schedule from backend
-	if schedule_loader:
-		schedule_loader.cancel_request()
-		schedule_loader.request(api_base_url + "get_schedule.php?node_id=" + str(nid))
+	if Global.is_preloaded and Global.schedule_cache.has(nid):
+		_display_schedule_data(Global.schedule_cache[nid])
 	else:
-		search_schedule_label.text = "📅 Schedule: No schedule available"
+		search_schedule_label.text = "📅 Loading schedule..."
+		if schedule_buttons_container:
+			for child in schedule_buttons_container.get_children():
+				child.queue_free()
+		
+		# Fetch live schedule from backend
+		if schedule_loader:
+			schedule_loader.cancel_request()
+			schedule_loader.request(api_base_url + "get_schedule.php?node_id=" + str(nid))
+		else:
+			search_schedule_label.text = "📅 Schedule: No schedule available"
 
 func _on_schedule_loaded(_result, response_code, _headers, body):
+	if response_code == 200:
+		var json = JSON.parse_string(body.get_string_from_utf8())
+		if json and json is Array:
+			var nid = selected_search_id if selected_search_id != -1 else current_node_id
+			if nid != -1:
+				Global.schedule_cache[nid] = json
+			_display_schedule_data(json)
+			return
+	
+	_display_schedule_data([])
+
+func _display_schedule_data(json: Array):
 	if schedule_buttons_container:
 		for child in schedule_buttons_container.get_children():
 			child.queue_free()
 			
-	if response_code == 200:
-		var json = JSON.parse_string(body.get_string_from_utf8())
-		if json and json is Array and json.size() > 0:
-			search_schedule_label.text = "📅 Schedules (Click class to view location):"
+	if json and json is Array and json.size() > 0:
+		search_schedule_label.text = "📅 Schedules (Click class to view location):"
+		
+		for entry in json:
+			var day      = str(entry.get("day_of_week",  ""))
+			var timespan = str(entry.get("time_range",   ""))
+			var grade    = str(entry.get("grade_level",  ""))
+			var section  = str(entry.get("section_name", ""))
+			var subject  = str(entry.get("subject_name", ""))
+			var teacher  = str(entry.get("teacher_name", ""))
 			
-			for entry in json:
-				var day      = str(entry.get("day_of_week",  ""))
-				var timespan = str(entry.get("time_range",   ""))
-				var grade    = str(entry.get("grade_level",  ""))
-				var section  = str(entry.get("section_name", ""))
-				var subject  = str(entry.get("subject_name", ""))
-				var teacher  = str(entry.get("teacher_name", ""))
+			# Format: "Monday 8:40 AM – 9:40 AM | Grade 11 STEM | Creative Writing (Mr. Clifford Novela)"
+			var line = ""
+			if day != "":
+				line += day
+			if timespan != "":
+				line += " " + timespan
+			if grade != "" or section != "":
+				line += " | " + (grade + " " + section).strip_edges()
+			if subject != "":
+				line += " | " + subject
+			if teacher != "":
+				line += " (" + teacher + ")"
+			
+			if line.strip_edges() != "":
+				var btn = Button.new()
+				btn.text = "📍 " + line.strip_edges()
+				btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+				btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				btn.custom_minimum_size.y = 44
+				btn.add_theme_font_size_override("font_size", 13)
 				
-				# Format: "Monday 8:40 AM – 9:40 AM | Grade 11 STEM | Creative Writing (Mr. Clifford Novela)"
-				var line = ""
-				if day != "":
-					line += day
-				if timespan != "":
-					line += " " + timespan
-				if grade != "" or section != "":
-					line += " | " + (grade + " " + section).strip_edges()
-				if subject != "":
-					line += " | " + subject
-				if teacher != "":
-					line += " (" + teacher + ")"
+				# High-quality premium styling
+				var sb_normal = StyleBoxFlat.new()
+				sb_normal.bg_color = Color(0.08, 0.18, 0.32, 0.75)
+				sb_normal.border_width_left = 3
+				sb_normal.border_color = Color(0.3, 0.6, 1.0, 0.8)
+				sb_normal.set_content_margin_all(8)
+				sb_normal.corner_radius_top_left = 4
+				sb_normal.corner_radius_top_right = 4
+				sb_normal.corner_radius_bottom_left = 4
+				sb_normal.corner_radius_bottom_right = 4
 				
-				if line.strip_edges() != "":
-					var btn = Button.new()
-					btn.text = "📍 " + line.strip_edges()
-					btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-					btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-					btn.custom_minimum_size.y = 44
-					btn.add_theme_font_size_override("font_size", 13)
-					
-					# High-quality premium styling
-					var sb_normal = StyleBoxFlat.new()
-					sb_normal.bg_color = Color(0.08, 0.18, 0.32, 0.75)
-					sb_normal.border_width_left = 3
-					sb_normal.border_color = Color(0.3, 0.6, 1.0, 0.8)
-					sb_normal.set_content_margin_all(8)
-					sb_normal.corner_radius_top_left = 4
-					sb_normal.corner_radius_top_right = 4
-					sb_normal.corner_radius_bottom_left = 4
-					sb_normal.corner_radius_bottom_right = 4
-					
-					var sb_hover = sb_normal.duplicate()
-					sb_hover.bg_color = Color(0.12, 0.25, 0.45, 0.9)
-					sb_hover.border_color = Color(0.5, 0.85, 1.0, 1.0)
-					
-					btn.add_theme_stylebox_override("normal", sb_normal)
-					btn.add_theme_stylebox_override("hover", sb_hover)
-					btn.add_theme_stylebox_override("pressed", sb_normal)
-					
-					# Click handler
-					btn.pressed.connect(_on_schedule_item_pressed.bind(selected_search_id))
-					btn.pressed.connect(Global.play_click)
-					
+				var sb_hover = sb_normal.duplicate()
+				sb_hover.bg_color = Color(0.12, 0.25, 0.45, 0.9)
+				sb_hover.border_color = Color(0.5, 0.85, 1.0, 1.0)
+				
+				btn.add_theme_stylebox_override("normal", sb_normal)
+				btn.add_theme_stylebox_override("hover", sb_hover)
+				btn.add_theme_stylebox_override("pressed", sb_normal)
+				
+				# Click handler
+				btn.pressed.connect(_on_schedule_item_pressed.bind(selected_search_id))
+				btn.pressed.connect(Global.play_click)
+				
+				if schedule_buttons_container:
 					schedule_buttons_container.add_child(btn)
-		else:
-			search_schedule_label.text = "📅 No schedule available"
 	else:
 		search_schedule_label.text = "📅 No schedule available"
-
 
 func _on_search_view_3d_pressed():
 	if selected_search_id != -1:
@@ -803,6 +832,7 @@ func _on_schedule_item_pressed(nid: int):
 	if nid != -1:
 		close_search()
 		load_location(nid)
+
 
 # --- CORE LOGIC ---
 

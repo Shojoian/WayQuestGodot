@@ -44,20 +44,20 @@ func _ready() -> void:
 	add_child(_http)
 	_http.request_completed.connect(_on_http_response)
 
-	# ── Style the panel (glassmorphic dark navy) ──
+	# ── Style the panel (glassmorphic dark navy matching main game style) ──
 	var panel_style = StyleBoxFlat.new()
-	panel_style.bg_color                 = Color(0.04, 0.07, 0.15, 0.97)
-	panel_style.border_width_left        = 2
-	panel_style.border_width_top         = 2
-	panel_style.border_width_right       = 2
-	panel_style.border_width_bottom      = 2
-	panel_style.border_color             = Color(0.0, 0.7, 1.0, 0.55)
+	panel_style.bg_color                 = Color(0.08, 0.1, 0.15, 0.95)
+	panel_style.border_width_left        = 3
+	panel_style.border_width_top         = 3
+	panel_style.border_width_right       = 3
+	panel_style.border_width_bottom      = 3
+	panel_style.border_color             = Color(0.0, 0.85, 1.0, 0.8) # Tech cyan glow
 	panel_style.corner_radius_top_left   = 16
 	panel_style.corner_radius_top_right  = 16
 	panel_style.corner_radius_bottom_right = 16
 	panel_style.corner_radius_bottom_left  = 16
-	panel_style.shadow_color             = Color(0.0, 0.5, 1.0, 0.3)
-	panel_style.shadow_size              = 20
+	panel_style.shadow_color             = Color(0.0, 0.4, 0.8, 0.25)
+	panel_style.shadow_size              = 16
 	panel_style.content_margin_left      = 0
 	panel_style.content_margin_top       = 0
 	panel_style.content_margin_right     = 0
@@ -66,36 +66,50 @@ func _ready() -> void:
 
 	# ── Header bar flush to top of panel ──
 	var header_style = StyleBoxFlat.new()
-	header_style.bg_color                = Color(0.0, 0.32, 0.68, 0.95)
+	header_style.bg_color                = Color(0.12, 0.16, 0.24, 0.95)
 	header_style.corner_radius_top_left  = 14
 	header_style.corner_radius_top_right = 14
+	header_style.border_width_bottom     = 2
+	header_style.border_color            = Color(0.0, 0.85, 1.0, 0.5) # Cyan divider
 	title_lbl.add_theme_stylebox_override("normal", header_style)
 	title_lbl.add_theme_constant_override("line_spacing", 0)
 
 	# Vertical padding for root VBox
-	root_vbox.add_theme_constant_override("separation", 14)
+	root_vbox.add_theme_constant_override("separation", 0) # Separation is handled inside the margin box
 
-	# Insert top + side + bottom margins around contents
-	var margin = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 20)
-	margin.add_theme_constant_override("margin_right", 20)
-	margin.add_theme_constant_override("margin_top", 16)
-	margin.add_theme_constant_override("margin_bottom", 16)
-	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	margin.size_flags_vertical   = Control.SIZE_EXPAND_FILL
-	root_vbox.add_child(margin)
-	# Move all siblings (after title+status) inside margin
-	# NOTE: we apply margins via padding on root_vbox instead:
-	root_vbox.add_theme_constant_override("separation", 12)
+	# ── Add Margin Padding to Content Programmatically ──
+	var content_margin = MarginContainer.new()
+	content_margin.add_theme_constant_override("margin_left", 24)
+	content_margin.add_theme_constant_override("margin_right", 24)
+	content_margin.add_theme_constant_override("margin_top", 16)
+	content_margin.add_theme_constant_override("margin_bottom", 24)
+	content_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root_vbox.add_child(content_margin)
+	
+	var content_vbox = VBoxContainer.new()
+	content_vbox.add_theme_constant_override("separation", 16)
+	content_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content_margin.add_child(content_vbox)
+	
+	# Reparent content nodes safely to respect padding
+	status_lbl.reparent(content_vbox)
+	quiz_list_box.reparent(content_vbox)
+	question_box.reparent(content_vbox)
+	result_box.reparent(content_vbox)
+	close_btn.reparent(content_vbox)
 
 	# Title styling
 	title_lbl.add_theme_font_size_override("font_size", 19)
 	title_lbl.add_theme_color_override("font_color", Color.WHITE)
 	# Add padding inside title
 	var title_inner = StyleBoxFlat.new()
-	title_inner.bg_color                 = Color(0.0, 0.32, 0.68, 0.95)
+	title_inner.bg_color                 = Color(0.12, 0.16, 0.24, 0.95)
 	title_inner.corner_radius_top_left   = 14
 	title_inner.corner_radius_top_right  = 14
+	title_inner.border_width_bottom      = 2
+	title_inner.border_color             = Color(0.0, 0.85, 1.0, 0.5)
 	title_inner.content_margin_top       = 14.0
 	title_inner.content_margin_bottom    = 14.0
 	title_lbl.add_theme_stylebox_override("normal", title_inner)
@@ -112,45 +126,45 @@ func _ready() -> void:
 
 	# ── Submit / Next button ──
 	var submit_style = StyleBoxFlat.new()
-	submit_style.bg_color                = Color(0.05, 0.25, 0.15, 0.95)
+	submit_style.bg_color                = Color(0.08, 0.35, 0.2, 0.95) # Cyber green
 	submit_style.border_width_left       = 2
 	submit_style.border_width_top        = 2
 	submit_style.border_width_right      = 2
 	submit_style.border_width_bottom     = 2
-	submit_style.border_color            = Color(0.0, 0.9, 0.5, 0.8)
+	submit_style.border_color            = Color(0.0, 1.0, 0.5, 0.9)
 	submit_style.corner_radius_top_left  = 10
 	submit_style.corner_radius_top_right = 10
 	submit_style.corner_radius_bottom_right = 10
 	submit_style.corner_radius_bottom_left  = 10
 	var submit_hover = submit_style.duplicate() as StyleBoxFlat
-	submit_hover.bg_color   = Color(0.07, 0.4, 0.24, 0.95)
+	submit_hover.bg_color   = Color(0.1, 0.45, 0.25, 0.95)
 	submit_hover.border_color = Color(0.0, 1.0, 0.5, 1.0)
 	submit_btn.add_theme_stylebox_override("normal", submit_style)
 	submit_btn.add_theme_stylebox_override("hover",  submit_hover)
 	submit_btn.add_theme_stylebox_override("pressed", submit_style)
-	submit_btn.add_theme_color_override("font_color", Color(0.7, 1.0, 0.85))
+	submit_btn.add_theme_color_override("font_color", Color.WHITE)
 	submit_btn.add_theme_color_override("font_hover_color", Color.WHITE)
 	submit_btn.add_theme_font_size_override("font_size", 15)
 
 	# ── Close button ──
 	var close_style = StyleBoxFlat.new()
-	close_style.bg_color                = Color(0.15, 0.05, 0.05, 0.9)
-	close_style.border_width_left       = 1
-	close_style.border_width_top        = 1
-	close_style.border_width_right      = 1
-	close_style.border_width_bottom     = 1
-	close_style.border_color            = Color(1.0, 0.35, 0.35, 0.6)
+	close_style.bg_color                = Color(0.16, 0.12, 0.12, 0.9) # Premium red-tint
+	close_style.border_width_left       = 2
+	close_style.border_width_top        = 2
+	close_style.border_width_right      = 2
+	close_style.border_width_bottom     = 2
+	close_style.border_color            = Color(1.0, 0.4, 0.4, 0.7)
 	close_style.corner_radius_top_left  = 10
 	close_style.corner_radius_top_right = 10
 	close_style.corner_radius_bottom_right = 10
 	close_style.corner_radius_bottom_left  = 10
 	var close_hover = close_style.duplicate() as StyleBoxFlat
-	close_hover.bg_color    = Color(0.3, 0.06, 0.06, 0.95)
-	close_hover.border_color = Color(1.0, 0.3, 0.3, 1.0)
+	close_hover.bg_color    = Color(0.25, 0.15, 0.15, 0.95)
+	close_hover.border_color = Color(1.0, 0.4, 0.4, 1.0)
 	close_btn.add_theme_stylebox_override("normal",  close_style)
 	close_btn.add_theme_stylebox_override("hover",   close_hover)
 	close_btn.add_theme_stylebox_override("pressed", close_style)
-	close_btn.add_theme_color_override("font_color", Color(1.0, 0.6, 0.6))
+	close_btn.add_theme_color_override("font_color", Color(1.0, 0.8, 0.8))
 	close_btn.add_theme_color_override("font_hover_color", Color.WHITE)
 	close_btn.add_theme_font_size_override("font_size", 15)
 
@@ -172,24 +186,26 @@ func _ready() -> void:
 
 func _apply_answer_btn_style(btn: Button) -> void:
 	var normal = StyleBoxFlat.new()
-	normal.bg_color               = Color(0.08, 0.13, 0.26, 0.85)
-	normal.border_width_left      = 1
-	normal.border_width_top       = 1
-	normal.border_width_right     = 1
-	normal.border_width_bottom    = 1
-	normal.border_color           = Color(0.2, 0.4, 0.8, 0.4)
+	normal.bg_color               = Color(0.1, 0.14, 0.22, 0.9)
+	normal.border_width_left      = 2
+	normal.border_width_top       = 2
+	normal.border_width_right     = 2
+	normal.border_width_bottom    = 2
+	normal.border_color           = Color(0.0, 0.85, 1.0, 0.3)
 	normal.corner_radius_top_left = 10
 	normal.corner_radius_top_right = 10
 	normal.corner_radius_bottom_right = 10
 	normal.corner_radius_bottom_left  = 10
+	normal.content_margin_left = 14.0
+	normal.content_margin_right = 14.0
 
 	var hover = normal.duplicate() as StyleBoxFlat
-	hover.bg_color    = Color(0.12, 0.22, 0.45, 0.95)
-	hover.border_color = Color(0.3, 0.6, 1.0, 0.9)
+	hover.bg_color    = Color(0.15, 0.2, 0.3, 0.95)
+	hover.border_color = Color(0.0, 0.85, 1.0, 0.9)
 
 	var selected = normal.duplicate() as StyleBoxFlat
-	selected.bg_color    = Color(0.04, 0.28, 0.18, 0.95)
-	selected.border_color = Color(0.0, 0.9, 0.5, 0.9)
+	selected.bg_color    = Color(0.05, 0.25, 0.15, 0.95)
+	selected.border_color = Color(0.0, 1.0, 0.5, 0.9)
 	selected.border_width_left   = 2
 	selected.border_width_top    = 2
 	selected.border_width_right  = 2
@@ -209,6 +225,7 @@ func show_quiz_list() -> void:
 	if not Global.is_logged_in():
 		status_lbl.text = "You must be logged in to take quizzes."
 		return
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	visible = true
 	_load_quiz_list()
 
@@ -216,6 +233,7 @@ func start_quiz(quiz_id: int) -> void:
 	if not Global.is_logged_in():
 		status_lbl.text = "You must be logged in to take quizzes."
 		return
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	visible = true
 	_load_quiz(quiz_id)
 
@@ -365,16 +383,18 @@ func _update_answer_highlights() -> void:
 
 	# Highlight selected with neon green
 	var sel_style = StyleBoxFlat.new()
-	sel_style.bg_color                = Color(0.04, 0.28, 0.18, 0.95)
+	sel_style.bg_color                = Color(0.05, 0.25, 0.15, 0.95)
 	sel_style.border_width_left       = 2
 	sel_style.border_width_top        = 2
 	sel_style.border_width_right      = 2
 	sel_style.border_width_bottom     = 2
-	sel_style.border_color            = Color(0.0, 0.9, 0.5, 1.0)
+	sel_style.border_color            = Color(0.0, 1.0, 0.5, 1.0)
 	sel_style.corner_radius_top_left  = 10
 	sel_style.corner_radius_top_right = 10
 	sel_style.corner_radius_bottom_right = 10
 	sel_style.corner_radius_bottom_left  = 10
+	sel_style.content_margin_left = 14.0
+	sel_style.content_margin_right = 14.0
 
 	var sel_btn: Button = null
 	match sel:

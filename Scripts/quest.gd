@@ -24,6 +24,7 @@ var replaced_ram_1: bool = false
 
 # --- EXP & Quiz Integration ---
 var quest_start_time: float = 0.0
+var _completed_quest_id: int = 0
 var _exp_http: HTTPRequest = null
 var success_exp_label: Label = null
 var success_time_label: Label = null
@@ -723,7 +724,11 @@ func _physics_process(delta: float) -> void:
 				status_lbl.modulate = Color.WHITE
 
 func _process(delta: float) -> void:
-	if is_dialogue_active or quest_board_ui or inventory_ui:
+	var crosshair = get_node_or_null("UI/Crosshair")
+	if crosshair:
+		crosshair.visible = not (has_node("GoodJobPopup") or has_node("Quiz") or get_node_or_null("PauseMenuCanvas") != null or is_dialogue_active)
+
+	if is_dialogue_active or quest_board_ui or inventory_ui or has_node("GoodJobPopup") or has_node("Quiz") or get_node_or_null("PauseMenuCanvas") != null:
 		return
 		
 	super(delta)
@@ -768,6 +773,9 @@ func _process(delta: float) -> void:
 				pointed_ram_name = ""
 
 func _input(event: InputEvent) -> void:
+	if has_node("GoodJobPopup") or has_node("Quiz") or has_node("TutorialExitPopupLayer") or get_node_or_null("PauseMenuCanvas") != null:
+		return
+
 	if is_chairs3_mode:
 		super(event)
 		return
@@ -1141,7 +1149,7 @@ func _on_dialogue_advanced() -> void:
 			is_dialogue_active = false
 			if _teacher_ui:
 				_teacher_ui.show_ui(false)
-			_show_good_job_popup()
+			_show_good_job_popup(false)
 			return
 
 	is_dialogue_active = false
@@ -1150,7 +1158,7 @@ func _on_dialogue_advanced() -> void:
 		
 	# If Quest 2 is successfully completed and Marie's dialogue finished, trigger the success popup!
 	if Global.active_simulator_quest == 2 and Global.is_os_installed:
-		_show_good_job_popup()
+		_show_good_job_popup(false)
 		return
 		
 	if not quest_board_ui and not inventory_ui:
@@ -2178,7 +2186,7 @@ func _clear_held_draggable() -> void:
 		if child is DraggableComponent:
 			child.queue_free()
 
-func _show_good_job_popup() -> void:
+func _show_good_job_popup(is_post_quiz: bool = false) -> void:
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	var popup_layer = CanvasLayer.new()
 	popup_layer.name = "GoodJobPopup"
@@ -2187,16 +2195,19 @@ func _show_good_job_popup() -> void:
 	
 	var root_ctrl = Control.new()
 	root_ctrl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root_ctrl.mouse_filter = Control.MOUSE_FILTER_STOP
 	popup_layer.add_child(root_ctrl)
 	
 	# Translucent dark backdrop
 	var bg = ColorRect.new()
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.color = Color(0.02, 0.03, 0.06, 0.85)
+	bg.mouse_filter = Control.MOUSE_FILTER_STOP
 	root_ctrl.add_child(bg)
 	
 	var center = CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_PASS
 	root_ctrl.add_child(center)
 	
 	var panel = PanelContainer.new()
@@ -2227,7 +2238,10 @@ func _show_good_job_popup() -> void:
 	vbox.add_theme_constant_override("separation", 14)
 	margin.add_child(vbox)
 	
-	var active_q = Global.active_simulator_quest
+	if not is_post_quiz:
+		_completed_quest_id = Global.active_simulator_quest
+		
+	var active_q = _completed_quest_id
 
 	var title = Label.new()
 	title.text = "Good Job"
@@ -2260,17 +2274,18 @@ func _show_good_job_popup() -> void:
 	success_time_label.add_theme_color_override("font_color", Color(0.7, 0.8, 0.9))
 	vbox.add_child(success_time_label)
 	
-	# EXP Status Label — shows sync status only (XP is earned via quiz)
-	success_exp_label = Label.new()
-	success_exp_label.text = "Syncing your progress..."
-	success_exp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	success_exp_label.add_theme_font_size_override("font_size", 13)
-	success_exp_label.add_theme_color_override("font_color", Color(0.5, 0.6, 0.7))
-	vbox.add_child(success_exp_label)
+	if not is_post_quiz:
+		# EXP Status Label — shows sync status only (XP is earned via quiz)
+		success_exp_label = Label.new()
+		success_exp_label.text = "Syncing your progress..."
+		success_exp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		success_exp_label.add_theme_font_size_override("font_size", 13)
+		success_exp_label.add_theme_color_override("font_color", Color(0.5, 0.6, 0.7))
+		vbox.add_child(success_exp_label)
 
-	# Log quest completion timing to server (analytics only — XP comes from quiz)
-	var quest_type_str = "assembly" if (active_q == 1) else "os"
-	_log_exp_to_server(quest_type_str, elapsed_time)
+		# Log quest completion timing to server (analytics only — XP comes from quiz)
+		var quest_type_str = "assembly" if (active_q == 1) else "os"
+		_log_exp_to_server(quest_type_str, elapsed_time)
 
 	# Button Layout HBox
 	var button_hbox = HBoxContainer.new()
@@ -2290,78 +2305,83 @@ func _show_good_job_popup() -> void:
 	btn_style.corner_radius_bottom_left = 8
 	btn_style.corner_radius_bottom_right = 8
 	
-	# Take Quiz Button
-	var take_quiz_btn = Button.new()
-	take_quiz_btn.text = "📝 Take Quiz"
-	take_quiz_btn.custom_minimum_size = Vector2(140, 45)
-	
-	var quiz_btn_style = StyleBoxFlat.new()
-	quiz_btn_style.bg_color = Color(0.08, 0.35, 0.2, 0.95) # Cyber green
-	quiz_btn_style.border_width_left = 2
-	quiz_btn_style.border_width_top = 2
-	quiz_btn_style.border_width_right = 2
-	quiz_btn_style.border_width_bottom = 2
-	quiz_btn_style.border_color = Color(0.0, 1.0, 0.5, 0.9)
-	quiz_btn_style.corner_radius_top_left = 8
-	quiz_btn_style.corner_radius_top_right = 8
-	quiz_btn_style.corner_radius_bottom_left = 8
-	quiz_btn_style.corner_radius_bottom_right = 8
-	
-	take_quiz_btn.add_theme_stylebox_override("normal", quiz_btn_style)
-	take_quiz_btn.add_theme_stylebox_override("hover", quiz_btn_style)
-	take_quiz_btn.add_theme_font_size_override("font_size", 14)
-	take_quiz_btn.add_theme_color_override("font_color", Color.WHITE)
-	button_hbox.add_child(take_quiz_btn)
-	take_quiz_btn.pressed.connect(func():
-		Global.play_click()
-		popup_layer.queue_free()
-		_cleanup_quest_state()
+	if not is_post_quiz:
+		# Take Quiz Button
+		var take_quiz_btn = Button.new()
+		take_quiz_btn.text = "📝 Take Quiz"
+		take_quiz_btn.custom_minimum_size = Vector2(140, 45)
 		
-		var q_scene = load("res://scenes/quiz.tscn")
-		if q_scene:
-			var quiz_instance = q_scene.instantiate()
-			add_child(quiz_instance)
-			quiz_instance.start_quiz(active_q)
-			quiz_instance.quiz_closed.connect(func(_exp):
-				_return_player_to_quest_board()
-			)
-	)
-	
-	# Return to Board Button
-	var return_board_btn = Button.new()
-	return_board_btn.text = "Quest Board"
-	return_board_btn.custom_minimum_size = Vector2(130, 45)
-	return_board_btn.add_theme_stylebox_override("normal", btn_style)
-	return_board_btn.add_theme_stylebox_override("hover", btn_style)
-	return_board_btn.add_theme_font_size_override("font_size", 14)
-	return_board_btn.add_theme_color_override("font_color", Color(0.7, 0.9, 1.0))
-	button_hbox.add_child(return_board_btn)
-	return_board_btn.pressed.connect(func():
-		popup_layer.queue_free()
-		_cleanup_quest_state()
-		_return_player_to_quest_board()
-	)
-	
-	# Return to Menu Button
-	var return_menu_btn = Button.new()
-	return_menu_btn.text = "Main Menu"
-	return_menu_btn.custom_minimum_size = Vector2(130, 45)
-	var exit_style = btn_style.duplicate() as StyleBoxFlat
-	exit_style.border_color = Color(1.0, 0.4, 0.4, 0.8)
-	return_menu_btn.add_theme_stylebox_override("normal", exit_style)
-	return_menu_btn.add_theme_stylebox_override("hover", exit_style)
-	return_menu_btn.add_theme_font_size_override("font_size", 14)
-	return_menu_btn.add_theme_color_override("font_color", Color(1.0, 0.8, 0.8))
-	button_hbox.add_child(return_menu_btn)
-	return_menu_btn.pressed.connect(func():
-		popup_layer.queue_free()
-		_cleanup_quest_state()
-		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-		if Global.is_pc_quest_mode:
-			get_tree().change_scene_to_file("res://scenes/pc_quest.tscn")
-		else:
-			get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
-	)
+		var quiz_btn_style = StyleBoxFlat.new()
+		quiz_btn_style.bg_color = Color(0.08, 0.35, 0.2, 0.95) # Cyber green
+		quiz_btn_style.border_width_left = 2
+		quiz_btn_style.border_width_top = 2
+		quiz_btn_style.border_width_right = 2
+		quiz_btn_style.border_width_bottom = 2
+		quiz_btn_style.border_color = Color(0.0, 1.0, 0.5, 0.9)
+		quiz_btn_style.corner_radius_top_left = 8
+		quiz_btn_style.corner_radius_top_right = 8
+		quiz_btn_style.corner_radius_bottom_left = 8
+		quiz_btn_style.corner_radius_bottom_right = 8
+		
+		take_quiz_btn.add_theme_stylebox_override("normal", quiz_btn_style)
+		take_quiz_btn.add_theme_stylebox_override("hover", quiz_btn_style)
+		take_quiz_btn.add_theme_font_size_override("font_size", 14)
+		take_quiz_btn.add_theme_color_override("font_color", Color.WHITE)
+		button_hbox.add_child(take_quiz_btn)
+		take_quiz_btn.pressed.connect(func():
+			Global.play_click()
+			popup_layer.queue_free()
+			
+			var q_id = _completed_quest_id
+			_cleanup_quest_state()
+			
+			var q_scene = load("res://scenes/quiz.tscn")
+			if q_scene:
+				var quiz_instance = q_scene.instantiate()
+				add_child(quiz_instance)
+				var mapped_quiz_id = 4 if q_id == 1 else (5 if q_id == 2 else q_id)
+				quiz_instance.start_quiz(mapped_quiz_id)
+				quiz_instance.quiz_closed.connect(func(_exp):
+					quiz_instance.queue_free()
+					_show_good_job_popup(true) # Show the post-quiz Good Job screen!
+				)
+		)
+	else:
+		# Return to Board Button
+		var return_board_btn = Button.new()
+		return_board_btn.text = "Quest Board"
+		return_board_btn.custom_minimum_size = Vector2(130, 45)
+		return_board_btn.add_theme_stylebox_override("normal", btn_style)
+		return_board_btn.add_theme_stylebox_override("hover", btn_style)
+		return_board_btn.add_theme_font_size_override("font_size", 14)
+		return_board_btn.add_theme_color_override("font_color", Color(0.7, 0.9, 1.0))
+		button_hbox.add_child(return_board_btn)
+		return_board_btn.pressed.connect(func():
+			popup_layer.queue_free()
+			_cleanup_quest_state()
+			_return_player_to_quest_board()
+		)
+		
+		# Return to Menu Button
+		var return_menu_btn = Button.new()
+		return_menu_btn.text = "Main Menu"
+		return_menu_btn.custom_minimum_size = Vector2(130, 45)
+		var exit_style = btn_style.duplicate() as StyleBoxFlat
+		exit_style.border_color = Color(1.0, 0.4, 0.4, 0.8)
+		return_menu_btn.add_theme_stylebox_override("normal", exit_style)
+		return_menu_btn.add_theme_stylebox_override("hover", exit_style)
+		return_menu_btn.add_theme_font_size_override("font_size", 14)
+		return_menu_btn.add_theme_color_override("font_color", Color(1.0, 0.8, 0.8))
+		button_hbox.add_child(return_menu_btn)
+		return_menu_btn.pressed.connect(func():
+			popup_layer.queue_free()
+			_cleanup_quest_state()
+			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			if Global.is_pc_quest_mode:
+				get_tree().change_scene_to_file("res://scenes/pc_quest.tscn")
+			else:
+				get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		)
 
 func _log_exp_to_server(qt: String, time_s: float) -> void:
 	if not _exp_http: return

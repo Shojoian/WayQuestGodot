@@ -113,6 +113,8 @@ var quest_dialog: PanelContainer = null
 var current_quest_node_data: Dictionary = {}
 
 func _ready() -> void:
+	api_base_url = Global.api_base_url
+	base_github_url = Global.base_github_url
 	_bind_nodes()
 	_initialize_material()
 	_setup_connections()
@@ -437,7 +439,25 @@ func _setup_mouse_indicator():
 # --- NETWORK LOGIC ---
 
 func fetch_all_nodes():
-	api_loader.request(api_base_url + "api.php")
+	if Global.is_preloaded:
+		nodes_data = Global.nodes_data
+		image_cache = Global.image_cache
+		connection_cache = Global.connection_cache
+		
+		node_count_label.text = str(nodes_data.size()) + " Locations"
+		
+		if aiven_overlay:
+			aiven_overlay.set_health(1.0)
+			aiven_overlay.set_details("Sync: %d Nodes" % nodes_data.size())
+		
+		if map_panel and map_panel.visible:
+			_spawn_map_nodes()
+		if nodes_data.size() > 0:
+			var first_id = nodes_data.keys()[0]
+			load_location(first_id)
+	else:
+		api_loader.request(api_base_url + "api.php")
+
 
 func _on_api_data_received(_result, response_code, _headers, body):
 	if response_code == 200:
@@ -733,89 +753,90 @@ func _show_landmark_details(nid: int):
 	var data = nodes_data[nid]
 	
 	search_landmark_name.text = data.get("display_name", "Unknown Landmark")
-	search_schedule_label.text = "📅 Loading schedule..."
 	search_description_label.text = str(data.get("description", "No description available."))
-	
 	search_details_panel.visible = true
 	
-	# Clear previous schedule buttons
-	if schedule_buttons_container:
-		for child in schedule_buttons_container.get_children():
-			child.queue_free()
-	
-	# Fetch live schedule from backend
-	if schedule_loader:
-		schedule_loader.cancel_request()
-		schedule_loader.request(api_base_url + "get_schedule.php?node_id=" + str(nid))
+	if Global.is_preloaded and Global.schedule_cache.has(nid):
+		_display_schedule_data(Global.schedule_cache[nid])
 	else:
-		search_schedule_label.text = "📅 Schedule: No schedule available"
+		search_schedule_label.text = "📅 Loading schedule..."
+		if schedule_buttons_container:
+			for child in schedule_buttons_container.get_children():
+				child.queue_free()
+		
+		# Fetch live schedule from backend
+		if schedule_loader:
+			schedule_loader.cancel_request()
+			schedule_loader.request(api_base_url + "get_schedule.php?node_id=" + str(nid))
+		else:
+			search_schedule_label.text = "📅 Schedule: No schedule available"
 
 func _on_schedule_loaded(_result, response_code, _headers, body):
+	if response_code == 200:
+		var json = JSON.parse_string(body.get_string_from_utf8())
+		if json and json is Array:
+			var nid = selected_search_id if selected_search_id != -1 else current_node_id
+			if nid != -1:
+				Global.schedule_cache[nid] = json
+			_display_schedule_data(json)
+			return
+	
+	_display_schedule_data([])
+
+func _display_schedule_data(json: Array):
 	if schedule_buttons_container:
 		for child in schedule_buttons_container.get_children():
 			child.queue_free()
 			
-	if response_code == 200:
-		var json = JSON.parse_string(body.get_string_from_utf8())
-		var landmark_name = "Unknown Location"
-		if selected_search_id != -1 and nodes_data.has(selected_search_id):
-			landmark_name = nodes_data[selected_search_id].get("display_name", "Unknown Location")
-		elif current_node_id != -1 and nodes_data.has(current_node_id):
-			landmark_name = nodes_data[current_node_id].get("display_name", "Unknown Location")
+	var landmark_name = "Unknown Location"
+	var nid = selected_search_id if selected_search_id != -1 else current_node_id
+	if nid != -1 and nodes_data.has(nid):
+		landmark_name = nodes_data[nid].get("display_name", "Unknown Location")
+		
+	if json and json is Array and json.size() > 0:
+		if show_schedule_popup_on_load:
+			show_schedule_popup_on_load = false
+			_open_weekly_schedule_popup(landmark_name, json)
 			
-		if json and json is Array and json.size() > 0:
-			if show_schedule_popup_on_load:
-				show_schedule_popup_on_load = false
-				_open_weekly_schedule_popup(landmark_name, json)
-				
-			search_schedule_label.text = "📅 Weekly Class Program Available:"
-			
-			var open_btn = Button.new()
-			open_btn.text = "📅 View Weekly Class Program Table"
-			open_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
-			open_btn.custom_minimum_size.y = 44
-			open_btn.add_theme_font_size_override("font_size", 13)
-			
-			var sb_normal = StyleBoxFlat.new()
-			sb_normal.bg_color = Color(0.08, 0.32, 0.18, 0.85)
-			sb_normal.border_width_left = 3
-			sb_normal.border_color = Color(0.3, 0.8, 0.4, 0.9)
-			sb_normal.set_content_margin_all(8)
-			sb_normal.corner_radius_top_left = 6
-			sb_normal.corner_radius_top_right = 6
-			sb_normal.corner_radius_bottom_left = 6
-			sb_normal.corner_radius_bottom_right = 6
-			
-			var sb_hover = sb_normal.duplicate()
-			sb_hover.bg_color = Color(0.12, 0.45, 0.25, 0.9)
-			sb_hover.border_color = Color(0.5, 1.0, 0.6, 1.0)
-			
-			open_btn.add_theme_stylebox_override("normal", sb_normal)
-			open_btn.add_theme_stylebox_override("hover", sb_hover)
-			open_btn.add_theme_stylebox_override("pressed", sb_normal)
-			
-			var current_json = json
-			open_btn.pressed.connect(func():
-				_open_weekly_schedule_popup(landmark_name, current_json)
-			)
-			open_btn.pressed.connect(Global.play_click)
-			
-			if schedule_buttons_container:
-				schedule_buttons_container.add_child(open_btn)
-		else:
-			if show_schedule_popup_on_load:
-				show_schedule_popup_on_load = false
-				_show_no_schedule_alert(landmark_name)
-			search_schedule_label.text = "📅 No schedule available"
+		search_schedule_label.text = "📅 Weekly Class Program Available:"
+		
+		var open_btn = Button.new()
+		open_btn.text = "📅 View Weekly Class Program Table"
+		open_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		open_btn.custom_minimum_size.y = 44
+		open_btn.add_theme_font_size_override("font_size", 13)
+		
+		var sb_normal = StyleBoxFlat.new()
+		sb_normal.bg_color = Color(0.08, 0.32, 0.18, 0.85)
+		sb_normal.border_width_left = 3
+		sb_normal.border_color = Color(0.3, 0.8, 0.4, 0.9)
+		sb_normal.set_content_margin_all(8)
+		sb_normal.corner_radius_top_left = 6
+		sb_normal.corner_radius_top_right = 6
+		sb_normal.corner_radius_bottom_left = 6
+		sb_normal.corner_radius_bottom_right = 6
+		
+		var sb_hover = sb_normal.duplicate()
+		sb_hover.bg_color = Color(0.12, 0.45, 0.25, 0.9)
+		sb_hover.border_color = Color(0.5, 1.0, 0.6, 1.0)
+		
+		open_btn.add_theme_stylebox_override("normal", sb_normal)
+		open_btn.add_theme_stylebox_override("hover", sb_hover)
+		open_btn.add_theme_stylebox_override("pressed", sb_normal)
+		
+		var current_json = json
+		open_btn.pressed.connect(func():
+			_open_weekly_schedule_popup(landmark_name, current_json)
+		)
+		open_btn.pressed.connect(Global.play_click)
+		
+		if schedule_buttons_container:
+			schedule_buttons_container.add_child(open_btn)
 	else:
 		if show_schedule_popup_on_load:
-			var landmark_name = "Unknown Location"
-			if current_node_id != -1 and nodes_data.has(current_node_id):
-				landmark_name = nodes_data[current_node_id].get("display_name", "Unknown Location")
 			show_schedule_popup_on_load = false
 			_show_no_schedule_alert(landmark_name)
 		search_schedule_label.text = "📅 No schedule available"
-
 
 func _on_search_view_3d_pressed():
 	if selected_search_id != -1:
@@ -824,15 +845,27 @@ func _on_search_view_3d_pressed():
 
 func _on_hud_schedule_pressed():
 	if current_node_id != -1:
-		show_schedule_popup_on_load = true
-		if schedule_loader:
-			schedule_loader.cancel_request()
-			schedule_loader.request(api_base_url + "get_schedule.php?node_id=" + str(current_node_id))
+		var landmark_name = "Unknown Location"
+		if nodes_data.has(current_node_id):
+			landmark_name = nodes_data[current_node_id].get("display_name", "Unknown Location")
+			
+		if Global.is_preloaded and Global.schedule_cache.has(current_node_id):
+			var json = Global.schedule_cache[current_node_id]
+			if json and json is Array and json.size() > 0:
+				_open_weekly_schedule_popup(landmark_name, json)
+			else:
+				_show_no_schedule_alert(landmark_name)
+		else:
+			show_schedule_popup_on_load = true
+			if schedule_loader:
+				schedule_loader.cancel_request()
+				schedule_loader.request(api_base_url + "get_schedule.php?node_id=" + str(current_node_id))
 
 func _on_schedule_item_pressed(nid: int):
 	if nid != -1:
 		close_search()
 		load_location(nid)
+
 
 func _parse_time_to_float(time_str: String) -> float:
 	var parts = time_str.split("-")

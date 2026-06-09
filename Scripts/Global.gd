@@ -18,6 +18,80 @@ var selected_cable_type: String = ""
 var fade_overlay: ColorRect = null
 var fade_canvas: CanvasLayer = null
 
+# --- GLOBAL WEB DATA CACHE & DISK CACHE ---
+const CACHE_DIR: String = "user://image_cache/"
+var nodes_data: Dictionary = {}
+var image_cache: Dictionary = {}
+var connection_cache: Dictionary = {}
+var schedule_cache: Dictionary = {}
+var is_preloaded: bool = false
+var api_base_url: String = "https://wayquest.onrender.com/"
+var base_github_url: String = "https://raw.githubusercontent.com/MystPh/Panosphere/main/Panospheres/"
+
+func save_image_to_disk_cache(photo_path: String, bytes: PackedByteArray) -> void:
+	if not DirAccess.dir_exists_absolute(CACHE_DIR):
+		DirAccess.make_dir_recursive_absolute(CACHE_DIR)
+	var disk_path = CACHE_DIR + photo_path
+	var f = FileAccess.open(disk_path, FileAccess.WRITE)
+	if f:
+		f.store_buffer(bytes)
+
+func load_image_from_disk_cache(photo_path: String) -> Texture2D:
+	var disk_path = CACHE_DIR + photo_path
+	if not FileAccess.file_exists(disk_path):
+		return null
+	var image = Image.new()
+	var err = image.load(disk_path)
+	if err == OK:
+		return ImageTexture.create_from_image(image)
+	return null
+
+func has_image_in_disk_cache(photo_path: String) -> bool:
+	return FileAccess.file_exists(CACHE_DIR + photo_path)
+
+func save_json_caches() -> void:
+	var f_nodes = FileAccess.open("user://nodes_cache.dat", FileAccess.WRITE)
+	if f_nodes:
+		f_nodes.store_string(JSON.stringify(nodes_data))
+	
+	var f_conns = FileAccess.open("user://connections_cache.dat", FileAccess.WRITE)
+	if f_conns:
+		f_conns.store_string(JSON.stringify(connection_cache))
+		
+	var f_schedules = FileAccess.open("user://schedules_cache.dat", FileAccess.WRITE)
+	if f_schedules:
+		f_schedules.store_string(JSON.stringify(schedule_cache))
+
+func load_json_caches() -> bool:
+	if not FileAccess.file_exists("user://nodes_cache.dat"):
+		return false
+		
+	var f_nodes = FileAccess.open("user://nodes_cache.dat", FileAccess.READ)
+	if f_nodes:
+		var parsed = JSON.parse_string(f_nodes.get_as_text())
+		if parsed is Dictionary:
+			nodes_data.clear()
+			for k in parsed:
+				nodes_data[int(k)] = parsed[k]
+			
+	var f_conns = FileAccess.open("user://connections_cache.dat", FileAccess.READ)
+	if f_conns:
+		var parsed = JSON.parse_string(f_conns.get_as_text())
+		if parsed is Dictionary:
+			connection_cache.clear()
+			for k in parsed:
+				connection_cache[int(k)] = parsed[k]
+			
+	var f_schedules = FileAccess.open("user://schedules_cache.dat", FileAccess.READ)
+	if f_schedules:
+		var parsed = JSON.parse_string(f_schedules.get_as_text())
+		if parsed is Dictionary:
+			schedule_cache.clear()
+			for k in parsed:
+				schedule_cache[int(k)] = parsed[k]
+			
+	return nodes_data.size() > 0
+
 # --- AUTH / LOGIN STATE ---
 var api_base: String = "https://wayquest.onrender.com/api"  # Change to your server URL
 var logged_in_user_id: int = -1
