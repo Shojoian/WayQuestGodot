@@ -16,6 +16,7 @@ enum Step {
 	INTRO_WELCOME,
 	INTRO_GOALS,
 	WALK_TO_CHAIR3,
+	EXPLAIN_INTRO,
 	EXPLAIN_MOTHERBOARD,
 	EXPLAIN_CPU,
 	EXPLAIN_COOLER,
@@ -24,6 +25,7 @@ enum Step {
 	EXPLAIN_SSD,
 	EXPLAIN_HDD,
 	EXPLAIN_PANEL,
+	EXPLAIN_OUTRO,
 	WALK_TO_ASSEMBLY,
 	ASSEMBLY_WELCOME,
 	ASSEMBLY_MOTHERBOARD,
@@ -62,7 +64,7 @@ var floating_part: Node3D = null
 var floating_time: float = 0.0
 var base_floating_pos: Vector3 = Vector3.ZERO
 var is_dragging_part: bool = false
-var saved_explain_step: Step = Step.EXPLAIN_MOTHERBOARD
+var saved_explain_step: Step = Step.EXPLAIN_INTRO
 var rotation_blend_progress: float = 1.0
 var spawn_start_quat: Quaternion = Quaternion.IDENTITY
 var spawn_target_quat: Quaternion = Quaternion.IDENTITY
@@ -202,6 +204,11 @@ func _reset_tutorial_state() -> void:
 # --- OVERRIDES FOR PLAYER BLOCKING & DIALOG ADVANCEMENT ---
 
 func _input(event: InputEvent) -> void:
+	if is_animating_transition:
+		var vp = get_viewport()
+		if vp: vp.set_input_as_handled()
+		return
+
 	# If the exit popup is shown, ensure the mouse is visible and do not capture it or propagate inputs
 	if has_node("TutorialExitPopupLayer"):
 		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
@@ -346,7 +353,7 @@ func _physics_process(delta: float) -> void:
 	# Override status label for teacher interaction or current step objective
 	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if status_label:
-		if is_near_chairs3:
+		if is_near_chairs3 and current_step == Step.WALK_TO_CHAIR3:
 			status_label.text = "Press [E] to Sit Down and view PC Parts Info"
 			status_label.modulate = Color(0.0, 0.9, 1.0)
 		elif is_near_teacher and current_step == Step.INTRO_APPROACH_TEACHER:
@@ -421,6 +428,10 @@ func _start_step(step: Step) -> void:
 	
 	_update_table_nodes_visibility_and_glow(step)
 	
+	if teacher_3d and is_instance_valid(teacher_3d):
+		var is_sitting_step = step >= Step.EXPLAIN_INTRO and step <= Step.EXPLAIN_OUTRO
+		teacher_3d.global_position.y = (2.486 - 0.6) if is_sitting_step else 2.486
+	
 	if step == Step.INTRO_APPROACH_TEACHER or step == Step.OS_INSTALLING:
 		is_dialogue_active = false
 	else:
@@ -468,6 +479,11 @@ func _start_step(step: Step) -> void:
 			if chairs3_global_pos != Vector3.ZERO:
 				_draw_path_to(chairs3_global_pos)
 				
+		Step.EXPLAIN_INTRO:
+			_teacher_ui.display_message(
+				"I will explain each computer component and its function before we start building the computer.",
+				"default"
+			)
 		Step.EXPLAIN_MOTHERBOARD:
 			_spawn_floating_part("Motherboard")
 			_teacher_ui.display_message(
@@ -515,6 +531,11 @@ func _start_step(step: Step) -> void:
 			_teacher_ui.display_message(
 				"Lastly, this is the [color=cyan]Case Panel[/color]. It seals the computer chassis, protecting the internal components from dust and damage while ensuring the cooling fans direct airflow efficiently.",
 				"good_job"
+			)
+		Step.EXPLAIN_OUTRO:
+			_teacher_ui.display_message(
+				"Now that I have explained all the computer components, let's start building the computer.",
+				"happy"
 			)
 		Step.INTRO_WALK_CRIMP:
 			if saved_crimping_step != Step.INTRO_WALK_CRIMP:
@@ -635,10 +656,10 @@ func _start_step(step: Step) -> void:
 				)
 			else:
 				_teacher_ui.display_message(
-					"First, let's assemble our workstation! Approach the main chair at the desk next to the computer chassis, and press [color=yellow][E][/color] to sit down.",
+					"Approach the PC assembly area.",
 					"thats_it"
 				)
-			_set_status_label("Objective: Sit down at the main assembly chair.")
+			_set_status_label("Objective: Approach the PC assembly area.")
 			var chair = get_node_or_null("hay cher")
 			if chair:
 				_draw_path_to(chair.global_position)
@@ -796,6 +817,7 @@ func _on_dialogue_advanced() -> void:
 	var dialogue_only = [
 		Step.INTRO_WELCOME,
 		Step.INTRO_GOALS,
+		Step.EXPLAIN_INTRO,
 		Step.EXPLAIN_MOTHERBOARD,
 		Step.EXPLAIN_CPU,
 		Step.EXPLAIN_COOLER,
@@ -804,6 +826,7 @@ func _on_dialogue_advanced() -> void:
 		Step.EXPLAIN_SSD,
 		Step.EXPLAIN_HDD,
 		Step.EXPLAIN_PANEL,
+		Step.EXPLAIN_OUTRO,
 		Step.CRIMPING_EXPLAIN_TYPE,
 		Step.CRIMPING_FAIL,
 		Step.CRIMPING_SUCCESS,
@@ -839,6 +862,8 @@ func _on_dialogue_advanced() -> void:
 			_start_step(Step.WALK_TO_CHAIR3)
 		Step.WALK_TO_CHAIR3:
 			pass
+		Step.EXPLAIN_INTRO:
+			_start_step(Step.EXPLAIN_MOTHERBOARD)
 		Step.EXPLAIN_MOTHERBOARD:
 			_start_step(Step.EXPLAIN_CPU)
 		Step.EXPLAIN_CPU:
@@ -855,6 +880,9 @@ func _on_dialogue_advanced() -> void:
 			_start_step(Step.EXPLAIN_PANEL)
 		Step.EXPLAIN_PANEL:
 			_cleanup_floating_part()
+			_start_step(Step.EXPLAIN_OUTRO)
+		Step.EXPLAIN_OUTRO:
+			await _play_sophie_stand_up()
 			exit_chairs3_mode()
 			_start_step(Step.WALK_TO_ASSEMBLY)
 		Step.CRIMPING_CHOOSE_TYPE:
@@ -884,8 +912,12 @@ func _on_dialogue_advanced() -> void:
 			exit_tutorial()
 
 func _check_passive_step_triggers() -> void:
+	if is_animating_transition:
+		return
+
 	# Handle accidental standup during PC component explanation
 	var active_explain_steps = [
+		Step.EXPLAIN_INTRO,
 		Step.EXPLAIN_MOTHERBOARD,
 		Step.EXPLAIN_CPU,
 		Step.EXPLAIN_COOLER,
@@ -893,7 +925,8 @@ func _check_passive_step_triggers() -> void:
 		Step.EXPLAIN_PSU,
 		Step.EXPLAIN_SSD,
 		Step.EXPLAIN_HDD,
-		Step.EXPLAIN_PANEL
+		Step.EXPLAIN_PANEL,
+		Step.EXPLAIN_OUTRO
 	]
 	if current_step in active_explain_steps and not is_chairs3_mode:
 		saved_explain_step = current_step
@@ -938,12 +971,12 @@ func _check_passive_step_triggers() -> void:
 	match current_step:
 		Step.WALK_TO_CHAIR3:
 			if is_chairs3_mode and is_sitting_animation_completed:
-				if saved_explain_step != Step.EXPLAIN_MOTHERBOARD:
+				if saved_explain_step != Step.EXPLAIN_INTRO:
 					var next_step = saved_explain_step
-					saved_explain_step = Step.EXPLAIN_MOTHERBOARD
+					saved_explain_step = Step.EXPLAIN_INTRO
 					_start_step(next_step)
 				else:
-					_start_step(Step.EXPLAIN_MOTHERBOARD)
+					_start_step(Step.EXPLAIN_INTRO)
 
 		Step.INTRO_WALK_CRIMP:
 			if is_crimping_mode:
@@ -1354,6 +1387,10 @@ func exit_crimping_mode() -> void:
 
 func enter_chairs3_mode() -> void:
 	if Global.is_tutorial_mode:
+		if current_step != Step.WALK_TO_CHAIR3:
+			print("[Tutorial] Blocked entering chairs3 mode: current step is ", current_step)
+			return
+			
 		is_chairs3_mode = true
 		is_sitting_animation_completed = false
 		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
@@ -1448,6 +1485,34 @@ func _spawn_3d_teacher() -> void:
 	teacher_3d = get_node_or_null("teacher tutorial")
 	if teacher_3d:
 		print("[Tutorial] Found teacher model in scene!")
+		
+		# Set Y position based on current step (sit if explaining components)
+		var standing_y = 2.486
+		var sit_y = standing_y - 0.6
+		
+		var is_sitting_step = current_step >= Step.EXPLAIN_INTRO and current_step <= Step.EXPLAIN_OUTRO
+		if is_sitting_step:
+			teacher_3d.global_position.y = sit_y
+		else:
+			teacher_3d.global_position.y = standing_y
+			
+		# Spawn teacher's chair behind her
+		var chair_scene = load("res://assets/chair.glb")
+		if chair_scene:
+			var chair_inst = chair_scene.instantiate() as Node3D
+			chair_inst.name = "TeacherChair"
+			# Position chair slightly behind her standing position
+			var backward_dir = teacher_3d.global_transform.basis.z.normalized()
+			chair_inst.global_position = teacher_3d.global_position
+			chair_inst.global_position.y = standing_y # Keep chair flat on floor
+			chair_inst.global_position += backward_dir * 0.45
+			
+			chair_inst.global_rotation.y = teacher_3d.global_rotation.y
+			chair_inst.scale = Vector3.ONE * 3.0
+			
+			add_child(chair_inst)
+			_generate_collisions_recursive(chair_inst)
+			print("[Tutorial] Spawned teacher chair behind teacher desk.")
 		
 		# Optimise the CSGBox3D collision which causes massive physics lag when scaling
 		var csg = teacher_3d.get_node_or_null("CSGBox3D") as CSGBox3D
@@ -1928,4 +1993,20 @@ func _animate_return(step: Step) -> void:
 	if table_node:
 		_set_visible_recursive(table_node, true)
 		
+	is_animating_transition = false
+
+func _play_sophie_stand_up() -> void:
+	if not teacher_3d:
+		return
+		
+	var standing_y = 2.486
+	
+	is_animating_transition = true
+	if _teacher_ui:
+		_teacher_ui.show_ui(false)
+		
+	var tween = create_tween()
+	tween.tween_property(teacher_3d, "global_position:y", standing_y, 1.2)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	await tween.finished
 	is_animating_transition = false
