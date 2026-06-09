@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://c6pro2s6pmakc"
+path="res://.godot/imported/These are the RAM (Random Access Memory) sticks. RAM is high-speed temporary memory that stores active data for running applications and games, enabling fast multitasking..mp3-a3b39462893d08e57097d0952c4da99b.mp3str"
+
+[deps]
+
+source_file="res://VoicOver/Sophie/These are the RAM (Random Access Memory) sticks. RAM is high-speed temporary memory that stores active data for running applications and games, enabling fast multitasking..mp3"
+dest_files=["res://.godot/imported/These are the RAM (Random Access Memory) sticks. RAM is high-speed temporary memory that stores active data for running applications and games, enabling fast multitasking..mp3-a3b39462893d08e57097d0952c4da99b.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

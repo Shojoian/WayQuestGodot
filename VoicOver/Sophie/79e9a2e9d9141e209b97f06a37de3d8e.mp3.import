@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://bl8k1bj11oe5a"
+path="res://.godot/imported/Both ends are now crimped! Let's verify our work. Click the Cable Test button to see if the signals pass correctly from pins 1 to 8..mp3-1b4cd9a31aa04f4f1cc2b59398051746.mp3str"
+
+[deps]
+
+source_file="res://VoicOver/Sophie/Both ends are now crimped! Let's verify our work. Click the Cable Test button to see if the signals pass correctly from pins 1 to 8..mp3"
+dest_files=["res://.godot/imported/Both ends are now crimped! Let's verify our work. Click the Cable Test button to see if the signals pass correctly from pins 1 to 8..mp3-1b4cd9a31aa04f4f1cc2b59398051746.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

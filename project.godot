@@ -26,6 +26,8 @@ config/icon="res://icon.svg"
 
 Global="*uid://chcpcswdkga07"
 AssemblyStateManager="*res://Scripts/AssemblyStateManager.gd"
+TTSManager="*res://Scripts/TTSManager.gd"
+
 
 [display]
 

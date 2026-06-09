@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://cutn73tewltfm"
+path="res://.godot/imported/We are going to learn three essential IT skills RJ45 ethernet cabling, assembling hardware components (PC building), and installing an operating system (OS installation)!.mp3-9ab6c1f4bbb84f17ae0eea304af565b7.mp3str"
+
+[deps]
+
+source_file="res://VoicOver/Sophie/We are going to learn three essential IT skills RJ45 ethernet cabling, assembling hardware components (PC building), and installing an operating system (OS installation)!.mp3"
+dest_files=["res://.godot/imported/We are going to learn three essential IT skills RJ45 ethernet cabling, assembling hardware components (PC building), and installing an operating system (OS installation)!.mp3-9ab6c1f4bbb84f17ae0eea304af565b7.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

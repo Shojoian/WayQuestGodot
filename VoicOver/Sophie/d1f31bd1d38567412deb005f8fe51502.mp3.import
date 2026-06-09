@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://bkbeejos3ksn5"
+path="res://.godot/imported/Now, click the ON button on the Master tester to run the diagnostics test!.mp3-0aa0e1e8b515ae05b04fb3bc83564db3.mp3str"
+
+[deps]
+
+source_file="res://VoicOver/Sophie/Now, click the ON button on the Master tester to run the diagnostics test!.mp3"
+dest_files=["res://.godot/imported/Now, click the ON button on the Master tester to run the diagnostics test!.mp3-0aa0e1e8b515ae05b04fb3bc83564db3.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

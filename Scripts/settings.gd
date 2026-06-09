@@ -242,7 +242,5 @@ func _on_speech_volume_changed(value: float) -> void:
 	if pct: pct.text = "%d%%" % int(value * 100)
 	
 	# Play TTS volume preview with the friendly, natural female teacher voice
-	var tts_vol = int(value * 100)
-	DisplayServer.tts_stop()
-	var voice_id = Global.get_female_voice()
-	DisplayServer.tts_speak("Voice volume " + str(int(value * 100)) + " percent.", voice_id, tts_vol, 1.05, 0.95)
+	TTSManager.stop()
+	TTSManager.speak("Voice volume " + str(int(value * 100)) + " percent.", "sophie")

@@ -1318,7 +1318,7 @@ func _handle_interact() -> void:
 		
 	if would_interact_monitor and current_step == Step.GO_TO_MONITOR:
 		Global.tutorial_step = Step.OS_INSTALLING
-		DisplayServer.tts_stop()
+		TTSManager.stop()
 			
 	super()
 

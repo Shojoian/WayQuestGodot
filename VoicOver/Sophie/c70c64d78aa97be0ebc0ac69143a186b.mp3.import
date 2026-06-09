@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://mlqpyp5fp6ci"
+path="res://.godot/imported/Fantastic! You arranged the wires perfectly and crimped the RJ45 plug connector. Now, press [E] or click the Stand Up button to stand up..mp3-93bc1e906bc4c179bb648160c5255d8f.mp3str"
+
+[deps]
+
+source_file="res://VoicOver/Sophie/Fantastic! You arranged the wires perfectly and crimped the RJ45 plug connector. Now, press [E] or click the Stand Up button to stand up..mp3"
+dest_files=["res://.godot/imported/Fantastic! You arranged the wires perfectly and crimped the RJ45 plug connector. Now, press [E] or click the Stand Up button to stand up..mp3-93bc1e906bc4c179bb648160c5255d8f.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

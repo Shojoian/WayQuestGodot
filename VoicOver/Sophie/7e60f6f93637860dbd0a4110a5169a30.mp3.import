@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://b0j4eie7ts3bf"
+path="res://.godot/imported/For End A of a Crossover cable, arrange wires from left to right White-Green, Green, White-Orange, Blue, White-Blue, Orange, White-Brown, Brown. Click Crimp!.mp3-4140d631e37c45158fcef70fec7d4d63.mp3str"
+
+[deps]
+
+source_file="res://VoicOver/Sophie/For End A of a Crossover cable, arrange wires from left to right White-Green, Green, White-Orange, Blue, White-Blue, Orange, White-Brown, Brown. Click Crimp!.mp3"
+dest_files=["res://.godot/imported/For End A of a Crossover cable, arrange wires from left to right White-Green, Green, White-Orange, Blue, White-Blue, Orange, White-Brown, Brown. Click Crimp!.mp3-4140d631e37c45158fcef70fec7d4d63.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://buj65ep6eldie"
+path="res://.godot/imported/Please return to the PC building chair, sit down, and complete the assembly!.mp3-87611ad8e8cfe9680e81061c2aeddc5f.mp3str"
+
+[deps]
+
+source_file="res://VoicOver/Sophie/Please return to the PC building chair, sit down, and complete the assembly!.mp3"
+dest_files=["res://.godot/imported/Please return to the PC building chair, sit down, and complete the assembly!.mp3-87611ad8e8cfe9680e81061c2aeddc5f.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://b77nnvpm2atie"
+path="res://.godot/imported/Lastly, this is the Case Panel. It seals the computer chassis, protecting the internal components from dust and damage while ensuring the cooling fans direct airflow efficiently.mp3-996135fba2f6f0667d040832f0466f57.mp3str"
+
+[deps]
+
+source_file="res://VoicOver/Sophie/Lastly, this is the Case Panel. It seals the computer chassis, protecting the internal components from dust and damage while ensuring the cooling fans direct airflow efficiently.mp3"
+dest_files=["res://.godot/imported/Lastly, this is the Case Panel. It seals the computer chassis, protecting the internal components from dust and damage while ensuring the cooling fans direct airflow efficiently.mp3-996135fba2f6f0667d040832f0466f57.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

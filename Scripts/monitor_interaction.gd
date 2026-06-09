@@ -318,7 +318,7 @@ func _toggle_start_menu():
 		start_menu.move_to_front()
 
 func _on_back_pressed():
-	DisplayServer.tts_stop()
+	TTSManager.stop()
 	if Global.is_simulator_mode:
 		get_tree().change_scene_to_file("res://scenes/quest.tscn")
 	elif Global.is_tutorial_mode:
@@ -1297,7 +1297,7 @@ func show_sophie_guidance(text: String, _pose_name: String = "default") -> void:
 	if text == "":
 		if is_instance_valid(sophie_guidance_box):
 			sophie_guidance_box.visible = false
-		DisplayServer.tts_stop()
+		TTSManager.stop()
 		return
 		
 	var text_lbl: Label = null
@@ -1369,11 +1369,9 @@ func show_sophie_guidance(text: String, _pose_name: String = "default") -> void:
 	if text_lbl:
 		text_lbl.text = text
 
-	DisplayServer.tts_stop()
+	TTSManager.stop()
 	var regex = RegEx.new()
 	regex.compile("\\[.*?\\]")
 	var clean_text = regex.sub(text, "", true)
 	
-	var voice_id = Global.get_female_voice()
-	var volume = int(Global.speech_volume * 100.0)
-	DisplayServer.tts_speak(clean_text, voice_id, volume, 1.05, 0.95)
+	TTSManager.speak(clean_text, "sophie")

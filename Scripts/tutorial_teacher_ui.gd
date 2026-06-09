@@ -57,7 +57,7 @@ func show_ui(active: bool) -> void:
 		tween.tween_property(sprite, "position:x", sprite.position.x + 30, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	else:
 		# Fade out
-		DisplayServer.tts_stop()
+		TTSManager.stop()
 		tween.tween_property($Control, "modulate:a", 0.0, 0.25).set_trans(Tween.TRANS_SINE)
 		tween.tween_callback(func(): $Control.visible = false)
 
@@ -143,31 +143,26 @@ func _pulse_next_indicator() -> void:
 	pulse_tween.tween_property(next_indicator, "modulate:a", 1.0, 0.6).set_trans(Tween.TRANS_SINE)
 
 func _speak_tts(raw_text: String) -> void:
-	DisplayServer.tts_stop()
+	TTSManager.stop()
 	
 	var clean_text = _strip_bbcode(raw_text)
-	var volume = int(Global.speech_volume * 100.0)
 	
+	# Determine voice type
+	var voice_type = "sophie"
 	if Global.is_tutorial_mode:
-		var voice_id = Global.get_female_voice()
-		# Enhanced Pitch (1.05 for warmth) and Rate (0.95 for a natural classroom pace)
-		DisplayServer.tts_speak(clean_text, voice_id, volume, 1.05, 0.95)
+		voice_type = "sophie"
 	elif Global.active_simulator_quest == 1:
 		var speaker = name_label.text if (name_label and is_instance_valid(name_label)) else "John"
 		if "john" in speaker.to_lower() or speaker == "Instructor: John":
-			var voice_id = Global.get_teenage_male_voice()
-			# Friendly and natural teenage boy voice: pitch 1.20, rate 1.0
-			DisplayServer.tts_speak(clean_text, voice_id, volume, 1.20, 1.0)
+			voice_type = "john"
 	elif Global.active_simulator_quest == 2:
 		var speaker = name_label.text if (name_label and is_instance_valid(name_label)) else "Marie"
 		if "sophie" in speaker.to_lower():
-			var voice_id = Global.get_female_voice()
-			# Ms. Sophie's female teacher voice
-			DisplayServer.tts_speak(clean_text, voice_id, volume, 1.05, 0.95)
+			voice_type = "sophie"
 		else:
-			var voice_id = Global.get_teenage_female_voice()
-			# Friendly and natural teenage girl voice: pitch 1.15, rate 1.0
-			DisplayServer.tts_speak(clean_text, voice_id, volume, 1.15, 1.0)
+			voice_type = "marie"
+			
+	TTSManager.speak(clean_text, voice_type)
 
 func _strip_bbcode(source_text: String) -> String:
 	var regex = RegEx.new()
@@ -176,4 +171,4 @@ func _strip_bbcode(source_text: String) -> String:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
-		DisplayServer.tts_stop()
+		TTSManager.stop()

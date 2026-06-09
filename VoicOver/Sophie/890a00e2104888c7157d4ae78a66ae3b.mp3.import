@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://bj2yuyibpw011"
+path="res://.godot/imported/Select the Motherboard from the left panel (or press [1]), then left-click its glowing blue hologram in the case. The motherboard links all hardware together!.mp3-4789d195a108735c932ed1ed6924bde4.mp3str"
+
+[deps]
+
+source_file="res://VoicOver/Sophie/Select the Motherboard from the left panel (or press [1]), then left-click its glowing blue hologram in the case. The motherboard links all hardware together!.mp3"
+dest_files=["res://.godot/imported/Select the Motherboard from the left panel (or press [1]), then left-click its glowing blue hologram in the case. The motherboard links all hardware together!.mp3-4789d195a108735c932ed1ed6924bde4.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

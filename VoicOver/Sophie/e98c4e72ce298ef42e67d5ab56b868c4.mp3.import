@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://okyommknbipq"
+path="res://.godot/imported/Excellent choice! A Crossover cable is used to connect similar devices directly, like two PCs. We will use the T568A standard on End A, and T568B on End B. Let's start with End A!.mp3-7cbb198ee3e30c049317376f85a9d1b1.mp3str"
+
+[deps]
+
+source_file="res://VoicOver/Sophie/Excellent choice! A Crossover cable is used to connect similar devices directly, like two PCs. We will use the T568A standard on End A, and T568B on End B. Let's start with End A!.mp3"
+dest_files=["res://.godot/imported/Excellent choice! A Crossover cable is used to connect similar devices directly, like two PCs. We will use the T568A standard on End A, and T568B on End B. Let's start with End A!.mp3-7cbb198ee3e30c049317376f85a9d1b1.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

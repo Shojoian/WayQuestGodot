@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://ccql8qosx8jg0"
+path="res://.godot/imported/Approach the PC assembly area..mp3-7cd7670377dd8dd8edd1389c1cf1f64f.mp3str"
+
+[deps]
+
+source_file="res://VoicOver/Sophie/Approach the PC assembly area..mp3"
+dest_files=["res://.godot/imported/Approach the PC assembly area..mp3-7cd7670377dd8dd8edd1389c1cf1f64f.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

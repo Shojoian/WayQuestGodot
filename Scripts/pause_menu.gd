@@ -805,7 +805,7 @@ func _on_back_to_menu_pressed() -> void:
 			current_scene.call("_restore_player_state")
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	Global.reset_mode_states()
-	DisplayServer.tts_stop()
+	TTSManager.stop()
 	get_tree().change_scene_to_file("res://scenes/panomenu.tscn")
 
 func _on_music_volume_changed(value: float) -> void:
@@ -1034,10 +1034,8 @@ func _on_speech_volume_changed(value: float) -> void:
 	speech_pct.text = "%d%%" % int(value * 100)
 	Global.save_settings()
 	# Play TTS volume preview with the friendly, natural female teacher voice
-	var tts_vol = int(value * 100)
-	DisplayServer.tts_stop()
-	var voice_id = Global.get_female_voice()
-	DisplayServer.tts_speak("Voice volume " + str(int(value * 100)) + " percent.", voice_id, tts_vol, 1.05, 0.95)
+	TTSManager.stop()
+	TTSManager.speak("Voice volume " + str(int(value * 100)) + " percent.", "sophie")
 
 func _on_sensitivity_changed(value: float) -> void:
 	Global.mouse_sensitivity = value

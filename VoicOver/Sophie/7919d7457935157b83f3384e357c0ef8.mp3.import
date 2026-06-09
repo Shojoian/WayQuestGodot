@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://cny34fgkc51kf"
+path="res://.godot/imported/Now that I have explained all the computer components, let's start building the computer..mp3-5d884b19039afc01cc9008be57b11ae4.mp3str"
+
+[deps]
+
+source_file="res://VoicOver/Sophie/Now that I have explained all the computer components, let's start building the computer..mp3"
+dest_files=["res://.godot/imported/Now that I have explained all the computer components, let's start building the computer..mp3-5d884b19039afc01cc9008be57b11ae4.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://bro2dnltea6pt"
+path="res://.godot/imported/Click on the cable to plug it on the tester and test it..mp3-dba8b20bbc77c03485c61c517d29de8a.mp3str"
+
+[deps]
+
+source_file="res://VoicOver/Sophie/Click on the cable to plug it on the tester and test it..mp3"
+dest_files=["res://.godot/imported/Click on the cable to plug it on the tester and test it..mp3-dba8b20bbc77c03485c61c517d29de8a.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

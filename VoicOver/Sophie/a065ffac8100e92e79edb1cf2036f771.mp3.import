@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://bbxfmsbntfh0j"
+path="res://.godot/imported/Let's start with the Motherboard. It is the main circuit board of the computer, acting as the nervous system that connects and allows all other hardware components to communicate with each other..mp3-1af1a719b208ec16ec33d8d9d63e1214.mp3str"
+
+[deps]
+
+source_file="res://VoicOver/Sophie/Let's start with the Motherboard. It is the main circuit board of the computer, acting as the nervous system that connects and allows all other hardware components to communicate with each other..mp3"
+dest_files=["res://.godot/imported/Let's start with the Motherboard. It is the main circuit board of the computer, acting as the nervous system that connects and allows all other hardware components to communicate with each other..mp3-1af1a719b208ec16ec33d8d9d63e1214.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

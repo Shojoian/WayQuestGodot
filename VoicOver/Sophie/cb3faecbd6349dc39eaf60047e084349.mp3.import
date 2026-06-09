@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://dk8wlqge8ueie"
+path="res://.godot/imported/Hello there, trainee! Welcome to the IT Hardware Lab. I am Ms. Sophie, your guide and technical instructor today!.mp3-a65b2883d1f04451c5e31af3e5e257e2.mp3str"
+
+[deps]
+
+source_file="res://VoicOver/Sophie/Hello there, trainee! Welcome to the IT Hardware Lab. I am Ms. Sophie, your guide and technical instructor today!.mp3"
+dest_files=["res://.godot/imported/Hello there, trainee! Welcome to the IT Hardware Lab. I am Ms. Sophie, your guide and technical instructor today!.mp3-a65b2883d1f04451c5e31af3e5e257e2.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

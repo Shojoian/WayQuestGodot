@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://dnb0sy2sdwjy"
+path="res://.godot/imported/This is the PSU (Power Supply Unit). It converts high-voltage alternating current (AC) from the wall outlet into low-voltage direct current (DC) power required by all internal PC components..mp3-cec6e369216cfc6356371c838a8dde96.mp3str"
+
+[deps]
+
+source_file="res://VoicOver/Sophie/This is the PSU (Power Supply Unit). It converts high-voltage alternating current (AC) from the wall outlet into low-voltage direct current (DC) power required by all internal PC components..mp3"
+dest_files=["res://.godot/imported/This is the PSU (Power Supply Unit). It converts high-voltage alternating current (AC) from the wall outlet into low-voltage direct current (DC) power required by all internal PC components..mp3-cec6e369216cfc6356371c838a8dde96.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://cy0rjp1w8pfyr"
+path="res://.godot/imported/Look at the newly crimped RJ45 cable lying on the table and press [E] (or click it) to pick it up and place it in your inventory..mp3-7beb10777525f12efe700f14dcacda89.mp3str"
+
+[deps]
+
+source_file="res://VoicOver/Sophie/Look at the newly crimped RJ45 cable lying on the table and press [E] (or click it) to pick it up and place it in your inventory..mp3"
+dest_files=["res://.godot/imported/Look at the newly crimped RJ45 cable lying on the table and press [E] (or click it) to pick it up and place it in your inventory..mp3-7beb10777525f12efe700f14dcacda89.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

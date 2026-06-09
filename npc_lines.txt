@@ -1,0 +1,134 @@
+================================================================================
+WAYQUEST NPC DIALOGUE LINES
+NPCs: Ms. Sophie, John, Marie
+Generated on: 2026-06-09
+================================================================================
+
+--------------------------------------------------------------------------------
+1. MS. SOPHIE
+--------------------------------------------------------------------------------
+Role: Technical Instructor & Guide
+Appears in: Tutorial Mode, Quest Mode (Welcome & OS Guidance)
+
+A. Tutorial Dialogue (Scripts/tutorial.gd)
+------------------------------------------
+- "Hello there, trainee! Welcome to the IT Hardware Lab. I am Ms. Sophie, your guide and technical instructor today!"
+- "We are going to learn three essential IT skills: RJ45 ethernet cabling, assembling hardware components (PC building), and installing an operating system (OS installation)!"
+- "Before we begin building, let's learn about each PC component. Walk over to the presentation chair (Chair 3) in front of the parts shelves, and press [E] to sit down."
+- "I will explain each computer component and its function before we start building the computer."
+- "Let's start with the Motherboard. It is the main circuit board of the computer, acting as the nervous system that connects and allows all other hardware components to communicate with each other."
+- "This is the CPU (Central Processing Unit), the brain of the computer. It executes instructions, runs calculations, and processes data at billions of operations per second."
+- "This is the CPU Cooler. The CPU gets extremely hot during operation, so this heatsink and fan drawing heat away is critical to prevent thermal throttling and hardware damage."
+- "These are the RAM (Random Access Memory) sticks. RAM is high-speed temporary memory that stores active data for running applications and games, enabling fast multitasking."
+- "This is the PSU (Power Supply Unit). It converts high-voltage alternating current (AC) from the wall outlet into low-voltage direct current (DC) power required by all internal PC components."
+- "This is the SSD (Solid State Drive). It uses flash memory with no moving parts to store data persistently, offering extremely fast boot times and loading speeds."
+- "This is the HDD (Hard Disk Drive). Unlike the SSD, it uses rotating magnetic platters and read/write heads. It's slower, but provides massive, cost-effective storage for archives."
+- "Lastly, this is the Case Panel. It seals the computer chassis, protecting the internal components from dust and damage while ensuring the cooling fans direct airflow efficiently."
+- "Now that I have explained all the computer components, let's start building the computer."
+- "Please return to the RJ45 cabling table, sit down, and complete the crimping process!"
+- "Next, let's prepare our network connection. Walk over to the table and press [E] at the RJ45 area to sit down and begin crimping."
+- "Welcome to the Cable Crimping desk! Before we begin the cabling tutorial, which cable type would you like to build today? Choose Straight-Through or Crossover!"
+- "Excellent choice! A Crossover cable is used to connect similar devices directly, like two PCs. We will use the T568A standard on End A, and T568B on End B. Let's start with End A!"
+- "Excellent choice! A Straight-Through cable is used to connect different devices, like a PC to a Router. We will use the T568B standard on both End A and End B. Let's start with End A!"
+- "For End A of a Crossover cable, arrange wires from left to right: White-Green, Green, White-Orange, Blue, White-Blue, Orange, White-Brown, Brown. Click Crimp!"
+- "Arrange the wires [of a Crossover cable] from left to right: White-Orange, Orange, White-Green, Blue, White-Blue, Green, White-Brown, Brown. Drag them into slot, then click Crimp!"
+- "Oops! Let's try again."
+- "Both ends are now crimped! Let's verify our work. Click the Cable Test button to see if the signals pass correctly from pins 1 to 8."
+- "Click on the cable to plug it on the tester and test it."
+- "Now, click the ON button on the Master tester to run the diagnostics test!"
+- "Fantastic! You arranged the wires perfectly and crimped the RJ45 plug connector. Now, press [E] or click the Stand Up button to stand up."
+- "Look at the newly crimped RJ45 cable lying on the table and press [E] (or click it) to pick it up and place it in your inventory."
+- "Please return to the PC building chair, sit down, and complete the assembly!"
+- "Approach the PC assembly area."
+- "Welcome to the PC assembly workbench! Here, you'll install all the necessary hardware components into the chassis. Select a part from the left menu panel, then click its hologram slot in the case to install it."
+- "Select the Motherboard from the left panel (or press [1]), then left-click its glowing blue hologram in the case. The motherboard links all hardware together!"
+- "Next, let's install the CPU (Central Processing Unit) in the center socket. Select it (or press [2]). It serves as the brain of our system!"
+- "Now install the CPU Cooler over the CPU by selecting it (or pressing [3]). This fan disperses heat. (In real life, never forget thermal paste!)"
+- "Install both RAM sticks into their slots by selecting them (or pressing [4] and [5]). RAM provides high-speed temporary memory for running applications."
+- "Select the PSU (Power Supply Unit) (or press [6]) and snap it in. It converts outlet electricity into safe power for our computer."
+- "Install the storage drives by selecting the SSD (or press [7]) and HDD (or press [8]). The SSD stores the OS, while the HDD holds files."
+- "Finally, seal the computer by selecting the Case Panel (or pressing [9]) to attach the outer panel. This keeps out dust and maintains airflow."
+- "Wonderful job! The hardware assembly is fully complete. Every component is securely placed inside the tower cabinet."
+- "Now, let's stand up. Press [E] or click the Stand Up button to return to room exploration mode."
+- "Let's wire our network. We are holding one end of our blue RJ45 cable. Walk to the Router on the table shelf and press [E] to plug it in."
+- "Awesome. Now, walk to the back of our PC tower and press [E] to plug in the other end of the cable complete the connection."
+- "Before we can boot, we need operating system installer files. Find the USB Flash Drive on the desk and press [E] to pick it up."
+- "Now plug the USB installer into the PC. Approach the front/top of the PC case and press [E] at the USB slot."
+- "All set! Let's power it up. Approach the glowing red Power Button on the PC case and press [E] to turn the computer on."
+- "The system is powered! Look at the Monitor screen and press [E] to enter the OS simulation interface."
+- "You're done"
+- "I suggest playing some games now: WayQuest or Free Build."
+
+B. Quest Mode Welcome & General (Scripts/quest.gd)
+--------------------------------------------------
+- "Welcome to the PC Quest. This is the part where you will solve PC problems of students or teachers."
+- "That looks like a corrupted operating system or boot manager. Open the System Inventory by pressing [Tab] or [I] and click 'Use Component' on the bootable USB drive, then insert it into the workstation's front USB port."
+
+C. Monitor / OS Guidance (Scripts/monitor_interaction.gd)
+----------------------------------------------------------
+- "Press [F12] or [Delete] on your keyboard to enter the BIOS Settings."
+- "We need to configure the boot priority. Click 'Restart PC' and press [F12] or [DEL] during the boot screen."
+- "Select 'USB' in the Boot Priority List below to boot from your installer USB, then click the 'Save & Exit' button at the top right."
+- "Select 'SSD (128GB)' as your destination drive, then click the 'Install OS' button to begin installing the operating system."
+- "Type your desired username in the name field, then click 'Enter' to set up your user profile."
+- "You have fully completed the operating system installation! Click the 'DISCONNECT' button in the bottom-right corner of the taskbar to return to the classroom."
+- "Operating system files have been installed successfully! Click the 'Restart' button to reboot your PC."
+
+D. Monitor / Recovery Guidance - Quest 2 (Scripts/monitor_interaction_quest2.gd)
+--------------------------------------------------------------------------------
+- "The BIOS is configured to boot from USB, but the recovery USB is missing. Go back to the classroom, open your System Inventory [I], select 'Use' on the USB drive, and plug it in."
+- "There is no operating system on this drive yet. We need to boot from the recovery USB drive. Click 'Restart PC' and enter the BIOS to select USB."
+- "Select 'USB: WayOS 1.0 Recovery Drive' in the Boot Option Priorities below to boot from your installer USB, then click the 'Save & Exit' button at the bottom."
+- "We've successfully booted from the recovery USB! Try running 'Startup Repair' to see if the system can diagnose and repair the corrupted boot files automatically."
+- "Startup Repair is scanning the drive's system files for corruptions..."
+- "Ah, the NTFS.sys system file corruption is too severe for the repair tool to fix. We need to go back and perform a clean reinstallation of WayOS instead."
+- "The operating system is already installed! But the PC booted back into the installer because USB is still the first boot device. Click 'Restart Workstation' and press [F12] or [DEL] to enter the BIOS and select SSD."
+- "Perfect! The SSD partition has been cleaned. Select it and click 'Begin WayOS Installation' to install a fresh system."
+- "Select 'Drive 0 Partition 2: WayOS System (119.9 GB) [Corrupted Filesystem]' as your destination partition, then click 'Format Partition' or 'Delete Partition' to prepare it."
+- "Type your desired username in the name field, then click 'Setup Profile' to set up your user account."
+- "You have fully completed the operating system installation! Click the 'DISCONNECT' button in the bottom-right corner of the taskbar to return to the classroom."
+- "Perfect! The SSD partition has been formatted. Select it and click 'Begin WayOS Installation' to install a fresh system."
+- "Perfect! The SSD partition has been deleted. Select the unallocated space and click 'Begin WayOS Installation' to install a fresh system."
+- "Operating system files have been installed successfully! Click the 'Restart Workstation' button to reboot your PC."
+
+
+--------------------------------------------------------------------------------
+2. JOHN
+--------------------------------------------------------------------------------
+Role: Student / Customer (Quest 1 - Faulty RAM)
+Appears in: Quest 1 (Scripts/quest.gd)
+
+Dialogue Lines
+--------------
+- "This workstation has a faulty RAM." (Intro)
+- "Try powering on the PC."
+- "It's not showing any display, but the CPU is turning on." (Simulating fault)
+- "Can you replace the RAM? It appears to be faulty."
+- "Can you try turning it on again?"
+- "Thank you." (Quest Completed)
+- "You removed the [RAM stick]. Try pressing the power button now to see if the system boots!"
+- "You removed the [RAM stick]. Open your System Inventory [I] or [Tab] to inspect the RAM stick and use the replacement."
+- "You cannot reinstall the faulty RAM module. You must exchange it at the model stand first."
+- "You cannot reinstall the side panel yet. You must first replace the faulty RAM stick and install the working one."
+- "Great job! You've installed the working RAM stick. Now reinstall the side panel and press the power button to turn on the PC!"
+- "Now put the RAM 2 in the second slot."
+- "Now put the RAM 1 in the first slot."
+- "You placed the faulty [RAM stick] in the Defective Parts Slot and received a brand new working RAM module! Go back to the workstation and install it."
+- "You returned the faulty [RAM stick] to its motherboard slot in the PC."
+
+
+--------------------------------------------------------------------------------
+3. MARIE
+--------------------------------------------------------------------------------
+Role: Student / Customer (Quest 2 - Corrupted OS/Boot loop)
+Appears in: Quest 2 (Scripts/quest.gd)
+
+Dialogue Lines
+--------------
+- "My PC keeps getting a blue screen." (Intro)
+- "Thank you so much, [Player Name]! The PC is booting perfectly now! Installing the operating system on the SSD was a great choice—it boots up in no time!" (Success - SSD install)
+- "Thank you so much! The PC is booting perfectly now! Installing the operating system on the SSD was a great choice—it boots up in no time!" (Success - SSD install, no player name)
+- "Thank you so much, [Player Name]! The PC is booting perfectly now! It boots up a bit slowly because it's running from the mechanical HDD, but I'm just glad it works!" (Success - HDD install)
+- "Thank you so much! The PC is booting perfectly now! It boots up a bit slowly because it's running from the mechanical HDD, but I'm just glad it works!" (Success - HDD install, no player name)
+
+================================================================================
