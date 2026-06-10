@@ -193,7 +193,7 @@ func _ready() -> void:
 	
 	# Automatically generate solid collisions for the room's walls, floor, and furniture.
 	# Supports both "schoolroom1_chartables" and "schoolroom1_nochairs" room model variations.
-	var env_nodes_to_collide := ["schoolroom1_chartables", "schoolroom1_nochairs", "CHAIRS_2", "TABLE_2", "DOOR"]
+	var env_nodes_to_collide := ["schoolroom1_chartables", "schoolroom1_nochairs", "TABLE_2", "DOOR"]
 	for env_node_name in env_nodes_to_collide:
 		var env_node = get_node_or_null(env_node_name)
 		if env_node:
@@ -201,6 +201,12 @@ func _ready() -> void:
 			print("[PC Assembly] Generated collisions for: ", env_node_name)
 		else:
 			print("[PC Assembly] Environment node not found (skipped): ", env_node_name)
+	
+	# Explicitly disable any collisions on CHAIRS_2 to prevent the player from getting stuck
+	var chairs2 = find_child("CHAIRS_2", true, false)
+	if chairs2:
+		_disable_collisions_recursive(chairs2)
+		print("[PC Assembly] Disabled collisions for CHAIRS_2")
 	
 	# Dynamic setup for CHAIRS_3 node if present in the scene
 	var chairs3 = find_child("CHAIRS_3", true, false)
@@ -2210,7 +2216,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
-	var is_dialogue = (get("is_dialogue_active") != null and get("is_dialogue_active") == true)
+	var is_dialogue = (get("is_dialogue_active") != null and get("is_dialogue_active") == true) or (get("dialogue_cooldown_active") != null and get("dialogue_cooldown_active") == true)
 	var is_quest_board = (get("quest_board_ui") != null and is_instance_valid(get("quest_board_ui")))
 	var is_inventory_ui = (get("inventory_ui") != null and is_instance_valid(get("inventory_ui")))
 	var has_popup = has_node("GoodJobPopup") or has_node("Quiz") or has_node("TutorialExitPopupLayer") or get_node_or_null("PauseMenuCanvas") != null or has_node("ResultsOverlay") or is_dialogue or is_quest_board or is_inventory_ui
@@ -3099,6 +3105,12 @@ func _build_mobile_action_buttons(parent: Node) -> void:
 		Color.BLACK,
 		parent
 	)
+	var add_icon = load("res://assets/UI ICONS/add.png")
+	if add_icon:
+		_mobile_place_btn.icon = add_icon
+		_mobile_place_btn.expand_icon = true
+		_mobile_place_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_mobile_place_btn.text = ""
 	_mobile_place_btn.visible = false
 	_mobile_place_btn.pressed.connect(_on_mobile_place_pressed)
 
@@ -3226,6 +3238,26 @@ func set_mobile_show_interact(v: bool, label: String = "") -> void:
 				else:
 					_mobile_interact_btn.icon = null
 					_mobile_interact_btn.text = label
+			elif "install" in label.to_lower() or "place" in label.to_lower():
+				var add_icon = load("res://assets/UI ICONS/add.png")
+				if add_icon:
+					_mobile_interact_btn.icon = add_icon
+					_mobile_interact_btn.expand_icon = true
+					_mobile_interact_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+					_mobile_interact_btn.text = ""
+				else:
+					_mobile_interact_btn.icon = null
+					_mobile_interact_btn.text = label
+			elif "remove" in label.to_lower():
+				var remove_icon = load("res://assets/UI ICONS/remove.png")
+				if remove_icon:
+					_mobile_interact_btn.icon = remove_icon
+					_mobile_interact_btn.expand_icon = true
+					_mobile_interact_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+					_mobile_interact_btn.text = ""
+				else:
+					_mobile_interact_btn.icon = null
+					_mobile_interact_btn.text = label
 			else:
 				_mobile_interact_btn.icon = null
 				_mobile_interact_btn.text = label
@@ -3241,9 +3273,7 @@ func set_mobile_show_place_part(v: bool) -> void:
 func set_mobile_show_sprint(v: bool) -> void:
 	if is_instance_valid(_mobile_sprint_btn):
 		_mobile_sprint_btn.visible = v
-		if not v:
-			_mobile_sprint_active = false
-			_mobile_sprint_btn.button_pressed = false
+		if v:
 			_update_sprint_btn_style()
 
 func _update_sprint_btn_style() -> void:

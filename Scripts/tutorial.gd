@@ -102,6 +102,12 @@ func _ready() -> void:
 	# 3. Call base class initialization to build the room, case, collisions, inventory, etc.
 	super()
 	
+	# Remove unused CHAIRS_2 from tutorial scene
+	var chairs2 = find_child("CHAIRS_2", true, false)
+	if chairs2:
+		chairs2.queue_free()
+		print("[Tutorial] Removed unused CHAIRS_2 from tutorial scene.")
+	
 	# Connect tutorial selection menu choice signal
 	cable_type_chosen_in_tutorial.connect(_on_cable_type_chosen_in_tutorial)
 	
@@ -365,10 +371,10 @@ func _physics_process(delta: float) -> void:
 			status_label.modulate = Color.WHITE
 
 func _process(delta: float) -> void:
+	super(delta)
+	
 	if has_node("TutorialExitPopupLayer"):
 		return
-		
-	super(delta)
 	
 	# Automatic camera focus during explanation steps
 	var is_explain_step = current_step in [

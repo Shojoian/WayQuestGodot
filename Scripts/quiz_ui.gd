@@ -235,6 +235,7 @@ func start_quiz(quiz_id: int) -> void:
 		return
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	visible = true
+	set_meta("quiz_start_time", Time.get_ticks_msec() / 1000.0)
 	_load_quiz(quiz_id)
 
 # ── State Machine ──────────────────────────────────────────────────────────────
@@ -339,7 +340,10 @@ func _build_quiz_list() -> void:
 			btn.add_theme_color_override("font_hover_color", Color.WHITE)
 			btn.add_theme_font_size_override("font_size", 14)
 			var qid = int(qz.get("quiz_id", 0))
-			btn.pressed.connect(func(): _load_quiz(qid))
+			btn.pressed.connect(func():
+				set_meta("quiz_start_time", Time.get_ticks_msec() / 1000.0)
+				_load_quiz(qid)
+			)
 			quiz_list_box.add_child(btn)
 
 	_set_state(QuizState.LIST)
@@ -461,6 +465,7 @@ func _show_result(data: Dictionary) -> void:
 		exp_lbl.visible = true
 
 	_set_state(QuizState.RESULT)
+	_log_quiz_to_server()
 
 # ── Close ──────────────────────────────────────────────────────────────────────
 
@@ -470,3 +475,31 @@ func _close() -> void:
 	_set_state(QuizState.IDLE)
 	var final_exp = Global.logged_in_xp
 	quiz_closed.emit(final_exp)
+
+func _log_quiz_to_server() -> void:
+	if not Global.is_logged_in():
+		return
+	var name_str = ""
+	if _quiz_id == 4:
+		name_str = "quiz 1"
+	elif _quiz_id == 5:
+		name_str = "quiz 2"
+	else:
+		name_str = "quiz " + str(_quiz_id)
+		
+	var elapsed = 0.0
+	if has_meta("quiz_start_time"):
+		elapsed = (Time.get_ticks_msec() / 1000.0) - get_meta("quiz_start_time")
+		
+	var http_log = HTTPRequest.new()
+	add_child(http_log)
+	var body = (
+		"token=" + Global.auth_token.uri_encode() +
+		"&quest_type=" + name_str.uri_encode() +
+		"&time_seconds=" + str(elapsed).uri_encode()
+	)
+	var headers = ["Content-Type: application/x-www-form-urlencoded"]
+	http_log.request_completed.connect(func(result, code, headers_resp, body_resp):
+		http_log.queue_free()
+	)
+	http_log.request(Global.api_base + "/exp_log.php", headers, HTTPClient.METHOD_POST, body)

@@ -2096,7 +2096,7 @@ func show_sophie_guidance(text: String, _pose_name: String = "default", is_warni
 	var clean_text = regex.sub(text, "", true)
 	
 	TTSManager.speak(clean_text, "sophie")
-
+ 
 func _setup_mobile_exit_button() -> void:
 	if not Global.is_mobile:
 		return
@@ -2109,17 +2109,24 @@ func _setup_mobile_exit_button() -> void:
 	# Stand Up Button (Top Left)
 	stand_up_btn = Button.new()
 	stand_up_btn.name = "MobileStandUpButton"
-	stand_up_btn.text = "🚪 Stand Up"
 	stand_up_btn.custom_minimum_size = Vector2(120, 50)
+	var stand_up_icon = load("res://assets/UI ICONS/Stand Up.png")
+	if stand_up_icon:
+		stand_up_btn.icon = stand_up_icon
+		stand_up_btn.expand_icon = true
+		stand_up_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		stand_up_btn.text = ""
+	else:
+		stand_up_btn.text = "🚪 Stand Up"
 	
-	stand_up_btn.anchor_left = 0.0
-	stand_up_btn.anchor_right = 0.0
-	stand_up_btn.anchor_top = 0.0
-	stand_up_btn.anchor_bottom = 0.0
-	stand_up_btn.offset_left = 20
-	stand_up_btn.offset_top = 20
-	stand_up_btn.offset_right = 140
-	stand_up_btn.offset_bottom = 70
+	stand_up_btn.anchor_left = 1.0
+	stand_up_btn.anchor_right = 1.0
+	stand_up_btn.anchor_top = 1.0
+	stand_up_btn.anchor_bottom = 1.0
+	stand_up_btn.offset_left = -140
+	stand_up_btn.offset_top = -70
+	stand_up_btn.offset_right = -20
+	stand_up_btn.offset_bottom = -20
 	
 	var su_style = StyleBoxFlat.new()
 	su_style.bg_color = Color(0.05, 0.08, 0.18, 0.85)
@@ -2149,12 +2156,10 @@ func _setup_mobile_exit_button() -> void:
 	
 	cl.add_child(stand_up_btn)
 	_update_mobile_buttons_visibility()
-
+ 
 func _update_mobile_buttons_visibility() -> void:
 	if not Global.is_mobile:
 		return
 		
-	var is_checking_bsod = (sim_stage == SIM_STAGE.BOOT or sim_stage == SIM_STAGE.RESTARTING) and not Global.is_os_installed
-	
 	if is_instance_valid(stand_up_btn):
-		stand_up_btn.visible = is_checking_bsod
+		stand_up_btn.visible = true

@@ -39,7 +39,6 @@ var _is_requesting := false
 const ROLES := [
 	{"label": "Grade 7 Student",    "value": "grade7_student"},
 	{"label": "Senior High Student","value": "seniorhigh_student"},
-	{"label": "Teacher",            "value": "teacher"},
 ]
 
 func _ready() -> void:

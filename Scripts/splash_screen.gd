@@ -11,6 +11,7 @@ const FADE_OUT_DURATION : float = 1.0
 
 var loading_bar: ProgressBar
 var status_label: Label
+var spinner_icon: TextureRect
 
 # Animations & loading completion flags
 var animations_done: bool = false
@@ -35,6 +36,7 @@ func _ready() -> void:
 
 	# 1. Create and style the loading bar dynamically at the bottom
 	_setup_loading_bar()
+	_setup_loading_spinner()
 
 	# Wait one frame so the layout is resolved and logo_rect.size is correct
 	await get_tree().process_frame
@@ -76,7 +78,10 @@ func _setup_loading_bar() -> void:
 	add_child(loading_bar)
 	
 	# Layout / Anchors: Bottom Wide
-	loading_bar.anchors_preset = Control.PRESET_BOTTOM_WIDE
+	loading_bar.anchor_left = 0.0
+	loading_bar.anchor_right = 1.0
+	loading_bar.anchor_top = 1.0
+	loading_bar.anchor_bottom = 1.0
 	loading_bar.offset_left = 60
 	loading_bar.offset_right = -60
 	loading_bar.offset_top = -45
@@ -118,7 +123,10 @@ func _setup_loading_bar() -> void:
 	status_label.text = "Initializing connection..."
 	add_child(status_label)
 	
-	status_label.anchors_preset = Control.PRESET_BOTTOM_WIDE
+	status_label.anchor_left = 0.0
+	status_label.anchor_right = 1.0
+	status_label.anchor_top = 1.0
+	status_label.anchor_bottom = 1.0
 	status_label.offset_left = 60
 	status_label.offset_right = -60
 	status_label.offset_top = -80
@@ -128,6 +136,37 @@ func _setup_loading_bar() -> void:
 	
 	status_label.add_theme_font_size_override("font_size", 12)
 	status_label.add_theme_color_override("font_color", Color("64ffda", 0.85))
+
+func _setup_loading_spinner() -> void:
+	spinner_icon = TextureRect.new()
+	spinner_icon.name = "LoadingSpinner"
+	var tex = load("res://assets/UI ICONS/loading.svg")
+	if tex:
+		spinner_icon.texture = tex
+	spinner_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	spinner_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	spinner_icon.custom_minimum_size = Vector2(48, 48)
+	
+	add_child(spinner_icon)
+	
+	# Layout / Anchors: Bottom Right
+	spinner_icon.anchor_left = 1.0
+	spinner_icon.anchor_right = 1.0
+	spinner_icon.anchor_top = 1.0
+	spinner_icon.anchor_bottom = 1.0
+	spinner_icon.offset_left = -80
+	spinner_icon.offset_top = -80
+	spinner_icon.offset_right = -32
+	spinner_icon.offset_bottom = -32
+	spinner_icon.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	spinner_icon.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	
+	# Center pivot for rotation
+	spinner_icon.pivot_offset = Vector2(24, 24)
+
+func _process(delta: float) -> void:
+	if is_instance_valid(spinner_icon):
+		spinner_icon.rotation += delta * 4.0
 
 func _play_shimmer() -> void:
 	shimmer_rect.modulate.a = 0.0

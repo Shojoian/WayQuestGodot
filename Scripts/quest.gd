@@ -66,7 +66,18 @@ var slot_0_area: Area3D = null
 var slot_1_area: Area3D = null
 
 var _teacher_ui: CanvasLayer = null
-var is_dialogue_active: bool = false
+var is_dialogue_active: bool = false:
+	set(v):
+		is_dialogue_active = v
+		_trigger_dialogue_cooldown()
+
+var dialogue_cooldown_active: bool = false
+
+func _trigger_dialogue_cooldown() -> void:
+	dialogue_cooldown_active = true
+	get_tree().create_timer(1.0).timeout.connect(func():
+		dialogue_cooldown_active = false
+	)
 
 var can_remove_ram: bool = false
 var pointed_ram_name: String = ""
@@ -638,8 +649,8 @@ func _physics_process(delta: float) -> void:
 			pause_btn.disabled = false
 			pause_btn.visible = true
 
-	if is_dialogue_active or quest_board_ui or inventory_ui or is_chairs3_mode:
-		# Block player movement completely while UI/Dialog/Sit mode is open
+	if is_dialogue_active or quest_board_ui or inventory_ui or is_chairs3_mode or dialogue_cooldown_active:
+		# Block player movement completely while UI/Dialog/Sit mode/cooldown is active
 		return
 	
 	super(delta)
@@ -741,14 +752,14 @@ func _physics_process(delta: float) -> void:
 				status_lbl.modulate = Color.WHITE
 
 func _process(delta: float) -> void:
+	super(delta)
+
 	var crosshair = get_node_or_null("UI/Crosshair")
 	if crosshair:
 		crosshair.visible = not (has_node("GoodJobPopup") or has_node("Quiz") or get_node_or_null("PauseMenuCanvas") != null or is_dialogue_active)
 
 	if is_dialogue_active or quest_board_ui or inventory_ui or has_node("GoodJobPopup") or has_node("Quiz") or get_node_or_null("PauseMenuCanvas") != null:
 		return
-		
-	super(delta)
 	
 	_update_quest_blinking_highlights()
 	
@@ -2314,7 +2325,7 @@ func _show_good_job_popup(is_post_quiz: bool = false) -> void:
 		vbox.add_child(success_exp_label)
 
 		# Log quest completion timing to server (analytics only — XP comes from quiz)
-		var quest_type_str = "assembly" if (active_q == 1) else "os"
+		var quest_type_str = "quest 1" if (active_q == 1) else "quest 2"
 		_log_exp_to_server(quest_type_str, elapsed_time)
 
 	# Button Layout HBox
