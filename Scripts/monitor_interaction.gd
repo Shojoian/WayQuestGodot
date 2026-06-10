@@ -1381,6 +1381,8 @@ func show_sophie_guidance(text: String, _pose_name: String = "default") -> void:
 func _setup_mobile_exit_button() -> void:
 	if not Global.is_mobile:
 		return
+	if Global.is_tutorial_mode or Global.active_simulator_quest == 0:
+		return
 		
 	var cl = CanvasLayer.new()
 	cl.name = "MobileExitMonitorLayer"
@@ -1409,7 +1411,7 @@ func _setup_mobile_exit_button() -> void:
 	btn.offset_bottom = 70
 	
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.08, 0.18, 0.85)
+	style.bg_color = Color.WHITE
 	style.border_width_left = 2
 	style.border_width_top = 2
 	style.border_width_right = 2
@@ -1423,10 +1425,11 @@ func _setup_mobile_exit_button() -> void:
 	btn.add_theme_stylebox_override("hover", style)
 	
 	var style_pressed = style.duplicate()
-	style_pressed.bg_color = Color(0.0, 0.85, 1.0, 0.3)
+	style_pressed.bg_color = Color(0.9, 0.9, 0.9)
 	btn.add_theme_stylebox_override("pressed", style_pressed)
 	
-	btn.add_theme_color_override("font_color", Color.WHITE)
+	btn.icon_modulate = Color.BLACK
+	btn.add_theme_color_override("font_color", Color.BLACK)
 	btn.add_theme_font_size_override("font_size", 16)
 	
 	btn.pressed.connect(func():

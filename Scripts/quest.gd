@@ -558,7 +558,6 @@ func _add_inventory_hud_button() -> void:
 		return
 	var btn = Button.new()
 	btn.name = "InventoryBtn"
-	btn.text = "Inventory"
 	btn.focus_mode = Control.FOCUS_NONE
 	
 	var icon_tex = load("res://assets/UI ICONS/Inventory_Icon.png")
@@ -566,38 +565,46 @@ func _add_inventory_hud_button() -> void:
 		btn.icon = icon_tex
 		btn.expand_icon = true
 		btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		btn.text = ""
+	else:
+		btn.text = "Inventory"
 	
-	# Solid premium dark stylebox with high contrast blue border
+	# Solid white stylebox with high contrast blue border
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.08, 0.12, 0.22, 1.0)
+	style.bg_color = Color.WHITE
 	style.border_width_left = 2
 	style.border_width_top = 2
 	style.border_width_right = 2
 	style.border_width_bottom = 2
 	style.border_color = Color(0.2, 0.6, 1.0, 1.0)
-	style.corner_radius_top_left = 10
-	style.corner_radius_top_right = 10
-	style.corner_radius_bottom_left = 10
-	style.corner_radius_bottom_right = 10
+	style.corner_radius_top_left = 40
+	style.corner_radius_top_right = 40
+	style.corner_radius_bottom_left = 40
+	style.corner_radius_bottom_right = 40
+	style.anti_aliasing = true
 	
 	btn.add_theme_stylebox_override("normal", style)
 	btn.add_theme_stylebox_override("hover", style)
 	var pressed_style = style.duplicate() as StyleBoxFlat
-	pressed_style.bg_color = Color(0.12, 0.25, 0.45, 1.0)
+	pressed_style.bg_color = Color(0.9, 0.9, 0.9)
 	btn.add_theme_stylebox_override("pressed", pressed_style)
 	
-	btn.add_theme_color_override("font_color", Color(0.85, 0.95, 1.0))
-	btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
-	btn.add_theme_color_override("font_pressed_color", Color(0.7, 0.9, 1.0))
+	btn.add_theme_color_override("icon_normal_color", Color.BLACK)
+	btn.add_theme_color_override("icon_hover_color", Color(0.2, 0.2, 0.2))
+	btn.add_theme_color_override("icon_pressed_color", Color(0.3, 0.3, 0.3))
+	btn.add_theme_color_override("font_color", Color.BLACK)
+	btn.add_theme_color_override("font_hover_color", Color(0.2, 0.2, 0.2))
+	btn.add_theme_color_override("font_pressed_color", Color(0.3, 0.3, 0.3))
 	btn.add_theme_font_size_override("font_size", 11)
 	
-	# Position center-right as a square button
+	# Position center-right as a circular button
+	btn.custom_minimum_size = Vector2(80, 80)
+	btn.pivot_offset = Vector2(80, 80) / 2.0
 	btn.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
-	btn.offset_left = -90
+	btn.offset_left = -100
 	btn.offset_right = -20
-	btn.offset_top = -37
-	btn.offset_bottom = 38
+	btn.offset_top = -40
+	btn.offset_bottom = 40
 	
 	ui.add_child(btn)
 	btn.pressed.connect(func():

@@ -2121,44 +2121,47 @@ func _setup_mobile_exit_button() -> void:
 	# Stand Up Button (Top Left)
 	stand_up_btn = Button.new()
 	stand_up_btn.name = "MobileStandUpButton"
-	stand_up_btn.custom_minimum_size = Vector2(120, 50)
-	var stand_up_icon = load("res://assets/UI ICONS/Stand Up.png")
-	if stand_up_icon:
-		stand_up_btn.icon = stand_up_icon
+	stand_up_btn.custom_minimum_size = Vector2(80, 80)
+	stand_up_btn.pivot_offset = Vector2(80, 80) / 2.0
+	var back_icon = load("res://assets/UI ICONS/Back Icon.png")
+	if back_icon:
+		stand_up_btn.icon = back_icon
 		stand_up_btn.expand_icon = true
 		stand_up_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		stand_up_btn.text = ""
 	else:
-		stand_up_btn.text = "🚪 Stand Up"
+		stand_up_btn.text = "Back"
 	
 	stand_up_btn.anchor_left = 1.0
 	stand_up_btn.anchor_right = 1.0
 	stand_up_btn.anchor_top = 1.0
 	stand_up_btn.anchor_bottom = 1.0
-	stand_up_btn.offset_left = -140
-	stand_up_btn.offset_top = -70
+	stand_up_btn.offset_left = -100
+	stand_up_btn.offset_top = -100
 	stand_up_btn.offset_right = -20
 	stand_up_btn.offset_bottom = -20
 	
 	var su_style = StyleBoxFlat.new()
-	su_style.bg_color = Color(0.05, 0.08, 0.18, 0.85)
+	su_style.bg_color = Color.WHITE
 	su_style.border_width_left = 2
 	su_style.border_width_top = 2
 	su_style.border_width_right = 2
 	su_style.border_width_bottom = 2
 	su_style.border_color = Color(0.0, 0.85, 1.0, 0.8)
-	su_style.corner_radius_top_left = 16
-	su_style.corner_radius_top_right = 16
-	su_style.corner_radius_bottom_left = 16
-	su_style.corner_radius_bottom_right = 16
+	su_style.corner_radius_top_left = 40
+	su_style.corner_radius_top_right = 40
+	su_style.corner_radius_bottom_left = 40
+	su_style.corner_radius_bottom_right = 40
+	su_style.anti_aliasing = true
 	stand_up_btn.add_theme_stylebox_override("normal", su_style)
 	stand_up_btn.add_theme_stylebox_override("hover", su_style)
 	
 	var su_pressed = su_style.duplicate()
-	su_pressed.bg_color = Color(0.0, 0.85, 1.0, 0.3)
+	su_pressed.bg_color = Color(0.9, 0.9, 0.9)
 	stand_up_btn.add_theme_stylebox_override("pressed", su_pressed)
 	
-	stand_up_btn.add_theme_color_override("font_color", Color.WHITE)
+	stand_up_btn.icon_modulate = Color.BLACK
+	stand_up_btn.add_theme_color_override("font_color", Color.BLACK)
 	stand_up_btn.add_theme_font_size_override("font_size", 16)
 	
 	stand_up_btn.pressed.connect(func():

@@ -2890,41 +2890,41 @@ func _update_mobile_layouts() -> void:
 		
 	# Position & Size Interact Button
 	if is_instance_valid(_mobile_interact_btn):
-		_mobile_interact_btn.position = Vector2(vp_size.x - 220, vp_size.y - 115)
-		_mobile_interact_btn.size = Vector2(160, 75)
+		_mobile_interact_btn.position = Vector2(vp_size.x - 140, vp_size.y - 120)
+		_mobile_interact_btn.size = Vector2(80, 80)
 			
 	# Position & Size Stand Up Button
 	if is_instance_valid(_mobile_stand_up_btn):
-		_mobile_stand_up_btn.position = Vector2(vp_size.x - 220, vp_size.y - 200)
-		_mobile_stand_up_btn.size = Vector2(160, 75)
+		_mobile_stand_up_btn.position = Vector2(vp_size.x - 140, vp_size.y - 220)
+		_mobile_stand_up_btn.size = Vector2(80, 80)
 			
 	# Position & Size Place Part Button
 	if is_instance_valid(_mobile_place_btn):
-		_mobile_place_btn.position = Vector2(vp_size.x - 400, vp_size.y - 115)
-		_mobile_place_btn.size = Vector2(160, 75)
+		_mobile_place_btn.position = Vector2(vp_size.x - 240, vp_size.y - 120)
+		_mobile_place_btn.size = Vector2(80, 80)
 		
 	# Position & Size Sprint Button
 	if is_instance_valid(_mobile_sprint_btn):
-		_mobile_sprint_btn.position = Vector2(vp_size.x - 400, vp_size.y - 200)
-		_mobile_sprint_btn.size = Vector2(160, 75)
+		_mobile_sprint_btn.position = Vector2(vp_size.x - 240, vp_size.y - 220)
+		_mobile_sprint_btn.size = Vector2(80, 80)
 			
 	# Position & Size Pause Button
 	if is_instance_valid(_mobile_pause_btn):
 		_mobile_pause_btn.position = Vector2(vp_size.x - 85, 20)
 		_mobile_pause_btn.size = Vector2(65, 65)
 
-func _create_btn_style(bg_color: Color, border_color: Color) -> StyleBoxFlat:
+func _create_btn_style(bg_color: Color, border_color: Color, is_pressed: bool = false) -> StyleBoxFlat:
 	var style = StyleBoxFlat.new()
-	style.bg_color = bg_color
+	style.bg_color = Color(0.9, 0.9, 0.9) if is_pressed else Color.WHITE
 	style.border_width_left = 2
 	style.border_width_top = 2
 	style.border_width_right = 2
 	style.border_width_bottom = 2
 	style.border_color = border_color
-	style.corner_radius_top_left = 24
-	style.corner_radius_top_right = 24
-	style.corner_radius_bottom_left = 24
-	style.corner_radius_bottom_right = 24
+	style.corner_radius_top_left = 40
+	style.corner_radius_top_right = 40
+	style.corner_radius_bottom_left = 40
+	style.corner_radius_bottom_right = 40
 	style.anti_aliasing = true
 	style.shadow_color = Color(border_color.r, border_color.g, border_color.b, 0.15)
 	style.shadow_size = 4
@@ -2941,7 +2941,7 @@ func _build_mobile_action_button(
 	var btn = Button.new()
 	btn.name = btn_name
 	btn.text = label_text
-	btn.custom_minimum_size = Vector2(160, 75)
+	btn.custom_minimum_size = Vector2(80, 80)
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	
@@ -2955,7 +2955,7 @@ func _build_mobile_action_button(
 	btn.add_theme_color_override("font_pressed_color", text_color_normal)
 	btn.add_theme_font_size_override("font_size", 18)
 	
-	btn.pivot_offset = Vector2(160, 75) / 2.0
+	btn.pivot_offset = Vector2(80, 80) / 2.0
 	
 	btn.button_down.connect(func():
 		var tween = btn.create_tween().set_parallel(true)
@@ -3063,7 +3063,7 @@ func _animate_mobile_joystick_press(pressed: bool) -> void:
 func _build_mobile_action_buttons(parent: Node) -> void:
 	# --- Interact button ---
 	var norm_interact = _create_btn_style(Color(1.0, 0.75, 0.0, 1.0), Color(0.8, 0.55, 0.0, 1.0))
-	var press_interact = _create_btn_style(Color(1.0, 0.85, 0.2, 1.0), Color(0.9, 0.65, 0.0, 1.0))
+	var press_interact = _create_btn_style(Color(1.0, 0.85, 0.2, 1.0), Color(0.9, 0.65, 0.0, 1.0), true)
 	_mobile_interact_btn = _build_mobile_action_button(
 		"MobileInteractBtn",
 		"⚡ Interact",
@@ -3076,7 +3076,7 @@ func _build_mobile_action_buttons(parent: Node) -> void:
 
 	# --- Stand Up button ---
 	var norm_stand = _create_btn_style(Color(0.9, 0.3, 0.3, 1.0), Color(0.7, 0.2, 0.2, 1.0))
-	var press_stand = _create_btn_style(Color(1.0, 0.4, 0.4, 1.0), Color(0.8, 0.3, 0.3, 1.0))
+	var press_stand = _create_btn_style(Color(1.0, 0.4, 0.4, 1.0), Color(0.8, 0.3, 0.3, 1.0), true)
 	_mobile_stand_up_btn = _build_mobile_action_button(
 		"MobileStandUpBtn",
 		"🚪 Stand Up",
@@ -3096,7 +3096,7 @@ func _build_mobile_action_buttons(parent: Node) -> void:
 
 	# --- Place Part button ---
 	var norm_place = _create_btn_style(Color(0.15, 0.75, 0.35, 1.0), Color(0.1, 0.55, 0.25, 1.0))
-	var press_place = _create_btn_style(Color(0.25, 0.85, 0.45, 1.0), Color(0.15, 0.65, 0.35, 1.0))
+	var press_place = _create_btn_style(Color(0.25, 0.85, 0.45, 1.0), Color(0.15, 0.65, 0.35, 1.0), true)
 	_mobile_place_btn = _build_mobile_action_button(
 		"MobilePlaceBtn",
 		"✓ Place Part",
@@ -3116,8 +3116,8 @@ func _build_mobile_action_buttons(parent: Node) -> void:
 
 	# --- Sprint button ---
 	_sprint_btn_style_normal = _create_btn_style(Color(0.15, 0.45, 0.9, 0.35), Color(0.15, 0.45, 0.9, 0.7))
-	_sprint_btn_style_active = _create_btn_style(Color(0.0, 0.85, 1.0, 0.85), Color(1.0, 0.85, 0.2, 0.95))
-	_sprint_btn_style_pressed = _create_btn_style(Color(0.0, 0.85, 1.0, 0.5), Color(0.0, 0.85, 1.0, 0.8))
+	_sprint_btn_style_active = _create_btn_style(Color(0.0, 0.85, 1.0, 0.85), Color(1.0, 0.85, 0.2, 0.95), true)
+	_sprint_btn_style_pressed = _create_btn_style(Color(0.0, 0.85, 1.0, 0.5), Color(0.0, 0.85, 1.0, 0.8), true)
 	
 	_mobile_sprint_btn = Button.new()
 	_mobile_sprint_btn.name = "MobileSprintBtn"
@@ -3131,7 +3131,7 @@ func _build_mobile_action_buttons(parent: Node) -> void:
 		_mobile_sprint_btn.expand_icon = true
 		_mobile_sprint_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	else:
-		_mobile_sprint_btn.add_theme_color_override("font_color", Color.WHITE)
+		_mobile_sprint_btn.add_theme_color_override("font_color", Color.BLACK)
 		_mobile_sprint_btn.add_theme_font_size_override("font_size", 18)
 		_mobile_sprint_btn.text = "Sprint"
 		
@@ -3140,8 +3140,8 @@ func _build_mobile_action_buttons(parent: Node) -> void:
 	_mobile_sprint_btn.add_theme_stylebox_override("pressed", _sprint_btn_style_pressed)
 	_mobile_sprint_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	
-	_mobile_sprint_btn.custom_minimum_size = Vector2(160, 75)
-	_mobile_sprint_btn.pivot_offset = Vector2(160, 75) / 2.0
+	_mobile_sprint_btn.custom_minimum_size = Vector2(80, 80)
+	_mobile_sprint_btn.pivot_offset = Vector2(80, 80) / 2.0
 	
 	_mobile_sprint_btn.button_down.connect(func():
 		var tween = _mobile_sprint_btn.create_tween().set_parallel(true)
@@ -3169,13 +3169,13 @@ func _build_mobile_pause_button(parent: Node) -> void:
 	_mobile_pause_btn.focus_mode = Control.FOCUS_NONE
 	_mobile_pause_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	
-	var norm = _create_btn_style(Color(0.15, 0.60, 1.0, 0.20), Color(0.15, 0.60, 1.0, 0.70))
+	var norm = _create_btn_style(Color(0.15, 0.60, 1.0, 0.20), Color.BLACK)
 	norm.corner_radius_top_left = 32
 	norm.corner_radius_top_right = 32
 	norm.corner_radius_bottom_left = 32
 	norm.corner_radius_bottom_right = 32
 	
-	var press = _create_btn_style(Color(0.15, 0.60, 1.0, 0.85), Color(0.50, 0.85, 1.0, 0.95))
+	var press = _create_btn_style(Color(0.15, 0.60, 1.0, 0.85), Color.BLACK, true)
 	press.corner_radius_top_left = 32
 	press.corner_radius_top_right = 32
 	press.corner_radius_bottom_left = 32
@@ -3186,9 +3186,9 @@ func _build_mobile_pause_button(parent: Node) -> void:
 	_mobile_pause_btn.add_theme_stylebox_override("pressed", press)
 	_mobile_pause_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	
-	_mobile_pause_btn.add_theme_color_override("font_color", Color(0.40, 0.85, 1.0))
-	_mobile_pause_btn.add_theme_color_override("font_hover_color", Color(0.40, 0.85, 1.0))
-	_mobile_pause_btn.add_theme_color_override("font_pressed_color", Color.WHITE)
+	_mobile_pause_btn.add_theme_color_override("font_color", Color.BLACK)
+	_mobile_pause_btn.add_theme_color_override("font_hover_color", Color.BLACK)
+	_mobile_pause_btn.add_theme_color_override("font_pressed_color", Color(0.2, 0.2, 0.2))
 	_mobile_pause_btn.add_theme_font_size_override("font_size", 22)
 	
 	_mobile_pause_btn.pivot_offset = Vector2(65, 65) / 2.0
