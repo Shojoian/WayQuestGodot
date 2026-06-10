@@ -76,51 +76,13 @@ func _process(_delta: float) -> void:
 					transition_to_state(CableState.CABLE_HELD)
 				
 		CableState.CABLE_HELD:
-			# Check distance to Router
-			if player_body and router_node:
-				var dist = player_body.global_position.distance_to(router_node.global_position)
-				if dist < 5.0:
-					var can_interact = true
-					if Global.is_tutorial_mode:
-						var step_router = _get_tutorial_step("CONNECT_ETHERNET_ROUTER")
-						can_interact = (parent_scene.get("current_step") == step_router)
-					if can_interact:
-						_set_prompt("Press [E] to plug cable into Router")
-						if (InputMap.has_action("interact") and Input.is_action_just_pressed("interact")) or Input.is_key_pressed(KEY_E):
-							interact_cable()
-					else:
-						_set_prompt("Wait for Ms. Sophie's instruction to wire the router.")
-				else:
-					var step_router = _get_tutorial_step("CONNECT_ETHERNET_ROUTER")
-					if Global.is_tutorial_mode and parent_scene.get("current_step") != step_router:
-						_set_prompt("Follow Ms. Sophie's instructions")
-					else:
-						_set_prompt("Walk to the Router with the RJ45 Cable")
+			# Proximity and interaction are now centralized in pc_assembly.gd's _physics_process
+			pass
 					
 		CableState.CONNECTED_ROUTER:
 			# Draw the dynamic stretching cable from Router to player's hand
 			_draw_stretching_cable()
-			
-			# Check distance to PC Casing ethernet port
-			if player_body and pc_port_node:
-				var dist = player_body.global_position.distance_to(pc_port_node.global_position)
-				if dist < 5.0:
-					var can_interact = true
-					if Global.is_tutorial_mode:
-						var step_pc = _get_tutorial_step("CONNECT_ETHERNET_PC")
-						can_interact = (parent_scene.get("current_step") == step_pc)
-					if can_interact:
-						_set_prompt("Press [E] to plug cable into Motherboard")
-						if (InputMap.has_action("interact") and Input.is_action_just_pressed("interact")) or Input.is_key_pressed(KEY_E):
-							interact_cable()
-					else:
-						_set_prompt("Wait for Ms. Sophie's instruction to wire the PC.")
-				else:
-					var step_pc = _get_tutorial_step("CONNECT_ETHERNET_PC")
-					if Global.is_tutorial_mode and parent_scene.get("current_step") != step_pc:
-						_set_prompt("Follow Ms. Sophie's instructions")
-					else:
-						_set_prompt("Walk to the Motherboard to plug in the other end")
+			# Proximity and interaction are now centralized in pc_assembly.gd's _physics_process
 					
 		CableState.CONNECTED_BOTH:
 			# Clear prompts once successfully wired
@@ -128,29 +90,25 @@ func _process(_delta: float) -> void:
 
 func interact_cable() -> bool:
 	if current_state == CableState.CABLE_HELD:
-		if player_body and router_node:
-			var dist = player_body.global_position.distance_to(router_node.global_position)
-			if dist < 5.0:
-				var can_interact = true
-				if Global.is_tutorial_mode:
-					var step_router = _get_tutorial_step("CONNECT_ETHERNET_ROUTER")
-					can_interact = (parent_scene.get("current_step") == step_router)
-				if can_interact:
-					_play_placing_sound()
-					transition_to_state(CableState.CONNECTED_ROUTER)
-					return true
+		if parent_scene and parent_scene.get("is_near_router"):
+			var can_interact = true
+			if Global.is_tutorial_mode:
+				var step_router = _get_tutorial_step("CONNECT_ETHERNET_ROUTER")
+				can_interact = (parent_scene.get("current_step") == step_router)
+			if can_interact:
+				_play_placing_sound()
+				transition_to_state(CableState.CONNECTED_ROUTER)
+				return true
 	elif current_state == CableState.CONNECTED_ROUTER:
-		if player_body and pc_port_node:
-			var dist = player_body.global_position.distance_to(pc_port_node.global_position)
-			if dist < 5.0:
-				var can_interact = true
-				if Global.is_tutorial_mode:
-					var step_pc = _get_tutorial_step("CONNECT_ETHERNET_PC")
-					can_interact = (parent_scene.get("current_step") == step_pc)
-				if can_interact:
-					_play_placing_sound()
-					transition_to_state(CableState.CONNECTED_BOTH)
-					return true
+		if parent_scene and parent_scene.get("is_near_pc_port"):
+			var can_interact = true
+			if Global.is_tutorial_mode:
+				var step_pc = _get_tutorial_step("CONNECT_ETHERNET_PC")
+				can_interact = (parent_scene.get("current_step") == step_pc)
+			if can_interact:
+				_play_placing_sound()
+				transition_to_state(CableState.CONNECTED_BOTH)
+				return true
 	return false
 
 func transition_to_state(new_state: CableState) -> void:

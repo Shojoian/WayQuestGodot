@@ -28,7 +28,6 @@ Global="*uid://chcpcswdkga07"
 AssemblyStateManager="*res://Scripts/AssemblyStateManager.gd"
 TTSManager="*res://Scripts/TTSManager.gd"
 
-
 [display]
 
 window/stretch/mode="canvas_items"

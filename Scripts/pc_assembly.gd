@@ -41,6 +41,9 @@ var is_near_chair: bool = false
 @onready var chair_area: Area3D = $"hay cher"
 
 var is_near_rj45: bool = false
+var is_looking_at_rj45: bool = false
+var is_near_router: bool = false
+var is_near_pc_port: bool = false
 var is_crimping_mode: bool = false
 var active_crimping_game: Node = null
 @onready var rj45_area: Area3D = $rj45
@@ -178,7 +181,7 @@ func _ready() -> void:
 		# Add a programmatically larger collision shape to make it easier to sit and pick up the crimped cable
 		var col_shape = CollisionShape3D.new()
 		var sphere = SphereShape3D.new()
-		sphere.radius = 4.0
+		sphere.radius = 3.0
 		col_shape.shape = sphere
 		rj45_area.add_child(col_shape)
 		
@@ -946,6 +949,13 @@ func _on_part_snapped(part_name: String) -> void:
 		selected_part_name = ""
 	update_hud()
 
+func _get_display_name(pname: String) -> String:
+	if pname.to_lower() == "ram_000":
+		return "Ram 1"
+	elif pname.to_lower() == "ram_001":
+		return "Ram 2"
+	return pname
+
 func update_hud() -> void:
 	var sm = get_state_manager()
 	if not sm:
@@ -991,7 +1001,7 @@ func update_hud() -> void:
 				key_num += 1
 				
 				if is_installed:
-					btn.text = prefix + "✓ %s" % data.part_name
+					btn.text = prefix + "✓ %s" % _get_display_name(data.part_name)
 					if Global.is_tutorial_mode:
 						btn.disabled = true
 						btn.modulate = Color(0.4, 1.0, 0.5, 0.6) # Slightly transparent green, disabled
@@ -1009,11 +1019,11 @@ func update_hud() -> void:
 							update_hud()
 						)
 				elif not deps_met:
-					btn.text = prefix + "🔒 %s" % data.part_name
+					btn.text = prefix + "🔒 %s" % _get_display_name(data.part_name)
 					btn.disabled = true
 					btn.modulate = Color(0.5, 0.5, 0.5) # Grayed out
 				else:
-					btn.text = prefix + "📦 %s" % data.part_name
+					btn.text = prefix + "📦 %s" % _get_display_name(data.part_name)
 					btn.disabled = false
 					if selected_part_name == data.part_name:
 						btn.modulate = Color(1.0, 0.8, 0.2) # Glowing gold for selection
@@ -1044,7 +1054,7 @@ func update_hud() -> void:
 		if is_pc_assembly_scene and selected_part_name != "" and sm.is_part_installed(selected_part_name):
 			status_label.text = "Press E to Remove"
 		elif next_part != "":
-			status_label.text = "Install the %s next." % next_part
+			status_label.text = "Install the %s next." % _get_display_name(next_part)
 		else:
 			status_label.text = "All parts installed successfully!"
 			
@@ -1436,8 +1446,48 @@ func _physics_process(delta: float) -> void:
 		if Engine.get_physics_frames() % 60 == 0 and dist_xz < 15.0:
 			print("[DEBUG CHAIR] dist_xz: ", dist_xz, " dist_y: ", abs(diff.y), " player_pos: ", player_body.global_position, " chair_pos: ", chairs3_global_pos, " is_near: ", is_near_chairs3)
 	
+	# Update near router and PC port states for CableManager
+	var cm = get_node_or_null("CableManager")
+	if cm and player_body:
+		var cm_state = cm.get("current_state")
+		if cm_state == 1: # CableState.CABLE_HELD
+			var router = get_node_or_null("Router")
+			if router:
+				var dist = player_body.global_position.distance_to(router.global_position)
+				is_near_router = (dist < 2.5)
+			else:
+				is_near_router = false
+			is_near_pc_port = false
+		elif cm_state == 2: # CableState.CONNECTED_ROUTER
+			var pc_port = get_node_or_null("SnapZone_EthernetPort")
+			if pc_port:
+				var dist = player_body.global_position.distance_to(pc_port.global_position)
+				is_near_pc_port = (dist < 2.5)
+			else:
+				is_near_pc_port = false
+			is_near_router = false
+		else:
+			is_near_router = false
+			is_near_pc_port = false
+	else:
+		is_near_router = false
+		is_near_pc_port = false
+
+	# Update looking at RJ45 state
+	if is_near_rj45 and rj45_area and player_camera:
+		var cam_pos = player_camera.global_position
+		var table_pos = rj45_area.global_position
+		var cam_forward = -player_camera.global_transform.basis.z.normalized()
+		var to_table = (table_pos - cam_pos).normalized()
+		var dot = cam_forward.dot(to_table)
+		is_looking_at_rj45 = (dot > 0.45)
+	else:
+		is_looking_at_rj45 = false
+
 	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if status_label:
+		status_label.modulate = Color.WHITE
+		
 		if usb_quest_state == USBQuestState.NOT_STARTED and is_near_usb:
 			status_label.text = "Press E to pick up"
 		elif usb_quest_state == USBQuestState.HAS_USB and is_near_usb_insert:
@@ -1459,7 +1509,7 @@ func _physics_process(delta: float) -> void:
 			status_label.text = "Press [E] to Sit Down and Assemble PC"
 		elif is_near_chairs3:
 			status_label.text = "Press [E] to Sit Down and view PC Parts Info"
-		elif is_near_rj45:
+		elif is_near_rj45 and is_looking_at_rj45:
 			if Global.active_simulator_quest == 1 or Global.active_simulator_quest == 2:
 				status_label.text = "RJ45 crimping is disabled during this Quest"
 				status_label.modulate = Color(1.0, 0.4, 0.4)
@@ -1467,8 +1517,30 @@ func _physics_process(delta: float) -> void:
 				status_label.text = "Press [E] to Sit Down and Crimp RJ45 Cable"
 			elif not Global.rj45_cable_built:
 				status_label.text = "Press E to pick up RJ45 cable"
+		elif is_near_router and cm and cm.get("current_state") == 1: # CableState.CABLE_HELD
+			var can_interact = true
+			if Global.is_tutorial_mode:
+				var step_router = cm.call("_get_tutorial_step", "CONNECT_ETHERNET_ROUTER")
+				var curr_step = get("current_step")
+				can_interact = (curr_step != null and curr_step == step_router)
+			if can_interact:
+				status_label.text = "Press [E] to plug cable into Router"
+			else:
+				status_label.text = "Wait for Ms. Sophie's instruction to wire the router."
+		elif is_near_pc_port and cm and cm.get("current_state") == 2: # CableState.CONNECTED_ROUTER
+			var can_interact = true
+			if Global.is_tutorial_mode:
+				var step_pc = cm.call("_get_tutorial_step", "CONNECT_ETHERNET_PC")
+				var curr_step = get("current_step")
+				can_interact = (curr_step != null and curr_step == step_pc)
+			if can_interact:
+				status_label.text = "Press [E] to plug cable into Motherboard"
+			else:
+				status_label.text = "Wait for Ms. Sophie's instruction to wire the PC."
 		elif not Global.is_rj45_crimped:
 			status_label.text = "Approach the chair to assemble the PC"
+		else:
+			status_label.text = ""
 
 
 func enter_assembly_mode() -> void:
@@ -1653,7 +1725,7 @@ func _input(event: InputEvent) -> void:
 				Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			elif is_near_chair and not Global.is_mobile:
 				enter_assembly_mode()
-			elif is_near_rj45 and not Global.is_rj45_crimped and not Global.is_mobile:
+			elif is_near_rj45 and is_looking_at_rj45 and not Global.is_rj45_crimped and not Global.is_mobile:
 				enter_crimping_mode()
 			elif is_near_chairs3 and not Global.is_mobile:
 				enter_chairs3_mode()
@@ -1753,7 +1825,7 @@ func _handle_interact() -> void:
 			enter_assembly_mode()
 		elif is_near_chairs3:
 			enter_chairs3_mode()
-		elif is_near_rj45:
+		elif is_near_rj45 and is_looking_at_rj45:
 			if Global.active_simulator_quest == 1 or Global.active_simulator_quest == 2:
 				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 				if status_label:

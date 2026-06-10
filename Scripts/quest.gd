@@ -39,10 +39,10 @@ func _get_slot_node(slot_name: String) -> Node3D:
 	return node
 
 func _friendly_part_name(pname: String) -> String:
-	if pname == "RAM_000":
-		return "RAM 1"
-	elif pname == "RAM_001":
-		return "RAM 2"
+	if pname.to_lower() == "ram_000":
+		return "Ram 1"
+	elif pname.to_lower() == "ram_001":
+		return "Ram 2"
 	return pname
 
 var board_instance: Node3D = null
@@ -107,7 +107,7 @@ var ITEM_DETAILS = {
 		]
 	},
 	"RAM_000": {
-		"name": "DDR4 RAM Stick (Slot 0) - Faulty",
+		"name": "Ram 1 - Faulty",
 		"image": "res://assets/IMAGE IN INVENTORY/RAM.png",
 		"description": "An 8GB DDR4 RAM stick removed from the motherboard's first slot (Slot 0). Diagnosed as faulty, preventing POST boot and system power-on sequence.",
 		"causes": [
@@ -118,7 +118,7 @@ var ITEM_DETAILS = {
 		]
 	},
 	"RAM_001": {
-		"name": "DDR4 RAM Stick (Slot 1) - Faulty",
+		"name": "Ram 2 - Faulty",
 		"image": "res://assets/IMAGE IN INVENTORY/RAM.png",
 		"description": "An 8GB DDR4 RAM stick removed from the motherboard's second slot (Slot 1). Diagnosed as faulty, preventing POST boot and system power-on sequence.",
 		"causes": [
@@ -217,6 +217,10 @@ func _ready() -> void:
 			
 	# 2. Call parent _ready to build collisions, room, etc.
 	super()
+	var hud_ui = get_node_or_null("UI") as CanvasLayer
+	if hud_ui:
+		hud_ui.layer = 110
+		print("[Quest] Set HUD UI CanvasLayer layer to 110")
 	_quest_initial_player_transform = player_body.global_transform
 	_quest_initial_camera_transform = player_camera.transform
 	_clear_defective_ram_slot()
@@ -249,23 +253,11 @@ func _ready() -> void:
 	
 	# 6. Check scene return states for Quest 2
 	if Global.active_simulator_quest == 2:
-		if Global.is_os_installed:
+		if Global.quest2_completed:
 			get_tree().create_timer(1.0).timeout.connect(func():
 				show_quest_elements()
-				
-				var dialogue_text = ""
-				if Global.player_name != "":
-					dialogue_text = "Thank you so much, %s! The PC is booting perfectly now! " % Global.player_name
-				else:
-					dialogue_text = "Thank you so much! The PC is booting perfectly now! "
-					
-				if Global.os_installed_disk == "SSD":
-					dialogue_text += "Installing the operating system on the SSD was a great choice—it boots up in no time!"
-				else:
-					dialogue_text += "It boots up a bit slowly because it's running from the mechanical HDD, but I'm just glad it works!"
-					
 				_show_dialogue(
-					dialogue_text,
+					"Thank you so much! The PC is booting perfectly now! Installing the operating system on the SSD was a great choice—it boots up in no time!",
 					"res://assets/QUEST 2/HAPPY.png", "Marie"
 				)
 			)
@@ -275,7 +267,7 @@ func _ready() -> void:
 				show_quest_elements()
 				_show_dialogue(
 					"That looks like a corrupted operating system or boot manager. Open the System Inventory by pressing [Tab] or [I] and click 'Use Component' on the bootable USB drive, then insert it into the workstation's front USB port.",
-					"res://assets/TutorialPoses/hmm-pose.png", "Sophie"
+					"res://assets/TutorialPoses/hmm-pose.png", "Ms. Sophie"
 				)
 			)
 
@@ -285,7 +277,7 @@ func _ready() -> void:
 		get_tree().create_timer(1.0).timeout.connect(func():
 			_show_dialogue(
 				"Welcome to the PC Quest. This is the part where you will solve PC problems of students or teachers.",
-				"res://assets/TutorialPoses/hmm-pose.png", "Sophie"
+				"res://assets/TutorialPoses/hmm-pose.png", "Ms. Sophie"
 			)
 		)
 
@@ -621,6 +613,31 @@ func show_quest_elements() -> void:
 		get_node("WIRES").visible = false
 
 func _physics_process(delta: float) -> void:
+	var status_panel = get_node_or_null("UI/StatusPanel")
+	if status_panel:
+		var hide_status = is_dialogue_active or quest_board_ui or inventory_ui or has_node("GoodJobPopup") or has_node("Quiz") or get_node_or_null("PauseMenuCanvas") != null
+		if Global.active_simulator_quest == 0 and not is_near_board and not is_near_inventory_board:
+			hide_status = true
+		status_panel.visible = not hide_status
+
+	# Update Pause and Inventory button states
+	var inv_btn = get_node_or_null("UI/InventoryBtn") as Button
+	var pause_btn = get_node_or_null("UI/PauseButton") as Button
+	if has_node("Quiz") or has_node("GoodJobPopup"):
+		if inv_btn:
+			inv_btn.disabled = true
+			inv_btn.visible = false
+		if pause_btn:
+			pause_btn.disabled = true
+			pause_btn.visible = false
+	else:
+		if inv_btn:
+			inv_btn.disabled = false
+			inv_btn.visible = true
+		if pause_btn:
+			pause_btn.disabled = false
+			pause_btn.visible = true
+
 	if is_dialogue_active or quest_board_ui or inventory_ui or is_chairs3_mode:
 		# Block player movement completely while UI/Dialog/Sit mode is open
 		return
@@ -1157,7 +1174,7 @@ func _on_dialogue_advanced() -> void:
 		_teacher_ui.show_ui(false)
 		
 	# If Quest 2 is successfully completed and Marie's dialogue finished, trigger the success popup!
-	if Global.active_simulator_quest == 2 and Global.is_os_installed:
+	if Global.active_simulator_quest == 2 and Global.quest2_completed:
 		_show_good_job_popup(false)
 		return
 		
@@ -1170,6 +1187,7 @@ func _open_quest_board() -> void:
 		
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	quest_board_ui = CanvasLayer.new()
+	quest_board_ui.layer = 120
 	add_child(quest_board_ui)
 	
 	# Full-rect backdrop so CenterContainer fills the whole viewport
@@ -1324,6 +1342,7 @@ func _open_inventory() -> void:
 		
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	inventory_ui = CanvasLayer.new()
+	inventory_ui.layer = 120
 	add_child(inventory_ui)
 	
 	# Full-rect backdrop so CenterContainer fills the whole viewport
@@ -1446,7 +1465,7 @@ func _open_inventory() -> void:
 		# Add buttons for each item
 		for item in inventory_items:
 			var btn = Button.new()
-			btn.text = item.part_name
+			btn.text = _friendly_part_name(item.part_name)
 			btn.custom_minimum_size = Vector2(0, 45)
 			btn.pressed.connect(func():
 				_show_item_details(item.part_name, detail_vbox)
@@ -1631,11 +1650,11 @@ func _start_quest(quest_id: int) -> void:
 	replaced_ram_1 = false
 	# Reset RAM item details back to faulty
 	if ITEM_DETAILS.has("RAM_000"):
-		ITEM_DETAILS["RAM_000"]["name"] = "DDR4 RAM Stick (Slot 0) - Faulty"
+		ITEM_DETAILS["RAM_000"]["name"] = "Ram 1 - Faulty"
 		ITEM_DETAILS["RAM_000"]["description"] = "An 8GB DDR4 RAM stick removed from the motherboard's first slot (Slot 0). Diagnosed as faulty, preventing POST boot and system power-on sequence."
 		ITEM_DETAILS["RAM_000"]["causes"] = ["Electrostatic discharge (ESD) damage during handling.", "Overheating due to poor chassis airflow.", "Manufacturing defect or component degradation over time.", "Incorrect voltage configuration in BIOS."]
 	if ITEM_DETAILS.has("RAM_001"):
-		ITEM_DETAILS["RAM_001"]["name"] = "DDR4 RAM Stick (Slot 1) - Faulty"
+		ITEM_DETAILS["RAM_001"]["name"] = "Ram 2 - Faulty"
 		ITEM_DETAILS["RAM_001"]["description"] = "An 8GB DDR4 RAM stick removed from the motherboard's second slot (Slot 1). Diagnosed as faulty, preventing POST boot and system power-on sequence."
 		ITEM_DETAILS["RAM_001"]["causes"] = ["Electrostatic discharge (ESD) damage during handling.", "Overheating due to poor chassis airflow.", "Manufacturing defect or component degradation over time.", "Incorrect voltage configuration in BIOS."]
 	
@@ -1718,8 +1737,10 @@ func _start_quest(quest_id: int) -> void:
 	else:
 		waiting_to_approach_model = false
 		
-	# Record quest starting time for metric evaluation
-	quest_start_time = Time.get_ticks_msec() / 1000.0
+	# Record quest starting time for metric evaluation (persists across monitor transitions)
+	if Global.quest_start_time_global == 0.0:
+		Global.quest_start_time_global = Time.get_ticks_msec() / 1000.0
+	quest_start_time = Global.quest_start_time_global
 
 func _setup_usb_detection_area() -> void:
 	if usb_detection_area:
@@ -1878,9 +1899,9 @@ func _update_hud_diagnosis_mode() -> void:
 				is_green = is_installed
 				
 			if is_installed:
-				btn.text = "%s✓ %d. %s" % [prefix, index, pname]
+				btn.text = "%s✓ %d. %s" % [prefix, index, _friendly_part_name(pname)]
 			else:
-				btn.text = "%s↑ %d. %s (Install)" % [prefix, index, pname]
+				btn.text = "%s↑ %d. %s (Install)" % [prefix, index, _friendly_part_name(pname)]
 				
 			if selected_part_name == pname:
 				btn.modulate = Color(1.0, 0.8, 0.2) # Glowing gold for selection
@@ -1909,7 +1930,7 @@ func _update_hud_diagnosis_mode() -> void:
 			if is_installed:
 				var check = can_remove_part(selected_part_name)
 				if check["allowed"]:
-					status_label.text = "Press [E] to REMOVE %s" % selected_part_name
+					status_label.text = "Press [E] to REMOVE %s" % _friendly_part_name(selected_part_name)
 					status_label.modulate = Color(1.0, 0.4, 0.4) # Warning red
 				else:
 					status_label.text = "Cannot remove: %s" % check["reason"]
@@ -1926,7 +1947,7 @@ func _update_hud_diagnosis_mode() -> void:
 							deps = data.required_dependencies
 							break
 					if sm.are_dependencies_met(deps):
-						status_label.text = "Press [E] to INSTALL %s" % selected_part_name
+						status_label.text = "Press [E] to INSTALL %s" % _friendly_part_name(selected_part_name)
 						status_label.modulate = Color(0.4, 1.0, 0.6) # Positive green
 					else:
 						status_label.text = "Cannot install: Missing dependencies"
@@ -2091,14 +2112,14 @@ func _use_part_from_inventory(item_name: String) -> void:
 			exchanged_ram_0 = true
 			has_exchanged_ram = true
 			if ITEM_DETAILS.has("RAM_000"):
-				ITEM_DETAILS["RAM_000"]["name"] = "RAM_000 - Working Replacement"
+				ITEM_DETAILS["RAM_000"]["name"] = "Ram 1 - Working Replacement"
 				ITEM_DETAILS["RAM_000"]["description"] = "A brand new 8GB DDR4 RAM stick ready to be installed as a replacement for the faulty module."
 				ITEM_DETAILS["RAM_000"]["causes"] = ["None. This component is brand new and fully functional."]
 		elif item_name == "RAM_001":
 			exchanged_ram_1 = true
 			has_exchanged_ram = true
 			if ITEM_DETAILS.has("RAM_001"):
-				ITEM_DETAILS["RAM_001"]["name"] = "RAM_001 - Working Replacement"
+				ITEM_DETAILS["RAM_001"]["name"] = "Ram 2 - Working Replacement"
 				ITEM_DETAILS["RAM_001"]["description"] = "A brand new 8GB DDR4 RAM stick ready to be installed as a replacement for the faulty module."
 				ITEM_DETAILS["RAM_001"]["causes"] = ["None. This component is brand new and fully functional."]
 			
@@ -2188,6 +2209,10 @@ func _clear_held_draggable() -> void:
 
 func _show_good_job_popup(is_post_quiz: bool = false) -> void:
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if is_post_quiz:
+		var status_panel = get_node_or_null("UI/StatusPanel")
+		if status_panel:
+			status_panel.hide()
 	var popup_layer = CanvasLayer.new()
 	popup_layer.name = "GoodJobPopup"
 	popup_layer.layer = 100 # Draw on top of everything
@@ -2262,7 +2287,7 @@ func _show_good_job_popup(is_post_quiz: bool = false) -> void:
 	vbox.add_child(subtitle)
 
 	# Timer Evaluation Metric
-	var elapsed_time = (Time.get_ticks_msec() / 1000.0) - quest_start_time
+	var elapsed_time = (Time.get_ticks_msec() / 1000.0) - Global.quest_start_time_global
 	var minutes = int(elapsed_time) / 60
 	var seconds = int(elapsed_time) % 60
 	var time_str = "%02d:%02d" % [minutes, seconds]

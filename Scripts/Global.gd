@@ -189,6 +189,7 @@ signal os_installed_completed
 var is_pc_power_on: bool = false
 var usb_quest_state: int = 0 # 0: NOT_STARTED, 1: HAS_USB, 2: INSERTING, 3: INSERTED
 var is_os_installed: bool = false
+var quest2_completed: bool = false
 var os_installed_disk: String = "" # "SSD" or "HDD"
 var player_name: String = ""
 var bios_boot_device: String = "SSD 128GB" # Default boot device
@@ -209,6 +210,7 @@ var is_borderless: bool = false
 var is_simulator_mode: bool = false
 var simulator_quest_type: String = "" # "rj45", "assembly", or "os"
 var active_simulator_quest: int = 0
+var quest_start_time_global: float = 0.0
 var approached_quest_model: bool = false
 var simulator_best_times: Dictionary = {} # Keys: quest type strings, Values: float seconds
 var is_pc_quest_mode: bool = false
@@ -476,6 +478,7 @@ func reset_mode_states() -> void:
 	is_pc_power_on = false
 	usb_quest_state = 0
 	is_os_installed = false
+	quest2_completed = false
 	os_installed_disk = ""
 	player_name = ""
 	bios_boot_device = "SSD 128GB"
@@ -489,6 +492,7 @@ func reset_mode_states() -> void:
 	is_simulator_mode = false
 	simulator_quest_type = ""
 	active_simulator_quest = 0
+	quest_start_time_global = 0.0
 	approached_quest_model = false
 	is_pc_quest_mode = false
 	

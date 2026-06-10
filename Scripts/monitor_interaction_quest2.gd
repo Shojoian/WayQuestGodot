@@ -88,7 +88,7 @@ func _ready():
 	srv_icon.pressed.connect(func(): show_window(server_manager_window))
 	$Desktop/Grid/TermIcon.pressed.connect(func(): show_window(terminal_window))
 	$Desktop.gui_input.connect(_on_desktop_gui_input)
-	back_button.pressed.connect(_on_back_pressed)
+	back_button.pressed.connect(func(): _on_back_pressed(true))
 	system_button.pressed.connect(_toggle_start_menu)
 	
 	$StartMenu/VBox/OSBtn.pressed.connect(func(): show_window(os_install_window))
@@ -328,8 +328,26 @@ func _toggle_start_menu():
 	if start_menu.visible: 
 		start_menu.move_to_front()
 
-func _on_back_pressed():
+func _on_back_pressed(forced: bool = false):
 	TTSManager.stop()
+	
+	# Quest 2 simulation exit controls
+	if Global.is_simulator_mode and Global.active_simulator_quest == 2:
+		if Global.usb_quest_state == 3 and not Global.is_os_installed:
+			# Player attempts to leave while installation/setup is still ongoing
+			show_sophie_guidance("Please go back and continue the installation. You are still in the middle of the WayOS installation process.", "sad", true)
+			return
+		elif Global.is_os_installed and not forced:
+			# Reached desktop, but trying to exit via keyboard (Esc/E) instead of the UI buttons
+			if sim_stage == SIM_STAGE.MAIN:
+				show_sophie_guidance("Please click the 'DISCONNECT' button in the bottom-right corner of the taskbar to exit.", "default", true)
+			else:
+				show_sophie_guidance("Please click the 'DISCONNECT FROM TERMINAL' button to exit.", "default", true)
+			return
+		elif Global.is_os_installed and forced:
+			# Clicked the proper on-screen buttons
+			Global.quest2_completed = true
+			
 	if Global.is_simulator_mode:
 		get_tree().change_scene_to_file("res://scenes/quest.tscn")
 	elif Global.is_tutorial_mode:
@@ -837,6 +855,8 @@ func _create_usb_menu_ui() -> void:
 	usb_menu_container = VBoxContainer.new()
 	usb_menu_container.alignment = BoxContainer.ALIGNMENT_CENTER
 	usb_menu_container.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	usb_menu_container.offset_top += 75
+	usb_menu_container.offset_bottom += 75
 	usb_menu_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	usb_menu_container.grow_vertical = Control.GROW_DIRECTION_BOTH
 	usb_menu_container.custom_minimum_size = Vector2(650, 440)
@@ -1057,6 +1077,8 @@ func _create_install_ui() -> void:
 	install_container = VBoxContainer.new()
 	install_container.alignment = BoxContainer.ALIGNMENT_CENTER
 	install_container.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	install_container.offset_top += 75
+	install_container.offset_bottom += 75
 	install_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	install_container.grow_vertical = Control.GROW_DIRECTION_BOTH
 	install_container.custom_minimum_size = Vector2(650, 440)
@@ -1238,6 +1260,8 @@ func _create_welcome_ui() -> void:
 	welcome_container = VBoxContainer.new()
 	welcome_container.alignment = BoxContainer.ALIGNMENT_CENTER
 	welcome_container.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	welcome_container.offset_top += 80
+	welcome_container.offset_bottom += 80
 	welcome_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	welcome_container.grow_vertical = Control.GROW_DIRECTION_BOTH
 	welcome_container.custom_minimum_size = Vector2(400, 320)
@@ -1819,11 +1843,16 @@ func _on_install_os_pressed() -> void:
 		).set_delay(t)
 		
 	tween.chain().tween_callback(func():
-		progress_label.text = "Install Successfully"
+		progress_label.text = "Installation Completed. Rebooting in 3 seconds..."
 		Global.is_os_installed = true
 		if restart_button:
-			restart_button.visible = true
-		show_sophie_guidance("Operating system files have been installed successfully! Click the 'Restart Workstation' button to reboot your PC.", "happy-pose")
+			restart_button.visible = false
+		show_sophie_guidance("Operating system files have been installed successfully! The workstation will reboot automatically...", "happy-pose")
+		
+		var reboot_timer = get_tree().create_timer(3.0)
+		reboot_timer.timeout.connect(func():
+			_transition_to_stage(SIM_STAGE.RESTARTING)
+		)
 	)
 
 func _on_install_restart_pressed() -> void:
@@ -1963,12 +1992,7 @@ func _on_start_menu_shutdown_pressed() -> void:
 		boot_overlay.add_child(disconnect_btn)
 		disconnect_btn.pressed.connect(func():
 			play_click()
-			if Global.is_simulator_mode:
-				get_tree().change_scene_to_file("res://scenes/quest.tscn")
-			elif Global.is_tutorial_mode:
-				get_tree().change_scene_to_file("res://scenes/tutorial.tscn")
-			else:
-				get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn")
+			_on_back_pressed(true)
 		)
 	)
 
@@ -1980,8 +2004,12 @@ func _on_start_menu_restart_pressed() -> void:
 	boot_overlay.move_to_front()
 	_transition_to_stage(SIM_STAGE.RESTARTING)
 
-func show_sophie_guidance(text: String, _pose_name: String = "default") -> void:
-	if not Global.is_tutorial_mode:
+func show_sophie_guidance(text: String, _pose_name: String = "default", is_warning: bool = false) -> void:
+	# If Quest 2 and it's a regular tutorial instruction, do not show it!
+	if Global.is_simulator_mode and Global.active_simulator_quest == 2 and not is_warning:
+		return
+		
+	if not Global.is_tutorial_mode and not (Global.is_simulator_mode and Global.active_simulator_quest == 2):
 		return
 		
 	if text == "":
@@ -2112,7 +2140,7 @@ func _setup_mobile_exit_button() -> void:
 	
 	btn.pressed.connect(func():
 		play_click()
-		_on_back_pressed()
+		_on_back_pressed(true)
 	)
 	
 	cl.add_child(btn)
