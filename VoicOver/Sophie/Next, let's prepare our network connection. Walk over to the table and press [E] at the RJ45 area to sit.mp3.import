@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://cofin6dbenvq1"
+path="res://.godot/imported/Next, let's prepare our network connection. Walk over to the table and press [E] at the RJ45 area to sit.mp3-e789d6b8e416cf890d86f3c53b17bb6a.mp3str"
+
+[deps]
+
+source_file="res://VoicOver/Sophie/Next, let's prepare our network connection. Walk over to the table and press [E] at the RJ45 area to sit.mp3"
+dest_files=["res://.godot/imported/Next, let's prepare our network connection. Walk over to the table and press [E] at the RJ45 area to sit.mp3-e789d6b8e416cf890d86f3c53b17bb6a.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

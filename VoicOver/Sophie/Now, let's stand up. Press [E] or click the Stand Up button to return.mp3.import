@@ -2,13 +2,13 @@
 
 importer="mp3"
 type="AudioStreamMP3"
-uid="uid://r0tokpj0qc3j"
-path="res://.godot/imported/Now, let's stand up. Press [E] or click the Stand Up button to return.mp3-f7a5ee840dad9c002caf7cb5b5b88612.mp3str"
+uid="uid://cmipk4oxav8l"
+path="res://.godot/imported/Now, let's stand up. Press [E] or click the Stand Up button to return.mp3-b3f3519b00d400357b72c3802b82afce.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/sophie/Now, let's stand up. Press [E] or click the Stand Up button to return.mp3"
-dest_files=["res://.godot/imported/Now, let's stand up. Press [E] or click the Stand Up button to return.mp3-f7a5ee840dad9c002caf7cb5b5b88612.mp3str"]
+source_file="res://VoicOver/Sophie/Now, let's stand up. Press [E] or click the Stand Up button to return.mp3"
+dest_files=["res://.godot/imported/Now, let's stand up. Press [E] or click the Stand Up button to return.mp3-b3f3519b00d400357b72c3802b82afce.mp3str"]
 
 [params]
 

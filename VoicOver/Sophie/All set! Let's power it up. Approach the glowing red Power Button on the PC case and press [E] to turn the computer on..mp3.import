@@ -2,13 +2,13 @@
 
 importer="mp3"
 type="AudioStreamMP3"
-uid="uid://bolnj12wem8jl"
-path="res://.godot/imported/All set! Let's power it up. Approach the glowing red Power Button on the PC case and press [E] to turn the computer on..mp3-c565b37df4d8094dcd6f0d2d96a4eac3.mp3str"
+uid="uid://b25khkxft7u4p"
+path="res://.godot/imported/All set! Let's power it up. Approach the glowing red Power Button on the PC case and press [E] to turn the computer on..mp3-fd48b82afb7a203d8353f3996203a646.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/sophie/All set! Let's power it up. Approach the glowing red Power Button on the PC case and press [E] to turn the computer on..mp3"
-dest_files=["res://.godot/imported/All set! Let's power it up. Approach the glowing red Power Button on the PC case and press [E] to turn the computer on..mp3-c565b37df4d8094dcd6f0d2d96a4eac3.mp3str"]
+source_file="res://VoicOver/Sophie/All set! Let's power it up. Approach the glowing red Power Button on the PC case and press [E] to turn the computer on..mp3"
+dest_files=["res://.godot/imported/All set! Let's power it up. Approach the glowing red Power Button on the PC case and press [E] to turn the computer on..mp3-fd48b82afb7a203d8353f3996203a646.mp3str"]
 
 [params]
 

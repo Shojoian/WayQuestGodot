@@ -132,6 +132,7 @@ func _ready():
 
 	# Programmatically setup the Boot & OS simulation overlay
 	_setup_boot_simulation()
+	_style_desktop_icon_buttons()
 
 func _load_desktop_assets():
 	var bg_tex = _robust_load_texture("res://assets/monitor_bg.jpg")
@@ -1687,8 +1688,19 @@ func _perform_stage_switch(stage: SIM_STAGE) -> void:
 			if main_tex:
 				$Wallpaper.texture = main_tex
 				
-			show_sophie_guidance("You have fully completed the operating system installation! Click the 'DISCONNECT' button in the bottom-right corner of the taskbar to return to the classroom.", "good job-pose")
+			show_sophie_guidance("You have successfully reformatted and restored the PC! Returning to the classroom...", "good job-pose")
 			Global.os_installed_completed.emit()
+			
+			back_button.visible = false
+			if is_instance_valid(stand_up_btn):
+				stand_up_btn.visible = false
+				
+			var t = create_tween()
+			t.tween_interval(3.0)
+			t.tween_callback(func():
+				Global.quest2_completed = true
+				get_tree().change_scene_to_file("res://scenes/quest.tscn")
+			)
 	
 	_update_mobile_buttons_visibility()
 
@@ -2162,4 +2174,76 @@ func _update_mobile_buttons_visibility() -> void:
 		return
 		
 	if is_instance_valid(stand_up_btn):
-		stand_up_btn.visible = true
+		stand_up_btn.visible = (sim_stage != SIM_STAGE.MAIN)
+
+func _style_desktop_icon_buttons() -> void:
+	var buttons = [os_icon, net_icon, srv_icon, term_icon, bin_icon]
+	
+	# Premium light silver-gray that contrasts perfectly with black icons
+	var normal_color = Color(0.88, 0.9, 0.93, 1.0)
+	var hover_color = Color(0.95, 0.97, 1.0, 1.0) # Bright glow white-blue
+	var pressed_color = Color(0.78, 0.8, 0.83, 1.0)
+	
+	for btn in buttons:
+		if not is_instance_valid(btn):
+			continue
+			
+		# Disable flat mode so background style is drawn
+		btn.flat = false
+		
+		# Set size to square to ensure perfect circular shape
+		btn.custom_minimum_size = Vector2(100, 100)
+		btn.size = Vector2(100, 100)
+		
+		# Create circular styles
+		var style_normal = StyleBoxFlat.new()
+		style_normal.bg_color = normal_color
+		style_normal.corner_radius_top_left = 50
+		style_normal.corner_radius_top_right = 50
+		style_normal.corner_radius_bottom_left = 50
+		style_normal.corner_radius_bottom_right = 50
+		style_normal.shadow_color = Color(0, 0, 0, 0.15)
+		style_normal.shadow_size = 4
+		
+		var style_hover = StyleBoxFlat.new()
+		style_hover.bg_color = hover_color
+		style_hover.corner_radius_top_left = 50
+		style_hover.corner_radius_top_right = 50
+		style_hover.corner_radius_bottom_left = 50
+		style_hover.corner_radius_bottom_right = 50
+		style_hover.shadow_color = Color(0.0, 0.5, 1.0, 0.25)
+		style_hover.shadow_size = 6
+		
+		var style_pressed = StyleBoxFlat.new()
+		style_pressed.bg_color = pressed_color
+		style_pressed.corner_radius_top_left = 50
+		style_pressed.corner_radius_top_right = 50
+		style_pressed.corner_radius_bottom_left = 50
+		style_pressed.corner_radius_bottom_right = 50
+		style_pressed.shadow_size = 2
+		
+		btn.add_theme_stylebox_override("normal", style_normal)
+		btn.add_theme_stylebox_override("hover", style_hover)
+		btn.add_theme_stylebox_override("pressed", style_pressed)
+		btn.add_theme_stylebox_override("focus", style_hover)
+		
+		# Override native button text color (for text-only BinIcon)
+		btn.add_theme_color_override("font_color", Color(0.05, 0.05, 0.05))
+		btn.add_theme_color_override("font_hover_color", Color(0.05, 0.05, 0.05))
+		btn.add_theme_color_override("font_pressed_color", Color(0.05, 0.05, 0.05))
+		btn.add_theme_color_override("font_focus_color", Color(0.05, 0.05, 0.05))
+		btn.add_theme_font_size_override("font_size", 11)
+		
+		# Align children VBox container
+		var vbox = btn.get_node_or_null("VBox")
+		if vbox:
+			vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+			vbox.add_theme_constant_override("separation", 2)
+			
+		# Format Label child node (for other buttons)
+		var lbl = btn.get_node_or_null("VBox/Label")
+		if lbl:
+			lbl.add_theme_color_override("font_color", Color(0.05, 0.05, 0.05)) # Deep black text
+			lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0)) # Remove dark shadow
+			lbl.add_theme_font_size_override("font_size", 11) # Fit circle
+

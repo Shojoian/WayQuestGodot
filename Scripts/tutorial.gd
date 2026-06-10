@@ -102,11 +102,11 @@ func _ready() -> void:
 	# 3. Call base class initialization to build the room, case, collisions, inventory, etc.
 	super()
 	
-	# Remove unused CHAIRS_2 from tutorial scene
-	var chairs2 = find_child("CHAIRS_2", true, false)
-	if chairs2:
-		chairs2.queue_free()
-		print("[Tutorial] Removed unused CHAIRS_2 from tutorial scene.")
+	var chairs3 = find_child("CHAIRS_3", true, false)
+	if chairs3:
+		_adjust_chair_collisions(chairs3)
+	
+
 	
 	# Connect tutorial selection menu choice signal
 	cable_type_chosen_in_tutorial.connect(_on_cable_type_chosen_in_tutorial)
@@ -318,10 +318,11 @@ func _input(event: InputEvent) -> void:
 		   (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) or \
 		   (event is InputEventKey and event.pressed and event.keycode == KEY_E):
 			
-			# If they press E near the chair during intro dialogues, transition straight to assembly!
+			# If they press E near the chair during intro dialogues or walk to chair step, transition and sit down!
 			if event is InputEventKey and event.pressed and event.keycode == KEY_E:
-				if is_near_chairs3 and (current_step == Step.INTRO_WELCOME or current_step == Step.INTRO_GOALS):
-					_start_step(Step.WALK_TO_CHAIR3)
+				if is_near_chairs3 and (current_step == Step.INTRO_WELCOME or current_step == Step.INTRO_GOALS or current_step == Step.WALK_TO_CHAIR3):
+					if current_step != Step.WALK_TO_CHAIR3:
+						_start_step(Step.WALK_TO_CHAIR3)
 					enter_chairs3_mode()
 					var vp = get_viewport()
 					if vp: vp.set_input_as_handled()
@@ -348,6 +349,8 @@ func _physics_process(delta: float) -> void:
 		return
 		
 	if is_dialogue_active:
+		if is_chairs3_mode or is_assembly_mode or is_crimping_mode:
+			return
 		# Block player movement, but still apply gravity if falling
 		if not player_body.is_on_floor():
 			player_body.velocity.y -= 9.8 * delta
@@ -1392,6 +1395,48 @@ func exit_crimping_mode() -> void:
 	if current_step == Step.CRIMPING_SUCCESS:
 		_start_step(Step.CRIMPING_PICKUP_CABLE)
 
+func _find_node_by_name_recursive(parent: Node, target_name: String) -> Node3D:
+	if parent.name.to_lower() == target_name.to_lower():
+		return parent as Node3D
+	for child in parent.get_children():
+		var found = _find_node_by_name_recursive(child, target_name)
+		if found:
+			return found
+	return null
+
+func _find_node_containing_recursive(parent: Node, substring: String) -> Node3D:
+	if substring.to_upper() in parent.name.to_upper():
+		return parent as Node3D
+	for child in parent.get_children():
+		var found = _find_node_containing_recursive(child, substring)
+		if found:
+			return found
+	return null
+
+func _setup_chairs3_interaction(chairs3_node: Node3D) -> void:
+	var chair3_node = _find_node_by_name_recursive(chairs3_node, "CHAIR 3")
+	if not chair3_node:
+		chair3_node = _find_node_by_name_recursive(chairs3_node, "CHAIR_3")
+		
+	if chair3_node:
+		chairs3_global_pos = chair3_node.global_position
+		print("[Tutorial] Using custom CHAIR 3 node position: ", chairs3_global_pos)
+		_disable_collisions_recursive(chairs3_node)
+	else:
+		super(chairs3_node)
+
+func _adjust_chair_collisions(node: Node) -> void:
+	if node is CollisionShape3D:
+		var box_shape = BoxShape3D.new()
+		# Stool is approx 0.4m x 0.65m x 0.4m in global space
+		# Since CHAIRS_3 scale is 3.095, local size should be approx 0.13m x 0.21m x 0.13m
+		box_shape.size = Vector3(0.13, 0.21, 0.13)
+		node.shape = box_shape
+		node.position = Vector3(0, 0.105, 0)
+		print("[Tutorial] Swapped and adjusted chair collision shape size to: ", box_shape.size)
+	for child in node.get_children():
+		_adjust_chair_collisions(child)
+
 func enter_chairs3_mode() -> void:
 	if Global.is_tutorial_mode:
 		if current_step != Step.WALK_TO_CHAIR3:
@@ -1411,27 +1456,42 @@ func enter_chairs3_mode() -> void:
 		if col:
 			col.disabled = true
 			
-		var sit_pos = chairs3_global_pos + Vector3(0, 1.2, 0)
+		var sit_pos = chairs3_global_pos + Vector3(0, 0.3, 0)
 		var chairs3_node = find_child("CHAIRS_3", true, false)
-		var sit_node = chairs3_node.get_node_or_null("SIT") if chairs3_node else null
 		
-		var tween = create_tween().set_parallel(true)
+		var sit_node: Node3D = null
+		if chairs3_node:
+			sit_node = _find_node_by_name_recursive(chairs3_node, "SIT CHAIR3")
+			if not sit_node:
+				sit_node = _find_node_by_name_recursive(chairs3_node, "SIT_CHAIR3")
+			if not sit_node:
+				sit_node = _find_node_by_name_recursive(chairs3_node, "SIT")
+			if not sit_node:
+				sit_node = _find_node_containing_recursive(chairs3_node, "SIT")
+		
 		if sit_node:
-			sit_pos = sit_node.global_position
+			# Offset vertically by 0.3 meters so player sits on the stool properly
+			sit_pos = sit_node.global_position + Vector3(0, 0.3, 0)
+			
+			# Snap rotation instantly at the start of the sitting animation to avoid visual spinning
+			player_body.global_rotation.y = sit_node.global_rotation.y + (PI / 2.0)
+			
+			var tween = create_tween().set_parallel(true)
 			tween.tween_property(player_body, "global_position", sit_pos, 0.5)\
-				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-			tween.tween_property(player_body, "global_rotation:y", sit_node.global_rotation.y, 0.5)\
 				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 			var target_camera_x = sit_node.rotation.x if sit_node.rotation.x != 0.0 else -0.2
 			tween.tween_property(player_camera, "rotation:x", target_camera_x, 0.5)\
 				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			await tween.finished
 		else:
+			sit_pos = chairs3_global_pos + Vector3(0, 0.3, 0)
+			var tween = create_tween().set_parallel(true)
 			tween.tween_property(player_body, "global_position", sit_pos, 0.5)\
 				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 			tween.tween_property(player_camera, "rotation:x", -0.2, 0.5)\
 				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			await tween.finished
 			
-		await tween.finished
 		is_sitting_animation_completed = true
 		# In tutorial mode, we do NOT show the pc_parts_popup.
 		# The step transition is handled passively by _check_passive_step_triggers.
@@ -1505,24 +1565,7 @@ func _spawn_3d_teacher() -> void:
 		else:
 			teacher_3d.global_position.y = standing_y
 			
-		# Spawn teacher's chair behind her
-		var chair_scene = load("res://assets/chair.glb")
-		if chair_scene:
-			var chair_inst = chair_scene.instantiate() as Node3D
-			chair_inst.name = "TeacherChair"
-			add_child(chair_inst)
-			
-			# Position chair slightly behind her standing position
-			var backward_dir = teacher_3d.global_transform.basis.z.normalized()
-			chair_inst.global_position = teacher_3d.global_position
-			chair_inst.global_position.y = standing_y # Keep chair flat on floor
-			chair_inst.global_position += backward_dir * 0.45
-			
-			chair_inst.global_rotation.y = teacher_3d.global_rotation.y
-			chair_inst.scale = Vector3.ONE * 3.0
-			
-			_generate_collisions_recursive(chair_inst)
-			print("[Tutorial] Spawned teacher chair behind teacher desk.")
+
 		
 		# Optimise the CSGBox3D collision which causes massive physics lag when scaling
 		var csg = teacher_3d.get_node_or_null("CSGBox3D") as CSGBox3D

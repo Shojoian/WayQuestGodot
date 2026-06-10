@@ -3,12 +3,12 @@
 importer="mp3"
 type="AudioStreamMP3"
 uid="uid://cxsonmhnw4kwy"
-path="res://.godot/imported/Select The Motherboard.mp3-624406fbf1d777c6b43631ecba0913c9.mp3str"
+path="res://.godot/imported/Select The Motherboard.mp3-52d4e1217da099f1690f9e9a1068b894.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/sophie/Select The Motherboard.mp3"
-dest_files=["res://.godot/imported/Select The Motherboard.mp3-624406fbf1d777c6b43631ecba0913c9.mp3str"]
+source_file="res://VoicOver/Sophie/Select The Motherboard.mp3"
+dest_files=["res://.godot/imported/Select The Motherboard.mp3-52d4e1217da099f1690f9e9a1068b894.mp3str"]
 
 [params]
 

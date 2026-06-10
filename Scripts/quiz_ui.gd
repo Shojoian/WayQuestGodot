@@ -429,10 +429,15 @@ func _do_submit() -> void:
 	var answers_json = JSON.stringify(_answers)
 	print("[Quiz] Submitting quiz_id=%d answers=%s" % [_quiz_id, answers_json])
 
+	var elapsed := 0.0
+	if has_meta("quiz_start_time"):
+		elapsed = (Time.get_ticks_msec() / 1000.0) - get_meta("quiz_start_time")
+
 	var body_str = (
 		"token="   + Global.auth_token.uri_encode() +
 		"&quiz_id=" + str(_quiz_id) +
-		"&answers=" + answers_json.uri_encode()
+		"&answers=" + answers_json.uri_encode() +
+		"&time_seconds=" + str(elapsed).uri_encode()
 	)
 	var headers = ["Content-Type: application/x-www-form-urlencoded"]
 	_http.request(Global.api_base + "/quiz_submit.php", headers, HTTPClient.METHOD_POST, body_str)
@@ -465,7 +470,6 @@ func _show_result(data: Dictionary) -> void:
 		exp_lbl.visible = true
 
 	_set_state(QuizState.RESULT)
-	_log_quiz_to_server()
 
 # ── Close ──────────────────────────────────────────────────────────────────────
 
@@ -476,30 +480,3 @@ func _close() -> void:
 	var final_exp = Global.logged_in_xp
 	quiz_closed.emit(final_exp)
 
-func _log_quiz_to_server() -> void:
-	if not Global.is_logged_in():
-		return
-	var name_str = ""
-	if _quiz_id == 4:
-		name_str = "quiz 1"
-	elif _quiz_id == 5:
-		name_str = "quiz 2"
-	else:
-		name_str = "quiz " + str(_quiz_id)
-		
-	var elapsed = 0.0
-	if has_meta("quiz_start_time"):
-		elapsed = (Time.get_ticks_msec() / 1000.0) - get_meta("quiz_start_time")
-		
-	var http_log = HTTPRequest.new()
-	add_child(http_log)
-	var body = (
-		"token=" + Global.auth_token.uri_encode() +
-		"&quest_type=" + name_str.uri_encode() +
-		"&time_seconds=" + str(elapsed).uri_encode()
-	)
-	var headers = ["Content-Type: application/x-www-form-urlencoded"]
-	http_log.request_completed.connect(func(result, code, headers_resp, body_resp):
-		http_log.queue_free()
-	)
-	http_log.request(Global.api_base + "/exp_log.php", headers, HTTPClient.METHOD_POST, body)

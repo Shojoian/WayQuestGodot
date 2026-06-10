@@ -3,12 +3,12 @@
 importer="mp3"
 type="AudioStreamMP3"
 uid="uid://b1ublh5lfw2o1"
-path="res://.godot/imported/Next, let's install the CPU.mp3-118c7ff241410525ddc6e88db8528298.mp3str"
+path="res://.godot/imported/Next, let's install the CPU.mp3-dd6174d9bce8a8a2b489074615dd6d8e.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/sophie/Next, let's install the CPU.mp3"
-dest_files=["res://.godot/imported/Next, let's install the CPU.mp3-118c7ff241410525ddc6e88db8528298.mp3str"]
+source_file="res://VoicOver/Sophie/Next, let's install the CPU.mp3"
+dest_files=["res://.godot/imported/Next, let's install the CPU.mp3-dd6174d9bce8a8a2b489074615dd6d8e.mp3str"]
 
 [params]
 

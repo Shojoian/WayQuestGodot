@@ -3,12 +3,12 @@
 importer="mp3"
 type="AudioStreamMP3"
 uid="uid://cwaxggdybad37"
-path="res://.godot/imported/You're done.mp3-07ae06fbb18d0bd982e1c194bc32ff99.mp3str"
+path="res://.godot/imported/You're done.mp3-8fbcda5b68a8172e08707638c3f30ab4.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/sophie/You're done.mp3"
-dest_files=["res://.godot/imported/You're done.mp3-07ae06fbb18d0bd982e1c194bc32ff99.mp3str"]
+source_file="res://VoicOver/Sophie/You're done.mp3"
+dest_files=["res://.godot/imported/You're done.mp3-8fbcda5b68a8172e08707638c3f30ab4.mp3str"]
 
 [params]
 

@@ -3,12 +3,12 @@
 importer="mp3"
 type="AudioStreamMP3"
 uid="uid://dprq07iu4dy82"
-path="res://.godot/imported/Let's wire our network. We are holding one end of our blue RJ45 cable..mp3-477d62982dc676a70926a150248484fc.mp3str"
+path="res://.godot/imported/Let's wire our network. We are holding one end of our blue RJ45 cable..mp3-8501733e9bbc13ec8f8c9973c3bf4bd0.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/sophie/Let's wire our network. We are holding one end of our blue RJ45 cable..mp3"
-dest_files=["res://.godot/imported/Let's wire our network. We are holding one end of our blue RJ45 cable..mp3-477d62982dc676a70926a150248484fc.mp3str"]
+source_file="res://VoicOver/Sophie/Let's wire our network. We are holding one end of our blue RJ45 cable..mp3"
+dest_files=["res://.godot/imported/Let's wire our network. We are holding one end of our blue RJ45 cable..mp3-8501733e9bbc13ec8f8c9973c3bf4bd0.mp3str"]
 
 [params]
 
