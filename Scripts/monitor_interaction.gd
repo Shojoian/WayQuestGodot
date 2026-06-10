@@ -1380,6 +1380,8 @@ func show_sophie_guidance(text: String, _pose_name: String = "default") -> void:
 func _setup_mobile_exit_button() -> void:
 	if not Global.is_mobile:
 		return
+	if Global.is_tutorial_mode:
+		return
 		
 	var cl = CanvasLayer.new()
 	cl.name = "MobileExitMonitorLayer"
@@ -1388,7 +1390,7 @@ func _setup_mobile_exit_button() -> void:
 	
 	var btn = Button.new()
 	btn.name = "MobileExitButton"
-	btn.text = "↩ Exit"
+	btn.text = "🚪 Stand Up"
 	btn.custom_minimum_size = Vector2(100, 50)
 	
 	btn.anchor_left = 1.0

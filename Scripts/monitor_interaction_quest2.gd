@@ -50,6 +50,7 @@ var welcome_container: VBoxContainer = null
 var username_input: LineEdit = null
 var enter_button: Button = null
 var welcome_title: Label = null
+var stand_up_btn: Button = null
 var fade_rect: ColorRect = null
 var bsod_tween: Tween = null
 var is_ssd_formatted: bool = false
@@ -1688,6 +1689,8 @@ func _perform_stage_switch(stage: SIM_STAGE) -> void:
 				
 			show_sophie_guidance("You have fully completed the operating system installation! Click the 'DISCONNECT' button in the bottom-right corner of the taskbar to return to the classroom.", "good job-pose")
 			Global.os_installed_completed.emit()
+	
+	_update_mobile_buttons_visibility()
 
 func _on_bios_save_pressed() -> void:
 	play_click()
@@ -2103,44 +2106,55 @@ func _setup_mobile_exit_button() -> void:
 	cl.layer = 100
 	add_child(cl)
 	
-	var btn = Button.new()
-	btn.name = "MobileExitButton"
-	btn.text = "↩ Exit"
-	btn.custom_minimum_size = Vector2(100, 50)
+	# Stand Up Button (Top Left)
+	stand_up_btn = Button.new()
+	stand_up_btn.name = "MobileStandUpButton"
+	stand_up_btn.text = "🚪 Stand Up"
+	stand_up_btn.custom_minimum_size = Vector2(120, 50)
 	
-	btn.anchor_left = 1.0
-	btn.anchor_right = 1.0
-	btn.anchor_top = 0.0
-	btn.anchor_bottom = 0.0
-	btn.offset_left = -120
-	btn.offset_top = 20
-	btn.offset_right = -20
-	btn.offset_bottom = 70
+	stand_up_btn.anchor_left = 0.0
+	stand_up_btn.anchor_right = 0.0
+	stand_up_btn.anchor_top = 0.0
+	stand_up_btn.anchor_bottom = 0.0
+	stand_up_btn.offset_left = 20
+	stand_up_btn.offset_top = 20
+	stand_up_btn.offset_right = 140
+	stand_up_btn.offset_bottom = 70
 	
-	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.08, 0.18, 0.85)
-	style.border_width_left = 2
-	style.border_width_top = 2
-	style.border_width_right = 2
-	style.border_width_bottom = 2
-	style.border_color = Color(0.0, 0.85, 1.0, 0.8)
-	style.corner_radius_top_left = 16
-	style.corner_radius_top_right = 16
-	style.corner_radius_bottom_left = 16
-	style.corner_radius_bottom_right = 16
-	btn.add_theme_stylebox_override("normal", style)
-	btn.add_theme_stylebox_override("hover", style)
+	var su_style = StyleBoxFlat.new()
+	su_style.bg_color = Color(0.05, 0.08, 0.18, 0.85)
+	su_style.border_width_left = 2
+	su_style.border_width_top = 2
+	su_style.border_width_right = 2
+	su_style.border_width_bottom = 2
+	su_style.border_color = Color(0.0, 0.85, 1.0, 0.8)
+	su_style.corner_radius_top_left = 16
+	su_style.corner_radius_top_right = 16
+	su_style.corner_radius_bottom_left = 16
+	su_style.corner_radius_bottom_right = 16
+	stand_up_btn.add_theme_stylebox_override("normal", su_style)
+	stand_up_btn.add_theme_stylebox_override("hover", su_style)
 	
-	var style_pressed = style.duplicate()
-	style_pressed.bg_color = Color(0.0, 0.85, 1.0, 0.3)
-	btn.add_theme_stylebox_override("pressed", style_pressed)
+	var su_pressed = su_style.duplicate()
+	su_pressed.bg_color = Color(0.0, 0.85, 1.0, 0.3)
+	stand_up_btn.add_theme_stylebox_override("pressed", su_pressed)
 	
-	btn.add_theme_color_override("font_color", Color.WHITE)
-	btn.add_theme_font_size_override("font_size", 16)
+	stand_up_btn.add_theme_color_override("font_color", Color.WHITE)
+	stand_up_btn.add_theme_font_size_override("font_size", 16)
 	
-	btn.pressed.connect(func():
+	stand_up_btn.pressed.connect(func():
 		play_click()
 		_on_back_pressed(true)
 	)
 	
-	cl.add_child(btn)
+	cl.add_child(stand_up_btn)
+	_update_mobile_buttons_visibility()
+
+func _update_mobile_buttons_visibility() -> void:
+	if not Global.is_mobile:
+		return
+		
+	var is_checking_bsod = (sim_stage == SIM_STAGE.BOOT or sim_stage == SIM_STAGE.RESTARTING) and not Global.is_os_installed
+	
+	if is_instance_valid(stand_up_btn):
+		stand_up_btn.visible = is_checking_bsod

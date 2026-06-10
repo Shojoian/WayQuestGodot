@@ -2101,8 +2101,20 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
-	if has_node("GoodJobPopup") or has_node("TutorialExitPopupLayer") or get_node_or_null("PauseMenuCanvas") != null:
+	var has_popup = has_node("GoodJobPopup") or has_node("Quiz") or has_node("TutorialExitPopupLayer") or get_node_or_null("PauseMenuCanvas") != null or has_node("ResultsOverlay")
+	if has_popup:
+		if Global.is_mobile:
+			set_mobile_show_dpad(false)
+			set_mobile_show_sprint(false)
+			set_mobile_show_stand_up(false)
+			set_mobile_show_place_part(false)
+			set_mobile_show_interact(false, "")
+			if is_instance_valid(_mobile_pause_btn):
+				_mobile_pause_btn.visible = false
 		return
+	else:
+		if Global.is_mobile and is_instance_valid(_mobile_pause_btn):
+			_mobile_pause_btn.visible = true
 	if is_instance_valid(mobile_pano_sphere) and player_camera:
 		mobile_pano_sphere.global_position = player_camera.global_position
 
@@ -2691,7 +2703,7 @@ func set_node_blink_glow(node: Node, active: bool, color: Color = Color(0.0, 0.8
 			if is_instance_valid(tween):
 				tween.kill()
 			blinking_tweens.erase(node)
-		_set_node_glow_intensity(node, false, 0.0, color)
+			_set_node_glow_intensity(node, false, 0.0, color)
 		return
 		
 	if blinking_tweens.has(node):
@@ -3115,6 +3127,9 @@ func get_red_highlight_material() -> StandardMaterial3D:
 	if not red_highlight_material:
 		red_highlight_material = StandardMaterial3D.new()
 		red_highlight_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		red_highlight_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		red_highlight_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		red_highlight_material.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		red_highlight_material.albedo_color = Color(1.0, 0.0, 0.0, 0.4) # Transparent red
 		red_highlight_material.emission_enabled = true
 		red_highlight_material.emission = Color(1.0, 0.0, 0.0) # Red emission glow

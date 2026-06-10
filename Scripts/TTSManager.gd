@@ -141,7 +141,29 @@ func speak(text: String, voice_type: String = "sophie") -> void:
 		var clean_cand = _clean_for_lookup(cand)
 		var cand_hash = (cand + "_" + voice_type).md5_text()
 		
-		# 1a. Try looking up exact/prefix literal matches
+		# Construct expected folder name for direct resource lookup (supports mobile exports)
+		var voice_folders = {
+			"sophie": "Sophie",
+			"john": "john",
+			"marie": "marie"
+		}
+		var folder_name = voice_folders.get(voice_type.to_lower(), voice_type)
+		
+		# 1a. Try direct MD5 hash path lookup
+		var hash_path = "res://VoicOver/" + folder_name + "/" + cand_hash + ".mp3"
+		if ResourceLoader.exists(hash_path):
+			matched_path = hash_path
+			matched_hash = cand_hash
+			break
+			
+		# 1b. Try direct literal path lookup
+		var literal_path = "res://VoicOver/" + folder_name + "/" + cand + ".mp3"
+		if ResourceLoader.exists(literal_path):
+			matched_path = literal_path
+			matched_hash = cand_hash
+			break
+		
+		# 2a. Try looking up exact/prefix literal matches in indexed files
 		var prefix_key = voice_type.to_lower() + "_"
 		var target_clean = prefix_key + clean_cand
 		
@@ -159,7 +181,7 @@ func speak(text: String, voice_type: String = "sophie") -> void:
 			matched_hash = cand_hash
 			break
 			
-		# 1b. Try looking up exact MD5 hash match
+		# 2b. Try looking up exact MD5 hash match in indexed files
 		var key_hash = voice_type.to_lower() + "_" + cand_hash
 		if voiceover_files.has(key_hash):
 			matched_path = voiceover_files[key_hash]
@@ -167,14 +189,23 @@ func speak(text: String, voice_type: String = "sophie") -> void:
 			break
 			
 	if matched_path != "":
-		if FileAccess.file_exists(matched_path):
-			var file = FileAccess.open(matched_path, FileAccess.READ)
-			if file:
-				matched_bytes = file.get_buffer(file.get_length())
-				file.close()
-				print("[TTSManager] Playing custom voiceover: ", matched_path, " (hash: ", matched_hash, ")")
+		# If the matched path is a bundled resource (res://), load it directly (required for exports!)
+		if matched_path.begins_with("res://"):
+			var stream = load(matched_path)
+			if stream:
+				print("[TTSManager] Playing custom voiceover via load(): ", matched_path)
+				current_text_hash = matched_hash
+				_play_stream(stream, voice_type)
+				return
+		else:
+			if FileAccess.file_exists(matched_path):
+				var file = FileAccess.open(matched_path, FileAccess.READ)
+				if file:
+					matched_bytes = file.get_buffer(file.get_length())
+					file.close()
+					print("[TTSManager] Playing custom voiceover: ", matched_path, " (hash: ", matched_hash, ")")
 				
-	# 2. Check cache if not found in bundled
+	# 3. Check cache if not found in bundled
 	if matched_bytes.is_empty():
 		for cand in candidates:
 			var cand_hash = (cand + "_" + voice_type).md5_text()
@@ -188,7 +219,7 @@ func speak(text: String, voice_type: String = "sophie") -> void:
 					print("[TTSManager] Playing cached voiceover: ", cache_path)
 					break
 
-	# If a match was found in files, play it!
+	# If a match was found in cached files, play it!
 	if not matched_bytes.is_empty():
 		current_text_hash = matched_hash
 		_play_raw_mp3(matched_bytes, voice_type)
@@ -301,7 +332,9 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 func _play_raw_mp3(bytes: PackedByteArray, voice_type: String) -> void:
 	var stream = AudioStreamMP3.new()
 	stream.data = bytes
-	
+	_play_stream(stream, voice_type)
+
+func _play_stream(stream: AudioStream, voice_type: String) -> void:
 	audio_player.stream = stream
 	
 	# Pitch modulation for Google Translate single-voice engine

@@ -899,6 +899,19 @@ func _input(event: InputEvent) -> void:
 			
 	super(event)
 
+func _unhandled_input(event: InputEvent) -> void:
+	if is_assembly_mode and Global.active_simulator_quest == 1:
+		var is_click = (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed)
+		var is_touch = (event is InputEventScreenTouch and event.pressed)
+		if is_click or is_touch:
+			if pointed_ram_name != "":
+				get_viewport().set_input_as_handled()
+				_select_part_for_diagnosis(pointed_ram_name)
+				if not Global.is_mobile:
+					_trigger_interact_selected_part()
+				return
+	super(event)
+
 func _handle_interact() -> void:
 	if Global.active_simulator_quest == 1 and is_near_monitor:
 		return
@@ -1913,7 +1926,8 @@ func _update_hud_diagnosis_mode() -> void:
 			btn.disabled = false
 			btn.pressed.connect(func():
 				if selected_part_name == pname:
-					_trigger_interact_selected_part()
+					if not Global.is_mobile:
+						_trigger_interact_selected_part()
 				else:
 					_select_part_for_diagnosis(pname)
 			)
