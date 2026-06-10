@@ -21,13 +21,8 @@ func get_hologram_material() -> StandardMaterial3D:
 	if not hologram_material:
 		hologram_material = StandardMaterial3D.new()
 		hologram_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		hologram_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		hologram_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-		hologram_material.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		hologram_material.albedo_color = Color(0.0, 0.5, 1.0, 0.4)
-		hologram_material.emission_enabled = true
-		hologram_material.emission = Color(0.0, 0.6, 1.0)
-		hologram_material.emission_energy_multiplier = 2.0
 		hologram_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	return hologram_material
 

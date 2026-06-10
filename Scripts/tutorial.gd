@@ -122,11 +122,12 @@ func _ready() -> void:
 		
 	# 5. Start the tutorial intro sequence after a short delay
 	get_tree().create_timer(0.5).timeout.connect(func():
-		_spawn_3d_teacher()
-		if Global.is_os_installed:
-			_start_step(Step.OS_COMPLETED)
-		else:
-			_start_step(current_step)
+		if is_inside_tree():
+			_spawn_3d_teacher()
+			if Global.is_os_installed:
+				_start_step(Step.OS_COMPLETED)
+			else:
+				_start_step(current_step)
 	)
 
 func _on_cable_type_chosen_in_tutorial() -> void:
@@ -1482,8 +1483,10 @@ func is_part_allowed_in_tutorial(part_name: String) -> bool:
 	return false
 
 func _spawn_3d_teacher() -> void:
+	if not is_inside_tree():
+		return
 	teacher_3d = get_node_or_null("teacher tutorial")
-	if teacher_3d:
+	if teacher_3d and teacher_3d.is_inside_tree():
 		print("[Tutorial] Found teacher model in scene!")
 		
 		# Set Y position based on current step (sit if explaining components)
@@ -1501,6 +1504,8 @@ func _spawn_3d_teacher() -> void:
 		if chair_scene:
 			var chair_inst = chair_scene.instantiate() as Node3D
 			chair_inst.name = "TeacherChair"
+			add_child(chair_inst)
+			
 			# Position chair slightly behind her standing position
 			var backward_dir = teacher_3d.global_transform.basis.z.normalized()
 			chair_inst.global_position = teacher_3d.global_position
@@ -1510,7 +1515,6 @@ func _spawn_3d_teacher() -> void:
 			chair_inst.global_rotation.y = teacher_3d.global_rotation.y
 			chair_inst.scale = Vector3.ONE * 3.0
 			
-			add_child(chair_inst)
 			_generate_collisions_recursive(chair_inst)
 			print("[Tutorial] Spawned teacher chair behind teacher desk.")
 		

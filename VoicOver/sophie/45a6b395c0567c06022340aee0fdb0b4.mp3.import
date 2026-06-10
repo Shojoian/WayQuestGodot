@@ -3,12 +3,12 @@
 importer="mp3"
 type="AudioStreamMP3"
 uid="uid://dexvwhntdy167"
-path="res://.godot/imported/45a6b395c0567c06022340aee0fdb0b4.mp3-d1c43fc1b945e716d818f869dbad168f.mp3str"
+path="res://.godot/imported/45a6b395c0567c06022340aee0fdb0b4.mp3-380914388806ddd058d8e0d5926fe8f4.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/45a6b395c0567c06022340aee0fdb0b4.mp3"
-dest_files=["res://.godot/imported/45a6b395c0567c06022340aee0fdb0b4.mp3-d1c43fc1b945e716d818f869dbad168f.mp3str"]
+source_file="res://VoicOver/sophie/45a6b395c0567c06022340aee0fdb0b4.mp3"
+dest_files=["res://.godot/imported/45a6b395c0567c06022340aee0fdb0b4.mp3-380914388806ddd058d8e0d5926fe8f4.mp3str"]
 
 [params]
 

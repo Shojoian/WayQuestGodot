@@ -582,7 +582,7 @@ func _finalize_navigation(node_id: int):
 func _on_connections_received(_result, response_code, _headers, body):
 	if response_code == 200:
 		var connections = JSON.parse_string(body.get_string_from_utf8())
-		if connections:
+		if connections != null:
 			# Use connection_request_node_id to avoid caching under the wrong key
 			# if loading_node_id changed while the HTTP request was in flight
 			var req_id = connection_request_node_id
@@ -744,7 +744,7 @@ func _show_landmark_details(nid: int):
 func _on_schedule_loaded(_result, response_code, _headers, body):
 	if response_code == 200:
 		var json = JSON.parse_string(body.get_string_from_utf8())
-		if json and json is Array:
+		if json != null and json is Array:
 			var nid = selected_search_id if selected_search_id != -1 else current_node_id
 			if nid != -1:
 				Global.schedule_cache[nid] = json
@@ -1118,6 +1118,14 @@ func _setup_quest_marker() -> void:
 	tween.tween_property(quest_marker_btn, "scale", Vector2(1.15, 1.15), 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tween.tween_property(quest_marker_btn, "scale", Vector2(1.0, 1.0), 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
+func _set_hud_visible(v: bool) -> void:
+	for node_path in ["UI/HUD/TopBar", "UI/HUD/BottomBar", "UI/HUD/MiniMap", "UI/HUD/ZoomControls", "UI/HUD/AivenOverlay"]:
+		var node = get_node_or_null(node_path)
+		if node:
+			node.visible = v
+	if not v and quest_marker_btn:
+		quest_marker_btn.visible = false
+
 func _update_quest_marker(data: Dictionary) -> void:
 	if not quest_marker_btn: return
 	var is_quest_str = str(data.get("is_quest", 0)).to_lower()
@@ -1134,6 +1142,8 @@ func _show_quest_dialog() -> void:
 	# Remove old dialog if it exists
 	if quest_dialog and is_instance_valid(quest_dialog):
 		quest_dialog.queue_free()
+	
+	_set_hud_visible(false)
 	
 	var overlay = ColorRect.new()
 	overlay.color = Color(0, 0, 0, 0.6)
@@ -1259,6 +1269,8 @@ func _show_quest_dialog() -> void:
 	close_btn.pressed.connect(func():
 		Global.play_click()
 		overlay.queue_free()
+		_set_hud_visible(true)
+		_update_quest_marker(current_quest_node_data)
 	)
 	vbox.add_child(close_btn)
 	
@@ -1536,6 +1548,7 @@ func _update_map_pin():
 			fov_cone_node.position = coord
 
 func _show_quest_popup(quest_id: int):
+	_set_hud_visible(false)
 	# Dim overlay
 	var overlay = ColorRect.new()
 	overlay.color = Color(0, 0, 0, 0.6)
@@ -1642,6 +1655,8 @@ func _show_quest_popup(quest_id: int):
 	cancel_btn.pressed.connect(func():
 		Global.play_click()
 		overlay.queue_free()
+		_set_hud_visible(true)
+		_update_quest_marker(current_quest_node_data)
 	)
 	hbox.add_child(cancel_btn)
 

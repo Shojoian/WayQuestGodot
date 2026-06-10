@@ -3,12 +3,12 @@
 importer="mp3"
 type="AudioStreamMP3"
 uid="uid://kvhpyavb0ok7"
-path="res://.godot/imported/Wonderful job! The hardware assembly is fully complete.mp3-cba4c1344a180b8507211c7c3aff6023.mp3str"
+path="res://.godot/imported/Wonderful job! The hardware assembly is fully complete.mp3-f1aff8e03248772692321e3b07598071.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/Wonderful job! The hardware assembly is fully complete.mp3"
-dest_files=["res://.godot/imported/Wonderful job! The hardware assembly is fully complete.mp3-cba4c1344a180b8507211c7c3aff6023.mp3str"]
+source_file="res://VoicOver/sophie/Wonderful job! The hardware assembly is fully complete.mp3"
+dest_files=["res://.godot/imported/Wonderful job! The hardware assembly is fully complete.mp3-f1aff8e03248772692321e3b07598071.mp3str"]
 
 [params]
 

@@ -3,12 +3,12 @@
 importer="mp3"
 type="AudioStreamMP3"
 uid="uid://ba50kqcsfqwxv"
-path="res://.godot/imported/The system is powered! Look at the Monitor screen and press [E] to enter the OS simulation interface..mp3-e21f62c5e00a961351dda8a0fc161786.mp3str"
+path="res://.godot/imported/The system is powered! Look at the Monitor screen and press [E] to enter the OS simulation interface..mp3-29aab7d73f49714fbc2b1ada5ea20c08.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/The system is powered! Look at the Monitor screen and press [E] to enter the OS simulation interface..mp3"
-dest_files=["res://.godot/imported/The system is powered! Look at the Monitor screen and press [E] to enter the OS simulation interface..mp3-e21f62c5e00a961351dda8a0fc161786.mp3str"]
+source_file="res://VoicOver/sophie/The system is powered! Look at the Monitor screen and press [E] to enter the OS simulation interface..mp3"
+dest_files=["res://.godot/imported/The system is powered! Look at the Monitor screen and press [E] to enter the OS simulation interface..mp3-29aab7d73f49714fbc2b1ada5ea20c08.mp3str"]
 
 [params]
 

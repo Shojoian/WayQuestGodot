@@ -742,7 +742,18 @@ func _make_static_visual(node: Node):
 func _add_stand_up_button() -> void:
 	var btn = Button.new()
 	btn.name = "StandUpButton"
-	btn.text = "[E] Stand Up"
+	
+	if Global.is_mobile:
+		var icon_tex = load("res://assets/UI ICONS/Stand Up.png")
+		if icon_tex:
+			btn.icon = icon_tex
+			btn.expand_icon = true
+			btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			btn.text = ""
+		else:
+			btn.text = "Stand Up"
+	else:
+		btn.text = "[E] Stand Up"
 	
 	# Premium Font & Outlines
 	var font_bold = load("res://FONTS/tt_bells_2/TT Bells Trial Bold.otf")

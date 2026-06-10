@@ -12,6 +12,8 @@ var original_camera_transform: Transform3D
 var original_player_transform: Transform3D
 var mobile_pano_sphere: MeshInstance3D = null
 var selected_part_name: String = ""
+var _parts_list_visible: bool = true
+var _parts_list_toggle_btn: Button = null
 
 # Movement settings
 @export var speed: float = 4.0
@@ -161,6 +163,7 @@ func _ready() -> void:
 	_initialize_pc_case()
 	_setup_design_pcs()
 	_setup_pause_button()
+	_setup_parts_list_toggle()
 	
 	# Explicitly call clear_all_holograms to disable all collision shapes initially
 	clear_all_holograms()
@@ -964,19 +967,19 @@ func update_hud() -> void:
 	# Toggle left panel visibility based on whether we are in assembly mode (sitting down)
 	var panel = get_node_or_null("UI/Panel")
 	if panel:
-		panel.visible = is_assembly_mode
 		if is_assembly_mode and Global.is_mobile:
 			panel.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
 			panel.offset_right = 260
 		
 	var scroll_container = get_node_or_null("UI/ScrollContainer")
 	if scroll_container:
-		scroll_container.visible = is_assembly_mode
 		if is_assembly_mode and Global.is_mobile:
 			scroll_container.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
 			scroll_container.offset_top = 60
 			scroll_container.offset_right = 250
 			scroll_container.offset_bottom = -20
+
+	_update_parts_list_visibility()
 
 	var parts_list = get_node_or_null("UI/ScrollContainer/PartsList")
 	if parts_list:
@@ -1062,6 +1065,112 @@ func update_hud() -> void:
 			
 	# Toggle screen power and power button light dynamically based on PC power state
 	_set_pc_power_visuals(Global.is_pc_power_on)
+	_adjust_list_height()
+
+func _adjust_list_height() -> void:
+	# Wait for layout sorting to finish
+	await get_tree().process_frame
+	
+	var panel = get_node_or_null("UI/Panel")
+	var scroll_container = get_node_or_null("UI/ScrollContainer")
+	var parts_list = get_node_or_null("UI/ScrollContainer/PartsList")
+	
+	if panel and scroll_container and parts_list:
+		var list_height = parts_list.get_combined_minimum_size().y
+		
+		scroll_container.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		if Global.is_mobile:
+			scroll_container.offset_top = 60
+			scroll_container.offset_right = 250
+		else:
+			scroll_container.offset_top = 50
+			scroll_container.offset_right = 300
+		scroll_container.offset_bottom = scroll_container.offset_top + list_height
+		
+		panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		if Global.is_mobile:
+			panel.offset_right = 260
+		else:
+			panel.offset_right = 300
+		
+		# Add a small margin at the bottom (15px)
+		panel.offset_bottom = scroll_container.offset_bottom + 15
+
+
+func _setup_parts_list_toggle() -> void:
+	var ui_node = get_node_or_null("UI")
+	if not ui_node:
+		return
+		
+	if ui_node.has_node("PartsListToggleBtn"):
+		return
+		
+	_parts_list_toggle_btn = Button.new()
+	_parts_list_toggle_btn.name = "PartsListToggleBtn"
+	_parts_list_toggle_btn.text = "◀"
+	_parts_list_toggle_btn.focus_mode = Control.FOCUS_NONE
+	_parts_list_toggle_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_parts_list_toggle_btn.visible = false
+	
+	# Solid premium dark stylebox with high contrast blue border
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.08, 0.12, 0.22, 0.85)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.2, 0.6, 1.0, 0.9)
+	style.corner_radius_top_left = 8
+	style.corner_radius_top_right = 8
+	style.corner_radius_bottom_left = 8
+	style.corner_radius_bottom_right = 8
+	
+	_parts_list_toggle_btn.add_theme_stylebox_override("normal", style)
+	_parts_list_toggle_btn.add_theme_stylebox_override("hover", style)
+	_parts_list_toggle_btn.add_theme_color_override("font_color", Color.WHITE)
+	_parts_list_toggle_btn.add_theme_font_size_override("font_size", 16)
+	
+	_parts_list_toggle_btn.custom_minimum_size = Vector2(40, 40)
+	
+	ui_node.add_child(_parts_list_toggle_btn)
+	_parts_list_toggle_btn.pressed.connect(_on_parts_list_toggle_pressed)
+
+func _on_parts_list_toggle_pressed() -> void:
+	_parts_list_visible = not _parts_list_visible
+	_update_parts_list_visibility()
+
+func _update_parts_list_visibility() -> void:
+	var panel = get_node_or_null("UI/Panel")
+	var scroll = get_node_or_null("UI/ScrollContainer")
+	
+	if not is_assembly_mode:
+		if _parts_list_toggle_btn:
+			_parts_list_toggle_btn.visible = false
+		if panel:
+			panel.visible = false
+		if scroll:
+			scroll.visible = false
+		return
+		
+	if _parts_list_toggle_btn:
+		_parts_list_toggle_btn.visible = true
+		_parts_list_toggle_btn.text = "◀" if _parts_list_visible else "▶"
+		
+		var panel_width = 300
+		if panel:
+			panel_width = panel.offset_right
+		
+		if _parts_list_visible:
+			_parts_list_toggle_btn.position = Vector2(panel_width + 10, 10)
+		else:
+			_parts_list_toggle_btn.position = Vector2(10, 10)
+			
+	if panel:
+		panel.visible = _parts_list_visible
+	if scroll:
+		scroll.visible = _parts_list_visible
+
+
 
 func _on_rj45_body_entered(body: Node3D) -> void:
 	if body == player_body:
@@ -2101,7 +2210,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
-	var has_popup = has_node("GoodJobPopup") or has_node("Quiz") or has_node("TutorialExitPopupLayer") or get_node_or_null("PauseMenuCanvas") != null or has_node("ResultsOverlay")
+	var is_dialogue = (get("is_dialogue_active") != null and get("is_dialogue_active") == true)
+	var is_quest_board = (get("quest_board_ui") != null and is_instance_valid(get("quest_board_ui")))
+	var is_inventory_ui = (get("inventory_ui") != null and is_instance_valid(get("inventory_ui")))
+	var has_popup = has_node("GoodJobPopup") or has_node("Quiz") or has_node("TutorialExitPopupLayer") or get_node_or_null("PauseMenuCanvas") != null or has_node("ResultsOverlay") or is_dialogue or is_quest_board or is_inventory_ui
 	if has_popup:
 		if Global.is_mobile:
 			set_mobile_show_dpad(false)
@@ -2111,6 +2223,9 @@ func _process(delta: float) -> void:
 			set_mobile_show_interact(false, "")
 			if is_instance_valid(_mobile_pause_btn):
 				_mobile_pause_btn.visible = false
+			var inv_btn = get_node_or_null("UI/InventoryBtn")
+			if is_instance_valid(inv_btn):
+				inv_btn.visible = false
 		return
 	else:
 		if Global.is_mobile and is_instance_valid(_mobile_pause_btn):
@@ -2964,6 +3079,12 @@ func _build_mobile_action_buttons(parent: Node) -> void:
 		Color.BLACK,
 		parent
 	)
+	var stand_up_icon = load("res://assets/UI ICONS/Stand Up.png")
+	if stand_up_icon:
+		_mobile_stand_up_btn.icon = stand_up_icon
+		_mobile_stand_up_btn.expand_icon = true
+		_mobile_stand_up_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_mobile_stand_up_btn.text = ""
 	_mobile_stand_up_btn.visible = false
 	_mobile_stand_up_btn.pressed.connect(_handle_stand_up)
 
@@ -2992,13 +3113,20 @@ func _build_mobile_action_buttons(parent: Node) -> void:
 	_mobile_sprint_btn.focus_mode = Control.FOCUS_NONE
 	_mobile_sprint_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	
+	var sprint_icon = load("res://assets/UI ICONS/Sprint.png")
+	if sprint_icon:
+		_mobile_sprint_btn.icon = sprint_icon
+		_mobile_sprint_btn.expand_icon = true
+		_mobile_sprint_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	else:
+		_mobile_sprint_btn.add_theme_color_override("font_color", Color.WHITE)
+		_mobile_sprint_btn.add_theme_font_size_override("font_size", 18)
+		_mobile_sprint_btn.text = "Sprint"
+		
 	_mobile_sprint_btn.add_theme_stylebox_override("normal", _sprint_btn_style_normal)
 	_mobile_sprint_btn.add_theme_stylebox_override("hover", _sprint_btn_style_normal)
 	_mobile_sprint_btn.add_theme_stylebox_override("pressed", _sprint_btn_style_pressed)
 	_mobile_sprint_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	
-	_mobile_sprint_btn.add_theme_color_override("font_color", Color.WHITE)
-	_mobile_sprint_btn.add_theme_font_size_override("font_size", 18)
 	
 	_mobile_sprint_btn.custom_minimum_size = Vector2(160, 75)
 	_mobile_sprint_btn.pivot_offset = Vector2(160, 75) / 2.0
@@ -3078,7 +3206,29 @@ func set_mobile_show_interact(v: bool, label: String = "") -> void:
 	if is_instance_valid(_mobile_interact_btn):
 		_mobile_interact_btn.visible = v
 		if label != "":
-			_mobile_interact_btn.text = label
+			if "sit down" in label.to_lower():
+				var sit_icon = load("res://assets/UI ICONS/Sit Down.png")
+				if sit_icon:
+					_mobile_interact_btn.icon = sit_icon
+					_mobile_interact_btn.expand_icon = true
+					_mobile_interact_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+					_mobile_interact_btn.text = ""
+				else:
+					_mobile_interact_btn.icon = null
+					_mobile_interact_btn.text = label
+			elif "interact" in label.to_lower():
+				var interact_icon = load("res://assets/UI ICONS/Interact.png")
+				if interact_icon:
+					_mobile_interact_btn.icon = interact_icon
+					_mobile_interact_btn.expand_icon = true
+					_mobile_interact_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+					_mobile_interact_btn.text = ""
+				else:
+					_mobile_interact_btn.icon = null
+					_mobile_interact_btn.text = label
+			else:
+				_mobile_interact_btn.icon = null
+				_mobile_interact_btn.text = label
 
 func set_mobile_show_stand_up(v: bool) -> void:
 	if is_instance_valid(_mobile_stand_up_btn):
@@ -3100,11 +3250,17 @@ func _update_sprint_btn_style() -> void:
 	if not is_instance_valid(_mobile_sprint_btn):
 		return
 	if _mobile_sprint_active:
-		_mobile_sprint_btn.text = "🏃 Sprint: ON"
+		if _mobile_sprint_btn.icon == null:
+			_mobile_sprint_btn.text = "🏃 Sprint: ON"
+		else:
+			_mobile_sprint_btn.text = ""
 		_mobile_sprint_btn.add_theme_stylebox_override("normal", _sprint_btn_style_active)
 		_mobile_sprint_btn.add_theme_stylebox_override("hover", _sprint_btn_style_active)
 	else:
-		_mobile_sprint_btn.text = "🚶 Sprint: OFF"
+		if _mobile_sprint_btn.icon == null:
+			_mobile_sprint_btn.text = "🚶 Sprint: OFF"
+		else:
+			_mobile_sprint_btn.text = ""
 		_mobile_sprint_btn.add_theme_stylebox_override("normal", _sprint_btn_style_normal)
 		_mobile_sprint_btn.add_theme_stylebox_override("hover", _sprint_btn_style_normal)
 
@@ -3157,7 +3313,9 @@ func _update_part_highlights() -> void:
 		if should_highlight_red:
 			_apply_material_override_recursive(part_node, get_red_highlight_material())
 		else:
-			_apply_material_override_recursive(part_node, null)
+			var sm = get_state_manager()
+			if sm and sm.is_part_installed(pname):
+				_apply_material_override_recursive(part_node, null)
 
 
 # --- Dynamic CHAIRS_3 sit interaction & PC Parts info popup ---

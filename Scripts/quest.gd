@@ -550,7 +550,7 @@ func _add_inventory_hud_button() -> void:
 	btn.text = "Inventory"
 	btn.focus_mode = Control.FOCUS_NONE
 	
-	var icon_tex = load("res://assets/INVENTORY_V2.png")
+	var icon_tex = load("res://assets/UI ICONS/Inventory_Icon.png")
 	if icon_tex:
 		btn.icon = icon_tex
 		btn.expand_icon = true
@@ -623,7 +623,7 @@ func _physics_process(delta: float) -> void:
 	# Update Pause and Inventory button states
 	var inv_btn = get_node_or_null("UI/InventoryBtn") as Button
 	var pause_btn = get_node_or_null("UI/PauseButton") as Button
-	if has_node("Quiz") or has_node("GoodJobPopup"):
+	if has_node("Quiz") or has_node("GoodJobPopup") or is_dialogue_active or quest_board_ui or inventory_ui:
 		if inv_btn:
 			inv_btn.disabled = true
 			inv_btn.visible = false
@@ -1966,14 +1966,10 @@ func _update_hud_diagnosis_mode() -> void:
 					else:
 						status_label.text = "Cannot install: Missing dependencies"
 						status_label.modulate = Color(0.6, 0.6, 0.6)
+	_adjust_list_height()
 
 func _remove_ram_stick(ram_name: String) -> void:
 	_remove_part_for_diagnosis(ram_name)
-
-	_show_dialogue(
-		"You removed the %s. Try pressing the power button now to see if the system boots!" % _friendly_part_name(ram_name),
-		"res://assets/QUEST 1/THINKING.png", "John"
-	)
 
 func _complete_active_quest() -> void:
 	Global.active_simulator_quest = 0
@@ -2044,11 +2040,6 @@ func _trigger_interact_selected_part() -> void:
 		if check["allowed"]:
 			_remove_part_for_diagnosis(selected_part_name)
 			
-			if selected_part_name == "RAM_000" or selected_part_name == "RAM_001":
-				_show_dialogue(
-					"You removed the %s. Open your System Inventory [I] or [Tab] to inspect the RAM stick and use the replacement." % _friendly_part_name(selected_part_name),
-					"res://assets/QUEST 1/THINKING.png", "John"
-				)
 			update_hud()
 	else:
 		if Global.active_simulator_quest == 1:

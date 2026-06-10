@@ -3,12 +3,12 @@
 importer="mp3"
 type="AudioStreamMP3"
 uid="uid://35ce5p0ongt8"
-path="res://.godot/imported/I suggest playing some games now WayQuest or Free Build..mp3-c26ae212fc80e9042ee817c1a14f0d77.mp3str"
+path="res://.godot/imported/I suggest playing some games now WayQuest or Free Build..mp3-65ff5b0a9a889f8ed74ab52b3de024db.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/I suggest playing some games now WayQuest or Free Build..mp3"
-dest_files=["res://.godot/imported/I suggest playing some games now WayQuest or Free Build..mp3-c26ae212fc80e9042ee817c1a14f0d77.mp3str"]
+source_file="res://VoicOver/sophie/I suggest playing some games now WayQuest or Free Build..mp3"
+dest_files=["res://.godot/imported/I suggest playing some games now WayQuest or Free Build..mp3-65ff5b0a9a889f8ed74ab52b3de024db.mp3str"]
 
 [params]
 

@@ -3,12 +3,12 @@
 importer="mp3"
 type="AudioStreamMP3"
 uid="uid://2l1s283g4j70"
-path="res://.godot/imported/Install both RAM sticks into their slots by selecting them.mp3-bd64b3bce41d7b97e6edbc3510a48995.mp3str"
+path="res://.godot/imported/Install both RAM sticks into their slots by selecting them.mp3-b00ec791130b591438a665ebb3e84ddb.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/Install both RAM sticks into their slots by selecting them.mp3"
-dest_files=["res://.godot/imported/Install both RAM sticks into their slots by selecting them.mp3-bd64b3bce41d7b97e6edbc3510a48995.mp3str"]
+source_file="res://VoicOver/sophie/Install both RAM sticks into their slots by selecting them.mp3"
+dest_files=["res://.godot/imported/Install both RAM sticks into their slots by selecting them.mp3-b00ec791130b591438a665ebb3e84ddb.mp3str"]
 
 [params]
 

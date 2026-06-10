@@ -3,12 +3,12 @@
 importer="mp3"
 type="AudioStreamMP3"
 uid="uid://btti6km5qnqk2"
-path="res://.godot/imported/Install the storage drives by selecting the SSD (or press [7]).mp3-b020dcd0027dd19c4d9a771ea3744fef.mp3str"
+path="res://.godot/imported/Install the storage drives by selecting the SSD (or press [7]).mp3-1162e02de94f5b3a7365a948fc04f577.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/Install the storage drives by selecting the SSD (or press [7]).mp3"
-dest_files=["res://.godot/imported/Install the storage drives by selecting the SSD (or press [7]).mp3-b020dcd0027dd19c4d9a771ea3744fef.mp3str"]
+source_file="res://VoicOver/sophie/Install the storage drives by selecting the SSD (or press [7]).mp3"
+dest_files=["res://.godot/imported/Install the storage drives by selecting the SSD (or press [7]).mp3-1162e02de94f5b3a7365a948fc04f577.mp3str"]
 
 [params]
 

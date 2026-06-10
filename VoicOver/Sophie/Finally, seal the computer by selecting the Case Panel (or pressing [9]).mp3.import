@@ -3,12 +3,12 @@
 importer="mp3"
 type="AudioStreamMP3"
 uid="uid://dfkl4c3dnlema"
-path="res://.godot/imported/Finally, seal the computer by selecting the Case Panel (or pressing [9]).mp3-400eb39ac0448151b0dce66f8fd7cb6f.mp3str"
+path="res://.godot/imported/Finally, seal the computer by selecting the Case Panel (or pressing [9]).mp3-63f48c226da601f18fe5c46ed9b8e835.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/Finally, seal the computer by selecting the Case Panel (or pressing [9]).mp3"
-dest_files=["res://.godot/imported/Finally, seal the computer by selecting the Case Panel (or pressing [9]).mp3-400eb39ac0448151b0dce66f8fd7cb6f.mp3str"]
+source_file="res://VoicOver/sophie/Finally, seal the computer by selecting the Case Panel (or pressing [9]).mp3"
+dest_files=["res://.godot/imported/Finally, seal the computer by selecting the Case Panel (or pressing [9]).mp3-63f48c226da601f18fe5c46ed9b8e835.mp3str"]
 
 [params]
 

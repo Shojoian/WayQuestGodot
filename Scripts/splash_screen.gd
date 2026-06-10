@@ -24,6 +24,10 @@ var active_requests: int = 0
 var max_concurrent: int = 5
 var http_pool: Array = []
 
+var _nodes_fetch_attempts: int = 0
+const MAX_FETCH_ATTEMPTS: int = 3
+const FETCH_RETRY_DELAY: float = 3.0
+
 func _ready() -> void:
 	# Start fully invisible
 	modulate.a = 0.0
@@ -142,20 +146,25 @@ func _go_to_next_scene() -> void:
 func _start_preloading() -> void:
 	status_label.text = "Connecting to WayQuest database..."
 	
+	_nodes_fetch_attempts += 1
 	var nodes_req = HTTPRequest.new()
 	nodes_req.timeout = 45.0
-	nodes_req.set_tls_options(TLSOptions.client_unsafe())
 	add_child(nodes_req)
-	nodes_req.request_completed.connect(_on_nodes_fetched)
+	nodes_req.request_completed.connect(func(result, response_code, headers, body):
+		_on_nodes_fetched(nodes_req, result, response_code, headers, body)
+	)
 	nodes_req.request(Global.api_base_url + "api.php")
 
-func _on_nodes_fetched(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+func _on_nodes_fetched(req: HTTPRequest, result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if is_instance_valid(req):
+		req.queue_free()
+		
 	print("[Preloader] Nodes fetch callback. result = ", result, ", response_code = ", response_code)
 	var success = false
 	if result == HTTPRequest.RESULT_SUCCESS and response_code == 200:
 		var raw = body.get_string_from_utf8()
 		var json = JSON.parse_string(raw)
-		if json and json is Array:
+		if json != null and json is Array:
 			Global.nodes_data.clear()
 			for node in json:
 				var nid = int(node["id"])
@@ -163,6 +172,15 @@ func _on_nodes_fetched(result: int, response_code: int, _headers: PackedStringAr
 			success = true
 			
 	if not success:
+		if _nodes_fetch_attempts < MAX_FETCH_ATTEMPTS:
+			status_label.text = "Connection failed, retrying (Attempt %d/%d)..." % [_nodes_fetch_attempts + 1, MAX_FETCH_ATTEMPTS]
+			print("[Preloader] Connection failed. Retrying in ", FETCH_RETRY_DELAY, " seconds...")
+			get_tree().create_timer(FETCH_RETRY_DELAY).timeout.connect(func():
+				if is_inside_tree():
+					_start_preloading()
+			)
+			return
+			
 		print("[Preloader] Failed to fetch nodes online. Trying local cache...")
 		if Global.load_json_caches():
 			print("[Preloader] Loaded nodes and connections from local JSON caches.")
@@ -265,7 +283,6 @@ func _build_task_queue() -> void:
 	for i in range(max_concurrent):
 		var req = HTTPRequest.new()
 		req.timeout = 20.0
-		req.set_tls_options(TLSOptions.client_unsafe())
 		add_child(req)
 		http_pool.append(req)
 		
@@ -331,13 +348,13 @@ func _on_task_completed(req: HTTPRequest, task: Dictionary, result: int, respons
 		match task["type"]:
 			"connection":
 				var conns = JSON.parse_string(body.get_string_from_utf8())
-				if conns:
+				if conns != null:
 					Global.connection_cache[task["node_id"]] = conns
 				else:
 					success = false
 			"schedule":
 				var schedules = JSON.parse_string(body.get_string_from_utf8())
-				if schedules:
+				if schedules != null:
 					Global.schedule_cache[task["node_id"]] = schedules
 				else:
 					success = false

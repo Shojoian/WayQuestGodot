@@ -257,7 +257,7 @@ func stop() -> void:
 		
 	# Cancel active web request
 	if is_request_active and http_request:
-		http_request.cancel()
+		http_request.cancel_request()
 		is_request_active = false
 
 func _request_openai(text: String, voice_type: String) -> Error:

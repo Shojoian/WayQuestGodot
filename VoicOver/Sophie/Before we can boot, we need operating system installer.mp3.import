@@ -3,12 +3,12 @@
 importer="mp3"
 type="AudioStreamMP3"
 uid="uid://crnvegfis3124"
-path="res://.godot/imported/Before we can boot, we need operating system installer.mp3-b8c4a46df2c1d48deb94e1f70dcee375.mp3str"
+path="res://.godot/imported/Before we can boot, we need operating system installer.mp3-a17dc5355fb1d89b06bac61450c2801d.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/Before we can boot, we need operating system installer.mp3"
-dest_files=["res://.godot/imported/Before we can boot, we need operating system installer.mp3-b8c4a46df2c1d48deb94e1f70dcee375.mp3str"]
+source_file="res://VoicOver/sophie/Before we can boot, we need operating system installer.mp3"
+dest_files=["res://.godot/imported/Before we can boot, we need operating system installer.mp3-a17dc5355fb1d89b06bac61450c2801d.mp3str"]
 
 [params]
 

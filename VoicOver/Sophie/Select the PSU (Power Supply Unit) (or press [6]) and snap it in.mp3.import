@@ -3,12 +3,12 @@
 importer="mp3"
 type="AudioStreamMP3"
 uid="uid://ceqkwuj4ohwft"
-path="res://.godot/imported/Select the PSU (Power Supply Unit) (or press [6]) and snap it in.mp3-4a584d6397f020b97c4f9a2dfbbca72a.mp3str"
+path="res://.godot/imported/Select the PSU (Power Supply Unit) (or press [6]) and snap it in.mp3-20a428627a71507dc5140c2dee807179.mp3str"
 
 [deps]
 
-source_file="res://VoicOver/Sophie/Select the PSU (Power Supply Unit) (or press [6]) and snap it in.mp3"
-dest_files=["res://.godot/imported/Select the PSU (Power Supply Unit) (or press [6]) and snap it in.mp3-4a584d6397f020b97c4f9a2dfbbca72a.mp3str"]
+source_file="res://VoicOver/sophie/Select the PSU (Power Supply Unit) (or press [6]) and snap it in.mp3"
+dest_files=["res://.godot/imported/Select the PSU (Power Supply Unit) (or press [6]) and snap it in.mp3-20a428627a71507dc5140c2dee807179.mp3str"]
 
 [params]
 
