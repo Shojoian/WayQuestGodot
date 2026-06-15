@@ -198,6 +198,9 @@ var shown_sophie_usb_dialog: bool = false
 var shown_sophie_quest_welcome: bool = false
 var saved_player_transform: Transform3D = Transform3D.IDENTITY
 var has_saved_player_transform: bool = false
+var q2_saved_sim_stage: int = -1 # -1: NOT_SAVED, other values map to SIM_STAGE
+var q2_saved_ssd_formatted: bool = false
+var q2_saved_ssd_deleted: bool = false
 var graphics_quality: int = 2 # 0: Low, 1: Medium, 2: High, 3: Ultra
 var mouse_sensitivity: float = 0.003 # Range: 0.001 (slow) – 0.010 (fast)
 var speech_volume: float = 1.0  # Range: 0.0 (mute) - 1.0 (max)
@@ -487,6 +490,9 @@ func reset_mode_states() -> void:
 	shown_sophie_quest_welcome = false
 	saved_player_transform = Transform3D.IDENTITY
 	has_saved_player_transform = false
+	q2_saved_sim_stage = -1
+	q2_saved_ssd_formatted = false
+	q2_saved_ssd_deleted = false
 	
 	# Simulator/Quest state
 	is_simulator_mode = false

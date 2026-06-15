@@ -118,7 +118,6 @@ func _ready():
 	setup_ethernet_status()
 	setup_server_manager()
 	setup_os_installer()
-	_setup_mobile_exit_button()
 	
 	modulate.a = 0
 	var fade_tween = create_tween()
@@ -615,7 +614,11 @@ func _setup_boot_simulation() -> void:
 	_create_welcome_ui()
 	
 	# Initial Boot State
-	if not Global.is_os_installed:
+	if Global.is_mobile and Global.q2_saved_sim_stage != -1:
+		is_ssd_formatted = Global.q2_saved_ssd_formatted
+		is_ssd_deleted = Global.q2_saved_ssd_deleted
+		_transition_to_stage(Global.q2_saved_sim_stage as SIM_STAGE)
+	elif not Global.is_os_installed:
 		_transition_to_stage(SIM_STAGE.BOOT)
 	else:
 		_transition_to_stage(SIM_STAGE.RESTARTING)
@@ -1446,7 +1449,6 @@ func _perform_stage_switch(stage: SIM_STAGE) -> void:
 			# BSOD check: If Quest 2 and OS is not installed and first boot priority is SSD/HDD (not USB)
 			if Global.is_simulator_mode and Global.active_simulator_quest == 2 and not Global.is_os_installed:
 				if not ("USB" in Global.bios_boot_device):
-					Global.seen_blue_screen_loop = true
 					_run_bsod_loop()
 					return
 					
@@ -1692,8 +1694,6 @@ func _perform_stage_switch(stage: SIM_STAGE) -> void:
 			Global.os_installed_completed.emit()
 			
 			back_button.visible = false
-			if is_instance_valid(stand_up_btn):
-				stand_up_btn.visible = false
 				
 			var t = create_tween()
 			t.tween_interval(3.0)
@@ -1701,8 +1701,6 @@ func _perform_stage_switch(stage: SIM_STAGE) -> void:
 				Global.quest2_completed = true
 				get_tree().change_scene_to_file("res://scenes/quest.tscn")
 			)
-	
-	_update_mobile_buttons_visibility()
 
 func _on_bios_save_pressed() -> void:
 	play_click()
@@ -1941,14 +1939,20 @@ func _run_bsod_loop() -> void:
 		center_message.text = ""
 		boot_label.text = ""
 		loading_spinner.visible = false
+		
+		# Set flags only when the blue screen is actually shown
+		Global.seen_blue_screen_loop = true
+		Global.shown_sophie_usb_dialog = false
 	)
 	
-	# Wait 3.0 seconds, then restart!
-	bsod_tween.tween_interval(3.0)
+	# Wait 5.0 seconds (while the blue screen is shown), then automatically return to the classroom!
+	bsod_tween.tween_interval(5.0)
 	bsod_tween.tween_callback(func():
 		if sim_stage != SIM_STAGE.BOOT: return
-		# Restart the loop!
-		_run_bsod_loop()
+		
+		# Exit the monitor interface
+		TTSManager.stop()
+		get_tree().change_scene_to_file("res://scenes/quest.tscn")
 	)
 
 func _on_welcome_enter_pressed() -> void:
@@ -2109,75 +2113,7 @@ func show_sophie_guidance(text: String, _pose_name: String = "default", is_warni
 	
 	TTSManager.speak(clean_text, "sophie")
  
-func _setup_mobile_exit_button() -> void:
-	if not Global.is_mobile:
-		return
-		
-	var cl = CanvasLayer.new()
-	cl.name = "MobileExitMonitorLayer"
-	cl.layer = 100
-	add_child(cl)
-	
-	# Stand Up Button (Top Left)
-	stand_up_btn = Button.new()
-	stand_up_btn.name = "MobileStandUpButton"
-	stand_up_btn.custom_minimum_size = Vector2(80, 80)
-	stand_up_btn.pivot_offset = Vector2(80, 80) / 2.0
-	var back_icon = load("res://assets/UI ICONS/Back Icon.png")
-	if back_icon:
-		stand_up_btn.icon = back_icon
-		stand_up_btn.expand_icon = true
-		stand_up_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		stand_up_btn.text = ""
-	else:
-		stand_up_btn.text = "Back"
-	
-	stand_up_btn.anchor_left = 1.0
-	stand_up_btn.anchor_right = 1.0
-	stand_up_btn.anchor_top = 1.0
-	stand_up_btn.anchor_bottom = 1.0
-	stand_up_btn.offset_left = -100
-	stand_up_btn.offset_top = -100
-	stand_up_btn.offset_right = -20
-	stand_up_btn.offset_bottom = -20
-	
-	var su_style = StyleBoxFlat.new()
-	su_style.bg_color = Color.WHITE
-	su_style.border_width_left = 2
-	su_style.border_width_top = 2
-	su_style.border_width_right = 2
-	su_style.border_width_bottom = 2
-	su_style.border_color = Color(0.0, 0.85, 1.0, 0.8)
-	su_style.corner_radius_top_left = 40
-	su_style.corner_radius_top_right = 40
-	su_style.corner_radius_bottom_left = 40
-	su_style.corner_radius_bottom_right = 40
-	su_style.anti_aliasing = true
-	stand_up_btn.add_theme_stylebox_override("normal", su_style)
-	stand_up_btn.add_theme_stylebox_override("hover", su_style)
-	
-	var su_pressed = su_style.duplicate()
-	su_pressed.bg_color = Color(0.9, 0.9, 0.9)
-	stand_up_btn.add_theme_stylebox_override("pressed", su_pressed)
-	
-	stand_up_btn.icon_modulate = Color.BLACK
-	stand_up_btn.add_theme_color_override("font_color", Color.BLACK)
-	stand_up_btn.add_theme_font_size_override("font_size", 16)
-	
-	stand_up_btn.pressed.connect(func():
-		play_click()
-		_on_back_pressed(true)
-	)
-	
-	cl.add_child(stand_up_btn)
-	_update_mobile_buttons_visibility()
- 
-func _update_mobile_buttons_visibility() -> void:
-	if not Global.is_mobile:
-		return
-		
-	if is_instance_valid(stand_up_btn):
-		stand_up_btn.visible = (sim_stage != SIM_STAGE.MAIN)
+
 
 func _style_desktop_icon_buttons() -> void:
 	var buttons = [os_icon, net_icon, srv_icon, term_icon, bin_icon]

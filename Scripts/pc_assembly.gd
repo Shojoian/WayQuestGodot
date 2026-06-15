@@ -14,6 +14,11 @@ var mobile_pano_sphere: MeshInstance3D = null
 var selected_part_name: String = ""
 var _parts_list_visible: bool = true
 var _parts_list_toggle_btn: Button = null
+var assembly_start_ticks: int = 0
+var cabling_start_ticks: int = 0
+var assembly_logged: bool = false
+var cabling_logged: bool = false
+var tracking_http: HTTPRequest = null
 
 # Movement settings
 @export var speed: float = 4.0
@@ -402,6 +407,10 @@ func _ready() -> void:
 		if start_node:
 			player_body.global_transform = start_node.global_transform
 			print("[PC Assembly] Spawning player at player_start position: ", start_node.global_position)
+			
+	tracking_http = HTTPRequest.new()
+	add_child(tracking_http)
+	tracking_http.request_completed.connect(_on_tracking_request_completed)
 
 
 func _on_chair_body_entered(body: Node3D) -> void:
@@ -957,6 +966,20 @@ func _on_part_snapped(part_name: String) -> void:
 	if Global.is_tutorial_mode:
 		selected_part_name = ""
 	update_hud()
+	
+	# Check if PC assembly is complete in Free Build
+	if not Global.is_tutorial_mode and not Global.is_simulator_mode and not assembly_logged:
+		var sm = get_state_manager()
+		if sm:
+			var all_installed = true
+			for data in sm.inventory:
+				if not sm.is_part_installed(data.part_name):
+					all_installed = false
+					break
+			if all_installed:
+				assembly_logged = true
+				var elapsed = float(Time.get_ticks_msec() - assembly_start_ticks) / 1000.0
+				_log_activity_to_server("PC Assembly", elapsed)
 
 func _get_display_name(pname: String) -> String:
 	if pname.to_lower() == "ram_000":
@@ -1190,6 +1213,8 @@ func enter_crimping_mode() -> void:
 	if Global.active_simulator_quest == 1 or Global.active_simulator_quest == 2:
 		return
 		
+	if cabling_start_ticks == 0:
+		cabling_start_ticks = Time.get_ticks_msec()
 	is_crimping_mode = true
 	player_body.velocity = Vector3.ZERO
 	original_player_transform = player_body.global_transform
@@ -1659,6 +1684,8 @@ func _physics_process(delta: float) -> void:
 
 
 func enter_assembly_mode() -> void:
+	if assembly_start_ticks == 0:
+		assembly_start_ticks = Time.get_ticks_msec()
 	is_assembly_mode = true
 	if Global.is_mobile:
 		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
@@ -2613,6 +2640,12 @@ func _on_cable_port_snapped(port_type: String) -> void:
 		# Full cabling connection completed!
 		Global.pc_ethernet_connected = true
 		Global.is_network_wired = true
+		
+		# Log to server if in Free Build
+		if not Global.is_tutorial_mode and not Global.is_simulator_mode and not cabling_logged:
+			cabling_logged = true
+			var elapsed = float(Time.get_ticks_msec() - cabling_start_ticks) / 1000.0
+			_log_activity_to_server("RJ45 Cabling", elapsed)
 		
 		draw_3d_cable()
 		
@@ -3782,3 +3815,26 @@ func _close_pc_parts_popup() -> void:
 	tween.tween_property(layer.get_child(0).get_child(1), "scale", Vector2(0.85, 0.85), 0.25).set_trans(Tween.TRANS_SINE)
 	await tween.finished
 	layer.queue_free()
+
+func _log_activity_to_server(activity_type: String, elapsed_time: float) -> void:
+	if not Global.is_logged_in():
+		return
+	if not tracking_http:
+		return
+		
+	var body = (
+		"token=" + Global.auth_token.uri_encode() +
+		"&quest_type=" + activity_type.uri_encode() +
+		"&time_seconds=" + str(elapsed_time).uri_encode()
+	)
+	var headers = ["Content-Type: application/x-www-form-urlencoded"]
+	tracking_http.request(
+		Global.api_base + "/exp_log.php",
+		headers,
+		HTTPClient.METHOD_POST,
+		body
+	)
+	print("[Tracking] Logging activity: ", activity_type, " duration: ", elapsed_time)
+
+func _on_tracking_request_completed(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray) -> void:
+	print("[Tracking] Server response code: ", response_code)
