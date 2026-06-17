@@ -18,6 +18,13 @@ enum Step {
 	WALK_TO_CHAIR3,
 	EXPLAIN_INTRO,
 	EXPLAIN_MOTHERBOARD,
+	EXPLAIN_MOTHERBOARD_CPU,
+	EXPLAIN_MOTHERBOARD_RAM,
+	EXPLAIN_MOTHERBOARD_VGA,
+	EXPLAIN_MOTHERBOARD_USB,
+	EXPLAIN_MOTHERBOARD_LAN,
+	EXPLAIN_MOTHERBOARD_SATA,
+	EXPLAIN_MOTHERBOARD_24PIN,
 	EXPLAIN_CPU,
 	EXPLAIN_COOLER,
 	EXPLAIN_RAM,
@@ -69,6 +76,14 @@ var rotation_blend_progress: float = 1.0
 var spawn_start_quat: Quaternion = Quaternion.IDENTITY
 var spawn_target_quat: Quaternion = Quaternion.IDENTITY
 var is_blending_rotation: bool = false
+
+# Interactive motherboard presentation variables
+var is_motherboard_detail_active: bool = false
+var target_detail_rotation: Quaternion = Quaternion.IDENTITY
+var is_rotating_to_detail: bool = false
+var detail_rotation_progress: float = 0.0
+var active_highlight_nodes: Array[Node3D] = []
+var active_highlight_color: Color = Color.WHITE
 
 # 3D Teacher & Path Guide variables
 var teacher_3d: Node3D = null
@@ -223,27 +238,30 @@ func _input(event: InputEvent) -> void:
 
 	# Part rotation logic in presentation mode
 	if floating_part and is_instance_valid(floating_part) and not is_animating_transition:
-		if event is InputEventMouseButton:
-			if event.button_index == MOUSE_BUTTON_LEFT:
+		if is_motherboard_detail_active:
+			is_dragging_part = false
+		else:
+			if event is InputEventMouseButton:
+				if event.button_index == MOUSE_BUTTON_LEFT:
+					is_dragging_part = event.pressed
+			elif event is InputEventScreenTouch:
 				is_dragging_part = event.pressed
-		elif event is InputEventScreenTouch:
-			is_dragging_part = event.pressed
-		elif event is InputEventMouseMotion and is_dragging_part:
-			var rot_speed = 0.007
-			var camera = player_camera
-			if camera:
-				var cam_up = camera.global_transform.basis.y.normalized()
-				var cam_right = camera.global_transform.basis.x.normalized()
-				floating_part.rotate(cam_up, event.relative.x * rot_speed)
-				floating_part.rotate(cam_right, event.relative.y * rot_speed)
-		elif event is InputEventScreenDrag:
-			var rot_speed = 0.007
-			var camera = player_camera
-			if camera:
-				var cam_up = camera.global_transform.basis.y.normalized()
-				var cam_right = camera.global_transform.basis.x.normalized()
-				floating_part.rotate(cam_up, event.relative.x * rot_speed)
-				floating_part.rotate(cam_right, event.relative.y * rot_speed)
+			elif event is InputEventMouseMotion and is_dragging_part:
+				var rot_speed = 0.007
+				var camera = player_camera
+				if camera:
+					var cam_up = camera.global_transform.basis.y.normalized()
+					var cam_right = camera.global_transform.basis.x.normalized()
+					floating_part.rotate(cam_up, event.relative.x * rot_speed)
+					floating_part.rotate(cam_right, event.relative.y * rot_speed)
+			elif event is InputEventScreenDrag:
+				var rot_speed = 0.007
+				var camera = player_camera
+				if camera:
+					var cam_up = camera.global_transform.basis.y.normalized()
+					var cam_right = camera.global_transform.basis.x.normalized()
+					floating_part.rotate(cam_up, event.relative.x * rot_speed)
+					floating_part.rotate(cam_right, event.relative.y * rot_speed)
 
 	# If player is in assembly or crimping mode, pressing E stands up immediately, no questions asked
 	if (InputMap.has_action("interact") and event.is_action_pressed("interact")) or (event is InputEventKey and event.pressed and event.keycode == KEY_E):
@@ -419,6 +437,15 @@ func _process(delta: float) -> void:
 			# Spherical linear interpolation (slerp) for rotation data to gracefully blend orientation
 			var current_quat = spawn_start_quat.slerp(spawn_target_quat, rotation_blend_progress).normalized()
 			floating_part.global_transform.basis = Basis(current_quat)
+		elif is_rotating_to_detail:
+			var current_quat = floating_part.global_transform.basis.get_rotation_quaternion().slerp(target_detail_rotation, detail_rotation_progress).normalized()
+			floating_part.global_transform.basis = Basis(current_quat)
+		elif is_motherboard_detail_active:
+			# Keep the target rotation, but allow dragging/rotating
+			if not is_animating_transition and not is_dragging_part:
+				# Just stay at the target rotation, no auto-spin!
+				var current_quat = floating_part.global_transform.basis.get_rotation_quaternion().slerp(target_detail_rotation, delta * 3.0).normalized()
+				floating_part.global_transform.basis = Basis(current_quat)
 		elif not is_animating_transition:
 			floating_time += delta
 			var camera = player_camera
@@ -429,6 +456,12 @@ func _process(delta: float) -> void:
 				
 				if not is_dragging_part:
 					floating_part.rotate(cam_up, delta * 0.15)
+
+	# Pulse the active motherboard mesh highlight indicators if active
+	for node in active_highlight_nodes:
+		if is_instance_valid(node):
+			var pulse = (sin(Time.get_ticks_msec() * 0.008) + 1.0) / 2.0
+			_update_active_glow_pulse(node, active_highlight_color, pulse)
 
 # --- TUTORIAL STATE MACHINE ---
 
@@ -494,12 +527,100 @@ func _start_step(step: Step) -> void:
 				"I will explain each computer component and its function before we start building the computer.",
 				"default"
 			)
-		Step.EXPLAIN_MOTHERBOARD:
-			_spawn_floating_part("Motherboard")
-			_teacher_ui.display_message(
-				"Let's start with the [color=cyan]Motherboard[/color]. It is the main circuit board of the computer, acting as the nervous system that connects and allows all other hardware components to communicate with each other.",
-				"hello"
-			)
+		Step.EXPLAIN_MOTHERBOARD, Step.EXPLAIN_MOTHERBOARD_CPU, Step.EXPLAIN_MOTHERBOARD_RAM, Step.EXPLAIN_MOTHERBOARD_VGA, Step.EXPLAIN_MOTHERBOARD_USB, Step.EXPLAIN_MOTHERBOARD_LAN, Step.EXPLAIN_MOTHERBOARD_SATA, Step.EXPLAIN_MOTHERBOARD_24PIN:
+			if not floating_part or not is_instance_valid(floating_part):
+				_spawn_floating_part("Motherboard")
+				
+			var camera = player_camera
+			var cam_forward = -camera.global_transform.basis.z.normalized() if camera else Vector3.FORWARD
+			var cam_up = camera.global_transform.basis.y.normalized() if camera else Vector3.UP
+			var cam_right = camera.global_transform.basis.x.normalized() if camera else Vector3.RIGHT
+			
+			if current_step == Step.EXPLAIN_MOTHERBOARD:
+				is_motherboard_detail_active = false
+				_update_motherboard_mesh_highlight("", Color.BLACK, false)
+				var target_pos = camera.global_position + (cam_forward * 0.75) + (cam_up * -0.02)
+				_tween_motherboard_transform(target_pos, spawn_target_quat)
+				_teacher_ui.display_message(
+					"Let's start with the [color=cyan]Motherboard[/color]. It is the main circuit board of the computer, acting as the nervous system that connects and allows all other hardware components to communicate with each other.",
+					"hello"
+				)
+			elif current_step == Step.EXPLAIN_MOTHERBOARD_CPU:
+				is_motherboard_detail_active = true
+				# Position the camera closer and center the CPU socket vertically (moved motherboard slightly down)
+				var target_pos = camera.global_position + (cam_forward * 0.42) + (cam_right * 0.08) + (cam_up * -0.04)
+				# Rotate motherboard to face the camera (upright portrait orientation)
+				var target_rot = spawn_target_quat * Quaternion(Vector3.RIGHT, deg_to_rad(65))
+				_tween_motherboard_transform(target_pos, target_rot)
+				_update_motherboard_mesh_highlight("Componentes_5", Color(0.0, 0.85, 1.0), true)
+				_teacher_ui.display_message(
+					"Here is the [color=cyan]CPU Socket[/color], the home of the processor. It has hundreds of tiny pins that match the CPU. When installing, align the triangle indicator on the CPU corner with the socket.",
+					"thats_it"
+				)
+			elif current_step == Step.EXPLAIN_MOTHERBOARD_RAM:
+				is_motherboard_detail_active = true
+				# Position the camera closer and center the RAM slots vertically (moved motherboard slightly down)
+				var target_pos = camera.global_position + (cam_forward * 0.42) + (cam_right * -0.08) + (cam_up * -0.04)
+				# Rotate motherboard to face the camera straight (upright portrait orientation)
+				var target_rot = spawn_target_quat * Quaternion(Vector3.RIGHT, deg_to_rad(65))
+				_tween_motherboard_transform(target_pos, target_rot)
+				_update_motherboard_mesh_highlight("Componentes_13_RAM", Color(0.0, 0.85, 1.0), true)
+				_teacher_ui.display_message(
+					"These are the [color=cyan]DDR4 RAM slots[/color]. They hold the Random Access Memory sticks. In a dual-channel configuration, slots are color-coded so you know where to place them for maximum performance.",
+					"default_body"
+				)
+			elif current_step == Step.EXPLAIN_MOTHERBOARD_VGA:
+				is_motherboard_detail_active = true
+				var target_pos = camera.global_position + (cam_forward * 0.50) + (cam_right * 0.06) + (cam_up * 0.04)
+				var target_rot = spawn_target_quat * Quaternion(Vector3.UP, deg_to_rad(80))
+				_tween_motherboard_transform(target_pos, target_rot)
+				_update_motherboard_mesh_highlight("Componentes_8_VGA", Color(0.0, 0.85, 1.0), true)
+				_teacher_ui.display_message(
+					"On the rear edge is the [color=cyan]VGA Female Port[/color]. It's an analog video output port used to connect older CRT or LCD monitors. It has 15 pins in three rows.",
+					"hmm"
+				)
+			elif current_step == Step.EXPLAIN_MOTHERBOARD_USB:
+				is_motherboard_detail_active = true
+				var target_pos = camera.global_position + (cam_forward * 0.50) + (cam_right * 0.03) + (cam_up * 0.03)
+				var target_rot = spawn_target_quat * Quaternion(Vector3.UP, deg_to_rad(80))
+				_tween_motherboard_transform(target_pos, target_rot)
+				_update_motherboard_mesh_highlight("Componentes_8_USB", Color(0.0, 0.85, 1.0), true)
+				_teacher_ui.display_message(
+					"These are the [color=cyan]USB Ports[/color] on the back panel. They are used to connect external peripherals such as the mouse, keyboard, printer, and USB flash drives.",
+					"default_body"
+				)
+			elif current_step == Step.EXPLAIN_MOTHERBOARD_LAN:
+				is_motherboard_detail_active = true
+				var target_pos = camera.global_position + (cam_forward * 0.50) + (cam_right * 0.0) + (cam_up * 0.02)
+				var target_rot = spawn_target_quat * Quaternion(Vector3.UP, deg_to_rad(80))
+				_tween_motherboard_transform(target_pos, target_rot)
+				_update_motherboard_mesh_highlight("Componentes_8_LAN", Color(0.0, 0.85, 1.0), true)
+				_teacher_ui.display_message(
+					"This is the [color=cyan]LAN Port[/color] (RJ45 Ethernet socket). It connects the computer to a local network or the internet using a network cable, allowing wired high-speed data transmission.",
+					"thats_it"
+				)
+			elif current_step == Step.EXPLAIN_MOTHERBOARD_SATA:
+				is_motherboard_detail_active = true
+				var target_pos = camera.global_position + (cam_forward * 0.48) + (cam_right * -0.05) + (cam_up * 0.14)
+				var target_rot = spawn_target_quat * Quaternion(Vector3.UP, deg_to_rad(-20)) * Quaternion(Vector3.RIGHT, deg_to_rad(20))
+				_tween_motherboard_transform(target_pos, target_rot)
+				_update_motherboard_mesh_highlight("Componentes_13_SATA", Color(0.0, 0.85, 1.0), true)
+				_teacher_ui.display_message(
+					"These are the [color=cyan]SATA Connectors[/color] at the bottom of the motherboard. They connect storage drives like SSDs and HDDs to transmit data to the system.",
+					"happy"
+				)
+			elif current_step == Step.EXPLAIN_MOTHERBOARD_24PIN:
+				is_motherboard_detail_active = true
+				# Position the camera closer and center the 24-Pin connector (moved motherboard slightly down)
+				var target_pos = camera.global_position + (cam_forward * 0.42) + (cam_right * -0.08) + (cam_up * -0.01)
+				# Rotate motherboard to face camera (portrait orientation) but with a slight side tilt to see the connector edge
+				var target_rot = spawn_target_quat * Quaternion(Vector3.RIGHT, deg_to_rad(65)) * Quaternion(Vector3.UP, deg_to_rad(-30))
+				_tween_motherboard_transform(target_pos, target_rot)
+				_update_motherboard_mesh_highlight("Componentes_13_24Pin", Color(0.0, 0.85, 1.0), true)
+				_teacher_ui.display_message(
+					"Lastly, this is the [color=cyan]24-Pin ATX Power Connector[/color]. It connects the power supply unit to deliver electricity to the motherboard and all its sub-components.",
+					"happy"
+				)
 		Step.EXPLAIN_CPU:
 			_spawn_floating_part("CPU")
 			_teacher_ui.display_message(
@@ -817,18 +938,28 @@ func _start_step(step: Step) -> void:
 
 func _on_dialogue_advanced() -> void:
 	var is_explain_step = current_step in [
-		Step.EXPLAIN_MOTHERBOARD, Step.EXPLAIN_CPU, Step.EXPLAIN_COOLER,
+		Step.EXPLAIN_MOTHERBOARD_24PIN, Step.EXPLAIN_CPU, Step.EXPLAIN_COOLER,
 		Step.EXPLAIN_RAM, Step.EXPLAIN_PSU, Step.EXPLAIN_SSD,
 		Step.EXPLAIN_HDD
 	]
 	if is_explain_step:
-		await _animate_return(current_step)
+		var return_step = current_step
+		if current_step == Step.EXPLAIN_MOTHERBOARD_24PIN:
+			return_step = Step.EXPLAIN_MOTHERBOARD
+		await _animate_return(return_step)
 
 	var dialogue_only = [
 		Step.INTRO_WELCOME,
 		Step.INTRO_GOALS,
 		Step.EXPLAIN_INTRO,
 		Step.EXPLAIN_MOTHERBOARD,
+		Step.EXPLAIN_MOTHERBOARD_CPU,
+		Step.EXPLAIN_MOTHERBOARD_RAM,
+		Step.EXPLAIN_MOTHERBOARD_VGA,
+		Step.EXPLAIN_MOTHERBOARD_USB,
+		Step.EXPLAIN_MOTHERBOARD_LAN,
+		Step.EXPLAIN_MOTHERBOARD_SATA,
+		Step.EXPLAIN_MOTHERBOARD_24PIN,
 		Step.EXPLAIN_CPU,
 		Step.EXPLAIN_COOLER,
 		Step.EXPLAIN_RAM,
@@ -875,6 +1006,20 @@ func _on_dialogue_advanced() -> void:
 		Step.EXPLAIN_INTRO:
 			_start_step(Step.EXPLAIN_MOTHERBOARD)
 		Step.EXPLAIN_MOTHERBOARD:
+			_start_step(Step.EXPLAIN_MOTHERBOARD_CPU)
+		Step.EXPLAIN_MOTHERBOARD_CPU:
+			_start_step(Step.EXPLAIN_MOTHERBOARD_RAM)
+		Step.EXPLAIN_MOTHERBOARD_RAM:
+			_start_step(Step.EXPLAIN_MOTHERBOARD_VGA)
+		Step.EXPLAIN_MOTHERBOARD_VGA:
+			_start_step(Step.EXPLAIN_MOTHERBOARD_USB)
+		Step.EXPLAIN_MOTHERBOARD_USB:
+			_start_step(Step.EXPLAIN_MOTHERBOARD_LAN)
+		Step.EXPLAIN_MOTHERBOARD_LAN:
+			_start_step(Step.EXPLAIN_MOTHERBOARD_SATA)
+		Step.EXPLAIN_MOTHERBOARD_SATA:
+			_start_step(Step.EXPLAIN_MOTHERBOARD_24PIN)
+		Step.EXPLAIN_MOTHERBOARD_24PIN:
 			_start_step(Step.EXPLAIN_CPU)
 		Step.EXPLAIN_CPU:
 			_start_step(Step.EXPLAIN_COOLER)
@@ -929,6 +1074,13 @@ func _check_passive_step_triggers() -> void:
 	var active_explain_steps = [
 		Step.EXPLAIN_INTRO,
 		Step.EXPLAIN_MOTHERBOARD,
+		Step.EXPLAIN_MOTHERBOARD_CPU,
+		Step.EXPLAIN_MOTHERBOARD_RAM,
+		Step.EXPLAIN_MOTHERBOARD_VGA,
+		Step.EXPLAIN_MOTHERBOARD_USB,
+		Step.EXPLAIN_MOTHERBOARD_LAN,
+		Step.EXPLAIN_MOTHERBOARD_SATA,
+		Step.EXPLAIN_MOTHERBOARD_24PIN,
 		Step.EXPLAIN_CPU,
 		Step.EXPLAIN_COOLER,
 		Step.EXPLAIN_RAM,
@@ -1730,16 +1882,21 @@ func _notification(what: int) -> void:
 func set_node_glow(node: Node, glow: bool, color: Color = Color(0.0, 0.8, 1.0)) -> void:
 	if node is MeshInstance3D:
 		for i in range(node.mesh.get_surface_count() if node.mesh else 0):
-			var mat = node.get_active_material(i)
-			if not mat:
-				mat = StandardMaterial3D.new()
-			if mat and mat is BaseMaterial3D:
-				var dup_mat = mat.duplicate() as BaseMaterial3D
-				dup_mat.emission_enabled = glow
-				if glow:
+			if not glow:
+				if node.has_meta("original_material"):
+					node.set_surface_override_material(i, node.get_meta("original_material"))
+				else:
+					node.set_surface_override_material(i, null)
+			else:
+				var mat = node.get_active_material(i)
+				if not mat:
+					mat = StandardMaterial3D.new()
+				if mat and mat is BaseMaterial3D:
+					var dup_mat = mat.duplicate() as BaseMaterial3D
+					dup_mat.emission_enabled = true
 					dup_mat.emission = color
 					dup_mat.emission_energy_multiplier = 3.0  # high glowing intensity
-				node.set_surface_override_material(i, dup_mat)
+					node.set_surface_override_material(i, dup_mat)
 	for child in node.get_children():
 		set_node_glow(child, glow, color)
 
@@ -1807,8 +1964,19 @@ func _spawn_floating_part(part_name: String) -> void:
 	floating_part.name = "FloatingPart_" + part_name
 	add_child(floating_part)
 	
-	# Duplicate visual mesh
-	var mesh_dup = target_node.duplicate()
+	# Instantiate standalone MOTHERBOARD.glb for motherboard step, duplicate others
+	var mesh_dup: Node3D = null
+	if part_name == "Motherboard":
+		var standalone_scene = load("res://assets/PC_COMPONENTS MODELS/MOTHERBOARD.glb")
+		if standalone_scene:
+			mesh_dup = standalone_scene.instantiate()
+			print("[Tutorial] Spawned standalone MOTHERBOARD.glb for presentation.")
+			is_motherboard_detail_active = false
+			_split_motherboard_ram_and_connectors(mesh_dup)
+	
+	if not mesh_dup:
+		mesh_dup = target_node.duplicate()
+		
 	_set_visible_recursive(mesh_dup, true)
 	mesh_dup.transform = Transform3D.IDENTITY
 	
@@ -1903,11 +2071,480 @@ func _spawn_floating_part(part_name: String) -> void:
 	floating_time = 0.0
 
 func _cleanup_floating_part() -> void:
+	for node in active_highlight_nodes:
+		if is_instance_valid(node):
+			set_node_glow(node, false)
+	active_highlight_nodes.clear()
 	if floating_part and is_instance_valid(floating_part):
 		floating_part.queue_free()
 	floating_part = null
 	is_dragging_part = false
 	floating_time = 0.0
+	is_motherboard_detail_active = false
+	is_rotating_to_detail = false
+
+func _split_motherboard_ram_and_connectors(mobo: Node3D) -> void:
+	# Split Componentes_13 (RAM, SATA, 24Pin)
+	var comp_13 = mobo.find_child("Componentes_13", true, false) as MeshInstance3D
+	if comp_13 and comp_13.mesh:
+		var orig_mesh = comp_13.mesh as ArrayMesh
+		var orig_mat = comp_13.get_active_material(0)
+		
+		var split_result = _split_mesh_by_y_and_x(orig_mesh)
+		var parent = comp_13.get_parent()
+		
+		# Create RAM slots
+		var ram_inst = MeshInstance3D.new()
+		ram_inst.name = "Componentes_13_RAM"
+		ram_inst.mesh = split_result["ram"]
+		ram_inst.transform = comp_13.transform
+		if orig_mat:
+			ram_inst.set_meta("original_material", orig_mat)
+			ram_inst.set_surface_override_material(0, orig_mat)
+		parent.add_child(ram_inst)
+		
+		# Create SATA
+		var sata_inst = MeshInstance3D.new()
+		sata_inst.name = "Componentes_13_SATA"
+		sata_inst.mesh = split_result["sata"]
+		sata_inst.transform = comp_13.transform
+		if orig_mat:
+			sata_inst.set_meta("original_material", orig_mat)
+			sata_inst.set_surface_override_material(0, orig_mat)
+		parent.add_child(sata_inst)
+		
+		# Create 24Pin
+		var pin24_inst = MeshInstance3D.new()
+		pin24_inst.name = "Componentes_13_24Pin"
+		pin24_inst.mesh = split_result["pin24"]
+		pin24_inst.transform = comp_13.transform
+		if orig_mat:
+			pin24_inst.set_meta("original_material", orig_mat)
+			pin24_inst.set_surface_override_material(0, orig_mat)
+		parent.add_child(pin24_inst)
+		
+		# Create Other (unclassified parts of Componentes_13)
+		if split_result.has("other") and split_result["other"].get_surface_count() > 0:
+			var other_inst = MeshInstance3D.new()
+			other_inst.name = "Componentes_13_Other"
+			other_inst.mesh = split_result["other"]
+			other_inst.transform = comp_13.transform
+			if orig_mat:
+				other_inst.set_meta("original_material", orig_mat)
+				other_inst.set_surface_override_material(0, orig_mat)
+			parent.add_child(other_inst)
+		
+		comp_13.visible = false
+		
+	# Split Componentes_8 (VGA, USB, LAN)
+	var comp_8 = mobo.find_child("Componentes_8", true, false) as MeshInstance3D
+	if comp_8 and comp_8.mesh:
+		var orig_mesh = comp_8.mesh as ArrayMesh
+		var orig_mat = comp_8.get_active_material(0)
+		
+		var split_result = _split_mesh_8(orig_mesh)
+		var parent = comp_8.get_parent()
+		
+		# Create VGA
+		var vga_inst = MeshInstance3D.new()
+		vga_inst.name = "Componentes_8_VGA"
+		vga_inst.mesh = split_result["vga"]
+		vga_inst.transform = comp_8.transform
+		if orig_mat:
+			vga_inst.set_meta("original_material", orig_mat)
+			vga_inst.set_surface_override_material(0, orig_mat)
+		parent.add_child(vga_inst)
+		
+		# Create USB
+		var usb_inst = MeshInstance3D.new()
+		usb_inst.name = "Componentes_8_USB"
+		usb_inst.mesh = split_result["usb"]
+		usb_inst.transform = comp_8.transform
+		if orig_mat:
+			usb_inst.set_meta("original_material", orig_mat)
+			usb_inst.set_surface_override_material(0, orig_mat)
+		parent.add_child(usb_inst)
+		
+		# Create LAN
+		var lan_inst = MeshInstance3D.new()
+		lan_inst.name = "Componentes_8_LAN"
+		lan_inst.mesh = split_result["lan"]
+		lan_inst.transform = comp_8.transform
+		if orig_mat:
+			lan_inst.set_meta("original_material", orig_mat)
+			lan_inst.set_surface_override_material(0, orig_mat)
+		parent.add_child(lan_inst)
+		
+		# Create Other (audio jacks / unclassified parts of Componentes_8)
+		if split_result.has("other") and split_result["other"].get_surface_count() > 0:
+			var other_inst = MeshInstance3D.new()
+			other_inst.name = "Componentes_8_Other"
+			other_inst.mesh = split_result["other"]
+			other_inst.transform = comp_8.transform
+			if orig_mat:
+				other_inst.set_meta("original_material", orig_mat)
+				other_inst.set_surface_override_material(0, orig_mat)
+			parent.add_child(other_inst)
+		
+		comp_8.visible = false
+
+func _split_mesh_by_y_and_x(original_mesh: ArrayMesh) -> Dictionary:
+	var orig_arrays = original_mesh.surface_get_arrays(0)
+	var orig_vertices = orig_arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array
+	var orig_indices = orig_arrays[Mesh.ARRAY_INDEX] as PackedInt32Array
+	
+	# Prepare structures
+	var ram_vertices = PackedVector3Array()
+	var ram_indices = PackedInt32Array()
+	var sata_vertices = PackedVector3Array()
+	var sata_indices = PackedInt32Array()
+	var pin24_vertices = PackedVector3Array()
+	var pin24_indices = PackedInt32Array()
+	var other_vertices = PackedVector3Array()
+	var other_indices = PackedInt32Array()
+	
+	var has_normals = orig_arrays[Mesh.ARRAY_NORMAL] != null
+	var has_tangents = orig_arrays[Mesh.ARRAY_TANGENT] != null
+	var has_colors = orig_arrays[Mesh.ARRAY_COLOR] != null
+	var has_uv = orig_arrays[Mesh.ARRAY_TEX_UV] != null
+	var has_uv2 = orig_arrays[Mesh.ARRAY_TEX_UV2] != null
+	
+	var ram_normals = PackedVector3Array() if has_normals else null
+	var ram_tangents = PackedFloat32Array() if has_tangents else null
+	var ram_colors = PackedColorArray() if has_colors else null
+	var ram_uv = PackedVector2Array() if has_uv else null
+	var ram_uv2 = PackedVector2Array() if has_uv2 else null
+	
+	var sata_normals = PackedVector3Array() if has_normals else null
+	var sata_tangents = PackedFloat32Array() if has_tangents else null
+	var sata_colors = PackedColorArray() if has_colors else null
+	var sata_uv = PackedVector2Array() if has_uv else null
+	var sata_uv2 = PackedVector2Array() if has_uv2 else null
+	
+	var pin24_normals = PackedVector3Array() if has_normals else null
+	var pin24_tangents = PackedFloat32Array() if has_tangents else null
+	var pin24_colors = PackedColorArray() if has_colors else null
+	var pin24_uv = PackedVector2Array() if has_uv else null
+	var pin24_uv2 = PackedVector2Array() if has_uv2 else null
+	
+	var other_normals = PackedVector3Array() if has_normals else null
+	var other_tangents = PackedFloat32Array() if has_tangents else null
+	var other_colors = PackedColorArray() if has_colors else null
+	var other_uv = PackedVector2Array() if has_uv else null
+	var other_uv2 = PackedVector2Array() if has_uv2 else null
+	
+	var ram_map = {}
+	var sata_map = {}
+	var pin24_map = {}
+	var other_map = {}
+	
+	for i in range(0, orig_indices.size(), 3):
+		var v0_idx = orig_indices[i]
+		var v1_idx = orig_indices[i+1]
+		var v2_idx = orig_indices[i+2]
+		
+		var v0 = orig_vertices[v0_idx]
+		
+		# Classification rules
+		var is_ram = v0.y <= 20.0 and v0.x >= 50.0 and v0.x < 100.0
+		var is_pin24 = v0.y <= 20.0 and v0.x >= 100.0
+		var is_sata = v0.y >= 68.0 and v0.x >= 50.0
+		
+		if is_ram:
+			for idx in [v0_idx, v1_idx, v2_idx]:
+				if not ram_map.has(idx):
+					ram_map[idx] = ram_vertices.size()
+					ram_vertices.append(orig_vertices[idx])
+					if has_normals: ram_normals.append(orig_arrays[Mesh.ARRAY_NORMAL][idx])
+					if has_tangents:
+						ram_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4])
+						ram_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 1])
+						ram_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 2])
+						ram_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 3])
+					if has_colors: ram_colors.append(orig_arrays[Mesh.ARRAY_COLOR][idx])
+					if has_uv: ram_uv.append(orig_arrays[Mesh.ARRAY_TEX_UV][idx])
+					if has_uv2: ram_uv2.append(orig_arrays[Mesh.ARRAY_TEX_UV2][idx])
+			ram_indices.append(ram_map[v0_idx])
+			ram_indices.append(ram_map[v1_idx])
+			ram_indices.append(ram_map[v2_idx])
+		elif is_sata:
+			for idx in [v0_idx, v1_idx, v2_idx]:
+				if not sata_map.has(idx):
+					sata_map[idx] = sata_vertices.size()
+					sata_vertices.append(orig_vertices[idx])
+					if has_normals: sata_normals.append(orig_arrays[Mesh.ARRAY_NORMAL][idx])
+					if has_tangents:
+						sata_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4])
+						sata_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 1])
+						sata_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 2])
+						sata_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 3])
+					if has_colors: sata_colors.append(orig_arrays[Mesh.ARRAY_COLOR][idx])
+					if has_uv: sata_uv.append(orig_arrays[Mesh.ARRAY_TEX_UV][idx])
+					if has_uv2: sata_uv2.append(orig_arrays[Mesh.ARRAY_TEX_UV2][idx])
+			sata_indices.append(sata_map[v0_idx])
+			sata_indices.append(sata_map[v1_idx])
+			sata_indices.append(sata_map[v2_idx])
+		elif is_pin24:
+			for idx in [v0_idx, v1_idx, v2_idx]:
+				if not pin24_map.has(idx):
+					pin24_map[idx] = pin24_vertices.size()
+					pin24_vertices.append(orig_vertices[idx])
+					if has_normals: pin24_normals.append(orig_arrays[Mesh.ARRAY_NORMAL][idx])
+					if has_tangents:
+						pin24_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4])
+						pin24_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 1])
+						pin24_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 2])
+						pin24_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 3])
+					if has_colors: pin24_colors.append(orig_arrays[Mesh.ARRAY_COLOR][idx])
+					if has_uv: pin24_uv.append(orig_arrays[Mesh.ARRAY_TEX_UV][idx])
+					if has_uv2: pin24_uv2.append(orig_arrays[Mesh.ARRAY_TEX_UV2][idx])
+			pin24_indices.append(pin24_map[v0_idx])
+			pin24_indices.append(pin24_map[v1_idx])
+			pin24_indices.append(pin24_map[v2_idx])
+		else:
+			for idx in [v0_idx, v1_idx, v2_idx]:
+				if not other_map.has(idx):
+					other_map[idx] = other_vertices.size()
+					other_vertices.append(orig_vertices[idx])
+					if has_normals: other_normals.append(orig_arrays[Mesh.ARRAY_NORMAL][idx])
+					if has_tangents:
+						other_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4])
+						other_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 1])
+						other_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 2])
+						other_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 3])
+					if has_colors: other_colors.append(orig_arrays[Mesh.ARRAY_COLOR][idx])
+					if has_uv: other_uv.append(orig_arrays[Mesh.ARRAY_TEX_UV][idx])
+					if has_uv2: other_uv2.append(orig_arrays[Mesh.ARRAY_TEX_UV2][idx])
+			other_indices.append(other_map[v0_idx])
+			other_indices.append(other_map[v1_idx])
+			other_indices.append(other_map[v2_idx])
+			
+	var make_array = func(vertices, indices, normals, tangents, colors, uv, uv2):
+		var arr = []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = vertices
+		arr[Mesh.ARRAY_INDEX] = indices
+		if has_normals: arr[Mesh.ARRAY_NORMAL] = normals
+		if has_tangents: arr[Mesh.ARRAY_TANGENT] = tangents
+		if has_colors: arr[Mesh.ARRAY_COLOR] = colors
+		if has_uv: arr[Mesh.ARRAY_TEX_UV] = uv
+		if has_uv2: arr[Mesh.ARRAY_TEX_UV2] = uv2
+		var m = ArrayMesh.new()
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		return m
+		
+	return {
+		"ram": make_array.call(ram_vertices, ram_indices, ram_normals, ram_tangents, ram_colors, ram_uv, ram_uv2),
+		"sata": make_array.call(sata_vertices, sata_indices, sata_normals, sata_tangents, sata_colors, sata_uv, sata_uv2),
+		"pin24": make_array.call(pin24_vertices, pin24_indices, pin24_normals, pin24_tangents, pin24_colors, pin24_uv, pin24_uv2),
+		"other": make_array.call(other_vertices, other_indices, other_normals, other_tangents, other_colors, other_uv, other_uv2)
+	}
+
+func _split_mesh_8(original_mesh: ArrayMesh) -> Dictionary:
+	var orig_arrays = original_mesh.surface_get_arrays(0)
+	var orig_vertices = orig_arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array
+	var orig_indices = orig_arrays[Mesh.ARRAY_INDEX] as PackedInt32Array
+	
+	# Submeshes to create
+	var vga_vertices = PackedVector3Array()
+	var vga_indices = PackedInt32Array()
+	var usb_vertices = PackedVector3Array()
+	var usb_indices = PackedInt32Array()
+	var lan_vertices = PackedVector3Array()
+	var lan_indices = PackedInt32Array()
+	var other_vertices = PackedVector3Array()
+	var other_indices = PackedInt32Array()
+	
+	var has_normals = orig_arrays[Mesh.ARRAY_NORMAL] != null
+	var has_tangents = orig_arrays[Mesh.ARRAY_TANGENT] != null
+	var has_colors = orig_arrays[Mesh.ARRAY_COLOR] != null
+	var has_uv = orig_arrays[Mesh.ARRAY_TEX_UV] != null
+	var has_uv2 = orig_arrays[Mesh.ARRAY_TEX_UV2] != null
+	
+	var vga_normals = PackedVector3Array() if has_normals else null
+	var vga_tangents = PackedFloat32Array() if has_tangents else null
+	var vga_colors = PackedColorArray() if has_colors else null
+	var vga_uv = PackedVector2Array() if has_uv else null
+	var vga_uv2 = PackedVector2Array() if has_uv2 else null
+	
+	var usb_normals = PackedVector3Array() if has_normals else null
+	var usb_tangents = PackedFloat32Array() if has_tangents else null
+	var usb_colors = PackedColorArray() if has_colors else null
+	var usb_uv = PackedVector2Array() if has_uv else null
+	var usb_uv2 = PackedVector2Array() if has_uv2 else null
+	
+	var lan_normals = PackedVector3Array() if has_normals else null
+	var lan_tangents = PackedFloat32Array() if has_tangents else null
+	var lan_colors = PackedColorArray() if has_colors else null
+	var lan_uv = PackedVector2Array() if has_uv else null
+	var lan_uv2 = PackedVector2Array() if has_uv2 else null
+	
+	var other_normals = PackedVector3Array() if has_normals else null
+	var other_tangents = PackedFloat32Array() if has_tangents else null
+	var other_colors = PackedColorArray() if has_colors else null
+	var other_uv = PackedVector2Array() if has_uv else null
+	var other_uv2 = PackedVector2Array() if has_uv2 else null
+	
+	var vga_map = {}
+	var usb_map = {}
+	var lan_map = {}
+	var other_map = {}
+	
+	for i in range(0, orig_indices.size(), 3):
+		var v0_idx = orig_indices[i]
+		var v1_idx = orig_indices[i+1]
+		var v2_idx = orig_indices[i+2]
+		
+		var v0 = orig_vertices[v0_idx]
+		
+		# Classify triangle
+		var is_vga = v0.y <= -76.0
+		var is_lan = v0.y > -55.0 and v0.y <= -32.0 and v0.z < -35.0
+		var is_usb = (v0.y > -76.0 and v0.y <= -55.0) or (v0.y > -55.0 and v0.y <= -32.0 and v0.z >= -35.0)
+		
+		if is_vga:
+			for idx in [v0_idx, v1_idx, v2_idx]:
+				if not vga_map.has(idx):
+					vga_map[idx] = vga_vertices.size()
+					vga_vertices.append(orig_vertices[idx])
+					if has_normals: vga_normals.append(orig_arrays[Mesh.ARRAY_NORMAL][idx])
+					if has_tangents:
+						vga_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4])
+						vga_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 1])
+						vga_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 2])
+						vga_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 3])
+					if has_colors: vga_colors.append(orig_arrays[Mesh.ARRAY_COLOR][idx])
+					if has_uv: vga_uv.append(orig_arrays[Mesh.ARRAY_TEX_UV][idx])
+					if has_uv2: vga_uv2.append(orig_arrays[Mesh.ARRAY_TEX_UV2][idx])
+			vga_indices.append(vga_map[v0_idx])
+			vga_indices.append(vga_map[v1_idx])
+			vga_indices.append(vga_map[v2_idx])
+		elif is_lan:
+			for idx in [v0_idx, v1_idx, v2_idx]:
+				if not lan_map.has(idx):
+					lan_map[idx] = lan_vertices.size()
+					lan_vertices.append(orig_vertices[idx])
+					if has_normals: lan_normals.append(orig_arrays[Mesh.ARRAY_NORMAL][idx])
+					if has_tangents:
+						lan_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4])
+						lan_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 1])
+						lan_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 2])
+						lan_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 3])
+					if has_colors: lan_colors.append(orig_arrays[Mesh.ARRAY_COLOR][idx])
+					if has_uv: lan_uv.append(orig_arrays[Mesh.ARRAY_TEX_UV][idx])
+					if has_uv2: lan_uv2.append(orig_arrays[Mesh.ARRAY_TEX_UV2][idx])
+			lan_indices.append(lan_map[v0_idx])
+			lan_indices.append(lan_map[v1_idx])
+			lan_indices.append(lan_map[v2_idx])
+		elif is_usb:
+			for idx in [v0_idx, v1_idx, v2_idx]:
+				if not usb_map.has(idx):
+					usb_map[idx] = usb_vertices.size()
+					usb_vertices.append(orig_vertices[idx])
+					if has_normals: usb_normals.append(orig_arrays[Mesh.ARRAY_NORMAL][idx])
+					if has_tangents:
+						usb_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4])
+						usb_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 1])
+						usb_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 2])
+						usb_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 3])
+					if has_colors: usb_colors.append(orig_arrays[Mesh.ARRAY_COLOR][idx])
+					if has_uv: usb_uv.append(orig_arrays[Mesh.ARRAY_TEX_UV][idx])
+					if has_uv2: usb_uv2.append(orig_arrays[Mesh.ARRAY_TEX_UV2][idx])
+			usb_indices.append(usb_map[v0_idx])
+			usb_indices.append(usb_map[v1_idx])
+			usb_indices.append(usb_map[v2_idx])
+		else:
+			for idx in [v0_idx, v1_idx, v2_idx]:
+				if not other_map.has(idx):
+					other_map[idx] = other_vertices.size()
+					other_vertices.append(orig_vertices[idx])
+					if has_normals: other_normals.append(orig_arrays[Mesh.ARRAY_NORMAL][idx])
+					if has_tangents:
+						other_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4])
+						other_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 1])
+						other_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 2])
+						other_tangents.append(orig_arrays[Mesh.ARRAY_TANGENT][idx * 4 + 3])
+					if has_colors: other_colors.append(orig_arrays[Mesh.ARRAY_COLOR][idx])
+					if has_uv: other_uv.append(orig_arrays[Mesh.ARRAY_TEX_UV][idx])
+					if has_uv2: other_uv2.append(orig_arrays[Mesh.ARRAY_TEX_UV2][idx])
+			other_indices.append(other_map[v0_idx])
+			other_indices.append(other_map[v1_idx])
+			other_indices.append(other_map[v2_idx])
+			
+	var make_array = func(vertices, indices, normals, tangents, colors, uv, uv2):
+		var arr = []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = vertices
+		arr[Mesh.ARRAY_INDEX] = indices
+		if has_normals: arr[Mesh.ARRAY_NORMAL] = normals
+		if has_tangents: arr[Mesh.ARRAY_TANGENT] = tangents
+		if has_colors: arr[Mesh.ARRAY_COLOR] = colors
+		if has_uv: arr[Mesh.ARRAY_TEX_UV] = uv
+		if has_uv2: arr[Mesh.ARRAY_TEX_UV2] = uv2
+		var m = ArrayMesh.new()
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		return m
+		
+	return {
+		"vga": make_array.call(vga_vertices, vga_indices, vga_normals, vga_tangents, vga_colors, vga_uv, vga_uv2),
+		"usb": make_array.call(usb_vertices, usb_indices, usb_normals, usb_tangents, usb_colors, usb_uv, usb_uv2),
+		"lan": make_array.call(lan_vertices, lan_indices, lan_normals, lan_tangents, lan_colors, lan_uv, lan_uv2),
+		"other": make_array.call(other_vertices, other_indices, other_normals, other_tangents, other_colors, other_uv, other_uv2)
+	}
+
+func _tween_motherboard_transform(target_pos: Vector3, target_quat: Quaternion) -> void:
+	target_detail_rotation = target_quat
+	is_rotating_to_detail = true
+	detail_rotation_progress = 0.0
+	
+	var tween = create_tween().set_parallel(true)
+	tween.tween_property(self, "detail_rotation_progress", 1.0, 0.85)\
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	if floating_part and is_instance_valid(floating_part):
+		tween.tween_property(floating_part, "global_position", target_pos, 0.85)\
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.finished.connect(func():
+		is_rotating_to_detail = false
+	)
+
+func _update_motherboard_mesh_highlight(node_name: String, color: Color, show_highlight: bool) -> void:
+	if not floating_part or not is_instance_valid(floating_part):
+		return
+		
+	# Turn off the previous highlights if active
+	for node in active_highlight_nodes:
+		if is_instance_valid(node):
+			set_node_glow(node, false)
+	active_highlight_nodes.clear()
+		
+	if not show_highlight or node_name == "":
+		return
+		
+	var target_names = []
+	if node_name == "Componentes_5":
+		# CPU Socket is split into Componentes_4 and Componentes_5 in the model
+		target_names = ["Componentes_4", "Componentes_5"]
+	else:
+		target_names = [node_name]
+		
+	active_highlight_color = color
+	for t_name in target_names:
+		var found = floating_part.find_child(t_name, true, false)
+		if found and found is Node3D:
+			active_highlight_nodes.append(found)
+			set_node_glow(found, true, color)
+		else:
+			printerr("[Tutorial] Highlight sub-mesh node not found: ", t_name)
+
+func _update_active_glow_pulse(node: Node, color: Color, pulse: float) -> void:
+	if node is MeshInstance3D:
+		for i in range(node.mesh.get_surface_count() if node.mesh else 0):
+			var mat = node.get_surface_override_material(i)
+			if mat and mat is BaseMaterial3D:
+				# Pulse from 0.0 (completely off) to 8.0 (bright glow)
+				mat.emission_energy_multiplier = 8.0 * pulse
+	for child in node.get_children():
+		_update_active_glow_pulse(child, color, pulse)
 
 func _update_table_nodes_visibility_and_glow(new_step: Step) -> void:
 	var table_map = {

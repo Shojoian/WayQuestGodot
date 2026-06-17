@@ -5,6 +5,7 @@ const SELECT_MODES_PATH = "res://scenes/panoselectmodes.tscn"
 const SETTINGS_MENU_PATH = "res://scenes/settings.tscn"
 
 var profile_card: PanelContainer = null
+var is_profile_collapsed: bool = false
 
 func _ready() -> void:
 	# Fade in panel
@@ -68,8 +69,12 @@ func _update_layout(is_portrait: bool) -> void:
 			profile_card.anchor_right = 0.5
 			profile_card.anchor_top = 0.0
 			profile_card.anchor_bottom = 0.0
-			profile_card.offset_left = -160
-			profile_card.offset_right = 160
+			if is_profile_collapsed:
+				profile_card.offset_left = -25
+				profile_card.offset_right = 25
+			else:
+				profile_card.offset_left = -160
+				profile_card.offset_right = 160
 			profile_card.offset_top = 20
 	else:
 		# Landscape: compact panel, logo above
@@ -102,8 +107,12 @@ func _update_layout(is_portrait: bool) -> void:
 			profile_card.anchor_right = 1.0
 			profile_card.anchor_top = 0.0
 			profile_card.anchor_bottom = 0.0
-			profile_card.offset_left = -280
-			profile_card.offset_right = -20
+			if is_profile_collapsed:
+				profile_card.offset_left = -70
+				profile_card.offset_right = -20
+			else:
+				profile_card.offset_left = -280
+				profile_card.offset_right = -20
 			profile_card.offset_top = 20
 	
 	# Add micro-animations to all buttons
@@ -172,10 +181,35 @@ func _setup_profile_card() -> void:
 	glass_style.content_margin_bottom = 12
 	profile_card.add_theme_stylebox_override("panel", glass_style)
 	
-	# Layout Container
+	# Root Layout Container (Horizontal)
+	var root_hbox = HBoxContainer.new()
+	root_hbox.add_theme_constant_override("separation", 8)
+	profile_card.add_child(root_hbox)
+	
+	# Collapse Button (Arrow)
+	var collapse_btn = Button.new()
+	collapse_btn.name = "CollapseBtn"
+	collapse_btn.text = "◀" if is_profile_collapsed else "▶"
+	collapse_btn.flat = true
+	collapse_btn.focus_mode = Control.FOCUS_NONE
+	collapse_btn.add_theme_color_override("font_color", Color(0.0, 0.85, 1.0))
+	collapse_btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	collapse_btn.add_theme_font_size_override("font_size", 14)
+	root_hbox.add_child(collapse_btn)
+	
+	# Content Container
 	var hbox = HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", 12)
-	profile_card.add_child(hbox)
+	hbox.visible = not is_profile_collapsed
+	root_hbox.add_child(hbox)
+	
+	collapse_btn.pressed.connect(func():
+		Global.play_click()
+		is_profile_collapsed = not is_profile_collapsed
+		hbox.visible = not is_profile_collapsed
+		collapse_btn.text = "◀" if is_profile_collapsed else "▶"
+		_update_layout(Global.is_portrait)
+	)
 	
 	# Avatar Icon / Label
 	var avatar = Label.new()
