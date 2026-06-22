@@ -238,20 +238,23 @@ func _apply_highlight_recursive(node: Node, highlighted: bool):
 		var mat = node.get_active_material(0)
 		if mat is StandardMaterial3D:
 			var is_ring = "Ring" in node.name
-			var base_alpha = 0.15 if is_ring else 0.7
-			var high_alpha = 0.3 if is_ring else 0.9
+			var base_alpha = 0.35 if is_ring else 0.85
+			var high_alpha = 0.6 if is_ring else 1.0
 			
-			var target_color = Color(1, 1, 1, base_alpha) if not highlighted else Color(0.4, 0.8, 1.0, high_alpha)
-			var target_energy = 0.0 if not highlighted else 1.5
+			var default_color = Color(1.0, 0.45, 0.0, base_alpha) # High-contrast Neon Orange
+			var hover_color = Color(0.0, 0.9, 1.0, high_alpha)    # Neon Cyan
+			
+			var target_color = default_color if not highlighted else hover_color
+			var target_energy = 0.4 if not highlighted else 1.8
 			
 			var tween = create_tween()
 			tween.set_parallel(true)
 			tween.tween_property(mat, "albedo_color", target_color, 0.2)
-			# Only enable emission when highlighted to avoid "white blob" look
-			mat.emission_enabled = highlighted
-			if highlighted:
-				mat.emission = Color(0.4, 0.8, 1.0)
-				tween.tween_property(mat, "emission_energy_multiplier", target_energy, 0.2)
+			
+			mat.emission_enabled = true
+			var emission_color = Color(1.0, 0.45, 0.0) if not highlighted else Color(0.0, 0.9, 1.0)
+			tween.tween_property(mat, "emission", emission_color, 0.2)
+			tween.tween_property(mat, "emission_energy_multiplier", target_energy, 0.2)
 	
 	for child in node.get_children():
 		_apply_highlight_recursive(child, highlighted)
@@ -533,18 +536,18 @@ func _apply_texture(new_tex: Texture2D):
 	pano_sphere_back.rotation = pano_sphere.rotation
 	pano_sphere_back.visible = true
 	
-	# 2. Keep front sphere as it is (old scene) during zoom out
+	# 2. Keep front sphere as it is (old scene) during zoom in
 	# but ensure it's visible and opaque
 	mat_front.albedo_color = Color(1, 1, 1, 1)
 	pano_sphere.visible = true
 	
 	var snap_fov = target_fov
-	var peak_fov = snap_fov + 22.0
+	var zoomed_in_fov = max(snap_fov - 12.0, min_fov)
 	
 	transition_tween = create_tween()
 	
-	# Step 1: Zoom out the old scene (on mat_front/mat_back)
-	transition_tween.tween_property(self, "target_fov", peak_fov, 0.55)\
+	# Step 1: Zoom in the old scene (on mat_front/mat_back)
+	transition_tween.tween_property(self, "target_fov", zoomed_in_fov, 0.3)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	
 	# Step 2: At peak, swap the texture and state
@@ -556,11 +559,11 @@ func _apply_texture(new_tex: Texture2D):
 	)
 	
 	# Step 3: Fade in the new scene over the old one
-	transition_tween.tween_property(mat_front, "albedo_color:a", 1.0, 0.25)\
+	transition_tween.tween_property(mat_front, "albedo_color:a", 1.0, 0.15)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	
-	# Step 4: Zoom back in
-	transition_tween.tween_property(self, "target_fov", snap_fov, 0.65)\
+	# Step 4: Zoom back out to normal view
+	transition_tween.tween_property(self, "target_fov", snap_fov, 0.35)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	
 	# Cleanup
@@ -1305,6 +1308,12 @@ func spawn_hotspot(target_id, angle_deg):
 	# Set label on hotspot if it has one
 	if hotspot.has_node("Label3D") and nodes_data.has(int(target_id)):
 		hotspot.get_node("Label3D").text = _shorten_name(nodes_data[int(target_id)].get("display_name", "?"))
+		hotspot.get_node("Label3D").visible = false
+	
+	# Apply neon orange base color immediately on spawn (don't wait for hover)
+	var visuals = hotspot.get_node_or_null("Visuals")
+	if visuals:
+		_apply_highlight_recursive(visuals, false)
 
 func clear_hotspots():
 	for child in get_children():
