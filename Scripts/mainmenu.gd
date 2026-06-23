@@ -225,7 +225,13 @@ func _setup_profile_card() -> void:
 	
 	# Name Label
 	var name_lbl = Label.new()
-	name_lbl.text = Global.logged_in_full_name
+	var full_name = Global.logged_in_full_name
+	if full_name.length() > 18:
+		name_lbl.text = full_name.left(15) + "..."
+	else:
+		name_lbl.text = full_name
+	name_lbl.tooltip_text = full_name
+	name_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 	name_lbl.add_theme_color_override("font_color", Color.WHITE)
 	name_lbl.add_theme_font_size_override("font_size", 14)
 	vbox.add_child(name_lbl)
