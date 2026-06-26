@@ -24,6 +24,10 @@ extends Control
 @onready var selection_box = $Desktop/SelectionBox
 @onready var context_menu = $ContextMenu
 
+var os_start_ticks: int = 0
+var os_logged: bool = false
+var tracking_http: HTTPRequest = null
+
 var click_sound_path = "res://Sounds/universfield-computer-mouse-click-02-383961.mp3"
 var click_player: AudioStreamPlayer
 
@@ -109,6 +113,14 @@ func _ready():
 	setup_os_installer()
 	_setup_mobile_exit_button()
 	
+	# Initialize tracking HTTPRequest
+	tracking_http = HTTPRequest.new()
+	add_child(tracking_http)
+	tracking_http.request_completed.connect(_on_tracking_request_completed)
+	
+	# Start OS Installation timer
+	os_start_ticks = Time.get_ticks_msec()
+
 	modulate.a = 0
 	var fade_tween = create_tween()
 	fade_tween.tween_property(self, "modulate:a", 1.0, 1.0)
@@ -1042,6 +1054,13 @@ func _perform_stage_switch(stage: SIM_STAGE) -> void:
 				$Wallpaper.texture = main_tex
 				
 			show_sophie_guidance("You have fully completed the operating system installation! Click the 'DISCONNECT' button in the bottom-right corner of the taskbar to return to the classroom.", "good job-pose")
+			
+			# Log OS Installation to server in Free Build
+			if not Global.is_tutorial_mode and not Global.is_simulator_mode and not os_logged:
+				os_logged = true
+				var elapsed = float(Time.get_ticks_msec() - os_start_ticks) / 1000.0
+				_log_activity_to_server("OS Installation", elapsed)
+				
 			Global.os_installed_completed.emit()
 
 func _on_bios_save_pressed() -> void:
@@ -1509,3 +1528,33 @@ func _style_desktop_icon_buttons() -> void:
 			lbl.add_theme_color_override("font_color", Color(0.05, 0.05, 0.05)) # Deep black text
 			lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0)) # Remove dark shadow
 			lbl.add_theme_font_size_override("font_size", 11) # Fit circle
+
+
+func _log_activity_to_server(activity_type: String, elapsed_time: float) -> void:
+	if not Global.is_logged_in():
+		return
+	if not tracking_http:
+		return
+		
+	var body = (
+		"token=" + Global.auth_token.uri_encode() +
+		"&quest_type=" + activity_type.uri_encode() +
+		"&time_seconds=" + str(elapsed_time).uri_encode()
+	)
+	var headers = ["Content-Type: application/x-www-form-urlencoded"]
+	tracking_http.request(
+		Global.api_base + "/exp_log.php",
+		headers,
+		HTTPClient.METHOD_POST,
+		body
+	)
+	print("[Tracking] Logging activity: ", activity_type, " duration: ", elapsed_time)
+
+func _on_tracking_request_completed(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray) -> void:
+	print("[Tracking] OS Installation server response code: ", response_code)
+	if result == HTTPRequest.RESULT_SUCCESS and response_code == 200:
+		var json = JSON.parse_string(body.get_string_from_utf8())
+		if json is Dictionary and json.get("success", false):
+			var new_xp = int(json.get("new_total_xp", Global.logged_in_xp))
+			Global.logged_in_xp = new_xp
+			print("[Tracking] OS Installation activity logging succeeded. New XP: ", Global.logged_in_xp)

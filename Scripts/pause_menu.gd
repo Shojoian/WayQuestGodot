@@ -44,6 +44,8 @@ func _ready() -> void:
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	get_tree().paused = true
 	DisplayServer.tts_pause()
+	Global.xp_updated.connect(_on_xp_updated)
+
 	
 	# Dim overlay background
 	var backdrop = ColorRect.new()
@@ -1082,3 +1084,12 @@ func _on_borderless_toggled(toggled_on: bool) -> void:
 		else:
 			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
 	Global.save_settings()
+
+func _on_xp_updated(new_xp: int) -> void:
+	if _profile_xp_label and is_instance_valid(_profile_xp_label):
+		_profile_xp_label.text = "%d XP" % new_xp
+	if _profile_xp_bar and is_instance_valid(_profile_xp_bar):
+		var tier_size: float = 500.0
+		_profile_xp_bar.max_value = tier_size
+		_profile_xp_bar.value = float(new_xp % int(tier_size))
+

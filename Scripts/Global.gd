@@ -2,6 +2,8 @@
 extends Node
 
 signal orientation_changed(is_portrait: bool)
+signal xp_updated(new_xp: int)
+
 
 # We store the basis (orientation) instead of just degrees 
 # to preserve the full 3D look/tilt
@@ -99,7 +101,11 @@ var logged_in_full_name: String = ""
 var logged_in_role: String = ""  # grade7_student | seniorhigh_student | teacher | admin
 var logged_in_grade_level: String = ""
 var logged_in_section: String = ""
-var logged_in_xp: int = 0
+var logged_in_xp: int = 0:
+	set(val):
+		logged_in_xp = val
+		xp_updated.emit(val)
+		_save_auth()
 var auth_token: String = ""
 
 func is_logged_in() -> bool:

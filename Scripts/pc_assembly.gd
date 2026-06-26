@@ -16,8 +16,10 @@ var _parts_list_visible: bool = true
 var _parts_list_toggle_btn: Button = null
 var assembly_start_ticks: int = 0
 var cabling_start_ticks: int = 0
+var crimping_start_ticks: int = 0
 var assembly_logged: bool = false
 var cabling_logged: bool = false
+var crimping_logged: bool = false
 var tracking_http: HTTPRequest = null
 
 # Movement settings
@@ -1213,8 +1215,6 @@ func enter_crimping_mode() -> void:
 	if Global.active_simulator_quest == 1 or Global.active_simulator_quest == 2:
 		return
 		
-	if cabling_start_ticks == 0:
-		cabling_start_ticks = Time.get_ticks_msec()
 	is_crimping_mode = true
 	player_body.velocity = Vector3.ZERO
 	original_player_transform = player_body.global_transform
@@ -1455,6 +1455,7 @@ void fragment() {
 func _on_cable_type_selected(is_straight: bool) -> void:
 	Global.selected_cable_type = "straight_through" if is_straight else "crossover"
 	print("[PCAssembly] Selected cable type: ", Global.selected_cable_type)
+	crimping_start_ticks = Time.get_ticks_msec()
 
 	var layer = get_node_or_null("CableSelectionLayer")
 	if layer:
@@ -1509,6 +1510,13 @@ func _on_crimping_completed(success: bool) -> void:
 		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 		if status_label:
 			status_label.text = "RJ45 Cable Crimped Successfully!"
+		
+		# Log to server if in Free Build
+		if not Global.is_tutorial_mode and not Global.is_simulator_mode and not crimping_logged:
+			crimping_logged = true
+			var elapsed = float(Time.get_ticks_msec() - crimping_start_ticks) / 1000.0
+			_log_activity_to_server("RJ45 Crimping", elapsed)
+			
 		exit_crimping_mode()
 	else:
 		# Fail: wait 2.5 seconds, then recreate overlay
@@ -2641,11 +2649,9 @@ func _on_cable_port_snapped(port_type: String) -> void:
 		Global.pc_ethernet_connected = true
 		Global.is_network_wired = true
 		
-		# Log to server if in Free Build
+		# Log to server if in Free Build (cabling log disabled, scored during crimping instead)
 		if not Global.is_tutorial_mode and not Global.is_simulator_mode and not cabling_logged:
 			cabling_logged = true
-			var elapsed = float(Time.get_ticks_msec() - cabling_start_ticks) / 1000.0
-			_log_activity_to_server("RJ45 Cabling", elapsed)
 		
 		draw_3d_cable()
 		
@@ -3838,3 +3844,9 @@ func _log_activity_to_server(activity_type: String, elapsed_time: float) -> void
 
 func _on_tracking_request_completed(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray) -> void:
 	print("[Tracking] Server response code: ", response_code)
+	if result == HTTPRequest.RESULT_SUCCESS and response_code == 200:
+		var json = JSON.parse_string(body.get_string_from_utf8())
+		if json is Dictionary and json.get("success", false):
+			var new_xp = int(json.get("new_total_xp", Global.logged_in_xp))
+			Global.logged_in_xp = new_xp
+			print("[Tracking] Activity logging succeeded. New XP: ", Global.logged_in_xp)

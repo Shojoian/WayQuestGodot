@@ -6,6 +6,8 @@ const SETTINGS_MENU_PATH = "res://scenes/settings.tscn"
 
 var profile_card: PanelContainer = null
 var is_profile_collapsed: bool = false
+var exp_lbl: Label = null
+
 
 func _ready() -> void:
 	# Fade in panel
@@ -15,6 +17,7 @@ func _ready() -> void:
 	
 	# Dynamically set up profile card if logged in
 	_setup_profile_card()
+	Global.xp_updated.connect(_on_xp_updated)
 	if profile_card:
 		profile_card.modulate.a = 0
 		var p_tween = create_tween()
@@ -184,6 +187,7 @@ func _setup_profile_card() -> void:
 	# Root Layout Container (Horizontal)
 	var root_hbox = HBoxContainer.new()
 	root_hbox.add_theme_constant_override("separation", 8)
+	root_hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	profile_card.add_child(root_hbox)
 	
 	# Collapse Button (Arrow)
@@ -201,6 +205,7 @@ func _setup_profile_card() -> void:
 	var hbox = HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", 12)
 	hbox.visible = not is_profile_collapsed
+	hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root_hbox.add_child(hbox)
 	
 	collapse_btn.pressed.connect(func():
@@ -221,6 +226,7 @@ func _setup_profile_card() -> void:
 	# Text Info Container
 	var vbox = VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 2)
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hbox.add_child(vbox)
 	
 	# Name Label
@@ -228,6 +234,8 @@ func _setup_profile_card() -> void:
 	name_lbl.text = Global.logged_in_full_name
 	name_lbl.add_theme_color_override("font_color", Color.WHITE)
 	name_lbl.add_theme_font_size_override("font_size", 14)
+	name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vbox.add_child(name_lbl)
 	
 	# Class / Role Label
@@ -244,10 +252,12 @@ func _setup_profile_card() -> void:
 	class_lbl.text = class_text
 	class_lbl.add_theme_color_override("font_color", Color(0.7, 0.8, 0.9, 0.8))
 	class_lbl.add_theme_font_size_override("font_size", 11)
+	class_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	class_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vbox.add_child(class_lbl)
 	
 	# EXP Label
-	var exp_lbl = Label.new()
+	exp_lbl = Label.new()
 	exp_lbl.text = "⭐ %d XP" % Global.logged_in_xp
 	exp_lbl.add_theme_color_override("font_color", Color(0.0, 0.85, 1.0)) # Glowing cyan text
 	exp_lbl.add_theme_font_size_override("font_size", 12)
@@ -325,3 +335,8 @@ func _get_friendly_role(role: String) -> String:
 		"teacher": return "Teacher"
 		"admin": return "Administrator"
 		_: return "Guest"
+
+func _on_xp_updated(new_xp: int) -> void:
+	if exp_lbl and is_instance_valid(exp_lbl):
+		exp_lbl.text = "⭐ %d XP" % new_xp
+
