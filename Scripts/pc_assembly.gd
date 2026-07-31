@@ -24,10 +24,34 @@ var tracking_http: HTTPRequest = null
 
 # Movement settings
 @export var speed: float = 4.0
-# Sensitivity is read from Global.mouse_sensitivity so the Settings slider works.
 var sensitivity: float:
-	get: return Global.mouse_sensitivity
-	set(v): Global.mouse_sensitivity = v
+	get:
+		var g = get_node_or_null("/root/Global")
+		if g:
+			var val = g.get("mouse_sensitivity")
+			if val != null:
+				return float(val)
+		return 0.003
+	set(v):
+		var g = get_node_or_null("/root/Global")
+		if g and g.get("mouse_sensitivity") != null:
+			g.mouse_sensitivity = v
+
+func _is_mobile() -> bool:
+	var g = get_node_or_null("/root/Global")
+	if g:
+		var val = g.get("is_mobile")
+		if val != null:
+			return bool(val)
+	return false
+
+func _global_get(prop_name: String, default_val = false):
+	var g = get_node_or_null("/root/Global")
+	if g:
+		var val = g.get(prop_name)
+		if val != null:
+			return val
+	return default_val
 
 @onready var player_body: CharacterBody3D = $PlayerBody
 @onready var player_camera: Camera3D = $PlayerBody/Camera3D
@@ -146,11 +170,20 @@ func _ready() -> void:
 	# Set up PSX first-person arms on the camera
 	_setup_player_arms()
 	
-	if Global.is_mobile:
+	# Ensure ServerCables generator is attached to Set if present
+	var set_node = get_node_or_null("Set")
+	if set_node:
+		var server_cables = set_node.get_node_or_null("ServerCables")
+		if not server_cables:
+			server_cables = ServerCables.new()
+			server_cables.name = "ServerCables"
+			set_node.add_child(server_cables)
+	
+	if _is_mobile():
 		mobile_pano_sphere = Global.setup_mobile_panorama(self, "res://assets/panorama_bg.jpg", 150.0, Vector3.ZERO)
 	
 	# Dynamic environment overrides on mobile to prevent pitch black rooms
-	if Global.is_mobile:
+	if _is_mobile():
 		var env_node = get_node_or_null("WorldEnvironment")
 		if env_node and env_node.environment:
 			env_node.environment = env_node.environment.duplicate()
@@ -162,7 +195,7 @@ func _ready() -> void:
 			print("[PC Assembly] Applied mobile environment fallback (solid clear/ambient light color)")
 		
 	# Mobile Touch Controls
-	var is_mobile = Global.is_mobile
+	var is_mobile = _is_mobile()
 	if is_mobile and DisplayServer.get_name() != "headless":
 		_setup_mobile_controls()
 		_reset_joystick_state()
@@ -504,9 +537,9 @@ func _setup_design_pcs() -> void:
 	for node_name in pc_node_names:
 		var parent_node = get_node_or_null(node_name)
 		if parent_node:
-			# Prevent double-instantiation
-			if parent_node.get_child_count() > 0:
-				continue
+			# Free any pre-existing untextured placeholder children
+			for child in parent_node.get_children():
+				child.queue_free()
 				
 			var pc_instance = pc_scene.instantiate()
 			pc_instance.scale = Vector3(0.12, 0.12, 0.12)
@@ -998,13 +1031,13 @@ func update_hud() -> void:
 	# Toggle left panel visibility based on whether we are in assembly mode (sitting down)
 	var panel = get_node_or_null("UI/Panel")
 	if panel:
-		if is_assembly_mode and Global.is_mobile:
+		if is_assembly_mode and _is_mobile():
 			panel.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
 			panel.offset_right = 260
 		
 	var scroll_container = get_node_or_null("UI/ScrollContainer")
 	if scroll_container:
-		if is_assembly_mode and Global.is_mobile:
+		if is_assembly_mode and _is_mobile():
 			scroll_container.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
 			scroll_container.offset_top = 60
 			scroll_container.offset_right = 250
@@ -1110,7 +1143,7 @@ func _adjust_list_height() -> void:
 		var list_height = parts_list.get_combined_minimum_size().y
 		
 		scroll_container.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-		if Global.is_mobile:
+		if _is_mobile():
 			scroll_container.offset_top = 60
 			scroll_container.offset_right = 250
 		else:
@@ -1119,7 +1152,7 @@ func _adjust_list_height() -> void:
 		scroll_container.offset_bottom = scroll_container.offset_top + list_height
 		
 		panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-		if Global.is_mobile:
+		if _is_mobile():
 			panel.offset_right = 260
 		else:
 			panel.offset_right = 300
@@ -1551,7 +1584,7 @@ func _physics_process(delta: float) -> void:
 		if Input.is_key_pressed(KEY_S): z += 1.0
 		
 		# --- Integrated joystick controls ---
-		if Global.is_mobile:
+		if _is_mobile():
 			if is_instance_valid(_mobile_joystick_container) and _mobile_joystick_container.visible:
 				x += _mobile_joystick_vector.x
 				z += _mobile_joystick_vector.y
@@ -1560,7 +1593,7 @@ func _physics_process(delta: float) -> void:
 
 	# Determine sprint speed multiplier
 	var sprint_active = false
-	if not Global.is_mobile:
+	if not _is_mobile():
 		if Input.is_key_pressed(KEY_SHIFT):
 			sprint_active = true
 	else:
@@ -1677,7 +1710,7 @@ func _physics_process(delta: float) -> void:
 				status_label.text = "Wait for Ms. Sophie's instruction to wire the router."
 		elif is_near_pc_port and cm and cm.get("current_state") == 2: # CableState.CONNECTED_ROUTER
 			var can_interact = true
-			if Global.is_tutorial_mode:
+			if _global_get("is_tutorial_mode", false):
 				var step_pc = cm.call("_get_tutorial_step", "CONNECT_ETHERNET_PC")
 				var curr_step = get("current_step")
 				can_interact = (curr_step != null and curr_step == step_pc)
@@ -1685,7 +1718,7 @@ func _physics_process(delta: float) -> void:
 				status_label.text = "Press [E] to plug cable into Motherboard"
 			else:
 				status_label.text = "Wait for Ms. Sophie's instruction to wire the PC."
-		elif not Global.is_rj45_crimped:
+		elif not _global_get("is_rj45_crimped", false):
 			status_label.text = "Approach the chair to assemble the PC"
 		else:
 			status_label.text = ""
@@ -1695,7 +1728,7 @@ func enter_assembly_mode() -> void:
 	if assembly_start_ticks == 0:
 		assembly_start_ticks = Time.get_ticks_msec()
 	is_assembly_mode = true
-	if Global.is_mobile:
+	if _is_mobile():
 		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	else:
 		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
@@ -1786,7 +1819,7 @@ func _input(event: InputEvent) -> void:
 		return
 
 	# --- Integrated Mobile Joystick Touch/Drag ---
-	if Global.is_mobile and is_instance_valid(_mobile_joystick_container) and _mobile_joystick_container.visible:
+	if _is_mobile() and is_instance_valid(_mobile_joystick_container) and _mobile_joystick_container.visible:
 		if event is InputEventScreenTouch:
 			if event.pressed:
 				if _mobile_joystick_touch_index == -1:
@@ -1856,28 +1889,28 @@ func _input(event: InputEvent) -> void:
 	# Handle screen drag looking around — only when mobile controls are NOT active.
 	# When mobile is active it handles camera look via _unhandled_input itself,
 	# so we must NOT consume the event here or the joystick/buttons will be blocked.
-	if event is InputEventScreenDrag and not is_crimping_mode and not Global.is_mobile:
-		player_body.rotate_y(-event.relative.x * Global.mouse_sensitivity * 0.5)
-		player_camera.rotate_x(-event.relative.y * Global.mouse_sensitivity * 0.5)
+	if event is InputEventScreenDrag and not is_crimping_mode and not _is_mobile():
+		player_body.rotate_y(-event.relative.x * sensitivity * 0.5)
+		player_camera.rotate_x(-event.relative.y * sensitivity * 0.5)
 		player_camera.rotation.x = clamp(player_camera.rotation.x, -deg_to_rad(90), deg_to_rad(90))
 		get_viewport().set_input_as_handled()
 		
 	# Mouse look: always enabled if captured, in both walking and assembly mode
 	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
-		player_body.rotate_y(-event.relative.x * Global.mouse_sensitivity)
-		player_camera.rotate_x(-event.relative.y * Global.mouse_sensitivity)
+		player_body.rotate_y(-event.relative.x * sensitivity)
+		player_camera.rotate_x(-event.relative.y * sensitivity)
 		player_camera.rotation.x = clamp(player_camera.rotation.x, -deg_to_rad(90), deg_to_rad(90))
 		
 	if not is_assembly_mode:
 		if event is InputEventMouseButton and event.pressed:
 			# Only capture mouse when mobile controls are NOT present (desktop keyboard+mouse mode)
-			if Input.get_mouse_mode() == Input.MOUSE_MODE_VISIBLE and not Global.is_mobile:
+			if Input.get_mouse_mode() == Input.MOUSE_MODE_VISIBLE and not _is_mobile():
 				Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-			elif is_near_chair and not Global.is_mobile:
+			elif is_near_chair and not _is_mobile():
 				enter_assembly_mode()
-			elif is_near_rj45 and is_looking_at_rj45 and not Global.is_rj45_crimped and not Global.is_mobile:
+			elif is_near_rj45 and is_looking_at_rj45 and not Global.is_rj45_crimped and not _is_mobile():
 				enter_crimping_mode()
-			elif is_near_chairs3 and not Global.is_mobile:
+			elif is_near_chairs3 and not _is_mobile():
 				enter_chairs3_mode()
 				
 		if event is InputEventKey and event.pressed and event.keycode == KEY_E:
@@ -2230,7 +2263,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		open_pause_menu()
 		
 	# --- Integrated Mobile Camera Look ---
-	if Global.is_mobile:
+	if _is_mobile():
 		var vp_size = get_viewport().get_visible_rect().size
 		if event is InputEventScreenTouch:
 			if event.pressed:
@@ -2245,8 +2278,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				if _mobile_look_touch_index == -1:
 					_mobile_look_touch_index = event.index
 				if not is_crimping_mode:
-					player_body.rotate_y(-event.relative.x * Global.mouse_sensitivity * 0.5)
-					player_camera.rotate_x(-event.relative.y * Global.mouse_sensitivity * 0.5)
+					player_body.rotate_y(-event.relative.x * sensitivity * 0.5)
+					player_camera.rotate_x(-event.relative.y * sensitivity * 0.5)
 					player_camera.rotation.x = clamp(player_camera.rotation.x, -deg_to_rad(90), deg_to_rad(90))
 				get_viewport().set_input_as_handled()
 
@@ -2256,7 +2289,7 @@ func _process(delta: float) -> void:
 	var is_inventory_ui = (get("inventory_ui") != null and is_instance_valid(get("inventory_ui")))
 	var has_popup = has_node("GoodJobPopup") or has_node("Quiz") or has_node("TutorialExitPopupLayer") or get_node_or_null("PauseMenuCanvas") != null or has_node("ResultsOverlay") or is_dialogue or is_quest_board or is_inventory_ui
 	if has_popup:
-		if Global.is_mobile:
+		if _is_mobile():
 			set_mobile_show_dpad(false)
 			set_mobile_show_sprint(false)
 			set_mobile_show_stand_up(false)
@@ -2269,7 +2302,7 @@ func _process(delta: float) -> void:
 				inv_btn.visible = false
 		return
 	else:
-		if Global.is_mobile and is_instance_valid(_mobile_pause_btn):
+		if _is_mobile() and is_instance_valid(_mobile_pause_btn):
 			_mobile_pause_btn.visible = true
 	if is_instance_valid(mobile_pano_sphere) and player_camera:
 		mobile_pano_sphere.global_position = player_camera.global_position
@@ -2280,7 +2313,7 @@ func _process(delta: float) -> void:
 	# -----------------------------------------------------------------
 	# Integrated Mobile Controls Layout & Visibility Update
 	# -----------------------------------------------------------------
-	if Global.is_mobile:
+	if _is_mobile():
 		_update_mobile_layouts()
 		var show_dpad = not is_assembly_mode and not is_crimping_mode
 		if get("is_dialogue_active") != null and get("is_dialogue_active") == true:

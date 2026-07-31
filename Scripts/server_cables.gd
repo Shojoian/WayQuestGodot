@@ -1,0 +1,367 @@
+@tool
+class_name ServerCables
+extends Node3D
+
+@export var cable_radius: float = 0.008
+@export var cable_color: Color = Color(0.05, 0.05, 0.05, 1.0)
+@export var radial_segments: int = 12
+@export var points_per_segment: int = 20
+
+var mesh_set_cable1: MeshInstance3D = null
+var mesh_set_cable2: MeshInstance3D = null
+var mesh_maleplug_cable: MeshInstance3D = null
+var mesh_maleplug2_cable: MeshInstance3D = null
+var mesh_plug_cable: MeshInstance3D = null
+var mesh_maleplug3_cable: MeshInstance3D = null
+var mesh_maleplug4_cable: MeshInstance3D = null
+
+func _ready() -> void:
+	generate_cables()
+
+func _process(_delta: float) -> void:
+	if Engine.is_editor_hint():
+		# Regenerate cables in editor if control point nodes are moved
+		generate_cables()
+
+func generate_cables() -> void:
+	var container = get_parent() if get_parent() else self
+	
+	# --- 1. Set Cable 1 ---
+	var set1_names = ["Cable1_Start", "Cable1_Curve", "Cable1_End"]
+	var points_set1 = _get_control_point_positions(container, set1_names)
+	if points_set1.size() >= 2:
+		mesh_set_cable1 = _update_or_create_mesh_instance(mesh_set_cable1, "Cable1_Mesh")
+		_build_cable_mesh(mesh_set_cable1, points_set1)
+	
+	# --- 2. Set Cable 2 ---
+	var set2_names = ["Cable2_Start", "Cable2_StartCurve", "Cable2_EndCurve", "Cable2_End"]
+	var points_set2 = _get_control_point_positions(container, set2_names)
+	if points_set2.size() >= 2:
+		mesh_set_cable2 = _update_or_create_mesh_instance(mesh_set_cable2, "Cable2_Mesh")
+		_build_cable_mesh(mesh_set_cable2, points_set2)
+	
+	# --- 3. MalePlug Cable ---
+	var male_plug = _find_anywhere(container, "MALE_PLUG")
+	if male_plug:
+		var plug1_names = [
+			"Cable_Start",
+			"Cable_StartCurve",
+			"Cable_StartCurve2",
+			"Cable_StartCurve3",
+			"Cable_StartCurve4",
+			"Cable_End"
+		]
+		var points_plug1 = _get_control_point_positions(male_plug, plug1_names)
+		if points_plug1.size() < 2:
+			points_plug1 = _get_all_child_control_points(male_plug)
+		if points_plug1.size() >= 2:
+			mesh_maleplug_cable = _update_or_create_mesh_instance(mesh_maleplug_cable, "MalePlug_Cable_Mesh")
+			_build_cable_mesh(mesh_maleplug_cable, points_plug1)
+	
+	# --- 4. MalePlug2 Cable ---
+	var male_plug2 = _find_anywhere(container, "MALE_PLUG2")
+	if male_plug2:
+		var plug2_names = [
+			"Cable_Start",
+			"Cable_StartCurve",
+			"Cable_StartCurve2",
+			"Cable_StartCurve3",
+			"Cable_StartCurve4",
+			"Cable_StartCurve5",
+			"Cable_End"
+		]
+		var points_plug2 = _get_control_point_positions(male_plug2, plug2_names)
+		if points_plug2.size() < 2:
+			points_plug2 = _get_all_child_control_points(male_plug2)
+		if points_plug2.size() >= 2:
+			mesh_maleplug2_cable = _update_or_create_mesh_instance(mesh_maleplug2_cable, "MalePlug2_Cable_Mesh")
+			_build_cable_mesh(mesh_maleplug2_cable, points_plug2)
+
+	# --- 5. PLUG Cable ---
+	var plug_node = _find_anywhere(container, "PLUG")
+	if plug_node:
+		var plug_names = [
+			"PLUG_CABLE_START",
+			"PLUG_CABLE_STARTCURVE",
+			"PLUG_CABLE_STARTCURVE2",
+			"PLUG_CABLE_EndCurve",
+			"PLUG_CABLE_End"
+		]
+		var points_plug = _get_control_point_positions(plug_node, plug_names)
+		if points_plug.size() < 2:
+			points_plug = _get_all_child_control_points(plug_node)
+		if points_plug.size() >= 2:
+			mesh_plug_cable = _update_or_create_mesh_instance(mesh_plug_cable, "Plug_Cable_Mesh")
+			_build_cable_mesh(mesh_plug_cable, points_plug)
+
+	# --- 6. MalePlug3 Cable ---
+	var male_plug3 = _find_anywhere(container, "MALE_PLUG3")
+	if male_plug3:
+		var plug3_names = [
+			"PLUG3_START",
+			"PLUG3_START2",
+			"PLUG3_START_CURVE",
+			"PLUG3_START_CURVE2",
+			"PLUG3_START_CURVE3",
+			"PLUG3_START_CURVE4",
+			"PLUG3_START_CURVE5",
+			"PLUG3_END"
+		]
+		var points_plug3 = _get_control_point_positions(male_plug3, plug3_names)
+		if points_plug3.size() < 2:
+			points_plug3 = _get_all_child_control_points(male_plug3)
+		if points_plug3.size() >= 2:
+			mesh_maleplug3_cable = _update_or_create_mesh_instance(mesh_maleplug3_cable, "MalePlug3_Cable_Mesh")
+			_build_cable_mesh(mesh_maleplug3_cable, points_plug3)
+
+	# --- 7. MalePlug4 Cable ---
+	var male_plug4 = _find_anywhere(container, "MALE_PLUG4")
+	if male_plug4:
+		var plug4_names = [
+			"PLUG4_START",
+			"PLUG4_START_CURVE",
+			"PLUG4_START_CURVE2",
+			"PLUG4_START_CURVE3",
+			"PLUG4_START_CURVE4",
+			"PLUG4_START_CURVE5",
+			"PLUG4_START_CURVE6",
+			"PLUG4_START_CURVE7",
+			"PLUG4_START_CURVE8",
+			"PLUG4_END"
+		]
+		var points_plug4 = _get_control_point_positions(male_plug4, plug4_names)
+		if points_plug4.size() < 2:
+			points_plug4 = _get_all_child_control_points(male_plug4)
+		if points_plug4.size() >= 2:
+			mesh_maleplug4_cable = _update_or_create_mesh_instance(mesh_maleplug4_cable, "MalePlug4_Cable_Mesh")
+			_build_cable_mesh(mesh_maleplug4_cable, points_plug4)
+
+func _get_control_point_positions(parent_node: Node, node_names: Array) -> Array[Vector3]:
+	var positions: Array[Vector3] = []
+	if not parent_node:
+		return positions
+	for n_name in node_names:
+		var node = _find_child_node_by_name(parent_node, str(n_name))
+		if node:
+			positions.append(node.global_position)
+	return positions
+
+func _get_all_child_control_points(parent_node: Node) -> Array[Vector3]:
+	var positions: Array[Vector3] = []
+	if not parent_node:
+		return positions
+	for child in parent_node.get_children():
+		if child is Node3D and not child is MeshInstance3D:
+			positions.append(child.global_position)
+	return positions
+
+func _find_anywhere(container: Node, target_name: String) -> Node3D:
+	var found = _find_node_recursive(container, target_name)
+	if found:
+		return found
+	if container and container.get_parent():
+		found = _find_node_recursive(container.get_parent(), target_name)
+		if found:
+			return found
+	if get_tree() and get_tree().current_scene:
+		found = _find_node_recursive(get_tree().current_scene, target_name)
+		if found:
+			return found
+	return null
+
+func _find_node_recursive(start_node: Node, target_name: String) -> Node3D:
+	if not start_node:
+		return null
+	if start_node is Node3D and start_node.name.to_lower() == target_name.to_lower():
+		return start_node
+	for child in start_node.get_children():
+		var found = _find_node_recursive(child, target_name)
+		if found:
+			return found
+	return null
+
+func _find_child_node_by_name(parent_node: Node, target_name: String) -> Node3D:
+	if not parent_node:
+		return null
+	var direct = parent_node.get_node_or_null(target_name)
+	if direct and direct is Node3D:
+		return direct
+	for child in parent_node.get_children():
+		if child is Node3D and child.name.to_lower() == target_name.to_lower():
+			return child
+	return null
+
+func _update_or_create_mesh_instance(existing: MeshInstance3D, node_name: String) -> MeshInstance3D:
+	if is_instance_valid(existing) and existing.get_parent() == self:
+		return existing
+	var found = get_node_or_null(node_name) as MeshInstance3D
+	if found:
+		return found
+	var new_mesh_inst = MeshInstance3D.new()
+	new_mesh_inst.name = node_name
+	add_child(new_mesh_inst)
+	if Engine.is_editor_hint():
+		new_mesh_inst.owner = get_tree().edited_scene_root
+	return new_mesh_inst
+
+func _build_cable_mesh(mesh_inst: MeshInstance3D, control_points: Array) -> void:
+	if control_points.size() < 2:
+		return
+	
+	var sampled_points: Array[Vector3] = _sample_catmull_rom(control_points, points_per_segment)
+	if sampled_points.size() < 2:
+		return
+	
+	# Convert sampled points into local space of mesh_inst
+	var local_points: Array[Vector3] = []
+	var inv_xform = mesh_inst.global_transform.affine_inverse()
+	for pt in sampled_points:
+		local_points.append(inv_xform * pt)
+	
+	var st = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	
+	var mat = StandardMaterial3D.new()
+	mat.albedo_color = cable_color
+	mat.roughness = 0.35
+	mat.metallic = 0.10
+	st.set_material(mat)
+	
+	var num_pts = local_points.size()
+	var sides = radial_segments
+	
+	# Calculate Frenet / parallel transport frames along points
+	var normals: Array[Vector3] = []
+	var binormals: Array[Vector3] = []
+	
+	var prev_tangent = Vector3.FORWARD
+	var prev_normal = Vector3.UP
+	
+	for i in range(num_pts):
+		var tangent: Vector3
+		if i == 0:
+			tangent = (local_points[1] - local_points[0]).normalized()
+		elif i == num_pts - 1:
+			tangent = (local_points[num_pts - 1] - local_points[num_pts - 2]).normalized()
+		else:
+			tangent = (local_points[i + 1] - local_points[i - 1]).normalized()
+		
+		if tangent.length_squared() < 0.0001:
+			tangent = Vector3.FORWARD
+		
+		var normal: Vector3
+		if i == 0:
+			var arb = Vector3.UP if abs(tangent.dot(Vector3.UP)) < 0.9 else Vector3.RIGHT
+			normal = arb.cross(tangent).normalized()
+		else:
+			var axis = prev_tangent.cross(tangent)
+			if axis.length_squared() > 0.00001:
+				var angle = prev_tangent.angle_to(tangent)
+				normal = prev_normal.rotated(axis.normalized(), angle).normalized()
+			else:
+				normal = prev_normal
+		
+		var binormal = tangent.cross(normal).normalized()
+		normals.append(normal)
+		binormals.append(binormal)
+		
+		prev_tangent = tangent
+		prev_normal = normal
+	
+	# Generate vertices and indices
+	for i in range(num_pts):
+		var center = local_points[i]
+		var norm_i = normals[i]
+		var binorm_i = binormals[i]
+		var v_ratio = float(i) / float(num_pts - 1)
+		
+		for j in range(sides):
+			var angle = (float(j) / float(sides)) * TAU
+			var dir = norm_i * cos(angle) + binorm_i * sin(angle)
+			var vert_pos = center + dir * cable_radius
+			var uv = Vector2(float(j) / float(sides), v_ratio * 10.0)
+			
+			st.set_normal(dir.normalized())
+			st.set_uv(uv)
+			st.add_vertex(vert_pos)
+	
+	# Quads connecting rings
+	for i in range(num_pts - 1):
+		var r1 = i * sides
+		var r2 = (i + 1) * sides
+		for j in range(sides):
+			var next_j = (j + 1) % sides
+			
+			var v0 = r1 + j
+			var v1 = r1 + next_j
+			var v2 = r2 + next_j
+			var v3 = r2 + j
+			
+			st.add_index(v0)
+			st.add_index(v1)
+			st.add_index(v2)
+			
+			st.add_index(v0)
+			st.add_index(v2)
+			st.add_index(v3)
+	
+	# Start cap
+	var start_center_idx = num_pts * sides
+	st.set_normal(-prev_tangent)
+	st.set_uv(Vector2(0.5, 0.5))
+	st.add_vertex(local_points[0])
+	for j in range(sides):
+		var next_j = (j + 1) % sides
+		st.add_index(start_center_idx)
+		st.add_index(next_j)
+		st.add_index(j)
+	
+	# End cap
+	var end_center_idx = start_center_idx + 1
+	st.set_normal(prev_tangent)
+	st.set_uv(Vector2(0.5, 0.5))
+	st.add_vertex(local_points[num_pts - 1])
+	var end_ring = (num_pts - 1) * sides
+	for j in range(sides):
+		var next_j = (j + 1) % sides
+		st.add_index(end_center_idx)
+		st.add_index(end_ring + j)
+		st.add_index(end_ring + next_j)
+	
+	mesh_inst.mesh = st.commit()
+
+func _sample_catmull_rom(pts: Array, sub_divs: int) -> Array[Vector3]:
+	var result: Array[Vector3] = []
+	var n = pts.size()
+	if n < 2:
+		return result
+	
+	# Pad control points for boundary conditions
+	var padded: Array[Vector3] = []
+	padded.append(pts[0] + (pts[0] - pts[1]))
+	for p in pts:
+		padded.append(p)
+	padded.append(pts[n - 1] + (pts[n - 1] - pts[n - 2]))
+	
+	for i in range(n - 1):
+		var p0 = padded[i]
+		var p1 = padded[i + 1]
+		var p2 = padded[i + 2]
+		var p3 = padded[i + 3]
+		
+		var steps = sub_divs if i == n - 2 else sub_divs - 1
+		for step in range(steps + 1):
+			var t = float(step) / float(sub_divs)
+			result.append(_catmull_rom_point(p0, p1, p2, p3, t))
+	
+	return result
+
+func _catmull_rom_point(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: float) -> Vector3:
+	var t2 = t * t
+	var t3 = t2 * t
+	return 0.5 * (
+		(2.0 * p1) +
+		(-p0 + p2) * t +
+		(2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 +
+		(-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
+	)
