@@ -177,7 +177,7 @@ func _play_shimmer() -> void:
 		.set_trans(Tween.TRANS_SINE)
 
 func _go_to_next_scene() -> void:
-	var target := "res://scenes/panomenu.tscn" if Global.is_logged_in() else "res://scenes/panologin.tscn"
+	var target := "res://scenes/mainmenu.tscn"
 	Global.change_scene_smooth(target, 0.4, 0.4)
 
 # --- PRELOADING LOGIC ---

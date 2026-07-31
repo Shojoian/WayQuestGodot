@@ -1,6 +1,6 @@
 extends Control
 
-const MAIN_MENU = "res://scenes/panomenu.tscn"
+const MAIN_MENU = "res://scenes/mainmenu.tscn"
 
 var fullscreen_btn: CheckBox = null
 var borderless_btn: CheckBox = null
@@ -26,30 +26,7 @@ func _ready() -> void:
 	music_slider.value_changed.connect(_on_music_volume_changed)
 	sfx_slider.value_changed.connect(_on_sfx_volume_changed)
 	
-	# Initialize graphics quality slider
-	var graphics_slider = %GraphicsSlider
-	if graphics_slider:
-		graphics_slider.value = Global.graphics_quality
-		_update_graphics_label(Global.graphics_quality)
-		graphics_slider.value_changed.connect(_on_graphics_quality_changed)
-	
-	# Initialize sensitivity slider
-	var sens_slider = %SensSlider
-	if sens_slider:
-		sens_slider.value = Global.mouse_sensitivity
-		_update_sens_label(Global.mouse_sensitivity)
-		sens_slider.value_changed.connect(_on_sensitivity_changed)
-		
-	# Initialize speech volume slider
-	var speech_slider = %SpeechSlider
-	if speech_slider:
-		speech_slider.value = Global.speech_volume
-		var pct = %SpeechPercent
-		if pct: pct.text = "%d%%" % int(Global.speech_volume * 100)
-		speech_slider.value_changed.connect(_on_speech_volume_changed)
-	
-	if not Global.is_mobile:
-		_initialize_screen_settings()
+	pass
 	
 	# Add micro-animations to buttons
 	var back_btn = %BackButton
@@ -135,9 +112,6 @@ func _update_layout(is_portrait: bool) -> void:
 	var sliders = [
 		get_node_or_null("%MusicSlider"),
 		get_node_or_null("%SFXSlider"),
-		get_node_or_null("%GraphicsSlider"),
-		get_node_or_null("%SpeechSlider"),
-		get_node_or_null("%SensSlider"),
 	]
 	if is_portrait:
 		# Wider panel, label above
@@ -204,43 +178,3 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		_on_back_pressed()
 
-func _on_graphics_quality_changed(value: float) -> void:
-	var level = int(value)
-	Global.apply_graphics_settings(level)
-	_update_graphics_label(level)
-	Global.play_click()
-
-func _update_graphics_label(level: int) -> void:
-	var pct = %GraphicsPercent
-	if pct:
-		match level:
-			0: pct.text = "LOW"
-			1: pct.text = "MEDIUM"
-			2: pct.text = "HIGH"
-			3: pct.text = "ULTRA"
-
-func _on_sensitivity_changed(value: float) -> void:
-	Global.mouse_sensitivity = value
-	_update_sens_label(value)
-
-func _update_sens_label(value: float) -> void:
-	var lbl = %SensPercent
-	if not lbl:
-		return
-	if value <= 0.002:
-		lbl.text = "SLOW"
-	elif value <= 0.004:
-		lbl.text = "MED"
-	elif value <= 0.007:
-		lbl.text = "FAST"
-	else:
-		lbl.text = "MAX"
-
-func _on_speech_volume_changed(value: float) -> void:
-	Global.speech_volume = value
-	var pct = %SpeechPercent
-	if pct: pct.text = "%d%%" % int(value * 100)
-	
-	# Play TTS volume preview with the friendly, natural female teacher voice
-	TTSManager.stop()
-	TTSManager.speak("Voice volume " + str(int(value * 100)) + " percent.", "sophie")
