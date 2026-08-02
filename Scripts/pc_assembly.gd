@@ -518,30 +518,23 @@ func _get_global_scale_recursive(node: Node3D) -> Vector3:
 	return s
 
 func _setup_design_pcs() -> void:
-
-	# If we are in Quest mode (which has PC_1 to PC_4 nodes), skip instantiating the base pc_1 to pc_4 nodes
-	# to avoid double-rendering and Z-fighting at the same locations.
-	if get_node_or_null("PC_1") != null:
-		return
-
 	var pc_scene_path := "res://assets/computer-parts/source/Sketchfab_2016_09_29_11_20_37.glb"
 	var pc_scene = load(pc_scene_path)
 	if not pc_scene:
 		printerr("[PC Assembly] Failed to load design PC model at: ", pc_scene_path)
 		return
 		
-	# Store the original screen_material of the main workstation monitor
-	var original_screen_mat = screen_material
-		
 	var pc_node_names = ["pc_1", "pc_2", "pc_3", "pc_4", "pc_5", "pc_6", "pc_7", "pc_8", "pc_9", "pc_10", "pc_11", "pc_12"]
 	for node_name in pc_node_names:
 		var parent_node = get_node_or_null(node_name)
 		if parent_node:
-			# Free any pre-existing untextured placeholder children
+			# Remove any previously instantiated design model instance
 			for child in parent_node.get_children():
-				child.queue_free()
+				if child.name.begins_with("Sketchfab") or child.name.begins_with("DesignPCModel"):
+					child.queue_free()
 				
 			var pc_instance = pc_scene.instantiate()
+			pc_instance.name = "DesignPCModel"
 			pc_instance.scale = Vector3(0.12, 0.12, 0.12)
 			
 			if node_name in ["pc_5", "pc_6", "pc_7", "pc_8"]:

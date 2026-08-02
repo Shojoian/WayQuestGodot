@@ -14,6 +14,9 @@ var mesh_maleplug2_cable: MeshInstance3D = null
 var mesh_plug_cable: MeshInstance3D = null
 var mesh_maleplug3_cable: MeshInstance3D = null
 var mesh_maleplug4_cable: MeshInstance3D = null
+var mesh_ups2_cable: MeshInstance3D = null
+var mesh_ups1_cable: MeshInstance3D = null
+var mesh_server_cable: MeshInstance3D = null
 
 func _ready() -> void:
 	generate_cables()
@@ -135,6 +138,58 @@ func generate_cables() -> void:
 		if points_plug4.size() >= 2:
 			mesh_maleplug4_cable = _update_or_create_mesh_instance(mesh_maleplug4_cable, "MalePlug4_Cable_Mesh")
 			_build_cable_mesh(mesh_maleplug4_cable, points_plug4)
+
+	# --- 8. UPS2 Cable ---
+	var ups2_names = [
+		"CABLE_START_UPS2",
+		"CABLE_START_UPS2_CURVE",
+		"CABLE_START_UPS2_CURVE2",
+		"CABLE_START_UPS2_CURVE3",
+		"CABLE_END_UPS2"
+	]
+	var points_ups2 = _get_control_point_positions(container, ups2_names)
+	if points_ups2.size() < 2:
+		var extension_node = _find_anywhere(container, "Extension")
+		if extension_node:
+			points_ups2 = _get_control_point_positions(extension_node, ups2_names)
+	if points_ups2.size() >= 2:
+		mesh_ups2_cable = _update_or_create_mesh_instance(mesh_ups2_cable, "UPS2_Cable_Mesh")
+		_build_cable_mesh(mesh_ups2_cable, points_ups2)
+
+	# --- 9. UPS1 Cable ---
+	var ups1_names = [
+		"CABLE_START_UPS1",
+		"CABLE_START_UPS1_CURVE",
+		"CABLE_START_UPS1_CURVE2",
+		"CABLE_START_UPS1_CURVE3",
+		"CABLE_START_UPS1_CURVE4",
+		"CABLE_END_UPS1"
+	]
+	var points_ups1 = _get_control_point_positions(container, ups1_names)
+	if points_ups1.size() < 2:
+		var extension_node = _find_anywhere(container, "Extension")
+		if extension_node:
+			points_ups1 = _get_control_point_positions(extension_node, ups1_names)
+	if points_ups1.size() >= 2:
+		mesh_ups1_cable = _update_or_create_mesh_instance(mesh_ups1_cable, "UPS1_Cable_Mesh")
+		_build_cable_mesh(mesh_ups1_cable, points_ups1)
+
+	# --- 10. Server Cable ---
+	var server_names = [
+		"CABLE_START_SERVER",
+		"CABLE_START_SERVER_CURVE",
+		"CABLE_START_SERVER_CURVE2",
+		"CABLE_END_SERVER",
+		"CABLE_START_SERVER_CURVE3"
+	]
+	var points_server = _get_control_point_positions(container, server_names)
+	if points_server.size() < 2:
+		var extension_node = _find_anywhere(container, "Extension")
+		if extension_node:
+			points_server = _get_control_point_positions(extension_node, server_names)
+	if points_server.size() >= 2:
+		mesh_server_cable = _update_or_create_mesh_instance(mesh_server_cable, "Server_Cable_Mesh")
+		_build_cable_mesh(mesh_server_cable, points_server)
 
 func _get_control_point_positions(parent_node: Node, node_names: Array) -> Array[Vector3]:
 	var positions: Array[Vector3] = []
