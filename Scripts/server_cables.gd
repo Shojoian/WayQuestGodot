@@ -2,7 +2,7 @@
 class_name ServerCables
 extends Node3D
 
-@export_button("Rebuild Cables Now") var rebuild_button: bool = false:
+@export var rebuild_cables: bool = false:
 	set(_val):
 		_init_shared_material()
 		generate_cables()

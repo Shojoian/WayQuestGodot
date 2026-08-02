@@ -204,6 +204,7 @@ func _ready() -> void:
 	_setup_design_pcs()
 	_setup_pause_button()
 	_setup_parts_list_toggle()
+	_setup_server_room_components()
 	
 	# Explicitly call clear_all_holograms to disable all collision shapes initially
 	clear_all_holograms()
@@ -1995,6 +1996,8 @@ func _handle_interact() -> void:
 			else:
 				get_tree().change_scene_to_file("res://scenes/monitor_interaction.tscn")
 			
+		elif _handle_server_room_click():
+			pass
 		elif is_near_power_button and _power_button_is_hovered:
 			_press_power_button()
 			
@@ -2361,6 +2364,7 @@ func _process(delta: float) -> void:
 
 	_update_power_button_hover()
 	_update_usb_crosshair_hover()
+	_update_server_room_hover()
 	_update_arms_visibility()
 
 func _update_arms_visibility() -> void:
@@ -2497,6 +2501,342 @@ func _apply_power_button_idle_material() -> void:
 		idle_mat.emission = Color(1.0, 0.0, 0.0)
 		idle_mat.emission_energy_multiplier = 2.5
 		p_btn_mesh.material_override = idle_mat
+
+# ==========================================
+# SERVER ROOM UPS & PC INTERACTION SYSTEM
+# ==========================================
+
+var ups1_power_on: bool = false
+var ups2_power_on: bool = false
+var pc1_power_on: bool = false
+var pc2_power_on: bool = false
+
+var hovered_server_button: String = ""
+
+func _setup_server_room_components() -> void:
+	# --- UPS 1 & 2 Lights & Interaction Areas ---
+	_setup_ups_system("UPS1", "LIGHT_YELLOW_UPS1", "LIGHT_GREEN_UPS1", "POWER_BUTTON_UPS1")
+	_setup_ups_system("UPS2", "LIGHT_YELLOW_UPS2", "LIGHT_GREEN_UPS2", "POWER_BUTTON_UPS2")
+	
+	# --- PC 1 & 2 Indicators, Buttons & Screen Materials ---
+	_setup_pc_system("pc_1", "PC_1_LIGHT_INDECATOR", "PC_1_POWER_BUTTON", "PC_1_SCREEN")
+	_setup_pc_system("pc_2", "PC_2_LIGHT_INDECATOR", "PC_2_POWER_BUTTON", "PC_2_SCREEN")
+
+func _setup_ups_system(ups_node_name: String, yellow_name: String, green_name: String, btn_name: String) -> void:
+	var ups_parent = get_node_or_null(ups_node_name)
+	if not ups_parent:
+		return
+		
+	var yellow_node = _find_node_recursive(ups_parent, yellow_name)
+	if yellow_node and not yellow_node.has_node("IndicatorMesh"):
+		var mesh_inst = _create_glowing_sphere_mesh(Color(1.0, 0.8, 0.0), 0.025)
+		yellow_node.add_child(mesh_inst)
+		yellow_node.visible = true
+		
+	var green_node = _find_node_recursive(ups_parent, green_name)
+	if green_node and not green_node.has_node("IndicatorMesh"):
+		var mesh_inst = _create_glowing_sphere_mesh(Color(0.0, 1.0, 0.0), 0.025)
+		green_node.add_child(mesh_inst)
+		green_node.visible = false
+
+func _create_glowing_sphere_mesh(color: Color, radius: float = 0.006) -> MeshInstance3D:
+	var mesh_inst = MeshInstance3D.new()
+	mesh_inst.name = "IndicatorMesh"
+	var sphere = SphereMesh.new()
+	sphere.radius = radius
+	sphere.height = radius * 2.0
+	mesh_inst.mesh = sphere
+	
+	var mat = StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.emission_enabled = true
+	mat.emission = color
+	mat.emission_energy_multiplier = 4.0
+	mesh_inst.material_override = mat
+	return mesh_inst
+
+func _setup_pc_system(pc_node_name: String, indicator_name: String, btn_name: String, screen_name: String) -> void:
+	var pc_parent = get_node_or_null(pc_node_name)
+	if not pc_parent:
+		return
+		
+	var indicator_node = _find_node_recursive(pc_parent, indicator_name)
+	if indicator_node and not indicator_node.has_node("IndicatorMesh"):
+		var mesh_inst = _create_glowing_indicator_mesh(Color(1.0, 0.1, 0.1))
+		indicator_node.add_child(mesh_inst)
+		indicator_node.visible = false # Hidden until UPS powers the PC
+
+func _create_glowing_indicator_mesh(color: Color) -> MeshInstance3D:
+	var mesh_inst = MeshInstance3D.new()
+	mesh_inst.name = "IndicatorMesh"
+	
+	# Reuse the cylinder mesh style from AssemblyArea/POWER BUTTON/PowerButtonMesh scaled down
+	var ref_p_btn = get_node_or_null("AssemblyArea/POWER BUTTON/PowerButtonMesh") as MeshInstance3D
+	if ref_p_btn and ref_p_btn.mesh:
+		mesh_inst.mesh = ref_p_btn.mesh.duplicate()
+		mesh_inst.transform = ref_p_btn.transform
+	else:
+		var cyl = CylinderMesh.new()
+		cyl.top_radius = 0.05
+		cyl.bottom_radius = 0.05
+		cyl.height = 0.02
+		mesh_inst.mesh = cyl
+		mesh_inst.rotation_degrees = Vector3(90, 0, 0)
+		
+	# Scale down indicator light mesh to fit small indicator LED slots
+	mesh_inst.scale *= 0.25
+	
+	var mat = StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.emission_enabled = true
+	mat.emission = color
+	mat.emission_energy_multiplier = 4.0
+	mesh_inst.material_override = mat
+	return mesh_inst
+
+func _update_server_room_hover() -> void:
+	if not player_camera:
+		return
+		
+	var cam_pos = player_camera.global_position
+	var cam_forward = -player_camera.global_transform.basis.z.normalized()
+	
+	var candidates = [
+		{"id": "POWER_BUTTON_UPS1", "path": "UPS1/POWER_BUTTON_UPS1"},
+		{"id": "POWER_BUTTON_UPS2", "path": "UPS2/POWER_BUTTON_UPS2"},
+		{"id": "PC_1_POWER_BUTTON", "path": "pc_1/PC_1_POWER_BUTTON"},
+		{"id": "PC_2_POWER_BUTTON", "path": "pc_2/PC_2_POWER_BUTTON"}
+	]
+	
+	var best_btn: String = ""
+	var best_dot: float = 0.94
+	
+	for c in candidates:
+		var node = get_node_or_null(c["path"])
+		if not node:
+			node = _find_node_recursive(self, c["id"])
+		if node and player_body:
+			var dist = cam_pos.distance_to(node.global_position)
+			if dist < 4.0:
+				var to_target = (node.global_position - cam_pos).normalized()
+				var dot = cam_forward.dot(to_target)
+				if dot > best_dot:
+					best_dot = dot
+					best_btn = c["id"]
+					
+	hovered_server_button = best_btn
+	
+	if hovered_server_button != "":
+		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+		if status_label:
+			match hovered_server_button:
+				"POWER_BUTTON_UPS1":
+					status_label.text = "Press [E] to Power OFF UPS1" if ups1_power_on else "Press [E] to Power ON UPS1"
+				"POWER_BUTTON_UPS2":
+					status_label.text = "Press [E] to Power OFF UPS2" if ups2_power_on else "Press [E] to Power ON UPS2"
+				"PC_1_POWER_BUTTON":
+					status_label.text = "Press [E] to Power OFF PC 1" if pc1_power_on else ("Press [E] to Power ON PC 1" if ups1_power_on else "PC 1 Needs Power from UPS1")
+				"PC_2_POWER_BUTTON":
+					status_label.text = "Press [E] to Power OFF PC 2" if pc2_power_on else ("Press [E] to Power ON PC 2" if ups2_power_on else "PC 2 Needs Power from UPS2")
+			status_label.modulate = Color(1.0, 0.9, 0.2)
+
+func _handle_server_room_click() -> bool:
+	if hovered_server_button == "":
+		return false
+		
+	match hovered_server_button:
+		"POWER_BUTTON_UPS1":
+			_toggle_ups("UPS1", 1)
+			return true
+		"POWER_BUTTON_UPS2":
+			_toggle_ups("UPS2", 2)
+			return true
+		"PC_1_POWER_BUTTON":
+			_toggle_pc("pc_1", 1)
+			return true
+		"PC_2_POWER_BUTTON":
+			_toggle_pc("pc_2", 2)
+			return true
+	return false
+
+func _toggle_ups(ups_name: String, ups_index: int) -> void:
+	var ups_parent = get_node_or_null(ups_name)
+	if not ups_parent:
+		return
+		
+	var is_on = ups1_power_on if ups_index == 1 else ups2_power_on
+	var yellow_node = _find_node_recursive(ups_parent, "LIGHT_YELLOW_UPS" + str(ups_index))
+	var green_node = _find_node_recursive(ups_parent, "LIGHT_GREEN_UPS" + str(ups_index))
+	var pc_name = "pc_" + str(ups_index)
+	var pc_parent = get_node_or_null(pc_name)
+	
+	if not is_on:
+		# Power ON UPS
+		if ups_index == 1:
+			ups1_power_on = true
+		else:
+			ups2_power_on = true
+			
+		if yellow_node:
+			yellow_node.visible = false
+		if green_node:
+			green_node.visible = true
+			
+		# Enable indicator light for corresponding PC (red standby light)
+		if pc_parent:
+			var indicator = _find_node_recursive(pc_parent, "PC_" + str(ups_index) + "_LIGHT_INDECATOR")
+			if indicator:
+				_set_pc_indicator_color(indicator, Color(1.0, 0.1, 0.1))
+				indicator.visible = true
+				
+		print("[Server Room] " + ups_name + " powered ON.")
+	else:
+		# Power OFF UPS (and shut down connected PC)
+		if ups_index == 1:
+			ups1_power_on = false
+			if pc1_power_on:
+				_shutdown_pc_visuals("pc_1", 1)
+		else:
+			ups2_power_on = false
+			if pc2_power_on:
+				_shutdown_pc_visuals("pc_2", 2)
+				
+		if green_node:
+			green_node.visible = false
+		if yellow_node:
+			yellow_node.visible = true
+			
+		# Turn off PC indicator light completely when UPS is turned off
+		if pc_parent:
+			var indicator = _find_node_recursive(pc_parent, "PC_" + str(ups_index) + "_LIGHT_INDECATOR")
+			if indicator:
+				indicator.visible = false
+				
+		print("[Server Room] " + ups_name + " powered OFF.")
+
+func _toggle_pc(pc_name: String, pc_index: int) -> void:
+	var is_ups_on = ups1_power_on if pc_index == 1 else ups2_power_on
+	if not is_ups_on:
+		print("[Server Room] Cannot turn on " + pc_name + " — UPS" + str(pc_index) + " is OFF.")
+		return
+		
+	var is_pc_on = pc1_power_on if pc_index == 1 else pc2_power_on
+	var pc_parent = get_node_or_null(pc_name)
+	
+	if not is_pc_on:
+		# Power ON PC
+		if pc_index == 1:
+			pc1_power_on = true
+		else:
+			pc2_power_on = true
+			
+		if pc_parent:
+			# Change indicator light from RED to GREEN
+			var indicator = _find_node_recursive(pc_parent, "PC_" + str(pc_index) + "_LIGHT_INDECATOR")
+			if indicator:
+				_set_pc_indicator_color(indicator, Color(0.0, 1.0, 0.0))
+				indicator.visible = true
+				
+			# Display BOOT SCREEN on PC_X_SCREEN
+			var screen_node = _find_node_recursive(pc_parent, "PC_" + str(pc_index) + "_SCREEN")
+			if screen_node:
+				_apply_boot_screen_to_node(screen_node)
+				
+		print("[Server Room] " + pc_name + " powered ON. Boot screen displayed.")
+	else:
+		# Power OFF PC
+		_shutdown_pc_visuals(pc_name, pc_index)
+		print("[Server Room] " + pc_name + " powered OFF.")
+
+func _shutdown_pc_visuals(pc_name: String, pc_index: int) -> void:
+	if pc_index == 1:
+		pc1_power_on = false
+	else:
+		pc2_power_on = false
+		
+	var pc_parent = get_node_or_null(pc_name)
+	if pc_parent:
+		# Change indicator light back to RED (if UPS is still on)
+		var is_ups_on = ups1_power_on if pc_index == 1 else ups2_power_on
+		var indicator = _find_node_recursive(pc_parent, "PC_" + str(pc_index) + "_LIGHT_INDECATOR")
+		if indicator:
+			if is_ups_on:
+				_set_pc_indicator_color(indicator, Color(1.0, 0.1, 0.1))
+				indicator.visible = true
+			else:
+				indicator.visible = false
+				
+		# Turn off PC_X_SCREEN display (black screen)
+		var screen_node = _find_node_recursive(pc_parent, "PC_" + str(pc_index) + "_SCREEN")
+		if screen_node:
+			_turn_off_screen_display(screen_node)
+
+func _set_pc_indicator_color(indicator_node: Node, color: Color) -> void:
+	var mesh_inst = indicator_node.get_node_or_null("IndicatorMesh") as MeshInstance3D
+	if mesh_inst:
+		var mat = StandardMaterial3D.new()
+		mat.albedo_color = color
+		mat.emission_enabled = true
+		mat.emission = color
+		mat.emission_energy_multiplier = 4.0
+		mesh_inst.material_override = mat
+
+func _turn_off_screen_display(screen_node: Node3D) -> void:
+	var black_mat = StandardMaterial3D.new()
+	black_mat.albedo_color = Color(0, 0, 0, 1)
+	black_mat.albedo_texture = null
+	black_mat.emission_enabled = false
+	black_mat.emission_texture = null
+	black_mat.emission_energy_multiplier = 0.0
+	
+	var pc_parent = screen_node.get_parent()
+	if pc_parent:
+		_apply_material_to_screen_submeshes(pc_parent, black_mat)
+		
+	if screen_node is MeshInstance3D:
+		screen_node.material_override = black_mat
+		screen_node.mesh = null
+	else:
+		for child in screen_node.get_children():
+			if child is MeshInstance3D:
+				child.queue_free()
+
+func _apply_boot_screen_to_node(screen_node: Node3D) -> void:
+	var boot_tex = _load_rotated_texture("res://assets/Screens/BOOT SCREEN.png")
+	if not boot_tex:
+		boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
+		
+	var mat = StandardMaterial3D.new()
+	mat.albedo_color = Color(1, 1, 1, 1)
+	mat.albedo_texture = boot_tex
+	mat.emission_enabled = true
+	mat.emission = Color(1, 1, 1, 1)
+	mat.emission_texture = boot_tex
+	
+	# Apply material directly to Pantalla/screen submeshes inside the PC model hierarchy
+	var pc_parent = screen_node.get_parent()
+	if pc_parent:
+		_apply_material_to_screen_submeshes(pc_parent, mat)
+		
+	if screen_node is MeshInstance3D:
+		screen_node.material_override = mat
+	else:
+		for child in screen_node.get_children():
+			if child is MeshInstance3D:
+				child.material_override = mat
+
+func _apply_material_to_screen_submeshes(start_node: Node, mat: Material) -> void:
+	if start_node is MeshInstance3D:
+		var mi = start_node as MeshInstance3D
+		if mi.mesh:
+			for i in range(mi.mesh.get_surface_count()):
+				var active_mat = mi.get_active_material(i)
+				var mat_name = active_mat.resource_name if active_mat else ""
+				if "Pantalla" in mat_name or "screen" in mi.name.to_lower() or "pantalla" in mi.name.to_lower() or "monitor" in mi.name.to_lower():
+					mi.set_surface_override_material(i, mat)
+					mi.material_override = mat
+	for child in start_node.get_children():
+		_apply_material_to_screen_submeshes(child, mat)
 
 # ==========================================
 # PHYSICAL RJ45 CABLING & BEZIER 3D RENDERING
