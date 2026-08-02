@@ -28,9 +28,12 @@ var mesh_plug1_ups1_cable: MeshInstance3D = null
 var mesh_plug2_ups1_cable: MeshInstance3D = null
 var mesh_plug1_ups2_cable: MeshInstance3D = null
 var mesh_plug2_ups2_cable: MeshInstance3D = null
+var mesh_rj45_pc1_cable: MeshInstance3D = null
+var mesh_rj45_pc2_cable: MeshInstance3D = null
 
 var _cached_nodes: Dictionary = {}
 var _shared_material: StandardMaterial3D = null
+var _blue_material: StandardMaterial3D = null
 
 func _ready() -> void:
 	_init_shared_material()
@@ -42,8 +45,17 @@ func _init_shared_material() -> void:
 		_shared_material.albedo_color = cable_color
 		_shared_material.roughness = 0.35
 		_shared_material.metallic = 0.10
+		_shared_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if not _blue_material:
+		_blue_material = StandardMaterial3D.new()
+		_blue_material.albedo_color = Color(0.0, 0.4, 0.95, 1.0) # Bright Blue for Network RJ45 Cables
+		_blue_material.roughness = 0.30
+		_blue_material.metallic = 0.10
+		_blue_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 func _process(_delta: float) -> void:
+	# Optimization: Disabled per-frame editor regeneration to eliminate lag now that calibration is complete.
+	# To manually rebuild cables in the editor, click "Rebuild Cables" in the Inspector.
 	pass
 
 func _collect_control_node3ds(start: Node, out_list: Array[Node3D]) -> void:
@@ -316,6 +328,44 @@ func generate_cables() -> void:
 		mesh_server_cable = _update_or_create_mesh_instance(mesh_server_cable, "Server_Cable_Mesh")
 		_build_cable_mesh(mesh_server_cable, points_server)
 
+	# --- 14. RJ45_TO_PC1 (Blue Cable) ---
+	var rj45_pc1_node = _find_node_with_children(container, "RJ45_TO_PC1", "CABLE_START_RJ45TOPC1")
+	if rj45_pc1_node:
+		var pc1_names = [
+			"CABLE_START_RJ45TOPC1",
+			"CABLE_START_RJ45TOPC1_CURVE",
+			"CABLE_START_RJ45TOPC1_CURVE2",
+			"CABLE_START_RJ45TOPC1_CURVE3",
+			"CABLE_START_RJ45TOPC1_CURVE4",
+			"CABLE_START_RJ45TOPC1_CURVE5",
+			"CABLE_START_RJ45TOPC1_CURVE6"
+		]
+		var points_pc1 = _get_control_point_positions(rj45_pc1_node, pc1_names)
+		if points_pc1.size() < 2:
+			points_pc1 = _get_all_child_control_points(rj45_pc1_node)
+		if points_pc1.size() >= 2:
+			mesh_rj45_pc1_cable = _update_or_create_mesh_instance(mesh_rj45_pc1_cable, "RJ45_TO_PC1_Cable_Mesh")
+			_build_cable_mesh(mesh_rj45_pc1_cable, points_pc1, _blue_material)
+
+	# --- 15. RJ45_TO_PC2 (Blue Cable) ---
+	var rj45_pc2_node = _find_node_with_children(container, "RJ45_TO_PC2", "CABLE_START_RJ45TOPC2")
+	if rj45_pc2_node:
+		var pc2_names = [
+			"CABLE_START_RJ45TOPC2",
+			"CABLE_START_RJ45TOPC2_CURVE",
+			"CABLE_START_RJ45TOPC2_CURVE2",
+			"CABLE_START_RJ45TOPC2_CURVE3",
+			"CABLE_START_RJ45TOPC2_CURVE4",
+			"CABLE_START_RJ45TOPC2_CURVE5",
+			"CABLE_START_RJ45TOPC2_CURVE6"
+		]
+		var points_pc2 = _get_control_point_positions(rj45_pc2_node, pc2_names)
+		if points_pc2.size() < 2:
+			points_pc2 = _get_all_child_control_points(rj45_pc2_node)
+		if points_pc2.size() >= 2:
+			mesh_rj45_pc2_cable = _update_or_create_mesh_instance(mesh_rj45_pc2_cable, "RJ45_TO_PC2_Cable_Mesh")
+			_build_cable_mesh(mesh_rj45_pc2_cable, points_pc2, _blue_material)
+
 func _calculate_control_points_hash() -> int:
 	var container = get_parent() if get_parent() else self
 	var root = container
@@ -358,6 +408,24 @@ func _get_all_child_control_points(parent_node: Node) -> Array[Vector3]:
 		if child is Node3D and not child is MeshInstance3D:
 			positions.append(child.global_position)
 	return positions
+
+func _find_node_with_children(container: Node, target_name: String, expected_child_name: String) -> Node3D:
+	var nodes: Array[Node] = []
+	_collect_all_matching_nodes(container if container else self, target_name, nodes)
+	for n in nodes:
+		if n is Node3D and n.has_node(expected_child_name):
+			return n as Node3D
+	if nodes.size() > 0 and nodes[0] is Node3D:
+		return nodes[0] as Node3D
+	return null
+
+func _collect_all_matching_nodes(start_node: Node, target_name: String, out_list: Array[Node]) -> void:
+	if not start_node:
+		return
+	if start_node.name.to_lower() == target_name.to_lower():
+		out_list.append(start_node)
+	for c in start_node.get_children():
+		_collect_all_matching_nodes(c, target_name, out_list)
 
 func _find_anywhere(container: Node, target_name: String) -> Node3D:
 	var found = _find_node_recursive(container, target_name)
@@ -413,7 +481,7 @@ func _update_or_create_mesh_instance(existing: MeshInstance3D, node_name: String
 		new_mesh_inst.owner = get_tree().edited_scene_root
 	return new_mesh_inst
 
-func _build_cable_mesh(mesh_inst: MeshInstance3D, control_points: Array) -> void:
+func _build_cable_mesh(mesh_inst: MeshInstance3D, control_points: Array, mat_override: Material = null) -> void:
 	if control_points.size() < 2:
 		return
 	
@@ -431,7 +499,8 @@ func _build_cable_mesh(mesh_inst: MeshInstance3D, control_points: Array) -> void
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	
 	_init_shared_material()
-	st.set_material(_shared_material)
+	var mat_to_use = mat_override if mat_override else _shared_material
+	st.set_material(mat_to_use)
 	
 	var num_pts = local_points.size()
 	var sides = radial_segments
@@ -512,27 +581,29 @@ func _build_cable_mesh(mesh_inst: MeshInstance3D, control_points: Array) -> void
 			st.add_index(v3)
 	
 	# Start cap
+	var start_tangent = (local_points[1] - local_points[0]).normalized()
 	var start_center_idx = num_pts * sides
-	st.set_normal(-prev_tangent)
+	st.set_normal(-start_tangent)
 	st.set_uv(Vector2(0.5, 0.5))
 	st.add_vertex(local_points[0])
 	for j in range(sides):
 		var next_j = (j + 1) % sides
 		st.add_index(start_center_idx)
-		st.add_index(next_j)
 		st.add_index(j)
+		st.add_index(next_j)
 	
 	# End cap
+	var end_tangent = (local_points[num_pts - 1] - local_points[num_pts - 2]).normalized()
 	var end_center_idx = start_center_idx + 1
-	st.set_normal(prev_tangent)
+	st.set_normal(end_tangent)
 	st.set_uv(Vector2(0.5, 0.5))
 	st.add_vertex(local_points[num_pts - 1])
 	var end_ring = (num_pts - 1) * sides
 	for j in range(sides):
 		var next_j = (j + 1) % sides
 		st.add_index(end_center_idx)
-		st.add_index(end_ring + j)
 		st.add_index(end_ring + next_j)
+		st.add_index(end_ring + j)
 	
 	mesh_inst.mesh = st.commit()
 

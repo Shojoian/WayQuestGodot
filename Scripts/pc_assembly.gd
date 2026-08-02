@@ -2365,6 +2365,7 @@ func _process(delta: float) -> void:
 	_update_power_button_hover()
 	_update_usb_crosshair_hover()
 	_update_server_room_hover()
+	_update_server_light_blinking(delta)
 	_update_arms_visibility()
 
 func _update_arms_visibility() -> void:
@@ -2511,6 +2512,10 @@ var ups2_power_on: bool = false
 var pc1_power_on: bool = false
 var pc2_power_on: bool = false
 
+var server_switch_power_on: bool = false
+var _server_light_timer: float = 0.0
+var _server_light_state: bool = false
+
 var hovered_server_button: String = ""
 
 func _setup_server_room_components() -> void:
@@ -2521,6 +2526,22 @@ func _setup_server_room_components() -> void:
 	# --- PC 1 & 2 Indicators, Buttons & Screen Materials ---
 	_setup_pc_system("pc_1", "PC_1_LIGHT_INDECATOR", "PC_1_POWER_BUTTON", "PC_1_SCREEN")
 	_setup_pc_system("pc_2", "PC_2_LIGHT_INDECATOR", "PC_2_POWER_BUTTON", "PC_2_SCREEN")
+	
+	# --- Server Switch Light & Power Button ---
+	_setup_server_switch_system()
+
+func _setup_server_switch_system() -> void:
+	var switch_parent = get_node_or_null("SERVER_SWITCH")
+	if not switch_parent:
+		switch_parent = _find_node_recursive(self, "SERVER_SWITCH")
+	if not switch_parent:
+		return
+		
+	var light_node = _find_node_recursive(switch_parent, "SERVER_LIGHT")
+	if light_node and not light_node.has_node("IndicatorMesh"):
+		var mesh_inst = _create_glowing_sphere_mesh(Color(1.0, 0.8, 0.0), 0.015)
+		light_node.add_child(mesh_inst)
+		light_node.visible = true
 
 func _setup_ups_system(ups_node_name: String, yellow_name: String, green_name: String, btn_name: String) -> void:
 	var ups_parent = get_node_or_null(ups_node_name)
@@ -2605,7 +2626,8 @@ func _update_server_room_hover() -> void:
 		{"id": "POWER_BUTTON_UPS1", "path": "UPS1/POWER_BUTTON_UPS1"},
 		{"id": "POWER_BUTTON_UPS2", "path": "UPS2/POWER_BUTTON_UPS2"},
 		{"id": "PC_1_POWER_BUTTON", "path": "pc_1/PC_1_POWER_BUTTON"},
-		{"id": "PC_2_POWER_BUTTON", "path": "pc_2/PC_2_POWER_BUTTON"}
+		{"id": "PC_2_POWER_BUTTON", "path": "pc_2/PC_2_POWER_BUTTON"},
+		{"id": "SERVER_POWER_BUTTON", "path": "SERVER_SWITCH/SERVER_POWER_BUTTON"}
 	]
 	
 	var best_btn: String = ""
@@ -2638,6 +2660,8 @@ func _update_server_room_hover() -> void:
 					status_label.text = "Press [E] to Power OFF PC 1" if pc1_power_on else ("Press [E] to Power ON PC 1" if ups1_power_on else "PC 1 Needs Power from UPS1")
 				"PC_2_POWER_BUTTON":
 					status_label.text = "Press [E] to Power OFF PC 2" if pc2_power_on else ("Press [E] to Power ON PC 2" if ups2_power_on else "PC 2 Needs Power from UPS2")
+				"SERVER_POWER_BUTTON":
+					status_label.text = "Press [E] to Power OFF Server Switch" if server_switch_power_on else "Press [E] to Power ON Server Switch"
 			status_label.modulate = Color(1.0, 0.9, 0.2)
 
 func _handle_server_room_click() -> bool:
@@ -2657,7 +2681,52 @@ func _handle_server_room_click() -> bool:
 		"PC_2_POWER_BUTTON":
 			_toggle_pc("pc_2", 2)
 			return true
+		"SERVER_POWER_BUTTON":
+			_toggle_server_switch()
+			return true
 	return false
+
+func _toggle_server_switch() -> void:
+	server_switch_power_on = not server_switch_power_on
+	var switch_parent = get_node_or_null("SERVER_SWITCH")
+	if not switch_parent:
+		switch_parent = _find_node_recursive(self, "SERVER_SWITCH")
+	if not switch_parent:
+		return
+		
+	var light_node = _find_node_recursive(switch_parent, "SERVER_LIGHT")
+	if light_node:
+		if not server_switch_power_on:
+			# Powered OFF -> Solid Yellow light
+			_set_pc_indicator_color(light_node, Color(1.0, 0.8, 0.0))
+			light_node.visible = true
+		else:
+			# Powered ON -> Will blink green via _update_server_light_blinking
+			_set_pc_indicator_color(light_node, Color(0.0, 1.0, 0.0))
+			light_node.visible = true
+	print("[Server Room] Server Switch power toggled: ", server_switch_power_on)
+
+func _update_server_light_blinking(delta: float) -> void:
+	var switch_parent = get_node_or_null("SERVER_SWITCH")
+	if not switch_parent:
+		switch_parent = _find_node_recursive(self, "SERVER_SWITCH")
+	if not switch_parent:
+		return
+		
+	var light_node = _find_node_recursive(switch_parent, "SERVER_LIGHT")
+	if not light_node:
+		return
+		
+	if server_switch_power_on:
+		_server_light_timer += delta
+		if _server_light_timer >= 0.35: # Blink every 0.35s
+			_server_light_timer = 0.0
+			_server_light_state = not _server_light_state
+			_set_pc_indicator_color(light_node, Color(0.0, 1.0, 0.0) if _server_light_state else Color(0.0, 0.2, 0.0))
+			light_node.visible = true
+	else:
+		_set_pc_indicator_color(light_node, Color(1.0, 0.8, 0.0))
+		light_node.visible = true
 
 func _toggle_ups(ups_name: String, ups_index: int) -> void:
 	var ups_parent = get_node_or_null(ups_name)
