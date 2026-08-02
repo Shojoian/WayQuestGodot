@@ -1912,6 +1912,10 @@ func _input(event: InputEvent) -> void:
 			_handle_interact()
 			var vp = get_viewport()
 			if vp: vp.set_input_as_handled()
+		elif event is InputEventKey and event.pressed and event.keycode == KEY_I:
+			toggle_server_inventory()
+			var vp = get_viewport()
+			if vp: vp.set_input_as_handled()
 	else:
 		# Hotkeys for equipping parts in assembly mode
 		if event is InputEventKey and event.pressed:
@@ -2366,6 +2370,7 @@ func _process(delta: float) -> void:
 	_update_usb_crosshair_hover()
 	_update_server_room_hover()
 	_update_server_light_blinking(delta)
+	_update_active_intermediate_lan_cable()
 	_update_arms_visibility()
 
 func _update_arms_visibility() -> void:
@@ -2518,6 +2523,18 @@ var _server_light_state: bool = false
 
 var hovered_server_button: String = ""
 
+# Inventory and LAN cabling state variables
+var inventory_button: Button = null
+var inventory_modal: CanvasLayer = null
+var selected_lan_cable_type: String = "" # "straight" or "crossover"
+var is_holding_lan_cable: bool = false
+var _held_lan_cable_mesh: Node3D = null
+
+var inserted_switch_pc1: bool = false
+var inserted_switch_pc2: bool = false
+var connected_cable_pc1: bool = false
+var connected_cable_pc2: bool = false
+
 func _setup_server_room_components() -> void:
 	# --- UPS 1 & 2 Lights & Interaction Areas ---
 	_setup_ups_system("UPS1", "LIGHT_YELLOW_UPS1", "LIGHT_GREEN_UPS1", "POWER_BUTTON_UPS1")
@@ -2529,6 +2546,176 @@ func _setup_server_room_components() -> void:
 	
 	# --- Server Switch Light & Power Button ---
 	_setup_server_switch_system()
+	
+	# --- Setup Inventory UI & Held LAN Cable ---
+	_setup_server_inventory_ui()
+	_setup_held_lan_cable_model()
+	_init_server_cables_visibility()
+
+func _init_server_cables_visibility() -> void:
+	# Hide RJ45 connectors and blue cables by default
+	_set_node_hierarchy_visible("SERVER_SWITCH/RJ45_TO_PC1", false)
+	_set_node_hierarchy_visible("SERVER_SWITCH/RJ45_TO_PC2", false)
+	_set_node_hierarchy_visible("pc_1/RJ45_TO_PC1", false)
+	_set_node_hierarchy_visible("pc_2/RJ45_TO_PC2", false)
+	
+	var set_node = get_node_or_null("Set")
+	if not set_node:
+		set_node = self
+	var server_cables = set_node.get_node_or_null("ServerCables")
+	if server_cables:
+		var cable1 = server_cables.get_node_or_null("RJ45_TO_PC1_Cable_Mesh")
+		if cable1: cable1.visible = false
+		var cable2 = server_cables.get_node_or_null("RJ45_TO_PC2_Cable_Mesh")
+		if cable2: cable2.visible = false
+
+func _set_node_hierarchy_visible(path_str: String, vis: bool) -> void:
+	var n = get_node_or_null(path_str)
+	if not n:
+		n = _find_node_recursive(self, path_str.get_file())
+	if n:
+		n.visible = vis
+
+func _setup_server_inventory_ui() -> void:
+	var ui_node = get_node_or_null("UI")
+	if not ui_node:
+		return
+		
+	# Create Inventory Button on Right-Middle of screen
+	if not ui_node.has_node("InventoryButton"):
+		var inv_btn = Button.new()
+		inv_btn.name = "InventoryButton"
+		inv_btn.text = ""
+		inv_btn.custom_minimum_size = Vector2(64, 64)
+		inv_btn.anchors_preset = Control.PRESET_CENTER_RIGHT
+		inv_btn.anchor_left = 1.0
+		inv_btn.anchor_top = 0.5
+		inv_btn.anchor_right = 1.0
+		inv_btn.anchor_bottom = 0.5
+		inv_btn.offset_left = -80
+		inv_btn.offset_top = -32
+		inv_btn.offset_right = -16
+		inv_btn.offset_bottom = 32
+		
+		var icon_tex = load("res://assets/UI ICONS/Inventory_Icon.png") as Texture2D
+		if icon_tex:
+			inv_btn.icon = icon_tex
+			inv_btn.expand_icon = true
+			
+		inv_btn.pressed.connect(toggle_server_inventory)
+		ui_node.add_child(inv_btn)
+		inventory_button = inv_btn
+		
+	# Create Inventory Modal Popup
+	if not ui_node.has_node("ServerInventoryModal"):
+		var modal = CanvasLayer.new()
+		modal.name = "ServerInventoryModal"
+		modal.visible = false
+		
+		var backdrop = ColorRect.new()
+		backdrop.color = Color(0, 0, 0, 0.65)
+		backdrop.anchors_preset = Control.PRESET_FULL_RECT
+		modal.add_child(backdrop)
+		
+		var panel = PanelContainer.new()
+		panel.anchors_preset = Control.PRESET_CENTER
+		panel.anchor_left = 0.5
+		panel.anchor_top = 0.5
+		panel.anchor_right = 0.5
+		panel.anchor_bottom = 0.5
+		panel.offset_left = -220
+		panel.offset_top = -140
+		panel.offset_right = 220
+		panel.offset_bottom = 140
+		modal.add_child(panel)
+		
+		var vbox = VBoxContainer.new()
+		vbox.add_theme_constant_override("separation", 15)
+		panel.add_child(vbox)
+		
+		var title = Label.new()
+		title.text = "Select LAN Cable Type"
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		title.add_theme_font_size_override("font_size", 22)
+		vbox.add_child(title)
+		
+		var hbox = HBoxContainer.new()
+		hbox.add_theme_constant_override("separation", 20)
+		hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+		vbox.add_child(hbox)
+		
+		var rj45_icon = load("res://assets/UI ICONS/rj-45.png") as Texture2D
+		
+		# Option 1: Straight Through
+		var btn_straight = Button.new()
+		btn_straight.text = "Straight Through"
+		btn_straight.custom_minimum_size = Vector2(170, 110)
+		btn_straight.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		btn_straight.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		if rj45_icon:
+			btn_straight.icon = rj45_icon
+			btn_straight.expand_icon = true
+		btn_straight.pressed.connect(func(): _select_lan_cable("straight"))
+		hbox.add_child(btn_straight)
+		
+		# Option 2: Crossover
+		var btn_crossover = Button.new()
+		btn_crossover.text = "Crossover"
+		btn_crossover.custom_minimum_size = Vector2(170, 110)
+		btn_crossover.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		btn_crossover.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		if rj45_icon:
+			btn_crossover.icon = rj45_icon
+			btn_crossover.expand_icon = true
+		btn_crossover.pressed.connect(func(): _select_lan_cable("crossover"))
+		hbox.add_child(btn_crossover)
+		
+		ui_node.add_child(modal)
+		inventory_modal = modal
+
+func toggle_server_inventory() -> void:
+	if inventory_modal:
+		inventory_modal.visible = not inventory_modal.visible
+		if inventory_modal.visible:
+			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		else:
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
+func _select_lan_cable(cable_type: String) -> void:
+	selected_lan_cable_type = cable_type
+	is_holding_lan_cable = true
+	if inventory_modal:
+		inventory_modal.visible = false
+	Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	
+	if _held_lan_cable_mesh:
+		_held_lan_cable_mesh.visible = true
+		
+	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+	if status_label:
+		var type_name = "Straight Through" if cable_type == "straight" else "Crossover"
+		status_label.text = type_name + " Cable selected! Aim at Server Switch LAN port & press [E]."
+		status_label.modulate = Color(0.3, 0.9, 1.0)
+
+func _setup_held_lan_cable_model() -> void:
+	if not player_camera:
+		return
+	if player_camera.has_node("HeldLANCable"):
+		_held_lan_cable_mesh = player_camera.get_node("HeldLANCable")
+		return
+		
+	var cable_scene = load("res://assets/RJ45 Assets/RJ45-Crimpt.glb") as PackedScene
+	if cable_scene:
+		var instance = cable_scene.instantiate()
+		instance.name = "HeldLANCable"
+		instance.transform = Transform3D(
+			Basis(Vector3.UP, deg_to_rad(180)) * Basis(Vector3.RIGHT, deg_to_rad(-15)),
+			Vector3(0.35, -0.28, -0.45)
+		)
+		instance.scale = Vector3(0.25, 0.25, 0.25)
+		player_camera.add_child(instance)
+		_held_lan_cable_mesh = instance
+		_held_lan_cable_mesh.visible = false
 
 func _setup_server_switch_system() -> void:
 	var switch_parent = get_node_or_null("SERVER_SWITCH")
@@ -2627,7 +2814,11 @@ func _update_server_room_hover() -> void:
 		{"id": "POWER_BUTTON_UPS2", "path": "UPS2/POWER_BUTTON_UPS2"},
 		{"id": "PC_1_POWER_BUTTON", "path": "pc_1/PC_1_POWER_BUTTON"},
 		{"id": "PC_2_POWER_BUTTON", "path": "pc_2/PC_2_POWER_BUTTON"},
-		{"id": "SERVER_POWER_BUTTON", "path": "SERVER_SWITCH/SERVER_POWER_BUTTON"}
+		{"id": "SERVER_POWER_BUTTON", "path": "SERVER_SWITCH/SERVER_POWER_BUTTON"},
+		{"id": "LANCABLE_INSERT_TO_PC1", "path": "SERVER_SWITCH/LANCABLE_INSERT_TO_PC1"},
+		{"id": "LANCABLE_INSERT_TO_PC2", "path": "SERVER_SWITCH/LANCABLE_INSERT_TO_PC2"},
+		{"id": "PC1_LAN_CABLE_INSERT", "path": "pc_1/LAN_CABLE_INSERT"},
+		{"id": "PC2_LAN_CABLE_INSERT", "path": "pc_2/LAN_CABLE_INSERT"}
 	]
 	
 	var best_btn: String = ""
@@ -2662,6 +2853,14 @@ func _update_server_room_hover() -> void:
 					status_label.text = "Press [E] to Power OFF PC 2" if pc2_power_on else ("Press [E] to Power ON PC 2" if ups2_power_on else "PC 2 Needs Power from UPS2")
 				"SERVER_POWER_BUTTON":
 					status_label.text = "Press [E] to Power OFF Server Switch" if server_switch_power_on else "Press [E] to Power ON Server Switch"
+				"LANCABLE_INSERT_TO_PC1":
+					status_label.text = "Press [E] to Connect LAN Cable to Server Switch (PC1 Port)" if is_holding_lan_cable and not inserted_switch_pc1 else ("Server Switch Port PC1 Plugged" if inserted_switch_pc1 else "Select LAN Cable from Inventory [I]")
+				"LANCABLE_INSERT_TO_PC2":
+					status_label.text = "Press [E] to Connect LAN Cable to Server Switch (PC2 Port)" if is_holding_lan_cable and not inserted_switch_pc2 else ("Server Switch Port PC2 Plugged" if inserted_switch_pc2 else "Select LAN Cable from Inventory [I]")
+				"PC1_LAN_CABLE_INSERT":
+					status_label.text = "Press [E] to Connect LAN Cable to PC 1" if is_holding_lan_cable and not connected_pc1_side else ("PC 1 Port Plugged" if connected_pc1_side else "Select LAN Cable from Inventory [I]")
+				"PC2_LAN_CABLE_INSERT":
+					status_label.text = "Press [E] to Connect LAN Cable to PC 2" if is_holding_lan_cable and not connected_pc2_side else ("PC 2 Port Plugged" if connected_pc2_side else "Select LAN Cable from Inventory [I]")
 			status_label.modulate = Color(1.0, 0.9, 0.2)
 
 func _handle_server_room_click() -> bool:
@@ -2684,7 +2883,252 @@ func _handle_server_room_click() -> bool:
 		"SERVER_POWER_BUTTON":
 			_toggle_server_switch()
 			return true
+		"LANCABLE_INSERT_TO_PC1":
+			return _interact_lan_port(1, "switch")
+		"LANCABLE_INSERT_TO_PC2":
+			return _interact_lan_port(2, "switch")
+		"PC1_LAN_CABLE_INSERT":
+			return _interact_lan_port(1, "pc")
+		"PC2_LAN_CABLE_INSERT":
+			return _interact_lan_port(2, "pc")
 	return false
+
+# Track individual port insertion states independently of order
+var connected_pc1_side: bool = false
+var connected_pc2_side: bool = false
+
+# Active session tracking for current held cable's pair (0 = unassigned, 1 = PC1 pair, 2 = PC2 pair)
+var active_cable_pair_index: int = 0
+
+func _interact_lan_port(pc_index: int, target_side: String) -> bool:
+	if not is_holding_lan_cable:
+		return false
+		
+	# If player already plugged Point A for a specific cable pair, enforce Point B must be the same pair
+	if active_cable_pair_index != 0 and active_cable_pair_index != pc_index:
+		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+		if status_label:
+			status_label.text = "⚠️ Invalid Connection! Connect to PC " + str(active_cable_pair_index) + " pair."
+			status_label.modulate = Color(1.0, 0.2, 0.2)
+		print("[Server Room] Blocked invalid port cross-connection. Active pair is: PC", active_cable_pair_index)
+		return false
+		
+	var play_sfx := false
+	
+	if pc_index == 1:
+		if target_side == "switch" and not inserted_switch_pc1:
+			inserted_switch_pc1 = true
+			_set_node_hierarchy_visible("SERVER_SWITCH/RJ45_TO_PC1", true)
+			active_cable_pair_index = 1
+			play_sfx = true
+		elif target_side == "pc" and not connected_pc1_side:
+			connected_pc1_side = true
+			_set_node_hierarchy_visible("pc_1/RJ45_TO_PC1", true)
+			active_cable_pair_index = 1
+			play_sfx = true
+			
+		# If both ends of PC1 cable are connected -> Complete connection & show full blue cable
+		if inserted_switch_pc1 and connected_pc1_side:
+			_show_full_blue_cable("RJ45_TO_PC1_Cable_Mesh")
+			_remove_stub_wire("SERVER_SWITCH/RJ45_TO_PC1", "SwitchPC1_StubWire")
+			_remove_stub_wire("pc_1/RJ45_TO_PC1", "PC1_StubWire")
+			if _held_lan_cable_mesh: _held_lan_cable_mesh.visible = false
+			if _active_intermediate_cable_mesh: _active_intermediate_cable_mesh.visible = false
+			is_holding_lan_cable = false
+			active_cable_pair_index = 0
+			print("[Server Room] Cable 1 fully connected between Server Switch and PC1!")
+		else:
+			# Point A plugged: Keep held RJ45 model visible in player hand for Point B
+			if _held_lan_cable_mesh: _held_lan_cable_mesh.visible = true
+			
+	elif pc_index == 2:
+		if target_side == "switch" and not inserted_switch_pc2:
+			inserted_switch_pc2 = true
+			_set_node_hierarchy_visible("SERVER_SWITCH/RJ45_TO_PC2", true)
+			active_cable_pair_index = 2
+			play_sfx = true
+		elif target_side == "pc" and not connected_pc2_side:
+			connected_pc2_side = true
+			_set_node_hierarchy_visible("pc_2/RJ45_TO_PC2", true)
+			active_cable_pair_index = 2
+			play_sfx = true
+			
+		# If both ends of PC2 cable are connected -> Complete connection & show full blue cable
+		if inserted_switch_pc2 and connected_pc2_side:
+			_show_full_blue_cable("RJ45_TO_PC2_Cable_Mesh")
+			_remove_stub_wire("SERVER_SWITCH/RJ45_TO_PC2", "SwitchPC2_StubWire")
+			_remove_stub_wire("pc_2/RJ45_TO_PC2", "PC2_StubWire")
+			if _held_lan_cable_mesh: _held_lan_cable_mesh.visible = false
+			if _active_intermediate_cable_mesh: _active_intermediate_cable_mesh.visible = false
+			is_holding_lan_cable = false
+			active_cable_pair_index = 0
+			print("[Server Room] Cable 2 fully connected between Server Switch and PC2!")
+		else:
+			# Point A plugged: Keep held RJ45 model visible in player hand for Point B
+			if _held_lan_cable_mesh: _held_lan_cable_mesh.visible = true
+			
+	if play_sfx:
+		var plug_sfx = load("res://Sounds/pickupitem.mp3")
+		if plug_sfx:
+			var ap = AudioStreamPlayer.new()
+			ap.stream = plug_sfx
+			add_child(ap)
+			ap.play()
+			ap.finished.connect(ap.queue_free)
+		return true
+	return false
+
+# Dynamic intermediate cable state variables
+var _active_intermediate_cable_mesh: MeshInstance3D = null
+
+func _update_active_intermediate_lan_cable() -> void:
+	# Check if PC1 or PC2 has 1 port plugged and 1 port remaining while holding cable
+	var active_plug_node: Node3D = null
+	
+	if (inserted_switch_pc1 != connected_pc1_side) and is_holding_lan_cable:
+		if inserted_switch_pc1:
+			active_plug_node = _find_node_recursive(self, "LANCABLE_INSERT_TO_PC1")
+			if not active_plug_node:
+				active_plug_node = get_node_or_null("SERVER_SWITCH/RJ45_TO_PC1")
+		else:
+			active_plug_node = _find_node_recursive(self, "PC1_LAN_CABLE_INSERT")
+			if not active_plug_node:
+				active_plug_node = get_node_or_null("pc_1/LAN_CABLE_INSERT")
+	elif (inserted_switch_pc2 != connected_pc2_side) and is_holding_lan_cable:
+		if inserted_switch_pc2:
+			active_plug_node = _find_node_recursive(self, "LANCABLE_INSERT_TO_PC2")
+			if not active_plug_node:
+				active_plug_node = get_node_or_null("SERVER_SWITCH/RJ45_TO_PC2")
+		else:
+			active_plug_node = _find_node_recursive(self, "PC2_LAN_CABLE_INSERT")
+			if not active_plug_node:
+				active_plug_node = get_node_or_null("pc_2/LAN_CABLE_INSERT")
+				
+	if not active_plug_node or not _held_lan_cable_mesh or not _held_lan_cable_mesh.visible:
+		if _active_intermediate_cable_mesh:
+			_active_intermediate_cable_mesh.visible = false
+		return
+		
+	var start_pos = active_plug_node.global_position
+	var end_pos = _held_lan_cable_mesh.global_position
+	
+	# Build curve points from Point A (connected port) to Point B (player hand) with natural slack drop
+	var mid_pos = (start_pos + end_pos) * 0.5 + Vector3(0, -0.3, 0)
+	var points: Array[Vector3] = [start_pos, mid_pos, end_pos]
+	
+	if not _active_intermediate_cable_mesh:
+		_active_intermediate_cable_mesh = MeshInstance3D.new()
+		_active_intermediate_cable_mesh.name = "ActiveIntermediateLANCable"
+		var blue_mat = StandardMaterial3D.new()
+		blue_mat.albedo_color = Color(0.0, 0.4, 0.95, 1.0)
+		blue_mat.roughness = 0.30
+		blue_mat.metallic = 0.10
+		blue_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_active_intermediate_cable_mesh.material_override = blue_mat
+		add_child(_active_intermediate_cable_mesh)
+		
+	_active_intermediate_cable_mesh.visible = true
+	_build_dynamic_intermediate_cable_mesh(_active_intermediate_cable_mesh, points)
+
+func _build_dynamic_intermediate_cable_mesh(mesh_inst: MeshInstance3D, pts: Array[Vector3]) -> void:
+	if pts.size() < 2:
+		return
+	var inv_xform = mesh_inst.global_transform.affine_inverse()
+	var local_pts: Array[Vector3] = []
+	for p in pts:
+		local_pts.append(inv_xform * p)
+		
+	var st = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	
+	var mat = mesh_inst.material_override
+	if mat: st.set_material(mat)
+	
+	var radius: float = 0.007
+	var sides: int = 8
+	var num_pts = local_pts.size()
+	
+	for i in range(num_pts):
+		var center = local_pts[i]
+		var tangent: Vector3
+		if i == 0:
+			tangent = (local_pts[1] - local_pts[0]).normalized()
+		elif i == num_pts - 1:
+			tangent = (local_pts[num_pts - 1] - local_pts[num_pts - 2]).normalized()
+		else:
+			tangent = (local_pts[i + 1] - local_pts[i - 1]).normalized()
+			
+		var arb = Vector3.UP if abs(tangent.dot(Vector3.UP)) < 0.9 else Vector3.RIGHT
+		var norm = arb.cross(tangent).normalized()
+		var binorm = tangent.cross(norm).normalized()
+		
+		for j in range(sides):
+			var angle = (float(j) / float(sides)) * TAU
+			var dir = norm * cos(angle) + binorm * sin(angle)
+			st.set_normal(dir.normalized())
+			st.add_vertex(center + dir * radius)
+			
+	for i in range(num_pts - 1):
+		var r1 = i * sides
+		var r2 = (i + 1) * sides
+		for j in range(sides):
+			var next_j = (j + 1) % sides
+			st.add_index(r1 + j)
+			st.add_index(r1 + next_j)
+			st.add_index(r2 + next_j)
+			st.add_index(r1 + j)
+			st.add_index(r2 + next_j)
+			st.add_index(r2 + j)
+			
+	mesh_inst.mesh = st.commit()
+
+func _create_or_update_short_stub_wire(parent_path: String, stub_name: String, extends_forward: bool) -> void:
+	var parent_node = get_node_or_null(parent_path)
+	if not parent_node:
+		parent_node = _find_node_recursive(self, parent_path.get_file())
+	if not parent_node:
+		return
+		
+	if parent_node.has_node(stub_name):
+		var existing = parent_node.get_node(stub_name)
+		existing.visible = true
+		return
+		
+	var stub_mesh_inst = MeshInstance3D.new()
+	stub_mesh_inst.name = stub_name
+	
+	var cyl = CylinderMesh.new()
+	cyl.top_radius = 0.008
+	cyl.bottom_radius = 0.008
+	cyl.height = 0.15 # Short 15cm visible wire stub coming out of connector
+	
+	stub_mesh_inst.mesh = cyl
+	if extends_forward:
+		stub_mesh_inst.transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(90)), Vector3(0, 0, 0.075))
+	else:
+		stub_mesh_inst.transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(90)), Vector3(0, 0, -0.075))
+		
+	var blue_mat = StandardMaterial3D.new()
+	blue_mat.albedo_color = Color(0.0, 0.4, 0.95, 1.0)
+	blue_mat.roughness = 0.30
+	blue_mat.metallic = 0.10
+	stub_mesh_inst.material_override = blue_mat
+	
+	parent_node.add_child(stub_mesh_inst)
+
+func _remove_stub_wire(parent_path: String, stub_name: String) -> void:
+	var parent_node = get_node_or_null(parent_path)
+	if not parent_node:
+		parent_node = _find_node_recursive(self, parent_path.get_file())
+	if parent_node and parent_node.has_node(stub_name):
+		parent_node.get_node(stub_name).visible = false
+
+func _show_full_blue_cable(mesh_name: String) -> void:
+	var set_node = get_node_or_null("Set") if get_node_or_null("Set") else self
+	var server_cables = set_node.get_node_or_null("ServerCables")
+	if server_cables:
+		var cable = server_cables.get_node_or_null(mesh_name)
+		if cable: cable.visible = true
 
 func _toggle_server_switch() -> void:
 	server_switch_power_on = not server_switch_power_on
