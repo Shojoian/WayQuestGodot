@@ -524,6 +524,7 @@ func _setup_design_pcs() -> void:
 		printerr("[PC Assembly] Failed to load design PC model at: ", pc_scene_path)
 		return
 		
+	var original_screen_mat = screen_material
 	var pc_node_names = ["pc_1", "pc_2", "pc_3", "pc_4", "pc_5", "pc_6", "pc_7", "pc_8", "pc_9", "pc_10", "pc_11", "pc_12"]
 	for node_name in pc_node_names:
 		var parent_node = get_node_or_null(node_name)

@@ -2,6 +2,12 @@
 class_name ServerCables
 extends Node3D
 
+@export_button("Rebuild Cables Now") var rebuild_button: bool = false:
+	set(_val):
+		_init_shared_material()
+		generate_cables()
+
+@export var enable_in_editor: bool = true
 @export var cable_radius: float = 0.008
 @export var cable_color: Color = Color(0.05, 0.05, 0.05, 1.0)
 @export var radial_segments: int = 12
@@ -17,16 +23,39 @@ var mesh_maleplug4_cable: MeshInstance3D = null
 var mesh_ups2_cable: MeshInstance3D = null
 var mesh_ups1_cable: MeshInstance3D = null
 var mesh_server_cable: MeshInstance3D = null
+var mesh_serverswitch_cable: MeshInstance3D = null
+var mesh_plug1_ups1_cable: MeshInstance3D = null
+var mesh_plug2_ups1_cable: MeshInstance3D = null
+var mesh_plug1_ups2_cable: MeshInstance3D = null
+var mesh_plug2_ups2_cable: MeshInstance3D = null
+
+var _cached_nodes: Dictionary = {}
+var _shared_material: StandardMaterial3D = null
 
 func _ready() -> void:
+	_init_shared_material()
 	generate_cables()
 
+func _init_shared_material() -> void:
+	if not _shared_material:
+		_shared_material = StandardMaterial3D.new()
+		_shared_material.albedo_color = cable_color
+		_shared_material.roughness = 0.35
+		_shared_material.metallic = 0.10
+
 func _process(_delta: float) -> void:
-	if Engine.is_editor_hint():
-		# Regenerate cables in editor if control point nodes are moved
-		generate_cables()
+	pass
+
+func _collect_control_node3ds(start: Node, out_list: Array[Node3D]) -> void:
+	if not start:
+		return
+	if start is Node3D and not start is MeshInstance3D:
+		out_list.append(start)
+	for c in start.get_children():
+		_collect_control_node3ds(c, out_list)
 
 func generate_cables() -> void:
+	_cached_nodes.clear()
 	var container = get_parent() if get_parent() else self
 	
 	# --- 1. Set Cable 1 ---
@@ -139,7 +168,7 @@ func generate_cables() -> void:
 			mesh_maleplug4_cable = _update_or_create_mesh_instance(mesh_maleplug4_cable, "MalePlug4_Cable_Mesh")
 			_build_cable_mesh(mesh_maleplug4_cable, points_plug4)
 
-	# --- 8. UPS2 Cable ---
+	# --- 8. UPS2 Cable (Legacy Extension) ---
 	var ups2_names = [
 		"CABLE_START_UPS2",
 		"CABLE_START_UPS2_CURVE",
@@ -156,7 +185,7 @@ func generate_cables() -> void:
 		mesh_ups2_cable = _update_or_create_mesh_instance(mesh_ups2_cable, "UPS2_Cable_Mesh")
 		_build_cable_mesh(mesh_ups2_cable, points_ups2)
 
-	# --- 9. UPS1 Cable ---
+	# --- 9. UPS1 Cable (Legacy Extension) ---
 	var ups1_names = [
 		"CABLE_START_UPS1",
 		"CABLE_START_UPS1_CURVE",
@@ -174,13 +203,109 @@ func generate_cables() -> void:
 		mesh_ups1_cable = _update_or_create_mesh_instance(mesh_ups1_cable, "UPS1_Cable_Mesh")
 		_build_cable_mesh(mesh_ups1_cable, points_ups1)
 
-	# --- 10. Server Cable ---
+	# --- 10. Server Switch Cable ---
+	var serverswitch_names = [
+		"CABLE_START_SERVERSWITCH",
+		"CABLE_START_SERVERSWITCH_CURVE",
+		"CABLE_START_SERVERSWITCH_CURVE2",
+		"CABLE_START_SERVERSWITCH_CURVE3",
+		"CABLE_END_SERVERSWITCH"
+	]
+	var points_serverswitch = _get_control_point_positions(container, serverswitch_names)
+	if points_serverswitch.size() < 2:
+		var extension_node = _find_anywhere(container, "Extension")
+		if extension_node:
+			points_serverswitch = _get_control_point_positions(extension_node, serverswitch_names)
+	if points_serverswitch.size() >= 2:
+		mesh_serverswitch_cable = _update_or_create_mesh_instance(mesh_serverswitch_cable, "ServerSwitch_Cable_Mesh")
+		_build_cable_mesh(mesh_serverswitch_cable, points_serverswitch)
+
+	# --- 11. PLUG1_UPS1 Cable ---
+	var plug1_ups1_node = _find_anywhere(container, "PLUG1_UPS1")
+	if plug1_ups1_node:
+		var plug1_ups1_names = [
+			"CABLE_PLUG1_UPS1_START",
+			"CABLE_PLUG1_UPS1_STARTCURVE",
+			"CABLE_PLUG1_UPS1_STARTCURVE2",
+			"CABLE_PLUG1_UPS1_STARTCURVE3",
+			"CABLE_PLUG1_UPS1_STARTCURVE4",
+			"CABLE_PLUG1_UPS1_STARTCURVE5",
+			"CABLE_PLUG1_UPS1_STARTCURVE6",
+			"CABLE_PLUG1_UPS1_STARTCURVE7",
+			"CABLE_PLUG1_UPS1_END"
+		]
+		var points_p1_ups1 = _get_control_point_positions(plug1_ups1_node, plug1_ups1_names)
+		if points_p1_ups1.size() < 2:
+			points_p1_ups1 = _get_all_child_control_points(plug1_ups1_node)
+		if points_p1_ups1.size() >= 2:
+			mesh_plug1_ups1_cable = _update_or_create_mesh_instance(mesh_plug1_ups1_cable, "PLUG1_UPS1_Cable_Mesh")
+			_build_cable_mesh(mesh_plug1_ups1_cable, points_p1_ups1)
+
+	# --- 12. PLUG2_UPS1 Cable ---
+	var plug2_ups1_node = _find_anywhere(container, "PLUG2_UPS1")
+	if plug2_ups1_node:
+		var plug2_ups1_names = [
+			"CABLE_PLUG2_UPS1_START",
+			"CABLE_PLUG2_UPS1_STARTCURVE",
+			"CABLE_PLUG2_UPS1_STARTCURVE2",
+			"CABLE_PLUG2_UPS1_STARTCURVE3",
+			"CABLE_PLUG2_UPS1_STARTCURVE4",
+			"CABLE_PLUG2_UPS1_END"
+		]
+		var points_p2_ups1 = _get_control_point_positions(plug2_ups1_node, plug2_ups1_names)
+		if points_p2_ups1.size() < 2:
+			points_p2_ups1 = _get_all_child_control_points(plug2_ups1_node)
+		if points_p2_ups1.size() >= 2:
+			mesh_plug2_ups1_cable = _update_or_create_mesh_instance(mesh_plug2_ups1_cable, "PLUG2_UPS1_Cable_Mesh")
+			_build_cable_mesh(mesh_plug2_ups1_cable, points_p2_ups1)
+
+	# --- 13. PLUG1_UPS2 Cable ---
+	var plug1_ups2_node = _find_anywhere(container, "PLUG1_UPS2")
+	if plug1_ups2_node:
+		var plug1_ups2_names = [
+			"CABLE_PLUG1_UPS2_START",
+			"CABLE_PLUG1_UPS2_STARTCURVE",
+			"CABLE_PLUG1_UPS2_STARTCURVE2",
+			"CABLE_PLUG1_UPS2_STARTCURVE3",
+			"CABLE_PLUG1_UPS2_STARTCURVE4",
+			"CABLE_PLUG1_UPS2_STARTCURVE5",
+			"CABLE_PLUG1_UPS2_END",
+			"CABLE_PLUG_UPS2_END"
+		]
+		var points_p1_ups2 = _get_control_point_positions(plug1_ups2_node, plug1_ups2_names)
+		if points_p1_ups2.size() < 2:
+			points_p1_ups2 = _get_all_child_control_points(plug1_ups2_node)
+		if points_p1_ups2.size() >= 2:
+			mesh_plug1_ups2_cable = _update_or_create_mesh_instance(mesh_plug1_ups2_cable, "PLUG1_UPS2_Cable_Mesh")
+			_build_cable_mesh(mesh_plug1_ups2_cable, points_p1_ups2)
+
+	# --- 14. PLUG2_UPS2 Cable ---
+	var plug2_ups2_node = _find_anywhere(container, "PLUG2_UPS2")
+	if plug2_ups2_node:
+		var plug2_ups2_names = [
+			"CABLE_PLUG2_UPS2_START",
+			"CABLE_PLUG2_UPS2_STARTCURVE",
+			"CABLE_PLUG2_UPS2_STARTCURVE2",
+			"CABLE_PLUG2_UPS2_STARTCURVE3",
+			"CABLE_PLUG2_UPS2_STARTCURVE4",
+			"CABLE_PLUG2_UPS2_STARTCURVE5",
+			"CABLE_PLUG2_UPS2_STARTCURVE6",
+			"CABLE_PLUG2_UPS2_END"
+		]
+		var points_p2_ups2 = _get_control_point_positions(plug2_ups2_node, plug2_ups2_names)
+		if points_p2_ups2.size() < 2:
+			points_p2_ups2 = _get_all_child_control_points(plug2_ups2_node)
+		if points_p2_ups2.size() >= 2:
+			mesh_plug2_ups2_cable = _update_or_create_mesh_instance(mesh_plug2_ups2_cable, "PLUG2_UPS2_Cable_Mesh")
+			_build_cable_mesh(mesh_plug2_ups2_cable, points_p2_ups2)
+
+	# --- 13. Server Cable (fallback if CABLE_START_SERVER exists) ---
 	var server_names = [
 		"CABLE_START_SERVER",
 		"CABLE_START_SERVER_CURVE",
 		"CABLE_START_SERVER_CURVE2",
-		"CABLE_END_SERVER",
-		"CABLE_START_SERVER_CURVE3"
+		"CABLE_START_SERVER_CURVE3",
+		"CABLE_END_SERVER"
 	]
 	var points_server = _get_control_point_positions(container, server_names)
 	if points_server.size() < 2:
@@ -190,6 +315,30 @@ func generate_cables() -> void:
 	if points_server.size() >= 2:
 		mesh_server_cable = _update_or_create_mesh_instance(mesh_server_cable, "Server_Cable_Mesh")
 		_build_cable_mesh(mesh_server_cable, points_server)
+
+func _calculate_control_points_hash() -> int:
+	var container = get_parent() if get_parent() else self
+	var root = container
+	if root and root.get_parent():
+		root = root.get_parent()
+	
+	var hash_val: int = 17
+	var nodes = _get_all_node3ds(root)
+	for n in nodes:
+		var pos = n.global_position
+		# Accumulate rounded position values to detect transform changes instantly
+		hash_val = hash_val * 31 + int(pos.x * 1000.0) + int(pos.y * 1000.0) + int(pos.z * 1000.0)
+	return hash_val
+
+func _get_all_node3ds(start: Node) -> Array[Node3D]:
+	var list: Array[Node3D] = []
+	if not start:
+		return list
+	if start is Node3D and not start is MeshInstance3D:
+		list.append(start)
+	for c in start.get_children():
+		list.append_array(_get_all_node3ds(c))
+	return list
 
 func _get_control_point_positions(parent_node: Node, node_names: Array) -> Array[Vector3]:
 	var positions: Array[Vector3] = []
@@ -227,24 +376,29 @@ func _find_anywhere(container: Node, target_name: String) -> Node3D:
 func _find_node_recursive(start_node: Node, target_name: String) -> Node3D:
 	if not start_node:
 		return null
+	var key = str(start_node.get_instance_id()) + "_" + target_name.to_lower()
+	if _cached_nodes.has(key):
+		var cached_node = _cached_nodes[key]
+		if is_instance_valid(cached_node):
+			return cached_node
+		else:
+			_cached_nodes.erase(key)
+			
 	if start_node is Node3D and start_node.name.to_lower() == target_name.to_lower():
+		_cached_nodes[key] = start_node
 		return start_node
+		
 	for child in start_node.get_children():
 		var found = _find_node_recursive(child, target_name)
 		if found:
+			_cached_nodes[key] = found
 			return found
 	return null
 
 func _find_child_node_by_name(parent_node: Node, target_name: String) -> Node3D:
 	if not parent_node:
 		return null
-	var direct = parent_node.get_node_or_null(target_name)
-	if direct and direct is Node3D:
-		return direct
-	for child in parent_node.get_children():
-		if child is Node3D and child.name.to_lower() == target_name.to_lower():
-			return child
-	return null
+	return _find_node_recursive(parent_node, target_name)
 
 func _update_or_create_mesh_instance(existing: MeshInstance3D, node_name: String) -> MeshInstance3D:
 	if is_instance_valid(existing) and existing.get_parent() == self:
@@ -276,11 +430,8 @@ func _build_cable_mesh(mesh_inst: MeshInstance3D, control_points: Array) -> void
 	var st = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	
-	var mat = StandardMaterial3D.new()
-	mat.albedo_color = cable_color
-	mat.roughness = 0.35
-	mat.metallic = 0.10
-	st.set_material(mat)
+	_init_shared_material()
+	st.set_material(_shared_material)
 	
 	var num_pts = local_points.size()
 	var sides = radial_segments
