@@ -1898,10 +1898,11 @@ func _input(event: InputEvent) -> void:
 		
 	if not is_assembly_mode:
 		if event is InputEventMouseButton and event.pressed:
-			# Only capture mouse when mobile controls are NOT present (desktop keyboard+mouse mode)
-			if Input.get_mouse_mode() == Input.MOUSE_MODE_VISIBLE and not _is_mobile():
-				Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-			elif is_near_chair and not _is_mobile():
+			# Only capture mouse when monitor overlay is NOT active and mobile controls are NOT present
+			if not (pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay)) and not (pc2_monitor_overlay and is_instance_valid(pc2_monitor_overlay)):
+				if Input.get_mouse_mode() == Input.MOUSE_MODE_VISIBLE and not _is_mobile():
+					Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+			if is_near_chair and not _is_mobile():
 				enter_assembly_mode()
 			elif is_near_rj45 and is_looking_at_rj45 and not Global.is_rj45_crimped and not _is_mobile():
 				enter_crimping_mode()
@@ -2256,6 +2257,24 @@ func _on_return_button_pressed() -> void:
 		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 
 func _unhandled_input(event: InputEvent) -> void:
+	if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+		if event is InputEventKey and event.pressed and not event.echo:
+			if event.keycode == KEY_ESCAPE:
+				_close_pc1_monitor_overlay()
+				var vp = get_viewport()
+				if vp: vp.set_input_as_handled()
+				return
+			elif pc1_screen_stage == PC1ScreenStage.WELCOME and (event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER):
+				_advance_pc1_screen_to_main()
+				var vp = get_viewport()
+				if vp: vp.set_input_as_handled()
+				return
+			elif pc1_screen_stage == PC1ScreenStage.MAIN and event.keycode == KEY_R and (event.meta_pressed or event.ctrl_pressed or event.alt_pressed):
+				_open_pc1_run_dialog()
+				var vp = get_viewport()
+				if vp: vp.set_input_as_handled()
+				return
+
 	if has_node("GoodJobPopup") or has_node("TutorialExitPopupLayer") or get_node_or_null("PauseMenuCanvas") != null:
 		return
 	if event.is_action_pressed("ui_cancel"):
@@ -2285,6 +2304,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
+	if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
+			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
 	var is_dialogue = (get("is_dialogue_active") != null and get("is_dialogue_active") == true) or (get("dialogue_cooldown_active") != null and get("dialogue_cooldown_active") == true)
 	var is_quest_board = (get("quest_board_ui") != null and is_instance_valid(get("quest_board_ui")))
 	var is_inventory_ui = (get("inventory_ui") != null and is_instance_valid(get("inventory_ui")))
@@ -2365,6 +2388,13 @@ func _process(delta: float) -> void:
 			interact_visible = show_dpad
 			interact_label   = "⚡ Interact"
 		set_mobile_show_interact(interact_visible, interact_label)
+
+	if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
+			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if pc2_monitor_overlay and is_instance_valid(pc2_monitor_overlay):
+		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
+			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 	_update_power_button_hover()
 	_update_usb_crosshair_hover()
@@ -2516,6 +2546,44 @@ var ups1_power_on: bool = false
 var ups2_power_on: bool = false
 var pc1_power_on: bool = false
 var pc2_power_on: bool = false
+
+var pc1_monitor_overlay: CanvasLayer = null
+enum PC1ScreenStage { OFF, BOOT, LOADING, WELCOME, MAIN }
+var pc1_screen_stage: PC1ScreenStage = PC1ScreenStage.OFF
+var pc1_has_booted: bool = false
+
+# PC1 Windows OS Simulation UI references
+var pc1_start_menu: Control = null
+var pc1_run_dialog: Control = null
+var pc1_ncpa_window: Control = null
+var pc1_cmd_window: Control = null
+var pc1_server_manager_window: Control = null
+var pc1_add_roles_wizard: Control = null
+var pc1_dc_promo_wizard: Control = null
+var pc1_flag_popup: Control = null
+var pc1_tools_menu_popup: Control = null
+var pc1_aduc_window: Control = null
+var pc1_new_user_wizard: Control = null
+var pc1_dhcp_window: Control = null
+var pc1_new_scope_wizard: Control = null
+var pc1_dhcp_auth_dialog: Control = null
+var pc1_ethernet_props_dialog: Control = null
+var pc1_ipv4_props_dialog: Control = null
+
+var pc2_monitor_overlay: CanvasLayer = null
+enum PC2ScreenStage { OFF, BOOT, LOADING, WELCOME, MAIN }
+var pc2_screen_stage: PC2ScreenStage = PC2ScreenStage.OFF
+var pc2_has_booted: bool = false
+var pc2_start_menu: Control = null
+var pc2_ncpa_window: Control = null
+var pc2_sysdm_window: Control = null
+var pc2_domain_change_dialog: Control = null
+var pc2_sec_auth_dialog: Control = null
+var pc2_run_dialog: Control = null
+
+var pc1_draft_ip: String = "192.168.2.2"
+var pc1_draft_subnet: String = "255.255.255.0"
+var pc1_draft_dns: String = "192.168.2.2"
 
 var server_switch_power_on: bool = false
 var _server_light_timer: float = 0.0
@@ -2814,6 +2882,8 @@ func _update_server_room_hover() -> void:
 		{"id": "POWER_BUTTON_UPS2", "path": "UPS2/POWER_BUTTON_UPS2"},
 		{"id": "PC_1_POWER_BUTTON", "path": "pc_1/PC_1_POWER_BUTTON"},
 		{"id": "PC_2_POWER_BUTTON", "path": "pc_2/PC_2_POWER_BUTTON"},
+		{"id": "PC_1_SCREEN", "path": "pc_1/PC_1_SCREEN"},
+		{"id": "PC_2_SCREEN", "path": "pc_2/PC_2_SCREEN"},
 		{"id": "SERVER_POWER_BUTTON", "path": "SERVER_SWITCH/SERVER_POWER_BUTTON"},
 		{"id": "LANCABLE_INSERT_TO_PC1", "path": "SERVER_SWITCH/LANCABLE_INSERT_TO_PC1"},
 		{"id": "LANCABLE_INSERT_TO_PC2", "path": "SERVER_SWITCH/LANCABLE_INSERT_TO_PC2"},
@@ -2851,6 +2921,16 @@ func _update_server_room_hover() -> void:
 					status_label.text = "Press [E] to Power OFF PC 1" if pc1_power_on else ("Press [E] to Power ON PC 1" if ups1_power_on else "PC 1 Needs Power from UPS1")
 				"PC_2_POWER_BUTTON":
 					status_label.text = "Press [E] to Power OFF PC 2" if pc2_power_on else ("Press [E] to Power ON PC 2" if ups2_power_on else "PC 2 Needs Power from UPS2")
+				"PC_1_SCREEN":
+					if pc1_power_on:
+						status_label.text = "Press [E] to interact with PC 1 Monitor"
+					else:
+						status_label.text = "PC 1 must be turned on first"
+				"PC_2_SCREEN":
+					if pc2_power_on:
+						status_label.text = "Press [E] to interact with PC 2 Monitor"
+					else:
+						status_label.text = "PC 2 must be turned on first"
 				"SERVER_POWER_BUTTON":
 					status_label.text = "Press [E] to Power OFF Server Switch" if server_switch_power_on else "Press [E] to Power ON Server Switch"
 				"LANCABLE_INSERT_TO_PC1":
@@ -2880,6 +2960,26 @@ func _handle_server_room_click() -> bool:
 		"PC_2_POWER_BUTTON":
 			_toggle_pc("pc_2", 2)
 			return true
+		"PC_1_SCREEN":
+			if pc1_power_on:
+				_start_pc1_screen_sequence()
+				return true
+			else:
+				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+				if status_label:
+					status_label.text = "PC 1 must be turned on first!"
+					status_label.modulate = Color(1.0, 0.4, 0.4)
+				return true
+		"PC_2_SCREEN":
+			if pc2_power_on:
+				_start_pc2_screen_sequence()
+				return true
+			else:
+				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+				if status_label:
+					status_label.text = "PC 2 must be turned on first!"
+					status_label.modulate = Color(1.0, 0.4, 0.4)
+				return true
 		"SERVER_POWER_BUTTON":
 			_toggle_server_switch()
 			return true
@@ -2929,6 +3029,7 @@ func _interact_lan_port(pc_index: int, target_side: String) -> bool:
 			
 		# If both ends of PC1 cable are connected -> Complete connection & show full blue cable
 		if inserted_switch_pc1 and connected_pc1_side:
+			connected_cable_pc1 = true
 			_show_full_blue_cable("RJ45_TO_PC1_Cable_Mesh")
 			_remove_stub_wire("SERVER_SWITCH/RJ45_TO_PC1", "SwitchPC1_StubWire")
 			_remove_stub_wire("pc_1/RJ45_TO_PC1", "PC1_StubWire")
@@ -3264,8 +3365,12 @@ func _toggle_pc(pc_name: String, pc_index: int) -> void:
 func _shutdown_pc_visuals(pc_name: String, pc_index: int) -> void:
 	if pc_index == 1:
 		pc1_power_on = false
+		pc1_has_booted = false
+		_close_pc1_monitor_overlay()
 	else:
 		pc2_power_on = false
+		pc2_has_booted = false
+		_close_pc2_monitor_overlay()
 		
 	var pc_parent = get_node_or_null(pc_name)
 	if pc_parent:
@@ -3283,6 +3388,3513 @@ func _shutdown_pc_visuals(pc_name: String, pc_index: int) -> void:
 		var screen_node = _find_node_recursive(pc_parent, "PC_" + str(pc_index) + "_SCREEN")
 		if screen_node:
 			_turn_off_screen_display(screen_node)
+
+func _start_pc1_screen_sequence() -> void:
+	if pc1_monitor_overlay:
+		pc1_monitor_overlay.queue_free()
+		pc1_monitor_overlay = null
+		
+	pc1_monitor_overlay = CanvasLayer.new()
+	pc1_monitor_overlay.layer = 100
+	add_child(pc1_monitor_overlay)
+	
+	var root = Control.new()
+	root.name = "PC1MonitorRoot"
+	root.anchor_right = 1.0
+	root.anchor_bottom = 1.0
+	pc1_monitor_overlay.add_child(root)
+	
+	var screen_tex_rect = TextureRect.new()
+	screen_tex_rect.name = "ScreenTexture"
+	screen_tex_rect.anchor_right = 1.0
+	screen_tex_rect.anchor_bottom = 1.0
+	screen_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	screen_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	root.add_child(screen_tex_rect)
+	
+	var welcome_box = VBoxContainer.new()
+	welcome_box.name = "WelcomeBox"
+	welcome_box.anchor_left = 0.5
+	welcome_box.anchor_top = 0.5
+	welcome_box.anchor_right = 0.5
+	welcome_box.anchor_bottom = 0.5
+	welcome_box.offset_left = -200.0
+	welcome_box.offset_top = 35.0
+	welcome_box.offset_right = 200.0
+	welcome_box.offset_bottom = 150.0
+	welcome_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	welcome_box.add_theme_constant_override("separation", 14)
+	welcome_box.visible = false
+	root.add_child(welcome_box)
+	
+	var pc_name_label = Label.new()
+	pc_name_label.text = "CIRCUIT\\Administrator" if Global.pc1_domain_controller_promoted else "PC_1"
+	pc_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pc_name_label.add_theme_font_size_override("font_size", 36)
+	pc_name_label.add_theme_color_override("font_color", Color(1, 1, 1, 1))
+	pc_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	pc_name_label.add_theme_constant_override("outline_size", 8)
+	welcome_box.add_child(pc_name_label)
+	
+	var enter_button = Button.new()
+	enter_button.text = "Enter"
+	enter_button.custom_minimum_size = Vector2(140, 44)
+	enter_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	enter_button.add_theme_font_size_override("font_size", 20)
+	enter_button.pressed.connect(_advance_pc1_screen_to_main)
+	welcome_box.add_child(enter_button)
+	
+	var exit_btn = Button.new()
+	exit_btn.text = "Exit Monitor [ESC]"
+	exit_btn.anchor_left = 1.0
+	exit_btn.anchor_right = 1.0
+	exit_btn.offset_left = -160.0
+	exit_btn.offset_top = 20.0
+	exit_btn.offset_right = -20.0
+	exit_btn.offset_bottom = 50.0
+	exit_btn.pressed.connect(_close_pc1_monitor_overlay)
+	root.add_child(exit_btn)
+	
+	# Loading Spinner at bottom-center of BOOT SCREEN & Server_Loading_Screen
+	var spinner_label = Label.new()
+	spinner_label.name = "LoadingSpinner"
+	spinner_label.anchor_left = 0.5
+	spinner_label.anchor_top = 1.0
+	spinner_label.anchor_right = 0.5
+	spinner_label.anchor_bottom = 1.0
+	spinner_label.offset_left = -100.0
+	spinner_label.offset_top = -80.0
+	spinner_label.offset_right = 100.0
+	spinner_label.offset_bottom = -25.0
+	spinner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	spinner_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	spinner_label.add_theme_font_size_override("font_size", 34)
+	spinner_label.add_theme_color_override("font_color", Color(0.3, 0.85, 1.0))
+	spinner_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	spinner_label.add_theme_constant_override("outline_size", 6)
+	spinner_label.visible = false
+	root.add_child(spinner_label)
+	
+	pc1_screen_stage = PC1ScreenStage.BOOT
+	
+	# If PC1 has already finished boot sequence once while powered on, return directly to MAIN SCREEN
+	if pc1_has_booted:
+		pc1_screen_stage = PC1ScreenStage.MAIN
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+		screen_tex_rect.texture = main_tex
+		_apply_screen_texture_to_pc1_3d(main_tex)
+		_setup_pc1_desktop_ui(root)
+		return
+	
+	# Step 1: Display BOOT SCREEN for 3 seconds with bottom-center loading spinner
+	spinner_label.visible = true
+	_animate_pc1_loading_spinner(spinner_label)
+	var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
+	screen_tex_rect.texture = boot_tex
+	_apply_screen_texture_to_pc1_3d(boot_tex)
+	
+	await get_tree().create_timer(3.0).timeout
+	if not is_instance_valid(pc1_monitor_overlay):
+		return
+		
+	# Step 2: Display LOADING SCREEN (Server_Loading_Screen.png) for 2 seconds with bottom-center spinner
+	pc1_screen_stage = PC1ScreenStage.LOADING
+	var loading_tex = load("res://assets/Screens/Server_Loading_Screen.png") as Texture2D
+	screen_tex_rect.texture = loading_tex
+	_apply_screen_texture_to_pc1_3d(loading_tex)
+	
+	await get_tree().create_timer(2.0).timeout
+	if not is_instance_valid(pc1_monitor_overlay):
+		return
+		
+	# Step 3: Display WELCOME SCREEN with centered PC_1 text and clickable Enter button
+	pc1_screen_stage = PC1ScreenStage.WELCOME
+	spinner_label.visible = false
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	var welcome_tex = load("res://assets/Screens/WELCOME SCREEN.png") as Texture2D
+	screen_tex_rect.texture = welcome_tex
+	_apply_screen_texture_to_pc1_3d(welcome_tex)
+	welcome_box.visible = true
+
+func _animate_pc1_loading_spinner(spinner_label: Label) -> void:
+	var chars = ["|", "/", "-", "\\"]
+	var idx = 0
+	while is_instance_valid(spinner_label) and (pc1_screen_stage == PC1ScreenStage.BOOT or pc1_screen_stage == PC1ScreenStage.LOADING):
+		spinner_label.text = chars[idx]
+		idx = (idx + 1) % chars.size()
+		await get_tree().create_timer(0.1).timeout
+	if is_instance_valid(spinner_label):
+		spinner_label.visible = false
+
+func _advance_pc1_screen_to_main() -> void:
+	if pc1_screen_stage == PC1ScreenStage.WELCOME and pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+		pc1_screen_stage = PC1ScreenStage.MAIN
+		pc1_has_booted = true
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+		if root:
+			var screen_tex_rect = root.get_node_or_null("ScreenTexture") as TextureRect
+			var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+			if screen_tex_rect:
+				screen_tex_rect.texture = main_tex
+			_apply_screen_texture_to_pc1_3d(main_tex)
+			var welcome_box = root.get_node_or_null("WelcomeBox")
+			if welcome_box:
+				welcome_box.visible = false
+			_setup_pc1_desktop_ui(root)
+
+func _apply_screen_texture_to_pc1_3d(tex: Texture2D) -> void:
+	if not tex:
+		return
+	var pc_parent = get_node_or_null("pc_1")
+	if pc_parent:
+		var screen_node = _find_node_recursive(pc_parent, "PC_1_SCREEN")
+		if screen_node:
+			var mat = StandardMaterial3D.new()
+			mat.albedo_color = Color(1, 1, 1, 1)
+			mat.albedo_texture = tex
+			mat.emission_enabled = true
+			mat.emission = Color(1, 1, 1, 1)
+			mat.emission_texture = tex
+			_apply_material_to_screen_submeshes(pc_parent, mat)
+			if screen_node is MeshInstance3D:
+				screen_node.material_override = mat
+
+func _close_pc1_monitor_overlay() -> void:
+	if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+		pc1_monitor_overlay.queue_free()
+		pc1_monitor_overlay = null
+		pc1_start_menu = null
+		pc1_run_dialog = null
+		pc1_ncpa_window = null
+		pc1_cmd_window = null
+		pc1_server_manager_window = null
+		pc1_add_roles_wizard = null
+		pc1_dc_promo_wizard = null
+		pc1_flag_popup = null
+		pc1_tools_menu_popup = null
+		pc1_aduc_window = null
+		pc1_new_user_wizard = null
+		pc1_dhcp_window = null
+		pc1_new_scope_wizard = null
+		pc1_dhcp_auth_dialog = null
+		pc1_ethernet_props_dialog = null
+		pc1_ipv4_props_dialog = null
+		pc1_screen_stage = PC1ScreenStage.OFF
+		if not _is_mobile():
+			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
+func _setup_pc1_desktop_ui(root: Control) -> void:
+	# Clean Taskbar: Start Logo Button over bottom-left logo icon ONLY (no Network icon on white taskbar)
+	var logo_btn = Button.new()
+	logo_btn.name = "StartLogoBtn"
+	logo_btn.anchor_left = 0.0
+	logo_btn.anchor_bottom = 1.0
+	logo_btn.anchor_right = 0.0
+	logo_btn.anchor_top = 1.0
+	logo_btn.offset_left = 4.0
+	logo_btn.offset_top = -60.0
+	logo_btn.offset_right = 65.0
+	logo_btn.offset_bottom = -2.0
+	logo_btn.flat = true
+	logo_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	logo_btn.pressed.connect(func():
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		_toggle_pc1_start_menu()
+	)
+	root.add_child(logo_btn)
+
+func _toggle_pc1_start_menu() -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+		
+	if pc1_start_menu and is_instance_valid(pc1_start_menu):
+		pc1_start_menu.visible = not pc1_start_menu.visible
+		return
+		
+	pc1_start_menu = PanelContainer.new()
+	pc1_start_menu.name = "StartMenu"
+	pc1_start_menu.anchor_left = 0.0
+	pc1_start_menu.anchor_bottom = 1.0
+	pc1_start_menu.anchor_right = 0.0
+	pc1_start_menu.anchor_top = 1.0
+	pc1_start_menu.offset_left = 10.0
+	pc1_start_menu.offset_top = -420.0
+	pc1_start_menu.offset_right = 300.0
+	pc1_start_menu.offset_bottom = -68.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.12, 0.14, 0.18, 0.96)
+	style.border_color = Color(0.25, 0.3, 0.4, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(8)
+	style.content_margin_left = 12
+	style.content_margin_top = 12
+	style.content_margin_right = 12
+	style.content_margin_bottom = 12
+	pc1_start_menu.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	pc1_start_menu.add_child(vbox)
+	
+	var search_input = LineEdit.new()
+	search_input.placeholder_text = "Type here to search..."
+	search_input.custom_minimum_size = Vector2(0, 36)
+	vbox.add_child(search_input)
+	
+	var header_lbl = Label.new()
+	header_lbl.text = "Pinned Apps"
+	header_lbl.add_theme_font_size_override("font_size", 12)
+	header_lbl.add_theme_color_override("font_color", Color(0.6, 0.7, 0.8))
+	vbox.add_child(header_lbl)
+	
+	var sm_btn = Button.new()
+	sm_btn.text = "🖳 Server Manager"
+	sm_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	sm_btn.pressed.connect(func():
+		pc1_start_menu.visible = false
+		_open_pc1_server_manager_window()
+	)
+	vbox.add_child(sm_btn)
+	
+	var ncpa_btn = Button.new()
+	ncpa_btn.text = "🌐 Network Connections (ncpa.cpl)"
+	ncpa_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	ncpa_btn.pressed.connect(func():
+		pc1_start_menu.visible = false
+		_open_pc1_ncpa_window()
+	)
+	vbox.add_child(ncpa_btn)
+	
+	var cmd_btn = Button.new()
+	cmd_btn.text = "💻 Command Prompt"
+	cmd_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	cmd_btn.pressed.connect(func():
+		pc1_start_menu.visible = false
+		_open_pc1_cmd_window()
+	)
+	vbox.add_child(cmd_btn)
+	
+	var sep = HSeparator.new()
+	vbox.add_child(sep)
+	
+	var run_option_btn = Button.new()
+	run_option_btn.text = "▶ Run...  [Win + R]"
+	run_option_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	run_option_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	run_option_btn.pressed.connect(func():
+		pc1_start_menu.visible = false
+		_open_pc1_run_dialog()
+	)
+	vbox.add_child(run_option_btn)
+	
+	root.add_child(pc1_start_menu)
+
+func _open_pc1_run_dialog() -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+		
+	if pc1_run_dialog and is_instance_valid(pc1_run_dialog):
+		pc1_run_dialog.visible = true
+		root.move_child(pc1_run_dialog, root.get_child_count() - 1)
+		var run_input = pc1_run_dialog.find_child("RunInput", true, false) as LineEdit
+		if run_input: run_input.grab_focus()
+		return
+		
+	pc1_run_dialog = PanelContainer.new()
+	pc1_run_dialog.name = "RunDialog"
+	pc1_run_dialog.anchor_left = 0.0
+	pc1_run_dialog.anchor_bottom = 1.0
+	pc1_run_dialog.anchor_right = 0.0
+	pc1_run_dialog.anchor_top = 1.0
+	pc1_run_dialog.offset_left = 20.0
+	pc1_run_dialog.offset_top = -250.0
+	pc1_run_dialog.offset_right = 410.0
+	pc1_run_dialog.offset_bottom = -75.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.94, 0.95, 0.97, 0.98)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 8
+	style.shadow_color = Color(0, 0, 0, 0.3)
+	pc1_run_dialog.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	pc1_run_dialog.add_child(vbox)
+	
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 4
+	tb_style.content_margin_bottom = 4
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+	
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Run"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 14)
+	tb_hbox.add_child(title_lbl)
+	
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+	
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): pc1_run_dialog.visible = false)
+	tb_hbox.add_child(close_btn)
+	
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, pc1_run_dialog)
+	
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 12)
+	body_margin.add_theme_constant_override("margin_right", 12)
+	body_margin.add_theme_constant_override("margin_bottom", 10)
+	
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 10)
+	
+	var desc_lbl = Label.new()
+	desc_lbl.text = "Type the name of a program, folder, document, or Internet resource, and Windows will open it for you."
+	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc_lbl.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+	desc_lbl.add_theme_font_size_override("font_size", 12)
+	body_vbox.add_child(desc_lbl)
+	
+	var open_hbox = HBoxContainer.new()
+	var open_lbl = Label.new()
+	open_lbl.text = "Open:"
+	open_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	open_hbox.add_child(open_lbl)
+	
+	var run_input = LineEdit.new()
+	run_input.name = "RunInput"
+	run_input.text = "ncpa.cpl"
+	run_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	open_hbox.add_child(run_input)
+	body_vbox.add_child(open_hbox)
+	
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+	
+	var ok_btn = Button.new()
+	ok_btn.text = "OK"
+	ok_btn.custom_minimum_size = Vector2(75, 28)
+	ok_btn.pressed.connect(func(): _handle_pc1_run_submit(run_input.text))
+	btn_hbox.add_child(ok_btn)
+	
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(75, 28)
+	cancel_btn.pressed.connect(func(): pc1_run_dialog.visible = false)
+	btn_hbox.add_child(cancel_btn)
+	
+	body_vbox.add_child(btn_hbox)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+	
+	run_input.text_submitted.connect(func(text): _handle_pc1_run_submit(text))
+	root.add_child(pc1_run_dialog)
+	run_input.grab_focus()
+
+func _handle_pc1_run_submit(cmd: String) -> void:
+	var clean_cmd = cmd.strip_edges().to_lower()
+	if clean_cmd in ["ncpa.cpl", "ncpa", "network", "ncpa.cpl "]:
+		if pc1_run_dialog and is_instance_valid(pc1_run_dialog):
+			pc1_run_dialog.visible = false
+		_open_pc1_ncpa_window()
+	elif clean_cmd in ["cmd", "cmd.exe", "command", "prompt"]:
+		if pc1_run_dialog and is_instance_valid(pc1_run_dialog):
+			pc1_run_dialog.visible = false
+		_open_pc1_cmd_window()
+	else:
+		_show_pc1_toast("Windows cannot find '" + cmd + "'. Make sure you typed the name correctly.")
+
+func _open_pc1_cmd_window() -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+		
+	if pc1_cmd_window and is_instance_valid(pc1_cmd_window):
+		pc1_cmd_window.visible = true
+		root.move_child(pc1_cmd_window, root.get_child_count() - 1)
+		var cmd_input = pc1_cmd_window.find_child("CMDInput", true, false) as LineEdit
+		if cmd_input: cmd_input.grab_focus()
+		return
+		
+	pc1_cmd_window = PanelContainer.new()
+	pc1_cmd_window.name = "CMDWindow"
+	pc1_cmd_window.anchor_left = 0.5
+	pc1_cmd_window.anchor_top = 0.5
+	pc1_cmd_window.anchor_right = 0.5
+	pc1_cmd_window.anchor_bottom = 0.5
+	pc1_cmd_window.offset_left = -290.0
+	pc1_cmd_window.offset_top = -180.0
+	pc1_cmd_window.offset_right = 290.0
+	pc1_cmd_window.offset_bottom = 180.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.05, 0.05, 0.98)
+	style.border_color = Color(0.25, 0.3, 0.4, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 12
+	style.shadow_color = Color(0, 0, 0, 0.4)
+	pc1_cmd_window.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 4)
+	pc1_cmd_window.add_child(vbox)
+	
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.12, 0.14, 0.18, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 4
+	tb_style.content_margin_bottom = 4
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+	
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Command Prompt - WayOS"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 13)
+	tb_hbox.add_child(title_lbl)
+	
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+	
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): pc1_cmd_window.visible = false)
+	tb_hbox.add_child(close_btn)
+	
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, pc1_cmd_window)
+	
+	var display_margin = MarginContainer.new()
+	display_margin.add_theme_constant_override("margin_left", 8)
+	display_margin.add_theme_constant_override("margin_right", 8)
+	display_margin.add_theme_constant_override("margin_top", 4)
+	display_margin.add_theme_constant_override("margin_bottom", 4)
+	display_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var display = RichTextLabel.new()
+	display.name = "CMDDisplay"
+	display.scroll_following = true
+	display.bbcode_enabled = false
+	display.add_theme_color_override("default_color", Color(0.85, 0.85, 0.85))
+	display.add_theme_font_size_override("normal_font_size", 13)
+	display.text = "WayOS [Version 10.0.19045]\n(c) WayQuest Corporation. All rights reserved.\n\n"
+	display_margin.add_child(display)
+	vbox.add_child(display_margin)
+	
+	var input_hbox = HBoxContainer.new()
+	input_hbox.add_theme_constant_override("separation", 4)
+	
+	var prompt_lbl = Label.new()
+	prompt_lbl.text = " C:\\Users\\WayQuest> "
+	prompt_lbl.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	prompt_lbl.add_theme_font_size_override("font_size", 13)
+	input_hbox.add_child(prompt_lbl)
+	
+	var cmd_input = LineEdit.new()
+	cmd_input.name = "CMDInput"
+	cmd_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cmd_input.add_theme_color_override("font_color", Color(1, 1, 1))
+	cmd_input.add_theme_font_size_override("font_size", 13)
+	input_hbox.add_child(cmd_input)
+	
+	vbox.add_child(input_hbox)
+	
+	cmd_input.text_submitted.connect(func(text: String):
+		_process_pc1_cmd_command(text, display, cmd_input)
+	)
+	
+	root.add_child(pc1_cmd_window)
+	cmd_input.grab_focus()
+
+func _is_pc1_network_connected() -> bool:
+	var is_cable_plugged = (inserted_switch_pc1 and connected_pc1_side) or connected_cable_pc1
+	return server_switch_power_on and is_cable_plugged
+
+func _process_pc1_cmd_command(input_text: String, display: RichTextLabel, line_edit: LineEdit) -> void:
+	var raw = input_text.strip_edges()
+	line_edit.clear()
+	display.text += "C:\\Users\\WayQuest> " + raw + "\n"
+	
+	if raw.is_empty():
+		return
+		
+	var parts = raw.split(" ", false)
+	var cmd = parts[0].to_lower()
+	
+	match cmd:
+		"ping":
+			if parts.size() < 2:
+				display.text += "Usage: ping [-t] [-a] [-n count] [-l size] target_name\n\n"
+				return
+			var target_ip = parts[1].strip_edges()
+			display.text += "Pinging " + target_ip + " with 32 bytes of data:\n"
+			
+			var is_net_ok = _is_pc1_network_connected()
+			var is_target_ok = is_net_ok and ((target_ip == Global.pc1_ip and Global.pc1_ip != "") or target_ip == "192.168.2.2" or target_ip in ["127.0.0.1", "localhost"])
+			
+			if is_target_ok:
+				display.text += "Reply from " + target_ip + ": bytes=32 time<1ms TTL=128\n"
+				display.text += "Reply from " + target_ip + ": bytes=32 time<1ms TTL=128\n"
+				display.text += "Reply from " + target_ip + ": bytes=32 time<1ms TTL=128\n"
+				display.text += "Reply from " + target_ip + ": bytes=32 time<1ms TTL=128\n\n"
+				display.text += "Ping statistics for " + target_ip + ":\n"
+				display.text += "    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss),\n"
+				display.text += "Approximate round trip times in milli-seconds:\n"
+				display.text += "    Minimum = 0ms, Maximum = 0ms, Average = 0ms\n\n"
+			else:
+				display.text += "Request timed out.\n"
+				display.text += "Request timed out.\n"
+				display.text += "Request timed out.\n"
+				display.text += "Request timed out.\n\n"
+				display.text += "Ping statistics for " + target_ip + ":\n"
+				display.text += "    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss),\n\n"
+				
+		"ipconfig":
+			var is_net_ok = _is_pc1_network_connected()
+			display.text += "\nWayOS IP Configuration\n\n"
+			display.text += "Ethernet adapter Ethernet:\n\n"
+			if is_net_ok:
+				var cur_ip = Global.pc1_ip if Global.pc1_ip != "" else "192.168.2.2"
+				var cur_sub = Global.pc1_subnet if Global.pc1_subnet != "" else "255.255.255.0"
+				display.text += "   Connection-specific DNS Suffix  . : localdomain\n"
+				display.text += "   IPv4 Address. . . . . . . . . . . : " + cur_ip + "\n"
+				display.text += "   Subnet Mask . . . . . . . . . . . : " + cur_sub + "\n"
+				display.text += "   Default Gateway . . . . . . . . . : 192.168.2.1\n\n"
+			else:
+				display.text += "   Media State . . . . . . . . . . . : Media disconnected\n"
+				display.text += "   Connection-specific DNS Suffix  . : localdomain\n\n"
+			display.text += "   Default Gateway . . . . . . . . . : 192.168.2.1\n\n"
+			
+		"cls", "clear":
+			display.text = "WayOS [Version 10.0.19045]\n(c) WayQuest Corporation. All rights reserved.\n\n"
+			
+		"help":
+			display.text += "For more information on a specific command, type HELP command-name\n"
+			display.text += "CLS            Clears the screen.\n"
+			display.text += "EXIT           Quits the CMD.EXE program (command interpreter).\n"
+			display.text += "HELP           Provides Help information for WayOS commands.\n"
+			display.text += "IPCONFIG       Displays all current TCP/IP network configuration values.\n"
+			display.text += "PING           Verifies IP-level connectivity to another TCP/IP computer.\n\n"
+			
+		"exit":
+			if pc1_cmd_window and is_instance_valid(pc1_cmd_window):
+				pc1_cmd_window.visible = false
+				
+		_:
+			display.text += "'" + parts[0] + "' is not recognized as an internal or external command,\noperable program or batch file.\n\n"
+
+func _open_pc1_ncpa_window() -> void:
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+		
+	if pc1_ncpa_window and is_instance_valid(pc1_ncpa_window):
+		pc1_ncpa_window.visible = true
+		root.move_child(pc1_ncpa_window, root.get_child_count() - 1)
+		return
+		
+	pc1_ncpa_window = PanelContainer.new()
+	pc1_ncpa_window.name = "NCPAWindow"
+	pc1_ncpa_window.anchor_left = 0.5
+	pc1_ncpa_window.anchor_top = 0.5
+	pc1_ncpa_window.anchor_right = 0.5
+	pc1_ncpa_window.anchor_bottom = 0.5
+	pc1_ncpa_window.offset_left = -270.0
+	pc1_ncpa_window.offset_top = -190.0
+	pc1_ncpa_window.offset_right = 270.0
+	pc1_ncpa_window.offset_bottom = 190.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	pc1_ncpa_window.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+	pc1_ncpa_window.add_child(vbox)
+	
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+	
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "🌐 Network Connections (ncpa.cpl)"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 14)
+	tb_hbox.add_child(title_lbl)
+	
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+	
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): pc1_ncpa_window.visible = false)
+	tb_hbox.add_child(close_btn)
+	
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, pc1_ncpa_window)
+	
+	var addr_panel = PanelContainer.new()
+	var addr_style = StyleBoxFlat.new()
+	addr_style.bg_color = Color(0.9, 0.92, 0.95, 1.0)
+	addr_style.content_margin_left = 8
+	addr_style.content_margin_right = 8
+	addr_style.content_margin_top = 4
+	addr_style.content_margin_bottom = 4
+	addr_panel.add_theme_stylebox_override("panel", addr_style)
+	var addr_lbl = Label.new()
+	addr_lbl.text = "Control Panel \\ Network Connections"
+	addr_lbl.add_theme_color_override("font_color", Color(0.3, 0.35, 0.45))
+	addr_lbl.add_theme_font_size_override("font_size", 12)
+	addr_panel.add_child(addr_lbl)
+	vbox.add_child(addr_panel)
+	
+	var content_margin = MarginContainer.new()
+	content_margin.add_theme_constant_override("margin_left", 16)
+	content_margin.add_theme_constant_override("margin_top", 16)
+	content_margin.add_theme_constant_override("margin_right", 16)
+	content_margin.add_theme_constant_override("margin_bottom", 16)
+	content_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var adapter_card = PanelContainer.new()
+	adapter_card.custom_minimum_size = Vector2(160, 120)
+	adapter_card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	
+	var card_style = StyleBoxFlat.new()
+	card_style.bg_color = Color(1.0, 1.0, 1.0, 0.95)
+	card_style.border_color = Color(0.3, 0.6, 0.9, 0.8)
+	card_style.border_width_left = 1
+	card_style.border_width_top = 1
+	card_style.border_width_right = 1
+	card_style.border_width_bottom = 1
+	card_style.set_corner_radius_all(6)
+	card_style.content_margin_left = 10
+	card_style.content_margin_right = 10
+	card_style.content_margin_top = 10
+	card_style.content_margin_bottom = 10
+	adapter_card.add_theme_stylebox_override("panel", card_style)
+	
+	var card_vbox = VBoxContainer.new()
+	card_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	
+	var eth_icon_lbl = Label.new()
+	eth_icon_lbl.text = "🖧"
+	eth_icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	eth_icon_lbl.add_theme_font_size_override("font_size", 32)
+	card_vbox.add_child(eth_icon_lbl)
+	
+	var eth_name_lbl = Label.new()
+	eth_name_lbl.text = "Ethernet"
+	eth_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	eth_name_lbl.add_theme_font_size_override("font_size", 14)
+	eth_name_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	card_vbox.add_child(eth_name_lbl)
+	
+	var is_net_ok = _is_pc1_network_connected()
+	var eth_sub_lbl = Label.new()
+	if is_net_ok:
+		eth_sub_lbl.text = "Local Area Connection\n(Connected)"
+		eth_sub_lbl.add_theme_color_override("font_color", Color(0.1, 0.65, 0.25))
+	else:
+		eth_sub_lbl.text = "Network cable unplugged"
+		eth_sub_lbl.add_theme_color_override("font_color", Color(0.85, 0.2, 0.2))
+	eth_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	eth_sub_lbl.add_theme_font_size_override("font_size", 10)
+	card_vbox.add_child(eth_sub_lbl)
+	
+	var prop_btn = Button.new()
+	prop_btn.text = "Properties"
+	prop_btn.custom_minimum_size = Vector2(100, 26)
+	prop_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	prop_btn.pressed.connect(_open_pc1_ethernet_properties)
+	card_vbox.add_child(prop_btn)
+	
+	adapter_card.add_child(card_vbox)
+	
+	adapter_card.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.pressed:
+			if event.button_index == MOUSE_BUTTON_RIGHT:
+				_show_pc1_ncpa_context_menu(root, adapter_card.global_position + event.position)
+			elif event.button_index == MOUSE_BUTTON_LEFT and event.double_click:
+				_open_pc1_ethernet_properties()
+	)
+	
+	content_margin.add_child(adapter_card)
+	vbox.add_child(content_margin)
+	
+	root.add_child(pc1_ncpa_window)
+
+func _show_pc1_ncpa_context_menu(root: Control, pos: Vector2) -> void:
+	var popup = PanelContainer.new()
+	popup.name = "NCPAContextMenu"
+	popup.global_position = pos
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.98, 0.98, 0.98)
+	style.border_color = Color(0.7, 0.7, 0.7)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 6
+	style.content_margin_top = 6
+	style.content_margin_right = 6
+	style.content_margin_bottom = 6
+	popup.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	var prop_btn = Button.new()
+	prop_btn.text = "Properties"
+	prop_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	prop_btn.pressed.connect(func():
+		popup.queue_free()
+		_open_pc1_ethernet_properties()
+	)
+	vbox.add_child(prop_btn)
+	popup.add_child(vbox)
+	root.add_child(popup)
+
+func _open_pc1_ethernet_properties() -> void:
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+		
+	if pc1_ethernet_props_dialog and is_instance_valid(pc1_ethernet_props_dialog):
+		pc1_ethernet_props_dialog.visible = true
+		root.move_child(pc1_ethernet_props_dialog, root.get_child_count() - 1)
+		return
+		
+	pc1_ethernet_props_dialog = PanelContainer.new()
+	pc1_ethernet_props_dialog.name = "EthernetPropsDialog"
+	pc1_ethernet_props_dialog.anchor_left = 0.5
+	pc1_ethernet_props_dialog.anchor_top = 0.5
+	pc1_ethernet_props_dialog.anchor_right = 0.5
+	pc1_ethernet_props_dialog.anchor_bottom = 0.5
+	pc1_ethernet_props_dialog.offset_left = -210.0
+	pc1_ethernet_props_dialog.offset_top = -230.0
+	pc1_ethernet_props_dialog.offset_right = 210.0
+	pc1_ethernet_props_dialog.offset_bottom = 230.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.95, 0.96, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	pc1_ethernet_props_dialog.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	pc1_ethernet_props_dialog.add_child(vbox)
+	
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+	
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Ethernet Properties"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 14)
+	tb_hbox.add_child(title_lbl)
+	
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+	
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): pc1_ethernet_props_dialog.visible = false)
+	tb_hbox.add_child(close_btn)
+	
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, pc1_ethernet_props_dialog)
+	
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 12)
+	body_margin.add_theme_constant_override("margin_right", 12)
+	body_margin.add_theme_constant_override("margin_bottom", 10)
+	
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 8)
+	
+	var desc_lbl = Label.new()
+	desc_lbl.text = "This connection uses the following items:"
+	desc_lbl.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+	desc_lbl.add_theme_font_size_override("font_size", 12)
+	body_vbox.add_child(desc_lbl)
+	
+	var item_list = ItemList.new()
+	item_list.custom_minimum_size = Vector2(0, 180)
+	item_list.add_item("☑ Client for Microsoft Networks")
+	item_list.add_item("☑ File and Printer Sharing for Microsoft Networks")
+	item_list.add_item("☑ Internet Protocol Version 4 (TCP/IPv4)")
+	item_list.add_item("☑ Link-Layer Topology Discovery Responder")
+	item_list.add_item("☑ Internet Protocol Version 6 (TCP/IPv6)")
+	item_list.select(2)
+	body_vbox.add_child(item_list)
+	
+	var props_btn = Button.new()
+	props_btn.text = "Properties"
+	props_btn.custom_minimum_size = Vector2(100, 28)
+	props_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	props_btn.pressed.connect(_open_pc1_ipv4_properties)
+	body_vbox.add_child(props_btn)
+	
+	item_list.item_activated.connect(func(index: int):
+		if index == 2:
+			_open_pc1_ipv4_properties()
+	)
+	
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+	
+	var ok_btn = Button.new()
+	ok_btn.text = "OK"
+	ok_btn.custom_minimum_size = Vector2(75, 28)
+	ok_btn.pressed.connect(func():
+		Global.pc1_ip = pc1_draft_ip
+		Global.pc1_subnet = pc1_draft_subnet
+		Global.pc1_dns = pc1_draft_dns
+		Global.pc1_network_configured = true
+		_show_pc1_toast("Settings Saved! Static IP: " + pc1_draft_ip + " | Subnet: " + pc1_draft_subnet)
+		pc1_ethernet_props_dialog.visible = false
+	)
+	btn_hbox.add_child(ok_btn)
+	
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(75, 28)
+	cancel_btn.pressed.connect(func(): pc1_ethernet_props_dialog.visible = false)
+	btn_hbox.add_child(cancel_btn)
+	
+	body_vbox.add_child(btn_hbox)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+	
+	root.add_child(pc1_ethernet_props_dialog)
+
+func _open_pc1_ipv4_properties() -> void:
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+		
+	if pc1_ipv4_props_dialog and is_instance_valid(pc1_ipv4_props_dialog):
+		pc1_ipv4_props_dialog.visible = true
+		root.move_child(pc1_ipv4_props_dialog, root.get_child_count() - 1)
+		return
+		
+	pc1_ipv4_props_dialog = PanelContainer.new()
+	pc1_ipv4_props_dialog.name = "IPv4PropsDialog"
+	pc1_ipv4_props_dialog.anchor_left = 0.5
+	pc1_ipv4_props_dialog.anchor_top = 0.5
+	pc1_ipv4_props_dialog.anchor_right = 0.5
+	pc1_ipv4_props_dialog.anchor_bottom = 0.5
+	pc1_ipv4_props_dialog.offset_left = -225.0
+	pc1_ipv4_props_dialog.offset_top = -250.0
+	pc1_ipv4_props_dialog.offset_right = 225.0
+	pc1_ipv4_props_dialog.offset_bottom = 250.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.95, 0.96, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 12
+	style.shadow_color = Color(0, 0, 0, 0.4)
+	pc1_ipv4_props_dialog.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+	pc1_ipv4_props_dialog.add_child(vbox)
+	
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+	
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Internet Protocol Version 4 (TCP/IPv4) Properties"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 13)
+	tb_hbox.add_child(title_lbl)
+	
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+	
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): pc1_ipv4_props_dialog.visible = false)
+	tb_hbox.add_child(close_btn)
+	
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, pc1_ipv4_props_dialog)
+	
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 12)
+	body_margin.add_theme_constant_override("margin_right", 12)
+	body_margin.add_theme_constant_override("margin_bottom", 10)
+	
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 8)
+	
+	var desc_lbl = Label.new()
+	desc_lbl.text = "You can get IP settings assigned automatically. Otherwise, enter the appropriate IP settings."
+	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc_lbl.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+	desc_lbl.add_theme_font_size_override("font_size", 11)
+	body_vbox.add_child(desc_lbl)
+	
+	var radio_manual_ip = CheckBox.new()
+	radio_manual_ip.text = "Use the following IP address:"
+	radio_manual_ip.button_pressed = true
+	body_vbox.add_child(radio_manual_ip)
+	
+	var ip_grid = GridContainer.new()
+	ip_grid.columns = 2
+	ip_grid.add_theme_constant_override("h_separation", 10)
+	ip_grid.add_theme_constant_override("v_separation", 6)
+	
+	var lbl_ip = Label.new()
+	lbl_ip.text = "IP address:"
+	lbl_ip.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	ip_grid.add_child(lbl_ip)
+	var ip_edit = LineEdit.new()
+	ip_edit.text = pc1_draft_ip
+	ip_edit.custom_minimum_size = Vector2(220, 28)
+	ip_grid.add_child(ip_edit)
+	
+	var lbl_sub = Label.new()
+	lbl_sub.text = "Subnet mask:"
+	lbl_sub.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	ip_grid.add_child(lbl_sub)
+	var subnet_edit = LineEdit.new()
+	subnet_edit.text = pc1_draft_subnet
+	subnet_edit.custom_minimum_size = Vector2(220, 28)
+	ip_grid.add_child(subnet_edit)
+	
+	var lbl_dns = Label.new()
+	lbl_dns.text = "Preferred DNS server:"
+	lbl_dns.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	ip_grid.add_child(lbl_dns)
+	var dns_edit = LineEdit.new()
+	dns_edit.text = pc1_draft_dns
+	dns_edit.custom_minimum_size = Vector2(220, 28)
+	ip_grid.add_child(dns_edit)
+	
+	body_vbox.add_child(ip_grid)
+	
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+	
+	var ok_btn = Button.new()
+	ok_btn.text = "OK"
+	ok_btn.custom_minimum_size = Vector2(75, 28)
+	ok_btn.pressed.connect(func():
+		pc1_draft_ip = ip_edit.text.strip_edges()
+		pc1_draft_subnet = subnet_edit.text.strip_edges()
+		pc1_draft_dns = dns_edit.text.strip_edges()
+		pc1_ipv4_props_dialog.visible = false
+	)
+	btn_hbox.add_child(ok_btn)
+	
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(75, 28)
+	cancel_btn.pressed.connect(func(): pc1_ipv4_props_dialog.visible = false)
+	btn_hbox.add_child(cancel_btn)
+	
+	body_vbox.add_child(btn_hbox)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+	
+	root.add_child(pc1_ipv4_props_dialog)
+
+func _make_window_draggable(drag_handle: Control, target_window: Control) -> void:
+	var drag_state = {"dragging": false, "offset": Vector2.ZERO}
+	drag_handle.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			drag_state.dragging = event.pressed
+			drag_state.offset = target_window.global_position - event.global_position
+		elif event is InputEventMouseMotion and drag_state.dragging:
+			target_window.global_position = event.global_position + drag_state.offset
+	)
+
+func _show_pc1_toast(msg: String) -> void:
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+		
+	var toast = PanelContainer.new()
+	toast.anchor_left = 0.5
+	toast.anchor_top = 0.0
+	toast.anchor_right = 0.5
+	toast.anchor_bottom = 0.0
+	toast.offset_left = -220.0
+	toast.offset_top = 16.0
+	toast.offset_right = 220.0
+	toast.offset_bottom = 54.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.1, 0.12, 0.16, 0.95)
+	style.border_color = Color(0.3, 0.8, 0.4)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 10
+	style.content_margin_right = 10
+	style.content_margin_top = 6
+	style.content_margin_bottom = 6
+	toast.add_theme_stylebox_override("panel", style)
+	
+	var lbl = Label.new()
+	lbl.text = "✔ " + msg
+	lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.5))
+	lbl.add_theme_font_size_override("font_size", 12)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast.add_child(lbl)
+	
+	root.add_child(toast)
+	var tween = create_tween()
+	tween.tween_interval(3.5)
+	tween.tween_property(toast, "modulate:a", 0.0, 0.5)
+	tween.tween_callback(toast.queue_free)
+
+# --- Server Manager & AD DS Domain Controller Workflows ---
+func _open_pc1_server_manager_window() -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+		
+	if pc1_server_manager_window and is_instance_valid(pc1_server_manager_window):
+		pc1_server_manager_window.visible = true
+		root.move_child(pc1_server_manager_window, root.get_child_count() - 1)
+		_update_server_manager_header_icons()
+		return
+		
+	pc1_server_manager_window = PanelContainer.new()
+	pc1_server_manager_window.name = "ServerManagerWindow"
+	pc1_server_manager_window.anchor_left = 0.5
+	pc1_server_manager_window.anchor_top = 0.5
+	pc1_server_manager_window.anchor_right = 0.5
+	pc1_server_manager_window.anchor_bottom = 0.5
+	pc1_server_manager_window.offset_left = -340.0
+	pc1_server_manager_window.offset_top = -225.0
+	pc1_server_manager_window.offset_right = 340.0
+	pc1_server_manager_window.offset_bottom = 225.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.95, 0.96, 0.98, 0.99)
+	style.border_color = Color(0.15, 0.25, 0.4, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 12
+	style.shadow_color = Color(0, 0, 0, 0.4)
+	pc1_server_manager_window.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	pc1_server_manager_window.add_child(vbox)
+	
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.12, 0.16, 0.22, 1.0)
+	tb_style.content_margin_left = 12
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+	
+	var tb_hbox = HBoxContainer.new()
+	tb_hbox.add_theme_constant_override("separation", 12)
+	
+	var title_lbl = Label.new()
+	title_lbl.text = "🖳 Server Manager - PC_1"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 14)
+	tb_hbox.add_child(title_lbl)
+	
+	var tb_spacer = Control.new()
+	tb_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(tb_spacer)
+	
+	var tools_btn = Button.new()
+	tools_btn.name = "ToolsBtn"
+	tools_btn.text = " Tools ▾ "
+	tools_btn.flat = true
+	tools_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	tools_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	tools_btn.add_theme_font_size_override("font_size", 13)
+	tools_btn.pressed.connect(_toggle_pc1_tools_menu)
+	tb_hbox.add_child(tools_btn)
+	
+	var flag_btn = Button.new()
+	flag_btn.name = "WarningFlagBtn"
+	flag_btn.text = " ⚠️ "
+	flag_btn.flat = true
+	flag_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	flag_btn.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	flag_btn.pressed.connect(_toggle_pc1_flag_popup)
+	var show_ad_flag = (Global.pc1_ad_ds_installed and not Global.pc1_domain_controller_promoted)
+	var show_dhcp_flag = (Global.pc1_dhcp_installed and not Global.pc1_dhcp_authorized)
+	flag_btn.visible = (show_ad_flag or show_dhcp_flag)
+	tb_hbox.add_child(flag_btn)
+	
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): pc1_server_manager_window.visible = false)
+	tb_hbox.add_child(close_btn)
+	
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, pc1_server_manager_window)
+	
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 16)
+	body_margin.add_theme_constant_override("margin_right", 16)
+	body_margin.add_theme_constant_override("margin_top", 16)
+	body_margin.add_theme_constant_override("margin_bottom", 16)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 14)
+	
+	var welcome_panel = PanelContainer.new()
+	var wp_style = StyleBoxFlat.new()
+	wp_style.bg_color = Color(0.2, 0.38, 0.65, 1.0)
+	wp_style.content_margin_left = 14
+	wp_style.content_margin_top = 12
+	wp_style.content_margin_right = 14
+	wp_style.content_margin_bottom = 12
+	wp_style.set_corner_radius_all(4)
+	welcome_panel.add_theme_stylebox_override("panel", wp_style)
+	
+	var wp_vbox = VBoxContainer.new()
+	wp_vbox.add_theme_constant_override("separation", 6)
+	
+	var w_lbl = Label.new()
+	w_lbl.text = "WELCOME TO SERVER MANAGER"
+	w_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	w_lbl.add_theme_font_size_override("font_size", 16)
+	wp_vbox.add_child(w_lbl)
+	
+	var link_add_roles = Button.new()
+	link_add_roles.text = "  1. Add roles and features"
+	link_add_roles.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	link_add_roles.flat = true
+	link_add_roles.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	link_add_roles.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	link_add_roles.pressed.connect(_open_pc1_add_roles_wizard)
+	wp_vbox.add_child(link_add_roles)
+	
+	var link_local = Label.new()
+	link_local.text = "  2. Configure this local server"
+	link_local.add_theme_color_override("font_color", Color(0.8, 0.88, 0.95))
+	link_local.add_theme_font_size_override("font_size", 12)
+	wp_vbox.add_child(link_local)
+	
+	welcome_panel.add_child(wp_vbox)
+	body_vbox.add_child(welcome_panel)
+	
+	var cards_grid = GridContainer.new()
+	cards_grid.columns = 3
+	cards_grid.add_theme_constant_override("h_separation", 12)
+	cards_grid.add_theme_constant_override("v_separation", 12)
+	cards_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var card_adds = _create_server_manager_card("AD DS", "Active Directory Domain Services", "Configured (circuit.local)" if Global.pc1_domain_controller_promoted else ("Installed (Pending Promotion)" if Global.pc1_ad_ds_installed else "Not Installed"))
+	cards_grid.add_child(card_adds)
+	
+	var card_local = _create_server_manager_card("Local Server", "PC_1 (WayOS)", "IP: 192.168.2.2")
+	cards_grid.add_child(card_local)
+	
+	var card_all = _create_server_manager_card("All Servers", "Server Pool", "1 Server Online")
+	cards_grid.add_child(card_all)
+	
+	body_vbox.add_child(cards_grid)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+	
+	root.add_child(pc1_server_manager_window)
+
+func _update_server_manager_header_icons() -> void:
+	if pc1_server_manager_window and is_instance_valid(pc1_server_manager_window):
+		var flag_btn = pc1_server_manager_window.find_child("WarningFlagBtn", true, false) as Button
+		if flag_btn:
+			var show_ad_flag = (Global.pc1_ad_ds_installed and not Global.pc1_domain_controller_promoted)
+			var show_dhcp_flag = (Global.pc1_dhcp_installed and not Global.pc1_dhcp_authorized)
+			flag_btn.visible = (show_ad_flag or show_dhcp_flag)
+
+func _create_server_manager_card(title: String, subtitle: String, status: String) -> PanelContainer:
+	var card = PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(1.0, 1.0, 1.0, 0.95)
+	style.border_color = Color(0.75, 0.8, 0.88)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(4)
+	style.content_margin_left = 10
+	style.content_margin_top = 10
+	style.content_margin_right = 10
+	style.content_margin_bottom = 10
+	card.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 4)
+	var t_lbl = Label.new()
+	t_lbl.text = title
+	t_lbl.add_theme_font_size_override("font_size", 14)
+	t_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	vbox.add_child(t_lbl)
+	
+	var sub_lbl = Label.new()
+	sub_lbl.text = subtitle
+	sub_lbl.add_theme_font_size_override("font_size", 11)
+	sub_lbl.add_theme_color_override("font_color", Color(0.4, 0.45, 0.5))
+	vbox.add_child(sub_lbl)
+	
+	var st_lbl = Label.new()
+	st_lbl.text = status
+	st_lbl.add_theme_font_size_override("font_size", 11)
+	st_lbl.add_theme_color_override("font_color", Color(0.15, 0.5, 0.25) if "Configured" in status or "Online" in status else (Color(0.85, 0.55, 0.1) if "Pending" in status else Color(0.5, 0.5, 0.5)))
+	vbox.add_child(st_lbl)
+	
+	card.add_child(vbox)
+	return card
+
+func _toggle_pc1_flag_popup() -> void:
+	if not pc1_server_manager_window or not is_instance_valid(pc1_server_manager_window):
+		return
+	if pc1_flag_popup and is_instance_valid(pc1_flag_popup):
+		pc1_flag_popup.visible = not pc1_flag_popup.visible
+		return
+		
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+		
+	pc1_flag_popup = PanelContainer.new()
+	pc1_flag_popup.name = "FlagPopup"
+	pc1_flag_popup.anchor_left = 0.5
+	pc1_flag_popup.anchor_top = 0.5
+	pc1_flag_popup.anchor_right = 0.5
+	pc1_flag_popup.anchor_bottom = 0.5
+	pc1_flag_popup.offset_left = 40.0
+	pc1_flag_popup.offset_top = -180.0
+	pc1_flag_popup.offset_right = 320.0
+	pc1_flag_popup.offset_bottom = -70.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(1.0, 1.0, 1.0, 0.98)
+	style.border_color = Color(0.85, 0.7, 0.2, 0.9)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	style.shadow_color = Color(0, 0, 0, 0.3)
+	style.content_margin_left = 12
+	style.content_margin_top = 10
+	style.content_margin_right = 12
+	style.content_margin_bottom = 10
+	pc1_flag_popup.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+	
+	var h_lbl = Label.new()
+	h_lbl.text = "⚠️ Post-deployment Configuration"
+	h_lbl.add_theme_font_size_override("font_size", 13)
+	h_lbl.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+	vbox.add_child(h_lbl)
+	
+	if Global.pc1_ad_ds_installed and not Global.pc1_domain_controller_promoted:
+		var promo_btn = Button.new()
+		promo_btn.text = "Promote this server to a domain controller"
+		promo_btn.flat = true
+		promo_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		promo_btn.add_theme_color_override("font_color", Color(0.1, 0.4, 0.85))
+		promo_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		promo_btn.pressed.connect(func():
+			pc1_flag_popup.visible = false
+			_open_pc1_dc_promotion_wizard()
+		)
+		vbox.add_child(promo_btn)
+		
+	if Global.pc1_dhcp_installed and not Global.pc1_dhcp_authorized:
+		var dhcp_auth_btn = Button.new()
+		dhcp_auth_btn.text = "Complete DHCP configuration"
+		dhcp_auth_btn.flat = true
+		dhcp_auth_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		dhcp_auth_btn.add_theme_color_override("font_color", Color(0.1, 0.4, 0.85))
+		dhcp_auth_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		dhcp_auth_btn.pressed.connect(func():
+			pc1_flag_popup.visible = false
+			_open_pc1_dhcp_auth_dialog()
+		)
+		vbox.add_child(dhcp_auth_btn)
+	
+	pc1_flag_popup.add_child(vbox)
+	root.add_child(pc1_flag_popup)
+
+func _open_pc1_add_roles_wizard() -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+		
+	if pc1_add_roles_wizard and is_instance_valid(pc1_add_roles_wizard):
+		pc1_add_roles_wizard.visible = true
+		root.move_child(pc1_add_roles_wizard, root.get_child_count() - 1)
+		return
+		
+	pc1_add_roles_wizard = PanelContainer.new()
+	pc1_add_roles_wizard.name = "AddRolesWizard"
+	pc1_add_roles_wizard.anchor_left = 0.5
+	pc1_add_roles_wizard.anchor_top = 0.5
+	pc1_add_roles_wizard.anchor_right = 0.5
+	pc1_add_roles_wizard.anchor_bottom = 0.5
+	pc1_add_roles_wizard.offset_left = -280.0
+	pc1_add_roles_wizard.offset_top = -210.0
+	pc1_add_roles_wizard.offset_right = 280.0
+	pc1_add_roles_wizard.offset_bottom = 210.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 12
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	pc1_add_roles_wizard.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	pc1_add_roles_wizard.add_child(vbox)
+	
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+	
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Add Roles and Features Wizard"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 14)
+	tb_hbox.add_child(title_lbl)
+	
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+	
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): pc1_add_roles_wizard.visible = false)
+	tb_hbox.add_child(close_btn)
+	
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, pc1_add_roles_wizard)
+	
+	var body_hbox = HBoxContainer.new()
+	body_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var left_panel = PanelContainer.new()
+	left_panel.custom_minimum_size = Vector2(150, 0)
+	var lp_style = StyleBoxFlat.new()
+	lp_style.bg_color = Color(0.9, 0.92, 0.95, 1.0)
+	lp_style.content_margin_left = 10
+	lp_style.content_margin_top = 12
+	lp_style.content_margin_right = 10
+	lp_style.content_margin_bottom = 12
+	left_panel.add_theme_stylebox_override("panel", lp_style)
+	
+	var steps_vbox = VBoxContainer.new()
+	steps_vbox.add_theme_constant_override("separation", 8)
+	var steps = ["Before You Begin", "Installation Type", "Server Selection", "Server Roles", "Features", "AD DS", "Confirmation", "Results"]
+	for s in steps:
+		var sl = Label.new()
+		sl.text = "• " + s
+		sl.add_theme_font_size_override("font_size", 11)
+		sl.add_theme_color_override("font_color", Color(0.3, 0.35, 0.45))
+		steps_vbox.add_child(sl)
+	left_panel.add_child(steps_vbox)
+	body_hbox.add_child(left_panel)
+	
+	var content_margin = MarginContainer.new()
+	content_margin.add_theme_constant_override("margin_left", 14)
+	content_margin.add_theme_constant_override("margin_right", 14)
+	content_margin.add_theme_constant_override("margin_top", 14)
+	content_margin.add_theme_constant_override("margin_bottom", 14)
+	content_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var right_vbox = VBoxContainer.new()
+	right_vbox.add_theme_constant_override("separation", 10)
+	content_margin.add_child(right_vbox)
+	body_hbox.add_child(content_margin)
+	vbox.add_child(body_hbox)
+	
+	var page_state = {"current_page": 0, "adds_checked": false}
+	_render_add_roles_wizard_page(right_vbox, page_state, pc1_add_roles_wizard)
+	root.add_child(pc1_add_roles_wizard)
+
+func _render_add_roles_wizard_page(container: VBoxContainer, state: Dictionary, dialog: Control) -> void:
+	for child in container.get_children():
+		child.queue_free()
+		
+	var page_idx = state["current_page"]
+	var p_title = Label.new()
+	p_title.add_theme_font_size_override("font_size", 14)
+	p_title.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	container.add_child(p_title)
+	
+	match page_idx:
+		0:
+			p_title.text = "Before You Begin"
+			var lbl = Label.new()
+			lbl.text = "This wizard helps you install roles, role services, or features. You determine which roles to install based on the computing needs of your organization."
+			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			lbl.add_theme_color_override("font_color", Color(0.3, 0.3, 0.3))
+			lbl.add_theme_font_size_override("font_size", 12)
+			container.add_child(lbl)
+			
+		1:
+			p_title.text = "Select Installation Type"
+			var r1 = CheckBox.new()
+			r1.text = "Role-based or feature-based installation"
+			r1.button_pressed = true
+			r1.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			r1.add_theme_color_override("font_pressed_color", Color(0.1, 0.1, 0.1))
+			r1.add_theme_color_override("font_hover_color", Color(0.1, 0.1, 0.1))
+			r1.add_theme_color_override("font_hover_pressed_color", Color(0.1, 0.1, 0.1))
+			container.add_child(r1)
+			
+		2:
+			p_title.text = "Select Destination Server"
+			var r2 = CheckBox.new()
+			r2.text = "Select a server from the server pool"
+			r2.button_pressed = true
+			r2.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			r2.add_theme_color_override("font_pressed_color", Color(0.1, 0.1, 0.1))
+			r2.add_theme_color_override("font_hover_color", Color(0.1, 0.1, 0.1))
+			r2.add_theme_color_override("font_hover_pressed_color", Color(0.1, 0.1, 0.1))
+			container.add_child(r2)
+			var s_lbl = Label.new()
+			s_lbl.text = "Server Pool:  PC_1  |  192.168.2.2  |  WayOS"
+			s_lbl.add_theme_color_override("font_color", Color(0.2, 0.5, 0.8))
+			s_lbl.add_theme_font_size_override("font_size", 12)
+			container.add_child(s_lbl)
+			
+		3:
+			p_title.text = "Select Server Roles"
+			var chk_adds = CheckBox.new()
+			chk_adds.text = "Active Directory Domain Services"
+			chk_adds.button_pressed = state["adds_checked"]
+			chk_adds.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			chk_adds.add_theme_color_override("font_pressed_color", Color(0.1, 0.1, 0.1))
+			chk_adds.add_theme_color_override("font_hover_color", Color(0.1, 0.1, 0.1))
+			chk_adds.add_theme_color_override("font_hover_pressed_color", Color(0.1, 0.1, 0.1))
+			chk_adds.toggled.connect(func(pressed: bool):
+				if pressed and not state["adds_checked"]:
+					_show_add_features_popup(func():
+						state["adds_checked"] = true
+						chk_adds.button_pressed = true
+					)
+				else:
+					state["adds_checked"] = pressed
+			)
+			container.add_child(chk_adds)
+			
+			var chk_dhcp = CheckBox.new()
+			chk_dhcp.text = "DHCP Server"
+			chk_dhcp.button_pressed = state.get("dhcp_checked", false)
+			chk_dhcp.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			chk_dhcp.add_theme_color_override("font_pressed_color", Color(0.1, 0.1, 0.1))
+			chk_dhcp.add_theme_color_override("font_hover_color", Color(0.1, 0.1, 0.1))
+			chk_dhcp.add_theme_color_override("font_hover_pressed_color", Color(0.1, 0.1, 0.1))
+			chk_dhcp.toggled.connect(func(pressed: bool):
+				if pressed and not state.get("dhcp_checked", false):
+					_show_add_features_popup(func():
+						state["dhcp_checked"] = true
+						chk_dhcp.button_pressed = true
+					)
+				else:
+					state["dhcp_checked"] = pressed
+			)
+			container.add_child(chk_dhcp)
+			var chk_dns = CheckBox.new()
+			chk_dns.text = "DNS Server"
+			chk_dns.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			chk_dns.add_theme_color_override("font_pressed_color", Color(0.1, 0.1, 0.1))
+			chk_dns.add_theme_color_override("font_hover_color", Color(0.1, 0.1, 0.1))
+			chk_dns.add_theme_color_override("font_hover_pressed_color", Color(0.1, 0.1, 0.1))
+			container.add_child(chk_dns)
+			
+		4:
+			p_title.text = "Select Features"
+			var f_lbl = Label.new()
+			f_lbl.text = "Group Policy Management, Remote Server Administration Tools (selected automatically)."
+			f_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			f_lbl.add_theme_color_override("font_color", Color(0.3, 0.3, 0.3))
+			f_lbl.add_theme_font_size_override("font_size", 12)
+			container.add_child(f_lbl)
+			
+		5:
+			p_title.text = "Active Directory Domain Services (AD DS)"
+			var ds_lbl = Label.new()
+			ds_lbl.text = "AD DS stores information about objects on the network and makes this information easy for administrators and users to find and use."
+			ds_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			ds_lbl.add_theme_color_override("font_color", Color(0.3, 0.3, 0.3))
+			ds_lbl.add_theme_font_size_override("font_size", 12)
+			container.add_child(ds_lbl)
+			
+		6:
+			p_title.text = "Confirm Installation Selections"
+			var conf_lbl = Label.new()
+			conf_lbl.text = "Roles to install:\n  • Active Directory Domain Services\n  • Remote Server Administration Tools"
+			conf_lbl.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+			conf_lbl.add_theme_font_size_override("font_size", 12)
+			container.add_child(conf_lbl)
+			
+		7:
+			p_title.text = "Installation Progress"
+			var p_bar = ProgressBar.new()
+			p_bar.custom_minimum_size = Vector2(0, 24)
+			p_bar.value = 0
+			container.add_child(p_bar)
+			
+			var res_lbl = Label.new()
+			res_lbl.text = "Installing features..."
+			res_lbl.add_theme_color_override("font_color", Color(0.3, 0.3, 0.3))
+			res_lbl.add_theme_font_size_override("font_size", 12)
+			container.add_child(res_lbl)
+			
+			var t = get_tree().create_tween()
+			t.tween_property(p_bar, "value", 100.0, 2.0)
+			t.finished.connect(func():
+				if state.get("adds_checked", false):
+					Global.pc1_ad_ds_installed = true
+				if state.get("dhcp_checked", false):
+					Global.pc1_dhcp_installed = true
+				var installed_roles = []
+				if Global.pc1_ad_ds_installed: installed_roles.append("Active Directory Domain Services")
+				if Global.pc1_dhcp_installed: installed_roles.append("DHCP Server")
+				res_lbl.text = "Installation succeeded on PC_1. Feature installation: " + ", ".join(installed_roles) + "."
+				res_lbl.add_theme_color_override("font_color", Color(0.1, 0.6, 0.2))
+				_update_server_manager_header_icons()
+			)
+			
+	var spacer = Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	container.add_child(spacer)
+	
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+	
+	if page_idx > 0 and page_idx < 7:
+		var back_btn = Button.new()
+		back_btn.text = "< Back"
+		back_btn.custom_minimum_size = Vector2(75, 28)
+		back_btn.pressed.connect(func():
+			state["current_page"] -= 1
+			_render_add_roles_wizard_page(container, state, dialog)
+		)
+		btn_hbox.add_child(back_btn)
+		
+	if page_idx < 6:
+		var next_btn = Button.new()
+		next_btn.text = "Next >"
+		next_btn.custom_minimum_size = Vector2(75, 28)
+		next_btn.pressed.connect(func():
+			state["current_page"] += 1
+			_render_add_roles_wizard_page(container, state, dialog)
+		)
+		btn_hbox.add_child(next_btn)
+	elif page_idx == 6:
+		var inst_btn = Button.new()
+		inst_btn.text = "Install"
+		inst_btn.custom_minimum_size = Vector2(75, 28)
+		inst_btn.pressed.connect(func():
+			state["current_page"] = 7
+			_render_add_roles_wizard_page(container, state, dialog)
+		)
+		btn_hbox.add_child(inst_btn)
+	elif page_idx == 7:
+		var close_btn = Button.new()
+		close_btn.text = "Close"
+		close_btn.custom_minimum_size = Vector2(75, 28)
+		close_btn.pressed.connect(func(): dialog.visible = false)
+		btn_hbox.add_child(close_btn)
+		
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(75, 28)
+	cancel_btn.pressed.connect(func(): dialog.visible = false)
+	if page_idx < 7: btn_hbox.add_child(cancel_btn)
+	
+	container.add_child(btn_hbox)
+
+func _show_add_features_popup(on_confirm: Callable) -> void:
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+		
+	var popup = PanelContainer.new()
+	popup.anchor_left = 0.5
+	popup.anchor_top = 0.5
+	popup.anchor_right = 0.5
+	popup.anchor_bottom = 0.5
+	popup.offset_left = -200.0
+	popup.offset_top = -100.0
+	popup.offset_right = 200.0
+	popup.offset_bottom = 100.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.3, 0.5, 0.9)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	style.content_margin_left = 12
+	style.content_margin_top = 10
+	style.content_margin_right = 12
+	style.content_margin_bottom = 10
+	popup.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	
+	var t_lbl = Label.new()
+	t_lbl.text = "Add features that are required for AD DS?"
+	t_lbl.add_theme_font_size_override("font_size", 13)
+	t_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	vbox.add_child(t_lbl)
+	
+	var desc_lbl = Label.new()
+	desc_lbl.text = "Features to add:\n  • Remote Server Administration Tools (RSAT)"
+	desc_lbl.add_theme_font_size_override("font_size", 11)
+	desc_lbl.add_theme_color_override("font_color", Color(0.3, 0.3, 0.3))
+	vbox.add_child(desc_lbl)
+	
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	var add_btn = Button.new()
+	add_btn.text = "Add Features"
+	add_btn.custom_minimum_size = Vector2(100, 28)
+	add_btn.pressed.connect(func():
+		popup.queue_free()
+		on_confirm.call()
+	)
+	btn_hbox.add_child(add_btn)
+	vbox.add_child(btn_hbox)
+	
+	popup.add_child(vbox)
+	root.add_child(popup)
+
+func _open_pc1_dc_promotion_wizard() -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+		
+	if pc1_dc_promo_wizard and is_instance_valid(pc1_dc_promo_wizard):
+		pc1_dc_promo_wizard.visible = true
+		root.move_child(pc1_dc_promo_wizard, root.get_child_count() - 1)
+		return
+		
+	pc1_dc_promo_wizard = PanelContainer.new()
+	pc1_dc_promo_wizard.name = "DCPromoWizard"
+	pc1_dc_promo_wizard.anchor_left = 0.5
+	pc1_dc_promo_wizard.anchor_top = 0.5
+	pc1_dc_promo_wizard.anchor_right = 0.5
+	pc1_dc_promo_wizard.anchor_bottom = 0.5
+	pc1_dc_promo_wizard.offset_left = -290.0
+	pc1_dc_promo_wizard.offset_top = -220.0
+	pc1_dc_promo_wizard.offset_right = 290.0
+	pc1_dc_promo_wizard.offset_bottom = 220.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 12
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	pc1_dc_promo_wizard.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	pc1_dc_promo_wizard.add_child(vbox)
+	
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+	
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Active Directory Domain Services Configuration Wizard"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 13)
+	tb_hbox.add_child(title_lbl)
+	
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+	
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): pc1_dc_promo_wizard.visible = false)
+	tb_hbox.add_child(close_btn)
+	
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, pc1_dc_promo_wizard)
+	
+	var body_hbox = HBoxContainer.new()
+	body_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var left_panel = PanelContainer.new()
+	left_panel.custom_minimum_size = Vector2(160, 0)
+	var lp_style = StyleBoxFlat.new()
+	lp_style.bg_color = Color(0.9, 0.92, 0.95, 1.0)
+	lp_style.content_margin_left = 10
+	lp_style.content_margin_top = 12
+	lp_style.content_margin_right = 10
+	lp_style.content_margin_bottom = 12
+	left_panel.add_theme_stylebox_override("panel", lp_style)
+	
+	var steps_vbox = VBoxContainer.new()
+	steps_vbox.add_theme_constant_override("separation", 8)
+	var steps = ["Deployment Configuration", "Domain Controller Options", "DNS Options", "Additional Options", "Paths", "Review Options", "Prerequisites Check"]
+	for s in steps:
+		var sl = Label.new()
+		sl.text = "• " + s
+		sl.add_theme_font_size_override("font_size", 11)
+		sl.add_theme_color_override("font_color", Color(0.3, 0.35, 0.45))
+		steps_vbox.add_child(sl)
+	left_panel.add_child(steps_vbox)
+	body_hbox.add_child(left_panel)
+	
+	var content_margin = MarginContainer.new()
+	content_margin.add_theme_constant_override("margin_left", 14)
+	content_margin.add_theme_constant_override("margin_right", 14)
+	content_margin.add_theme_constant_override("margin_top", 14)
+	content_margin.add_theme_constant_override("margin_bottom", 14)
+	content_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var right_vbox = VBoxContainer.new()
+	right_vbox.add_theme_constant_override("separation", 10)
+	content_margin.add_child(right_vbox)
+	body_hbox.add_child(content_margin)
+	vbox.add_child(body_hbox)
+	
+	var promo_state = {"page": 0, "domain_name": "circuit.local", "password": "P@ssword123"}
+	_render_dc_promo_wizard_page(right_vbox, promo_state, pc1_dc_promo_wizard)
+	root.add_child(pc1_dc_promo_wizard)
+
+func _render_dc_promo_wizard_page(container: VBoxContainer, state: Dictionary, dialog: Control) -> void:
+	for child in container.get_children():
+		child.queue_free()
+		
+	var page_idx = state["page"]
+	var p_title = Label.new()
+	p_title.add_theme_font_size_override("font_size", 14)
+	p_title.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	container.add_child(p_title)
+	
+	match page_idx:
+		0:
+			p_title.text = "Deployment Configuration"
+			var r1 = CheckBox.new()
+			r1.text = "Add a domain controller to an existing domain"
+			r1.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			r1.add_theme_color_override("font_pressed_color", Color(0.1, 0.1, 0.1))
+			r1.add_theme_color_override("font_hover_color", Color(0.1, 0.1, 0.1))
+			container.add_child(r1)
+			var r2 = CheckBox.new()
+			r2.text = "Add a new domain to an existing forest"
+			r2.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			r2.add_theme_color_override("font_pressed_color", Color(0.1, 0.1, 0.1))
+			r2.add_theme_color_override("font_hover_color", Color(0.1, 0.1, 0.1))
+			container.add_child(r2)
+			var r3 = CheckBox.new()
+			r3.text = "Add a new forest"
+			r3.button_pressed = true
+			r3.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			r3.add_theme_color_override("font_pressed_color", Color(0.1, 0.1, 0.1))
+			r3.add_theme_color_override("font_hover_color", Color(0.1, 0.1, 0.1))
+			container.add_child(r3)
+			
+			var grid = GridContainer.new()
+			grid.columns = 2
+			grid.add_theme_constant_override("h_separation", 8)
+			var d_lbl = Label.new()
+			d_lbl.text = "Root domain name:"
+			d_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			grid.add_child(d_lbl)
+			var d_edit = LineEdit.new()
+			d_edit.text = state["domain_name"]
+			d_edit.custom_minimum_size = Vector2(160, 28)
+			d_edit.text_changed.connect(func(new_text): state["domain_name"] = new_text)
+			grid.add_child(d_edit)
+			container.add_child(grid)
+			
+		1:
+			p_title.text = "Domain Controller Options"
+			var info_lbl = Label.new()
+			info_lbl.text = "Type the Directory Services Restore Mode (DSRM) password:"
+			info_lbl.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+			container.add_child(info_lbl)
+			
+			var grid = GridContainer.new()
+			grid.columns = 2
+			grid.add_theme_constant_override("h_separation", 10)
+			grid.add_theme_constant_override("v_separation", 6)
+			
+			var p1_lbl = Label.new()
+			p1_lbl.text = "Password:"
+			p1_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			grid.add_child(p1_lbl)
+			var p1_edit = LineEdit.new()
+			p1_edit.secret = true
+			p1_edit.text = state["password"]
+			grid.add_child(p1_edit)
+			
+			var p2_lbl = Label.new()
+			p2_lbl.text = "Confirm password:"
+			p2_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			grid.add_child(p2_lbl)
+			var p2_edit = LineEdit.new()
+			p2_edit.secret = true
+			p2_edit.text = state["password"]
+			grid.add_child(p2_edit)
+			container.add_child(grid)
+			
+		2, 3, 4:
+			p_title.text = "Additional Options & Paths"
+			var info = Label.new()
+			info.text = "Database location: C:\\Windows\\NTDS\nLog files location: C:\\Windows\\NTDS\nSYSVOL location: C:\\Windows\\SYSVOL"
+			info.add_theme_color_override("font_color", Color(0.3, 0.3, 0.3))
+			container.add_child(info)
+			
+		5:
+			p_title.text = "Review Options"
+			var rev = Label.new()
+			rev.text = "Domain Name: " + state["domain_name"] + "\nForest Functional Level: Windows Server 2016\nGlobal Catalog: Yes\nDNS Server: Yes"
+			rev.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+			container.add_child(rev)
+			
+		6:
+			p_title.text = "Prerequisites Check"
+			var chk_lbl = Label.new()
+			chk_lbl.text = "✔ All prerequisite checks passed successfully. Click Install to begin installation."
+			chk_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			chk_lbl.add_theme_color_override("font_color", Color(0.1, 0.65, 0.25))
+			chk_lbl.add_theme_font_size_override("font_size", 12)
+			container.add_child(chk_lbl)
+			
+	var spacer = Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	container.add_child(spacer)
+	
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+	
+	if page_idx > 0 and page_idx < 6:
+		var back_btn = Button.new()
+		back_btn.text = "< Back"
+		back_btn.custom_minimum_size = Vector2(75, 28)
+		back_btn.pressed.connect(func():
+			state["page"] -= 1
+			_render_dc_promo_wizard_page(container, state, dialog)
+		)
+		btn_hbox.add_child(back_btn)
+		
+	if page_idx < 6:
+		var next_btn = Button.new()
+		next_btn.text = "Next >"
+		next_btn.custom_minimum_size = Vector2(75, 28)
+		next_btn.pressed.connect(func():
+			next_btn.disabled = true
+			next_btn.text = "Verifying..."
+			await get_tree().create_timer(1.2).timeout
+			state["page"] += 1
+			_render_dc_promo_wizard_page(container, state, dialog)
+		)
+		btn_hbox.add_child(next_btn)
+	elif page_idx == 6:
+		var inst_btn = Button.new()
+		inst_btn.text = "Install"
+		inst_btn.custom_minimum_size = Vector2(75, 28)
+		inst_btn.pressed.connect(func():
+			dialog.visible = false
+			_trigger_pc1_dc_restart_sequence()
+		)
+		btn_hbox.add_child(inst_btn)
+		
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(75, 28)
+	cancel_btn.pressed.connect(func(): dialog.visible = false)
+	btn_hbox.add_child(cancel_btn)
+	
+	container.add_child(btn_hbox)
+
+func _trigger_pc1_dc_restart_sequence() -> void:
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+		
+	var dialog = PanelContainer.new()
+	dialog.anchor_left = 0.5
+	dialog.anchor_top = 0.5
+	dialog.anchor_right = 0.5
+	dialog.anchor_bottom = 0.5
+	dialog.offset_left = -180.0
+	dialog.offset_top = -80.0
+	dialog.offset_right = 180.0
+	dialog.offset_bottom = 80.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.3, 0.5, 0.9)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	style.content_margin_left = 14
+	style.content_margin_top = 12
+	style.content_margin_right = 14
+	style.content_margin_bottom = 12
+	dialog.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	
+	var t_lbl = Label.new()
+	t_lbl.text = "Windows Features / Domain Controller"
+	t_lbl.add_theme_font_size_override("font_size", 13)
+	t_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	vbox.add_child(t_lbl)
+	
+	var msg_lbl = Label.new()
+	msg_lbl.text = "You are about to be signed out. The server was successfully promoted."
+	msg_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	msg_lbl.add_theme_font_size_override("font_size", 11)
+	msg_lbl.add_theme_color_override("font_color", Color(0.3, 0.3, 0.3))
+	vbox.add_child(msg_lbl)
+	
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	var close_btn = Button.new()
+	close_btn.text = "Close"
+	close_btn.custom_minimum_size = Vector2(75, 28)
+	close_btn.pressed.connect(func():
+		dialog.queue_free()
+		_show_pc1_restart_required_prompt()
+	)
+	btn_hbox.add_child(close_btn)
+	vbox.add_child(btn_hbox)
+	
+	dialog.add_child(vbox)
+	root.add_child(dialog)
+
+func _show_pc1_restart_required_prompt() -> void:
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		_run_pc1_restart_cutscene()
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		_run_pc1_restart_cutscene()
+		return
+		
+	var dialog = PanelContainer.new()
+	dialog.name = "PC1RestartRequiredPrompt"
+	dialog.anchor_left = 0.5
+	dialog.anchor_top = 0.5
+	dialog.anchor_right = 0.5
+	dialog.anchor_bottom = 0.5
+	dialog.offset_left = -210.0
+	dialog.offset_top = -80.0
+	dialog.offset_right = 210.0
+	dialog.offset_bottom = 80.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	style.content_margin_left = 14
+	style.content_margin_top = 14
+	style.content_margin_right = 14
+	style.content_margin_bottom = 14
+	dialog.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 14)
+	
+	var msg = Label.new()
+	msg.text = "You must restart your computer to apply these changes."
+	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	msg.add_theme_font_size_override("font_size", 13)
+	msg.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	vbox.add_child(msg)
+	
+	var spacer = Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(spacer)
+	
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+	
+	var restart_btn = Button.new()
+	restart_btn.text = "Restart Now"
+	restart_btn.custom_minimum_size = Vector2(95, 28)
+	restart_btn.pressed.connect(func():
+		dialog.queue_free()
+		if pc1_server_manager_window and is_instance_valid(pc1_server_manager_window):
+			pc1_server_manager_window.queue_free()
+			pc1_server_manager_window = null
+		if pc1_dc_promo_wizard and is_instance_valid(pc1_dc_promo_wizard):
+			pc1_dc_promo_wizard.queue_free()
+			pc1_dc_promo_wizard = null
+		if pc1_add_roles_wizard and is_instance_valid(pc1_add_roles_wizard):
+			pc1_add_roles_wizard.queue_free()
+			pc1_add_roles_wizard = null
+		if pc1_aduc_window and is_instance_valid(pc1_aduc_window):
+			pc1_aduc_window.queue_free()
+			pc1_aduc_window = null
+		if pc1_dhcp_window and is_instance_valid(pc1_dhcp_window):
+			pc1_dhcp_window.queue_free()
+			pc1_dhcp_window = null
+		_run_pc1_restart_cutscene()
+	)
+	btn_hbox.add_child(restart_btn)
+	
+	var later_btn = Button.new()
+	later_btn.text = "Restart Later"
+	later_btn.custom_minimum_size = Vector2(95, 28)
+	later_btn.pressed.connect(func(): dialog.queue_free())
+	btn_hbox.add_child(later_btn)
+	
+	vbox.add_child(btn_hbox)
+	dialog.add_child(vbox)
+	root.add_child(dialog)
+
+
+func _run_pc1_restart_cutscene() -> void:
+	Global.pc1_domain_controller_promoted = true
+	Global.pc1_domain_name = "circuit.local"
+	
+	var restart_overlay = CanvasLayer.new()
+	restart_overlay.layer = 200
+	add_child(restart_overlay)
+	
+	var bg = ColorRect.new()
+	bg.anchor_right = 1.0
+	bg.anchor_bottom = 1.0
+	bg.color = Color(0.05, 0.05, 0.08, 1.0)
+	restart_overlay.add_child(bg)
+	
+	var vbox = VBoxContainer.new()
+	vbox.anchor_left = 0.5
+	vbox.anchor_top = 0.5
+	vbox.anchor_right = 0.5
+	vbox.anchor_bottom = 0.5
+	vbox.offset_left = -220.0
+	vbox.offset_top = -60.0
+	vbox.offset_right = 220.0
+	vbox.offset_bottom = 60.0
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 14)
+	
+	var spinner_lbl = Label.new()
+	spinner_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	spinner_lbl.add_theme_font_size_override("font_size", 38)
+	spinner_lbl.add_theme_color_override("font_color", Color(0.3, 0.85, 1.0))
+	vbox.add_child(spinner_lbl)
+	
+	var r_lbl = Label.new()
+	r_lbl.text = "Restarting Server..."
+	r_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	r_lbl.add_theme_font_size_override("font_size", 22)
+	r_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	vbox.add_child(r_lbl)
+	
+	var sub_lbl = Label.new()
+	sub_lbl.text = "Configuring Active Directory Domain Services for circuit.local"
+	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub_lbl.add_theme_font_size_override("font_size", 12)
+	sub_lbl.add_theme_color_override("font_color", Color(0.6, 0.75, 0.9))
+	vbox.add_child(sub_lbl)
+	
+	bg.add_child(vbox)
+	
+	var chars = ["|", "/", "-", "\\"]
+	var idx = 0
+	var is_running = true
+	
+	var anim_task = func():
+		while is_running and is_instance_valid(spinner_lbl):
+			spinner_lbl.text = chars[idx]
+			idx = (idx + 1) % chars.size()
+			await get_tree().create_timer(0.1).timeout
+			
+	anim_task.call()
+	
+	await get_tree().create_timer(4.0).timeout
+	is_running = false
+	restart_overlay.queue_free()
+	
+	pc1_has_booted = false
+	_start_pc1_screen_sequence()
+
+func _toggle_pc1_tools_menu() -> void:
+	if not pc1_server_manager_window or not is_instance_valid(pc1_server_manager_window):
+		return
+	if pc1_tools_menu_popup and is_instance_valid(pc1_tools_menu_popup):
+		pc1_tools_menu_popup.visible = not pc1_tools_menu_popup.visible
+		return
+		
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+		
+	pc1_tools_menu_popup = PanelContainer.new()
+	pc1_tools_menu_popup.name = "ToolsMenuPopup"
+	pc1_tools_menu_popup.anchor_left = 0.5
+	pc1_tools_menu_popup.anchor_top = 0.5
+	pc1_tools_menu_popup.anchor_right = 0.5
+	pc1_tools_menu_popup.anchor_bottom = 0.5
+	pc1_tools_menu_popup.offset_left = 80.0
+	pc1_tools_menu_popup.offset_top = -180.0
+	pc1_tools_menu_popup.offset_right = 330.0
+	pc1_tools_menu_popup.offset_bottom = -20.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.12, 0.14, 0.18, 0.98)
+	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	style.content_margin_left = 8
+	style.content_margin_top = 8
+	style.content_margin_right = 8
+	style.content_margin_bottom = 8
+	pc1_tools_menu_popup.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 4)
+	
+	var aduc_btn = Button.new()
+	aduc_btn.text = "👥 Active Directory Users and Computers"
+	aduc_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	aduc_btn.flat = true
+	aduc_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	aduc_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	aduc_btn.pressed.connect(func():
+		pc1_tools_menu_popup.visible = false
+		_open_pc1_aduc_window()
+	)
+	vbox.add_child(aduc_btn)
+	
+	var dhcp_btn = Button.new()
+	dhcp_btn.text = "⚡ DHCP Manager"
+	dhcp_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	dhcp_btn.flat = true
+	dhcp_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	dhcp_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	dhcp_btn.pressed.connect(func():
+		pc1_tools_menu_popup.visible = false
+		_open_pc1_dhcp_window()
+	)
+	vbox.add_child(dhcp_btn)
+	
+	pc1_tools_menu_popup.add_child(vbox)
+	root.add_child(pc1_tools_menu_popup)
+
+# --- Active Directory Users and Computers (ADUC) ---
+func _open_pc1_aduc_window() -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+		
+	if pc1_aduc_window and is_instance_valid(pc1_aduc_window):
+		pc1_aduc_window.visible = true
+		root.move_child(pc1_aduc_window, root.get_child_count() - 1)
+		_refresh_aduc_user_list()
+		return
+		
+	pc1_aduc_window = PanelContainer.new()
+	pc1_aduc_window.name = "ADUCWindow"
+	pc1_aduc_window.anchor_left = 0.5
+	pc1_aduc_window.anchor_top = 0.5
+	pc1_aduc_window.anchor_right = 0.5
+	pc1_aduc_window.anchor_bottom = 0.5
+	pc1_aduc_window.offset_left = -330.0
+	pc1_aduc_window.offset_top = -215.0
+	pc1_aduc_window.offset_right = 330.0
+	pc1_aduc_window.offset_bottom = 215.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 12
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	pc1_aduc_window.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	pc1_aduc_window.add_child(vbox)
+	
+	# Title bar
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+	
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Active Directory Users and Computers"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 14)
+	tb_hbox.add_child(title_lbl)
+	
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+	
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): pc1_aduc_window.visible = false)
+	tb_hbox.add_child(close_btn)
+	
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, pc1_aduc_window)
+	
+	# Action Toolbar
+	var toolbar = PanelContainer.new()
+	var tool_style = StyleBoxFlat.new()
+	tool_style.bg_color = Color(0.9, 0.92, 0.95, 1.0)
+	tool_style.content_margin_left = 8
+	tool_style.content_margin_right = 8
+	tool_style.content_margin_top = 4
+	tool_style.content_margin_bottom = 4
+	toolbar.add_theme_stylebox_override("panel", tool_style)
+	
+	var tool_hbox = HBoxContainer.new()
+	tool_hbox.add_theme_constant_override("separation", 8)
+	
+	var new_user_btn = Button.new()
+	new_user_btn.text = "👤+ New User"
+	new_user_btn.custom_minimum_size = Vector2(100, 26)
+	new_user_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	new_user_btn.pressed.connect(_open_pc1_new_user_wizard)
+	tool_hbox.add_child(new_user_btn)
+	
+	toolbar.add_child(tool_hbox)
+	vbox.add_child(toolbar)
+	
+	# Body Split (Left Tree + Right Accounts List)
+	var body_hbox = HBoxContainer.new()
+	body_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	# Left Tree Panel
+	var left_panel = PanelContainer.new()
+	left_panel.custom_minimum_size = Vector2(180, 0)
+	var lp_style = StyleBoxFlat.new()
+	lp_style.bg_color = Color(0.93, 0.94, 0.96, 1.0)
+	lp_style.content_margin_left = 8
+	lp_style.content_margin_top = 10
+	lp_style.content_margin_right = 8
+	lp_style.content_margin_bottom = 10
+	left_panel.add_theme_stylebox_override("panel", lp_style)
+	
+	var tree_vbox = VBoxContainer.new()
+	tree_vbox.add_theme_constant_override("separation", 6)
+	
+	var dom_lbl = Label.new()
+	dom_lbl.text = "▼ circuit.local"
+	dom_lbl.add_theme_font_size_override("font_size", 12)
+	dom_lbl.add_theme_color_override("font_color", Color(0.1, 0.2, 0.4))
+	tree_vbox.add_child(dom_lbl)
+	
+	var folders = ["  📁 Builtin", "  📁 Computers", "  📁 Domain Controllers", "  📁 ForeignSecurityPrincipals", "  📁 Managed Service Accounts", "  📁 Users"]
+	for f in folders:
+		var fl = Label.new()
+		fl.text = f
+		fl.add_theme_font_size_override("font_size", 11)
+		fl.add_theme_color_override("font_color", Color(0.1, 0.4, 0.8) if "Users" in f else Color(0.35, 0.4, 0.5))
+		tree_vbox.add_child(fl)
+		
+	left_panel.add_child(tree_vbox)
+	body_hbox.add_child(left_panel)
+	
+	# Right Accounts List Panel
+	var right_margin = MarginContainer.new()
+	right_margin.add_theme_constant_override("margin_left", 8)
+	right_margin.add_theme_constant_override("margin_right", 8)
+	right_margin.add_theme_constant_override("margin_top", 8)
+	right_margin.add_theme_constant_override("margin_bottom", 8)
+	right_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var scroll = ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var user_vbox = VBoxContainer.new()
+	user_vbox.name = "ADUCUserListVBox"
+	user_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	user_vbox.add_theme_constant_override("separation", 6)
+	scroll.add_child(user_vbox)
+	right_margin.add_child(scroll)
+	body_hbox.add_child(right_margin)
+	vbox.add_child(body_hbox)
+	
+	root.add_child(pc1_aduc_window)
+	_refresh_aduc_user_list()
+
+func _refresh_aduc_user_list() -> void:
+	if not pc1_aduc_window or not is_instance_valid(pc1_aduc_window):
+		return
+	var user_vbox = pc1_aduc_window.find_child("ADUCUserListVBox", true, false) as VBoxContainer
+	if not user_vbox:
+		return
+		
+	for child in user_vbox.get_children():
+		child.queue_free()
+		
+	# Header
+	var hdr = Label.new()
+	hdr.text = "Name                                 Type                      Description"
+	hdr.add_theme_font_size_override("font_size", 11)
+	hdr.add_theme_color_override("font_color", Color(0.4, 0.45, 0.5))
+	user_vbox.add_child(hdr)
+	
+	# Default Accounts
+	var defaults = [
+		{"text": "👤 Administrator", "type": "User", "desc": "Built-in account for administering the domain"},
+		{"text": "👤 Guest", "type": "User", "desc": "Built-in account for guest access"},
+		{"text": "👤 krbtgt", "type": "User", "desc": "Key Distribution Center Service Account"},
+		{"text": "👥 Domain Admins", "type": "Security Group", "desc": "Designated administrators of the domain"},
+		{"text": "👥 Domain Users", "type": "Security Group", "desc": "All domain users"}
+	]
+	for d in defaults:
+		var lbl = Label.new()
+		lbl.text = d["text"] + "    |    " + d["type"] + "    |    " + d["desc"]
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+		user_vbox.add_child(lbl)
+		
+	# Newly Created Users from Global.pc1_ad_users
+	for u in Global.pc1_ad_users:
+		var u_name = u.get("name", "Student")
+		var u_logon = u.get("logon", "student1")
+		var lbl = Label.new()
+		lbl.text = "👤 " + u_name + " (" + u_logon + ")    |    User    |    Active Directory User Account"
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_color_override("font_color", Color(0.1, 0.5, 0.2))
+		user_vbox.add_child(lbl)
+
+# --- New User Creation Wizard (student1) ---
+func _open_pc1_new_user_wizard() -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+		
+	if pc1_new_user_wizard and is_instance_valid(pc1_new_user_wizard):
+		pc1_new_user_wizard.visible = true
+		root.move_child(pc1_new_user_wizard, root.get_child_count() - 1)
+		return
+		
+	pc1_new_user_wizard = PanelContainer.new()
+	pc1_new_user_wizard.name = "NewUserWizard"
+	pc1_new_user_wizard.anchor_left = 0.5
+	pc1_new_user_wizard.anchor_top = 0.5
+	pc1_new_user_wizard.anchor_right = 0.5
+	pc1_new_user_wizard.anchor_bottom = 0.5
+	pc1_new_user_wizard.offset_left = -230.0
+	pc1_new_user_wizard.offset_top = -180.0
+	pc1_new_user_wizard.offset_right = 230.0
+	pc1_new_user_wizard.offset_bottom = 180.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 12
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	pc1_new_user_wizard.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	pc1_new_user_wizard.add_child(vbox)
+	
+	# Title bar
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+	
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "New Object - User"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 13)
+	tb_hbox.add_child(title_lbl)
+	
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+	
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): pc1_new_user_wizard.visible = false)
+	tb_hbox.add_child(close_btn)
+	
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, pc1_new_user_wizard)
+	
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 14)
+	body_margin.add_theme_constant_override("margin_right", 14)
+	body_margin.add_theme_constant_override("margin_top", 14)
+	body_margin.add_theme_constant_override("margin_bottom", 14)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 10)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+	
+	var state = {
+		"step": 0,
+		"first_name": "Student",
+		"logon_name": "student1",
+		"password": "P@ssword123",
+		"must_change": false,
+		"never_expires": true
+	}
+	_render_new_user_wizard_step(body_vbox, state, pc1_new_user_wizard)
+	root.add_child(pc1_new_user_wizard)
+
+func _render_new_user_wizard_step(container: VBoxContainer, state: Dictionary, dialog: Control) -> void:
+	for child in container.get_children():
+		child.queue_free()
+		
+	var step = state["step"]
+	match step:
+		0: # Form 1: User Details
+			var h_lbl = Label.new()
+			h_lbl.text = "Create in: circuit.local/Users"
+			h_lbl.add_theme_font_size_override("font_size", 12)
+			h_lbl.add_theme_color_override("font_color", Color(0.4, 0.4, 0.4))
+			container.add_child(h_lbl)
+			
+			var grid = GridContainer.new()
+			grid.columns = 2
+			grid.add_theme_constant_override("h_separation", 10)
+			grid.add_theme_constant_override("v_separation", 6)
+			
+			var fn_lbl = Label.new()
+			fn_lbl.text = "First name:"
+			fn_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			grid.add_child(fn_lbl)
+			var fn_edit = LineEdit.new()
+			fn_edit.text = state["first_name"]
+			fn_edit.custom_minimum_size = Vector2(160, 26)
+			fn_edit.text_changed.connect(func(t): state["first_name"] = t)
+			grid.add_child(fn_edit)
+			
+			var un_lbl = Label.new()
+			un_lbl.text = "User logon name:"
+			un_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			grid.add_child(un_lbl)
+			
+			var un_hbox = HBoxContainer.new()
+			var un_edit = LineEdit.new()
+			un_edit.text = state["logon_name"]
+			un_edit.custom_minimum_size = Vector2(120, 26)
+			un_edit.text_changed.connect(func(t): state["logon_name"] = t)
+			un_hbox.add_child(un_edit)
+			var dom_suf = Label.new()
+			dom_suf.text = "@circuit.local"
+			dom_suf.add_theme_color_override("font_color", Color(0.3, 0.3, 0.3))
+			un_hbox.add_child(dom_suf)
+			grid.add_child(un_hbox)
+			
+			container.add_child(grid)
+			
+		1: # Form 2: Password & Options
+			var h_lbl = Label.new()
+			h_lbl.text = "Password and Security Settings:"
+			h_lbl.add_theme_font_size_override("font_size", 12)
+			h_lbl.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+			container.add_child(h_lbl)
+			
+			var grid = GridContainer.new()
+			grid.columns = 2
+			grid.add_theme_constant_override("h_separation", 10)
+			grid.add_theme_constant_override("v_separation", 6)
+			
+			var p1_lbl = Label.new()
+			p1_lbl.text = "Password:"
+			p1_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			grid.add_child(p1_lbl)
+			var p1_edit = LineEdit.new()
+			p1_edit.secret = true
+			p1_edit.text = state["password"]
+			p1_edit.custom_minimum_size = Vector2(160, 26)
+			grid.add_child(p1_edit)
+			
+			var p2_lbl = Label.new()
+			p2_lbl.text = "Confirm password:"
+			p2_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			grid.add_child(p2_lbl)
+			var p2_edit = LineEdit.new()
+			p2_edit.secret = true
+			p2_edit.text = state["password"]
+			p2_edit.custom_minimum_size = Vector2(160, 26)
+			grid.add_child(p2_edit)
+			container.add_child(grid)
+			
+			var chk_must = CheckBox.new()
+			chk_must.text = "User must change password at next logon"
+			chk_must.button_pressed = state["must_change"]
+			chk_must.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			chk_must.add_theme_color_override("font_pressed_color", Color(0.1, 0.1, 0.1))
+			chk_must.add_theme_color_override("font_hover_color", Color(0.1, 0.1, 0.1))
+			chk_must.toggled.connect(func(p): state["must_change"] = p)
+			container.add_child(chk_must)
+			
+			var chk_never = CheckBox.new()
+			chk_never.text = "Password never expires"
+			chk_never.button_pressed = state["never_expires"]
+			chk_never.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			chk_never.add_theme_color_override("font_pressed_color", Color(0.1, 0.1, 0.1))
+			chk_never.add_theme_color_override("font_hover_color", Color(0.1, 0.1, 0.1))
+			chk_never.toggled.connect(func(p): state["never_expires"] = p)
+			container.add_child(chk_never)
+			
+		2: # Summary & Finalize
+			var s_title = Label.new()
+			s_title.text = "When you click Finish, the following object will be created:"
+			s_title.add_theme_font_size_override("font_size", 12)
+			s_title.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+			container.add_child(s_title)
+			
+			var sum_lbl = Label.new()
+			sum_lbl.text = "Full name: " + state["first_name"] + "\nUser logon name: " + state["logon_name"] + "@circuit.local\nPassword never expires: " + ("Yes" if state["never_expires"] else "No")
+			sum_lbl.add_theme_color_override("font_color", Color(0.1, 0.4, 0.2))
+			sum_lbl.add_theme_font_size_override("font_size", 12)
+			container.add_child(sum_lbl)
+			
+	var spacer = Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	container.add_child(spacer)
+	
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+	
+	if step > 0:
+		var back_btn = Button.new()
+		back_btn.text = "< Back"
+		back_btn.custom_minimum_size = Vector2(75, 28)
+		back_btn.pressed.connect(func():
+			state["step"] -= 1
+			_render_new_user_wizard_step(container, state, dialog)
+		)
+		btn_hbox.add_child(back_btn)
+		
+	if step < 2:
+		var next_btn = Button.new()
+		next_btn.text = "Next >"
+		next_btn.custom_minimum_size = Vector2(75, 28)
+		next_btn.pressed.connect(func():
+			state["step"] += 1
+			_render_new_user_wizard_step(container, state, dialog)
+		)
+		btn_hbox.add_child(next_btn)
+	else:
+		var finish_btn = Button.new()
+		finish_btn.text = "Finish"
+		finish_btn.custom_minimum_size = Vector2(75, 28)
+		finish_btn.pressed.connect(func():
+			dialog.visible = false
+			Global.pc1_ad_users.append({"name": state["first_name"], "logon": state["logon_name"], "email": state["logon_name"] + "@circuit.local"})
+			_refresh_aduc_user_list()
+			_show_pc1_toast("User " + state["logon_name"] + "@circuit.local created successfully.")
+		)
+		btn_hbox.add_child(finish_btn)
+		
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(75, 28)
+	cancel_btn.pressed.connect(func(): dialog.visible = false)
+	btn_hbox.add_child(cancel_btn)
+	
+	container.add_child(btn_hbox)
+
+# --- DHCP Post-Install Authorization Dialog ---
+func _open_pc1_dhcp_auth_dialog() -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+		
+	if pc1_dhcp_auth_dialog and is_instance_valid(pc1_dhcp_auth_dialog):
+		pc1_dhcp_auth_dialog.visible = true
+		root.move_child(pc1_dhcp_auth_dialog, root.get_child_count() - 1)
+		return
+		
+	pc1_dhcp_auth_dialog = PanelContainer.new()
+	pc1_dhcp_auth_dialog.name = "DHCPAuthDialog"
+	pc1_dhcp_auth_dialog.anchor_left = 0.5
+	pc1_dhcp_auth_dialog.anchor_top = 0.5
+	pc1_dhcp_auth_dialog.anchor_right = 0.5
+	pc1_dhcp_auth_dialog.anchor_bottom = 0.5
+	pc1_dhcp_auth_dialog.offset_left = -220.0
+	pc1_dhcp_auth_dialog.offset_top = -140.0
+	pc1_dhcp_auth_dialog.offset_right = 220.0
+	pc1_dhcp_auth_dialog.offset_bottom = 140.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	pc1_dhcp_auth_dialog.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	pc1_dhcp_auth_dialog.add_child(vbox)
+	
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+	
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "DHCP Post-Install Configuration Wizard"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 13)
+	tb_hbox.add_child(title_lbl)
+	
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+	
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): pc1_dhcp_auth_dialog.visible = false)
+	tb_hbox.add_child(close_btn)
+	
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, pc1_dhcp_auth_dialog)
+	
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 14)
+	body_margin.add_theme_constant_override("margin_right", 14)
+	body_margin.add_theme_constant_override("margin_top", 14)
+	body_margin.add_theme_constant_override("margin_bottom", 14)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 10)
+	
+	var h_lbl = Label.new()
+	h_lbl.text = "Authorization Summary"
+	h_lbl.add_theme_font_size_override("font_size", 13)
+	h_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	body_vbox.add_child(h_lbl)
+	
+	var info_lbl = Label.new()
+	info_lbl.text = "• Commit DHCP Administrators security group\n• Authorize DHCP Server pc1.circuit.local [192.168.2.2] in Active Directory"
+	info_lbl.add_theme_font_size_override("font_size", 11)
+	info_lbl.add_theme_color_override("font_color", Color(0.3, 0.3, 0.3))
+	body_vbox.add_child(info_lbl)
+	
+	var st_lbl = Label.new()
+	st_lbl.name = "StatusLbl"
+	st_lbl.text = "Click Commit to authorize the DHCP server."
+	st_lbl.add_theme_font_size_override("font_size", 11)
+	st_lbl.add_theme_color_override("font_color", Color(0.2, 0.5, 0.8))
+	body_vbox.add_child(st_lbl)
+	
+	var b_spacer = Control.new()
+	b_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_vbox.add_child(b_spacer)
+	
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+	
+	var commit_btn = Button.new()
+	commit_btn.text = "Commit"
+	commit_btn.custom_minimum_size = Vector2(75, 28)
+	commit_btn.pressed.connect(func():
+		Global.pc1_dhcp_authorized = true
+		st_lbl.text = "Done. Authorization completed successfully."
+		st_lbl.add_theme_color_override("font_color", Color(0.1, 0.65, 0.25))
+		commit_btn.visible = false
+		_update_server_manager_header_icons()
+	)
+	btn_hbox.add_child(commit_btn)
+	
+	var c_btn = Button.new()
+	c_btn.text = "Close"
+	c_btn.custom_minimum_size = Vector2(75, 28)
+	c_btn.pressed.connect(func(): pc1_dhcp_auth_dialog.visible = false)
+	btn_hbox.add_child(c_btn)
+	
+	body_vbox.add_child(btn_hbox)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+	
+	root.add_child(pc1_dhcp_auth_dialog)
+
+# --- DHCP Manager Window ---
+func _open_pc1_dhcp_window() -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+		
+	if pc1_dhcp_window and is_instance_valid(pc1_dhcp_window):
+		pc1_dhcp_window.visible = true
+		root.move_child(pc1_dhcp_window, root.get_child_count() - 1)
+		_refresh_dhcp_scope_list()
+		return
+		
+	pc1_dhcp_window = PanelContainer.new()
+	pc1_dhcp_window.name = "DHCPWindow"
+	pc1_dhcp_window.anchor_left = 0.5
+	pc1_dhcp_window.anchor_top = 0.5
+	pc1_dhcp_window.anchor_right = 0.5
+	pc1_dhcp_window.anchor_bottom = 0.5
+	pc1_dhcp_window.offset_left = -330.0
+	pc1_dhcp_window.offset_top = -215.0
+	pc1_dhcp_window.offset_right = 330.0
+	pc1_dhcp_window.offset_bottom = 215.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 12
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	pc1_dhcp_window.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	pc1_dhcp_window.add_child(vbox)
+	
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+	
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "DHCP Manager - PC_1"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 14)
+	tb_hbox.add_child(title_lbl)
+	
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+	
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): pc1_dhcp_window.visible = false)
+	tb_hbox.add_child(close_btn)
+	
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, pc1_dhcp_window)
+	
+	var toolbar = PanelContainer.new()
+	var tool_style = StyleBoxFlat.new()
+	tool_style.bg_color = Color(0.9, 0.92, 0.95, 1.0)
+	tool_style.content_margin_left = 8
+	tool_style.content_margin_right = 8
+	tool_style.content_margin_top = 4
+	tool_style.content_margin_bottom = 4
+	toolbar.add_theme_stylebox_override("panel", tool_style)
+	
+	var tool_hbox = HBoxContainer.new()
+	tool_hbox.add_theme_constant_override("separation", 8)
+	
+	var new_scope_btn = Button.new()
+	new_scope_btn.text = "⚡ New Scope..."
+	new_scope_btn.custom_minimum_size = Vector2(100, 26)
+	new_scope_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	new_scope_btn.pressed.connect(_open_pc1_new_scope_wizard)
+	tool_hbox.add_child(new_scope_btn)
+	
+	toolbar.add_child(tool_hbox)
+	vbox.add_child(toolbar)
+	
+	var body_hbox = HBoxContainer.new()
+	body_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var left_panel = PanelContainer.new()
+	left_panel.custom_minimum_size = Vector2(220, 0)
+	var lp_style = StyleBoxFlat.new()
+	lp_style.bg_color = Color(0.93, 0.94, 0.96, 1.0)
+	lp_style.content_margin_left = 8
+	lp_style.content_margin_top = 10
+	lp_style.content_margin_right = 8
+	lp_style.content_margin_bottom = 10
+	left_panel.add_theme_stylebox_override("panel", lp_style)
+	
+	var tree_vbox = VBoxContainer.new()
+	tree_vbox.name = "DHCPTreeVBox"
+	tree_vbox.add_theme_constant_override("separation", 6)
+	left_panel.add_child(tree_vbox)
+	body_hbox.add_child(left_panel)
+	
+	var right_margin = MarginContainer.new()
+	right_margin.add_theme_constant_override("margin_left", 8)
+	right_margin.add_theme_constant_override("margin_right", 8)
+	right_margin.add_theme_constant_override("margin_top", 8)
+	right_margin.add_theme_constant_override("margin_bottom", 8)
+	right_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var scroll = ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var scope_vbox = VBoxContainer.new()
+	scope_vbox.name = "DHCPScopeViewVBox"
+	scope_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scope_vbox.add_theme_constant_override("separation", 6)
+	scroll.add_child(scope_vbox)
+	right_margin.add_child(scroll)
+	body_hbox.add_child(right_margin)
+	vbox.add_child(body_hbox)
+	
+	root.add_child(pc1_dhcp_window)
+	_refresh_dhcp_scope_list()
+
+func _refresh_dhcp_scope_list() -> void:
+	if not pc1_dhcp_window or not is_instance_valid(pc1_dhcp_window):
+		return
+	var tree_vbox = pc1_dhcp_window.find_child("DHCPTreeVBox", true, false) as VBoxContainer
+	var scope_vbox = pc1_dhcp_window.find_child("DHCPScopeViewVBox", true, false) as VBoxContainer
+	if not tree_vbox or not scope_vbox:
+		return
+		
+	for child in tree_vbox.get_children(): child.queue_free()
+	for child in scope_vbox.get_children(): child.queue_free()
+	
+	var s_lbl = Label.new()
+	s_lbl.text = "▼ pc1.circuit.local [192.168.2.2]"
+	s_lbl.add_theme_font_size_override("font_size", 12)
+	s_lbl.add_theme_color_override("font_color", Color(0.1, 0.2, 0.4))
+	tree_vbox.add_child(s_lbl)
+	
+	var v4_lbl = Label.new()
+	v4_lbl.text = "  ▼ IPv4"
+	v4_lbl.add_theme_font_size_override("font_size", 11)
+	v4_lbl.add_theme_color_override("font_color", Color(0.1, 0.4, 0.8))
+	tree_vbox.add_child(v4_lbl)
+	
+	for s in Global.pc1_dhcp_scopes:
+		var sc_name = s.get("name", "Scope1")
+		var sc_start = s.get("start_ip", "192.168.2.10")
+		var sc_lbl = Label.new()
+		sc_lbl.text = "    🟢 Scope [" + sc_start + "] " + sc_name
+		sc_lbl.add_theme_font_size_override("font_size", 11)
+		sc_lbl.add_theme_color_override("font_color", Color(0.1, 0.65, 0.25))
+		tree_vbox.add_child(sc_lbl)
+		
+	var v6_lbl = Label.new()
+	v6_lbl.text = "  ▶ IPv6"
+	v6_lbl.add_theme_font_size_override("font_size", 11)
+	v6_lbl.add_theme_color_override("font_color", Color(0.4, 0.45, 0.5))
+	tree_vbox.add_child(v6_lbl)
+	
+	var hdr = Label.new()
+	hdr.text = "Scope Name                 Address Range                 Status"
+	hdr.add_theme_font_size_override("font_size", 11)
+	hdr.add_theme_color_override("font_color", Color(0.4, 0.45, 0.5))
+	scope_vbox.add_child(hdr)
+	
+	if Global.pc1_dhcp_scopes.is_empty():
+		var empty_lbl = Label.new()
+		empty_lbl.text = "No active DHCP scopes configured. Click 'New Scope...' to create one."
+		empty_lbl.add_theme_font_size_override("font_size", 11)
+		empty_lbl.add_theme_color_override("font_color", Color(0.5, 0.5, 0.5))
+		scope_vbox.add_child(empty_lbl)
+	else:
+		for s in Global.pc1_dhcp_scopes:
+			var sc_name = s.get("name", "Scope1")
+			var sc_start = s.get("start_ip", "192.168.2.10")
+			var sc_end = s.get("end_ip", "192.168.2.50")
+			var item = Label.new()
+			item.text = "🟢 " + sc_name + "      |    " + sc_start + " - " + sc_end + "    |    Active ✔"
+			item.add_theme_font_size_override("font_size", 11)
+			item.add_theme_color_override("font_color", Color(0.1, 0.6, 0.2))
+			scope_vbox.add_child(item)
+
+# --- New Scope Wizard (Scope1) ---
+func _open_pc1_new_scope_wizard() -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+		
+	if pc1_new_scope_wizard and is_instance_valid(pc1_new_scope_wizard):
+		pc1_new_scope_wizard.visible = true
+		root.move_child(pc1_new_scope_wizard, root.get_child_count() - 1)
+		return
+		
+	pc1_new_scope_wizard = PanelContainer.new()
+	pc1_new_scope_wizard.name = "NewScopeWizard"
+	pc1_new_scope_wizard.anchor_left = 0.5
+	pc1_new_scope_wizard.anchor_top = 0.5
+	pc1_new_scope_wizard.anchor_right = 0.5
+	pc1_new_scope_wizard.anchor_bottom = 0.5
+	pc1_new_scope_wizard.offset_left = -240.0
+	pc1_new_scope_wizard.offset_top = -185.0
+	pc1_new_scope_wizard.offset_right = 240.0
+	pc1_new_scope_wizard.offset_bottom = 185.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 12
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	pc1_new_scope_wizard.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	pc1_new_scope_wizard.add_child(vbox)
+	
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+	
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "New Scope Wizard"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 13)
+	tb_hbox.add_child(title_lbl)
+	
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+	
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): pc1_new_scope_wizard.visible = false)
+	tb_hbox.add_child(close_btn)
+	
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, pc1_new_scope_wizard)
+	
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 14)
+	body_margin.add_theme_constant_override("margin_right", 14)
+	body_margin.add_theme_constant_override("margin_top", 14)
+	body_margin.add_theme_constant_override("margin_bottom", 14)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 10)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+	
+	var state = {
+		"step": 0,
+		"name": "Scope1",
+		"start_ip": "192.168.2.10",
+		"end_ip": "192.168.2.50",
+		"subnet": "255.255.255.0",
+		"prefix": "24",
+		"gateway": "192.168.2.1",
+		"dns": "192.168.2.2",
+		"domain": "circuit.local",
+		"activate_now": true
+	}
+	_render_new_scope_wizard_step(body_vbox, state, pc1_new_scope_wizard)
+	root.add_child(pc1_new_scope_wizard)
+
+func _render_new_scope_wizard_step(container: VBoxContainer, state: Dictionary, dialog: Control) -> void:
+	for child in container.get_children():
+		child.queue_free()
+		
+	var step = state["step"]
+	match step:
+		0:
+			var w_title = Label.new()
+			w_title.text = "Welcome to the New Scope Wizard"
+			w_title.add_theme_font_size_override("font_size", 14)
+			w_title.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			container.add_child(w_title)
+			
+			var desc = Label.new()
+			desc.text = "This wizard helps you set up a scope to distribute IP addresses to computers on your network."
+			desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			desc.add_theme_font_size_override("font_size", 12)
+			desc.add_theme_color_override("font_color", Color(0.3, 0.3, 0.3))
+			container.add_child(desc)
+			
+		1:
+			var p_title = Label.new()
+			p_title.text = "Scope Name"
+			p_title.add_theme_font_size_override("font_size", 14)
+			p_title.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			container.add_child(p_title)
+			
+			var grid = GridContainer.new()
+			grid.columns = 2
+			grid.add_theme_constant_override("h_separation", 10)
+			
+			var n_lbl = Label.new()
+			n_lbl.text = "Name:"
+			n_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			grid.add_child(n_lbl)
+			var n_edit = LineEdit.new()
+			n_edit.text = state["name"]
+			n_edit.custom_minimum_size = Vector2(160, 26)
+			n_edit.text_changed.connect(func(t): state["name"] = t)
+			grid.add_child(n_edit)
+			container.add_child(grid)
+			
+		2:
+			var p_title = Label.new()
+			p_title.text = "IP Address Range"
+			p_title.add_theme_font_size_override("font_size", 14)
+			p_title.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			container.add_child(p_title)
+			
+			var grid = GridContainer.new()
+			grid.columns = 2
+			grid.add_theme_constant_override("h_separation", 10)
+			grid.add_theme_constant_override("v_separation", 6)
+			
+			var s_lbl = Label.new()
+			s_lbl.text = "Start IP address:"
+			s_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			grid.add_child(s_lbl)
+			var s_edit = LineEdit.new()
+			s_edit.text = state["start_ip"]
+			s_edit.custom_minimum_size = Vector2(160, 26)
+			s_edit.text_changed.connect(func(t): state["start_ip"] = t)
+			grid.add_child(s_edit)
+			
+			var e_lbl = Label.new()
+			e_lbl.text = "End IP address:"
+			e_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			grid.add_child(e_lbl)
+			var e_edit = LineEdit.new()
+			e_edit.text = state["end_ip"]
+			e_edit.custom_minimum_size = Vector2(160, 26)
+			e_edit.text_changed.connect(func(t): state["end_ip"] = t)
+			grid.add_child(e_edit)
+			
+			var l_lbl = Label.new()
+			l_lbl.text = "Length:"
+			l_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			grid.add_child(l_lbl)
+			var l_edit = LineEdit.new()
+			l_edit.text = state["prefix"]
+			l_edit.custom_minimum_size = Vector2(160, 26)
+			grid.add_child(l_edit)
+			
+			var sub_lbl = Label.new()
+			sub_lbl.text = "Subnet mask:"
+			sub_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			grid.add_child(sub_lbl)
+			var sub_edit = LineEdit.new()
+			sub_edit.text = state["subnet"]
+			sub_edit.custom_minimum_size = Vector2(160, 26)
+			sub_edit.text_changed.connect(func(t): state["subnet"] = t)
+			grid.add_child(sub_edit)
+			
+			container.add_child(grid)
+			
+		3, 4:
+			var p_title = Label.new()
+			p_title.text = "Add Exclusions and Lease Duration"
+			p_title.add_theme_font_size_override("font_size", 14)
+			p_title.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			container.add_child(p_title)
+			var info = Label.new()
+			info.text = "Exclusions: None\nLease Duration: 8 days (default)"
+			info.add_theme_color_override("font_color", Color(0.3, 0.3, 0.3))
+			container.add_child(info)
+			
+		5:
+			var p_title = Label.new()
+			p_title.text = "Configure DHCP Options"
+			p_title.add_theme_font_size_override("font_size", 14)
+			p_title.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			container.add_child(p_title)
+			
+			var r1 = CheckBox.new()
+			r1.text = "Yes, I want to configure these options now"
+			r1.button_pressed = true
+			r1.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			r1.add_theme_color_override("font_pressed_color", Color(0.1, 0.1, 0.1))
+			r1.add_theme_color_override("font_hover_color", Color(0.1, 0.1, 0.1))
+			container.add_child(r1)
+			
+		6:
+			var p_title = Label.new()
+			p_title.text = "Router (Default Gateway)"
+			p_title.add_theme_font_size_override("font_size", 14)
+			p_title.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			container.add_child(p_title)
+			
+			var grid = GridContainer.new()
+			grid.columns = 3
+			grid.add_theme_constant_override("h_separation", 8)
+			var r_lbl = Label.new()
+			r_lbl.text = "IP address:"
+			r_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			grid.add_child(r_lbl)
+			var r_edit = LineEdit.new()
+			r_edit.text = state["gateway"]
+			r_edit.custom_minimum_size = Vector2(130, 26)
+			grid.add_child(r_edit)
+			var add_btn = Button.new()
+			add_btn.text = "Add"
+			grid.add_child(add_btn)
+			container.add_child(grid)
+			
+		7:
+			var p_title = Label.new()
+			p_title.text = "Domain Name and DNS Servers"
+			p_title.add_theme_font_size_override("font_size", 14)
+			p_title.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			container.add_child(p_title)
+			
+			var grid = GridContainer.new()
+			grid.columns = 2
+			grid.add_theme_constant_override("h_separation", 10)
+			grid.add_theme_constant_override("v_separation", 6)
+			
+			var d_lbl = Label.new()
+			d_lbl.text = "Parent domain:"
+			d_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			grid.add_child(d_lbl)
+			var d_edit = LineEdit.new()
+			d_edit.text = state["domain"]
+			d_edit.custom_minimum_size = Vector2(160, 26)
+			grid.add_child(d_edit)
+			
+			var dns_lbl = Label.new()
+			dns_lbl.text = "DNS server IP:"
+			dns_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			grid.add_child(dns_lbl)
+			var dns_edit = LineEdit.new()
+			dns_edit.text = state["dns"]
+			dns_edit.custom_minimum_size = Vector2(160, 26)
+			grid.add_child(dns_edit)
+			container.add_child(grid)
+			
+		8:
+			var p_title = Label.new()
+			p_title.text = "Activate Scope"
+			p_title.add_theme_font_size_override("font_size", 14)
+			p_title.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			container.add_child(p_title)
+			
+			var r1 = CheckBox.new()
+			r1.text = "Yes, I want to activate this scope now"
+			r1.button_pressed = true
+			r1.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			r1.add_theme_color_override("font_pressed_color", Color(0.1, 0.1, 0.1))
+			r1.add_theme_color_override("font_hover_color", Color(0.1, 0.1, 0.1))
+			container.add_child(r1)
+			
+	var spacer = Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	container.add_child(spacer)
+	
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+	
+	if step > 0:
+		var back_btn = Button.new()
+		back_btn.text = "< Back"
+		back_btn.custom_minimum_size = Vector2(75, 28)
+		back_btn.pressed.connect(func():
+			state["step"] -= 1
+			_render_new_scope_wizard_step(container, state, dialog)
+		)
+		btn_hbox.add_child(back_btn)
+		
+	if step < 8:
+		var next_btn = Button.new()
+		next_btn.text = "Next >"
+		next_btn.custom_minimum_size = Vector2(75, 28)
+		next_btn.pressed.connect(func():
+			state["step"] += 1
+			_render_new_scope_wizard_step(container, state, dialog)
+		)
+		btn_hbox.add_child(next_btn)
+	else:
+		var finish_btn = Button.new()
+		finish_btn.text = "Finish"
+		finish_btn.custom_minimum_size = Vector2(75, 28)
+		finish_btn.pressed.connect(func():
+			dialog.visible = false
+			Global.pc1_dhcp_scopes.append(state.duplicate())
+			_refresh_dhcp_scope_list()
+			_show_pc1_toast("DHCP Scope " + state["name"] + " [" + state["start_ip"] + "-" + state["end_ip"] + "] activated successfully.")
+		)
+		btn_hbox.add_child(finish_btn)
+		
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(75, 28)
+	cancel_btn.pressed.connect(func(): dialog.visible = false)
+	btn_hbox.add_child(cancel_btn)
+	
+	container.add_child(btn_hbox)
 
 func _set_pc_indicator_color(indicator_node: Node, color: Color) -> void:
 	var mesh_inst = indicator_node.get_node_or_null("IndicatorMesh") as MeshInstance3D
@@ -4730,3 +8342,1523 @@ func _on_tracking_request_completed(result: int, response_code: int, headers: Pa
 			var new_xp = int(json.get("new_total_xp", Global.logged_in_xp))
 			Global.logged_in_xp = new_xp
 			print("[Tracking] Activity logging succeeded. New XP: ", Global.logged_in_xp)
+
+# --- PC_2 Screen Sequence & Monitor Functions ---
+func _start_pc2_screen_sequence() -> void:
+	if pc2_monitor_overlay:
+		pc2_monitor_overlay.queue_free()
+		pc2_monitor_overlay = null
+		
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	
+	pc2_monitor_overlay = CanvasLayer.new()
+	pc2_monitor_overlay.layer = 100
+	
+	var root = Control.new()
+	root.name = "PC2MonitorRoot"
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	
+	var screen_tex_rect = TextureRect.new()
+	screen_tex_rect.name = "ScreenTexture"
+	screen_tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	screen_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	screen_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	root.add_child(screen_tex_rect)
+	
+	var welcome_box = VBoxContainer.new()
+	welcome_box.name = "WelcomeBox"
+	welcome_box.anchor_left = 0.5
+	welcome_box.anchor_top = 0.5
+	welcome_box.anchor_right = 0.5
+	welcome_box.anchor_bottom = 0.5
+	welcome_box.offset_left = -200.0
+	welcome_box.offset_top = 35.0
+	welcome_box.offset_right = 200.0
+	welcome_box.offset_bottom = 150.0
+	welcome_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	welcome_box.visible = false
+	
+	var user_lbl = Label.new()
+	user_lbl.text = "PC_2"
+	user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	user_lbl.add_theme_font_size_override("font_size", 28)
+	user_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	welcome_box.add_child(user_lbl)
+	
+	var enter_btn = Button.new()
+	enter_btn.text = "Enter"
+	enter_btn.custom_minimum_size = Vector2(120, 36)
+	enter_btn.add_theme_font_size_override("font_size", 16)
+	enter_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	enter_btn.pressed.connect(_advance_pc2_screen_to_main)
+	welcome_box.add_child(enter_btn)
+	
+	root.add_child(welcome_box)
+	
+	var exit_btn = Button.new()
+	exit_btn.text = " Exit Monitor [ESC] "
+	exit_btn.anchor_left = 1.0
+	exit_btn.anchor_top = 0.0
+	exit_btn.anchor_right = 1.0
+	exit_btn.anchor_bottom = 0.0
+	exit_btn.offset_left = -160.0
+	exit_btn.offset_top = 10.0
+	exit_btn.offset_right = -10.0
+	exit_btn.offset_bottom = 40.0
+	exit_btn.pressed.connect(_close_pc2_monitor_overlay)
+	root.add_child(exit_btn)
+	
+	var spinner_label = Label.new()
+	spinner_label.name = "LoadingSpinner"
+	spinner_label.text = "|"
+	spinner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	spinner_label.anchor_left = 0.5
+	spinner_label.anchor_top = 0.92
+	spinner_label.anchor_right = 0.5
+	spinner_label.anchor_bottom = 0.92
+	spinner_label.offset_left = -50.0
+	spinner_label.offset_top = -20.0
+	spinner_label.offset_right = 50.0
+	spinner_label.offset_bottom = 20.0
+	spinner_label.add_theme_font_size_override("font_size", 28)
+	spinner_label.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	spinner_label.visible = false
+	root.add_child(spinner_label)
+	
+	pc2_monitor_overlay.add_child(root)
+	add_child(pc2_monitor_overlay)
+	
+	if pc2_has_booted:
+		pc2_screen_stage = PC2ScreenStage.MAIN
+		var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+		screen_tex_rect.texture = main_tex
+		_apply_screen_texture_to_pc2_3d(main_tex)
+		_setup_pc2_desktop_ui(root)
+		return
+		
+	# Step 1: Display BOOT SCREEN for 3 seconds with bottom-center spinner
+	pc2_screen_stage = PC2ScreenStage.BOOT
+	spinner_label.visible = true
+	_animate_pc2_loading_spinner(spinner_label)
+	var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
+	screen_tex_rect.texture = boot_tex
+	_apply_screen_texture_to_pc2_3d(boot_tex)
+	
+	await get_tree().create_timer(3.0).timeout
+	if not is_instance_valid(pc2_monitor_overlay):
+		return
+		
+	# Step 2: Display LOADING SCREEN for 2 seconds with bottom-center spinner
+	pc2_screen_stage = PC2ScreenStage.LOADING
+	var loading_tex = load("res://assets/Screens/LOADING SCREEN.png") as Texture2D
+	screen_tex_rect.texture = loading_tex
+	_apply_screen_texture_to_pc2_3d(loading_tex)
+	
+	await get_tree().create_timer(2.0).timeout
+	if not is_instance_valid(pc2_monitor_overlay):
+		return
+		
+	# Step 3: Display WELCOME SCREEN with centered PC_2 text and clickable Enter button
+	pc2_screen_stage = PC2ScreenStage.WELCOME
+	spinner_label.visible = false
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	var welcome_tex = load("res://assets/Screens/WELCOME SCREEN.png") as Texture2D
+	screen_tex_rect.texture = welcome_tex
+	_apply_screen_texture_to_pc2_3d(welcome_tex)
+	welcome_box.visible = true
+
+func _animate_pc2_loading_spinner(spinner_label: Label) -> void:
+	var chars = ["|", "/", "-", "\\"]
+	var idx = 0
+	while is_instance_valid(spinner_label) and spinner_label.visible and (pc2_screen_stage == PC2ScreenStage.BOOT or pc2_screen_stage == PC2ScreenStage.LOADING):
+		spinner_label.text = chars[idx]
+		idx = (idx + 1) % chars.size()
+		await get_tree().create_timer(0.1).timeout
+	if is_instance_valid(spinner_label):
+		spinner_label.visible = false
+
+func _get_ad_user_first_name(logon_name: String) -> String:
+	for u in Global.pc1_ad_users:
+		if u.get("logon", "").to_lower() == logon_name.to_lower():
+			return u.get("name", logon_name)
+	return logon_name.capitalize()
+
+func _advance_pc2_screen_to_main() -> void:
+	if pc2_monitor_overlay and is_instance_valid(pc2_monitor_overlay):
+		pc2_screen_stage = PC2ScreenStage.MAIN
+		pc2_has_booted = true
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+		if root:
+			var screen_tex_rect = root.get_node_or_null("ScreenTexture") as TextureRect
+			var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+			if screen_tex_rect:
+				screen_tex_rect.texture = main_tex
+			_apply_screen_texture_to_pc2_3d(main_tex)
+			var welcome_box = root.get_node_or_null("WelcomeBox")
+			if welcome_box:
+				welcome_box.visible = false
+			_setup_pc2_desktop_ui(root)
+			var disp_name = _get_ad_user_first_name(Global.pc2_logged_in_user)
+			_show_pc1_toast("Welcome, " + disp_name + "! Logged in as CIRCUIT\\" + disp_name)
+
+func _apply_screen_texture_to_pc2_3d(tex: Texture2D) -> void:
+	if not tex:
+		return
+	var pc_parent = get_node_or_null("pc_2")
+	if pc_parent:
+		var screen_node = _find_node_recursive(pc_parent, "PC_2_SCREEN")
+		if screen_node:
+			var mat = StandardMaterial3D.new()
+			mat.albedo_color = Color(1, 1, 1, 1)
+			mat.albedo_texture = tex
+			mat.emission_enabled = true
+			mat.emission = Color(1, 1, 1, 1)
+			mat.emission_texture = tex
+			_apply_material_to_screen_submeshes(pc_parent, mat)
+			if screen_node is MeshInstance3D:
+				screen_node.material_override = mat
+
+func _close_pc2_monitor_overlay() -> void:
+	if pc2_monitor_overlay and is_instance_valid(pc2_monitor_overlay):
+		pc2_monitor_overlay.queue_free()
+		pc2_monitor_overlay = null
+		pc2_start_menu = null
+		pc2_ncpa_window = null
+		pc2_sysdm_window = null
+		pc2_domain_change_dialog = null
+		pc2_sec_auth_dialog = null
+		pc2_run_dialog = null
+		pc2_screen_stage = PC2ScreenStage.OFF
+
+func _setup_pc2_desktop_ui(root: Control) -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	
+	var disp_name = _get_ad_user_first_name(Global.pc2_logged_in_user)
+	var user_lbl = Label.new()
+	user_lbl.text = "Logged in: " + (("CIRCUIT\\" + disp_name) if Global.pc2_domain_joined else disp_name)
+	user_lbl.anchor_left = 1.0
+	user_lbl.anchor_top = 1.0
+	user_lbl.anchor_right = 1.0
+	user_lbl.anchor_bottom = 1.0
+	user_lbl.offset_left = -250.0
+	user_lbl.offset_top = -30.0
+	user_lbl.offset_right = -10.0
+	user_lbl.offset_bottom = -10.0
+	user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	user_lbl.add_theme_font_size_override("font_size", 12)
+	user_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	root.add_child(user_lbl)
+	
+	var start_btn = Button.new()
+	start_btn.flat = true
+	start_btn.anchor_left = 0.0
+	start_btn.anchor_top = 1.0
+	start_btn.anchor_right = 0.0
+	start_btn.anchor_bottom = 1.0
+	start_btn.offset_left = 10.0
+	start_btn.offset_top = -45.0
+	start_btn.offset_right = 55.0
+	start_btn.offset_bottom = -5.0
+	start_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	start_btn.pressed.connect(_toggle_pc2_start_menu)
+	root.add_child(start_btn)
+
+func _toggle_pc2_start_menu() -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay):
+		return
+	if pc2_start_menu and is_instance_valid(pc2_start_menu):
+		pc2_start_menu.visible = not pc2_start_menu.visible
+		return
+		
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root:
+		return
+		
+	pc2_start_menu = PanelContainer.new()
+	pc2_start_menu.anchor_left = 0.0
+	pc2_start_menu.anchor_top = 1.0
+	pc2_start_menu.anchor_right = 0.0
+	pc2_start_menu.anchor_bottom = 1.0
+	pc2_start_menu.offset_left = 10.0
+	pc2_start_menu.offset_top = -320.0
+	pc2_start_menu.offset_right = 220.0
+	pc2_start_menu.offset_bottom = -50.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.1, 0.12, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.35, 0.45, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	pc2_start_menu.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+	
+	var header_lbl = Label.new()
+	header_lbl.text = "WayOS - PC_2"
+	header_lbl.add_theme_font_size_override("font_size", 14)
+	header_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	vbox.add_child(header_lbl)
+	
+	var separator = ColorRect.new()
+	separator.custom_minimum_size = Vector2(0, 1)
+	separator.color = Color(0.3, 0.35, 0.45)
+	vbox.add_child(separator)
+	
+	var ncpa_btn = Button.new()
+	ncpa_btn.text = "🖧 Network Connections (ncpa.cpl)"
+	ncpa_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	ncpa_btn.flat = true
+	ncpa_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	ncpa_btn.pressed.connect(func():
+		pc2_start_menu.visible = false
+		_open_pc2_ncpa_window()
+	)
+	vbox.add_child(ncpa_btn)
+	
+	var sysdm_btn = Button.new()
+	sysdm_btn.text = "🖥 System Properties (sysdm.cpl)"
+	sysdm_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	sysdm_btn.flat = true
+	sysdm_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	sysdm_btn.pressed.connect(func():
+		pc2_start_menu.visible = false
+		_open_pc2_sysdm_window()
+	)
+	vbox.add_child(sysdm_btn)
+	
+	var run_btn = Button.new()
+	run_btn.text = "▶ Run..."
+	run_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	run_btn.flat = true
+	run_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	run_btn.pressed.connect(func():
+		pc2_start_menu.visible = false
+		_open_pc2_run_dialog()
+	)
+	vbox.add_child(run_btn)
+	
+	pc2_start_menu.add_child(vbox)
+	root.add_child(pc2_start_menu)
+
+func _is_pc2_network_connected() -> bool:
+	return server_switch_power_on and (inserted_switch_pc2 and connected_pc2_side) and pc1_power_on
+
+# --- PC_2 NCPA Window ---
+func _open_pc2_ncpa_window() -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay):
+		return
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root:
+		return
+		
+	if pc2_ncpa_window and is_instance_valid(pc2_ncpa_window):
+		pc2_ncpa_window.visible = true
+		root.move_child(pc2_ncpa_window, root.get_child_count() - 1)
+		_refresh_pc2_ncpa_status()
+		return
+		
+	pc2_ncpa_window = PanelContainer.new()
+	pc2_ncpa_window.name = "PC2NCPAWindow"
+	pc2_ncpa_window.anchor_left = 0.5
+	pc2_ncpa_window.anchor_top = 0.5
+	pc2_ncpa_window.anchor_right = 0.5
+	pc2_ncpa_window.anchor_bottom = 0.5
+	pc2_ncpa_window.offset_left = -280.0
+	pc2_ncpa_window.offset_top = -180.0
+	pc2_ncpa_window.offset_right = 280.0
+	pc2_ncpa_window.offset_bottom = 180.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	pc2_ncpa_window.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	pc2_ncpa_window.add_child(vbox)
+	
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+	
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Network Connections - PC_2"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 13)
+	tb_hbox.add_child(title_lbl)
+	
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+	
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): pc2_ncpa_window.visible = false)
+	tb_hbox.add_child(close_btn)
+	
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, pc2_ncpa_window)
+	
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 14)
+	body_margin.add_theme_constant_override("margin_right", 14)
+	body_margin.add_theme_constant_override("margin_top", 14)
+	body_margin.add_theme_constant_override("margin_bottom", 14)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var card = PanelContainer.new()
+	var card_style = StyleBoxFlat.new()
+	card_style.bg_color = Color(1, 1, 1, 0.95)
+	card_style.border_color = Color(0.7, 0.75, 0.85)
+	card_style.border_width_left = 1
+	card_style.border_width_top = 1
+	card_style.border_width_right = 1
+	card_style.border_width_bottom = 1
+	card_style.set_corner_radius_all(6)
+	card_style.content_margin_left = 12
+	card_style.content_margin_top = 12
+	card_style.content_margin_right = 12
+	card_style.content_margin_bottom = 12
+	card.add_theme_stylebox_override("panel", card_style)
+	
+	var card_vbox = VBoxContainer.new()
+	card_vbox.name = "PC2NCPACardVBox"
+	card_vbox.add_theme_constant_override("separation", 6)
+	card.add_child(card_vbox)
+	body_margin.add_child(card)
+	vbox.add_child(body_margin)
+	
+	root.add_child(pc2_ncpa_window)
+	_refresh_pc2_ncpa_status()
+
+func _refresh_pc2_ncpa_status() -> void:
+	if not pc2_ncpa_window or not is_instance_valid(pc2_ncpa_window):
+		return
+	var card_vbox = pc2_ncpa_window.find_child("PC2NCPACardVBox", true, false) as VBoxContainer
+	if not card_vbox:
+		return
+		
+	for child in card_vbox.get_children(): child.queue_free()
+	
+	var is_conn = _is_pc2_network_connected()
+	
+	var eth_hdr = Label.new()
+	eth_hdr.text = "🖧 Ethernet Adapter"
+	eth_hdr.add_theme_font_size_override("font_size", 14)
+	eth_hdr.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	card_vbox.add_child(eth_hdr)
+	
+	var st_lbl = Label.new()
+	if is_conn:
+		if Global.pc2_ip != "":
+			st_lbl.text = "Status: Enabled | Connected\nIPv4: " + Global.pc2_ip + " (DHCP Granted)\nDNS: " + (Global.pc2_dns if Global.pc2_dns != "" else "192.168.2.2")
+			st_lbl.add_theme_color_override("font_color", Color(0.1, 0.6, 0.2))
+		else:
+			st_lbl.text = "Status: Enabled | Unconfigured (Obtain IP automatically)"
+			st_lbl.add_theme_color_override("font_color", Color(0.2, 0.4, 0.7))
+	else:
+		st_lbl.text = "Status: Network cable unplugged ❌\nPlease connect PC_2 to the Server Switch using an RJ45 cable."
+		st_lbl.add_theme_color_override("font_color", Color(0.85, 0.2, 0.2))
+	st_lbl.add_theme_font_size_override("font_size", 12)
+	card_vbox.add_child(st_lbl)
+	
+	var props_btn = Button.new()
+	props_btn.text = "Properties"
+	props_btn.custom_minimum_size = Vector2(90, 28)
+	props_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	props_btn.pressed.connect(_open_pc2_ipv4_props_dialog)
+	card_vbox.add_child(props_btn)
+
+# --- PC_2 IPv4 Properties Dialog ---
+func _open_pc2_ipv4_props_dialog() -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay):
+		return
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root:
+		return
+		
+	var dialog = PanelContainer.new()
+	dialog.name = "PC2IPv4PropsDialog"
+	dialog.anchor_left = 0.5
+	dialog.anchor_top = 0.5
+	dialog.anchor_right = 0.5
+	dialog.anchor_bottom = 0.5
+	dialog.offset_left = -230.0
+	dialog.offset_top = -160.0
+	dialog.offset_right = 230.0
+	dialog.offset_bottom = 160.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	dialog.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	dialog.add_child(vbox)
+	
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+	
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Internet Protocol Version 4 (TCP/IPv4) Properties"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 12)
+	tb_hbox.add_child(title_lbl)
+	
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+	
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): dialog.queue_free())
+	tb_hbox.add_child(close_btn)
+	
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, dialog)
+	
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 14)
+	body_margin.add_theme_constant_override("margin_right", 14)
+	body_margin.add_theme_constant_override("margin_top", 14)
+	body_margin.add_theme_constant_override("margin_bottom", 14)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 10)
+	
+	var r_ip = CheckBox.new()
+	r_ip.text = "Obtain an IP address automatically"
+	r_ip.button_pressed = true
+	r_ip.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	r_ip.add_theme_color_override("font_pressed_color", Color(0.1, 0.1, 0.1))
+	r_ip.add_theme_color_override("font_hover_color", Color(0.1, 0.1, 0.1))
+	body_vbox.add_child(r_ip)
+	
+	var r_dns = CheckBox.new()
+	r_dns.text = "Use the following DNS server addresses:"
+	r_dns.button_pressed = true
+	r_dns.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	r_dns.add_theme_color_override("font_pressed_color", Color(0.1, 0.1, 0.1))
+	r_dns.add_theme_color_override("font_hover_color", Color(0.1, 0.1, 0.1))
+	body_vbox.add_child(r_dns)
+	
+	var grid = GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	
+	var dns_lbl = Label.new()
+	dns_lbl.text = "Preferred DNS server:"
+	dns_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	grid.add_child(dns_lbl)
+	
+	var dns_edit = LineEdit.new()
+	dns_edit.text = "192.168.2.2"
+	dns_edit.custom_minimum_size = Vector2(130, 26)
+	grid.add_child(dns_edit)
+	body_vbox.add_child(grid)
+	
+	var b_spacer = Control.new()
+	b_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_vbox.add_child(b_spacer)
+	
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+	
+	var ok_btn = Button.new()
+	ok_btn.text = "OK"
+	ok_btn.custom_minimum_size = Vector2(75, 28)
+	ok_btn.pressed.connect(func():
+		if not _is_pc2_network_connected():
+			_show_pc1_toast("Network cable is unplugged. Please connect PC_2 to the Server Switch.")
+			dialog.queue_free()
+			_refresh_pc2_ncpa_status()
+			return
+			
+		Global.pc2_dns = dns_edit.text.strip_edges()
+		Global.pc2_dhcp_enabled = true
+		
+		if Global.pc1_dhcp_scopes.size() > 0:
+			Global.pc2_ip = "192.168.2.10"
+			_show_pc1_toast("DHCP Verification Successful. Assigned IP: 192.168.2.10 from Server 192.168.2.2")
+		else:
+			_show_pc1_toast("DHCP server did not respond on 192.168.2.2. Verify DHCP server on PC_1.")
+			
+		dialog.queue_free()
+		_refresh_pc2_ncpa_status()
+	)
+	btn_hbox.add_child(ok_btn)
+	
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(75, 28)
+	cancel_btn.pressed.connect(func(): dialog.queue_free())
+	btn_hbox.add_child(cancel_btn)
+	
+	body_vbox.add_child(btn_hbox)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+	root.add_child(dialog)
+
+# --- PC_2 System Properties (sysdm.cpl) & Domain Join ---
+func _open_pc2_sysdm_window() -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay):
+		return
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root:
+		return
+		
+	if pc2_sysdm_window and is_instance_valid(pc2_sysdm_window):
+		pc2_sysdm_window.visible = true
+		root.move_child(pc2_sysdm_window, root.get_child_count() - 1)
+		_refresh_pc2_sysdm_status()
+		return
+		
+	pc2_sysdm_window = PanelContainer.new()
+	pc2_sysdm_window.name = "PC2SysdmWindow"
+	pc2_sysdm_window.anchor_left = 0.5
+	pc2_sysdm_window.anchor_top = 0.5
+	pc2_sysdm_window.anchor_right = 0.5
+	pc2_sysdm_window.anchor_bottom = 0.5
+	pc2_sysdm_window.offset_left = -220.0
+	pc2_sysdm_window.offset_top = -160.0
+	pc2_sysdm_window.offset_right = 220.0
+	pc2_sysdm_window.offset_bottom = 160.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	pc2_sysdm_window.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	pc2_sysdm_window.add_child(vbox)
+	
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+	
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "System Properties - PC_2"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 13)
+	tb_hbox.add_child(title_lbl)
+	
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+	
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): pc2_sysdm_window.visible = false)
+	tb_hbox.add_child(close_btn)
+	
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, pc2_sysdm_window)
+	
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 14)
+	body_margin.add_theme_constant_override("margin_right", 14)
+	body_margin.add_theme_constant_override("margin_top", 14)
+	body_margin.add_theme_constant_override("margin_bottom", 14)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var body_vbox = VBoxContainer.new()
+	body_vbox.name = "SysdmBodyVBox"
+	body_vbox.add_theme_constant_override("separation", 10)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+	
+	root.add_child(pc2_sysdm_window)
+	_refresh_pc2_sysdm_status()
+
+func _refresh_pc2_sysdm_status() -> void:
+	if not pc2_sysdm_window or not is_instance_valid(pc2_sysdm_window):
+		return
+	var body_vbox = pc2_sysdm_window.find_child("SysdmBodyVBox", true, false) as VBoxContainer
+	if not body_vbox:
+		return
+		
+	for child in body_vbox.get_children(): child.queue_free()
+	
+	var info_lbl = Label.new()
+	info_lbl.text = "Computer Name: PC_2\nFull computer name: " + ("PC_2.circuit.local" if Global.pc2_domain_joined else "PC_2") + "\n" + ("Domain: circuit.local" if Global.pc2_domain_joined else "Workgroup: WORKGROUP")
+	info_lbl.add_theme_font_size_override("font_size", 12)
+	info_lbl.add_theme_color_override("font_color", Color(0.15, 0.15, 0.15))
+	body_vbox.add_child(info_lbl)
+	
+	var note_lbl = Label.new()
+	note_lbl.text = "To rename this computer or change its domain or workgroup, click Change."
+	note_lbl.add_theme_font_size_override("font_size", 11)
+	note_lbl.add_theme_color_override("font_color", Color(0.4, 0.4, 0.4))
+	body_vbox.add_child(note_lbl)
+	
+	var b_spacer = Control.new()
+	b_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_vbox.add_child(b_spacer)
+	
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	
+	var change_btn = Button.new()
+	change_btn.text = "Change..."
+	change_btn.custom_minimum_size = Vector2(90, 28)
+	change_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	change_btn.pressed.connect(_open_pc2_domain_change_dialog)
+	btn_hbox.add_child(change_btn)
+	body_vbox.add_child(btn_hbox)
+
+func _open_pc2_domain_change_dialog() -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay):
+		return
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root:
+		return
+		
+	var dialog = PanelContainer.new()
+	dialog.name = "PC2DomainChangeDialog"
+	dialog.anchor_left = 0.5
+	dialog.anchor_top = 0.5
+	dialog.anchor_right = 0.5
+	dialog.anchor_bottom = 0.5
+	dialog.offset_left = -220.0
+	dialog.offset_top = -150.0
+	dialog.offset_right = 220.0
+	dialog.offset_bottom = 150.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	dialog.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	dialog.add_child(vbox)
+	
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+	
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Computer Name / Domain Changes"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 12)
+	tb_hbox.add_child(title_lbl)
+	
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+	
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): dialog.queue_free())
+	tb_hbox.add_child(close_btn)
+	
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, dialog)
+	
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 14)
+	body_margin.add_theme_constant_override("margin_right", 14)
+	body_margin.add_theme_constant_override("margin_top", 14)
+	body_margin.add_theme_constant_override("margin_bottom", 14)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 10)
+	
+	var cn_lbl = Label.new()
+	cn_lbl.text = "Computer name: PC_2"
+	cn_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	body_vbox.add_child(cn_lbl)
+	
+	var m_lbl = Label.new()
+	m_lbl.text = "Member of:"
+	m_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	body_vbox.add_child(m_lbl)
+	
+	var dom_chk = CheckBox.new()
+	dom_chk.text = "Domain:"
+	dom_chk.button_pressed = true
+	dom_chk.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	dom_chk.add_theme_color_override("font_pressed_color", Color(0.1, 0.1, 0.1))
+	dom_chk.add_theme_color_override("font_hover_color", Color(0.1, 0.1, 0.1))
+	body_vbox.add_child(dom_chk)
+	
+	var dom_edit = LineEdit.new()
+	dom_edit.text = "circuit.local"
+	dom_edit.custom_minimum_size = Vector2(180, 26)
+	body_vbox.add_child(dom_edit)
+	
+	var b_spacer = Control.new()
+	b_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_vbox.add_child(b_spacer)
+	
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+	
+	var ok_btn = Button.new()
+	ok_btn.text = "OK"
+	ok_btn.custom_minimum_size = Vector2(75, 28)
+	ok_btn.pressed.connect(func():
+		if not _is_pc2_network_connected():
+			_show_pc1_toast("An Active Directory Domain Controller for 'circuit.local' could not be contacted. Network cable is unplugged or Server Switch is turned off.")
+			dialog.queue_free()
+			return
+			
+		if not Global.pc1_domain_controller_promoted:
+			_show_pc1_toast("Domain 'circuit.local' could not be found. Promote PC_1 to a Domain Controller first.")
+			dialog.queue_free()
+			return
+			
+		var target_domain = dom_edit.text.strip_edges()
+		if target_domain.to_lower() == "circuit.local":
+			dialog.queue_free()
+			_open_pc2_sec_auth_dialog()
+		else:
+			_show_pc1_toast("Domain '" + target_domain + "' could not be found.")
+	)
+	btn_hbox.add_child(ok_btn)
+	
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(75, 28)
+	cancel_btn.pressed.connect(func(): dialog.queue_free())
+	btn_hbox.add_child(cancel_btn)
+	
+	body_vbox.add_child(btn_hbox)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+	root.add_child(dialog)
+
+func _open_pc2_sec_auth_dialog() -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay):
+		return
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root:
+		return
+		
+	var dialog = PanelContainer.new()
+	dialog.name = "PC2SecAuthDialog"
+	dialog.anchor_left = 0.5
+	dialog.anchor_top = 0.5
+	dialog.anchor_right = 0.5
+	dialog.anchor_bottom = 0.5
+	dialog.offset_left = -210.0
+	dialog.offset_top = -140.0
+	dialog.offset_right = 210.0
+	dialog.offset_bottom = 140.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	dialog.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	dialog.add_child(vbox)
+	
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+	
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Windows Security - Enter Network Credentials"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 12)
+	tb_hbox.add_child(title_lbl)
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, dialog)
+	
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 14)
+	body_margin.add_theme_constant_override("margin_right", 14)
+	body_margin.add_theme_constant_override("margin_top", 14)
+	body_margin.add_theme_constant_override("margin_bottom", 14)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 8)
+	
+	var info_lbl = Label.new()
+	info_lbl.text = "Enter credentials to join domain circuit.local"
+	info_lbl.add_theme_font_size_override("font_size", 11)
+	info_lbl.add_theme_color_override("font_color", Color(0.3, 0.3, 0.3))
+	body_vbox.add_child(info_lbl)
+	
+	var grid = GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 6)
+	
+	var u_lbl = Label.new()
+	u_lbl.text = "User name:"
+	u_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	grid.add_child(u_lbl)
+	var u_edit = LineEdit.new()
+	u_edit.text = "student1"
+	u_edit.custom_minimum_size = Vector2(160, 26)
+	grid.add_child(u_edit)
+	
+	var p_lbl = Label.new()
+	p_lbl.text = "Password:"
+	p_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	grid.add_child(p_lbl)
+	var p_edit = LineEdit.new()
+	p_edit.secret = true
+	p_edit.text = "P@ssword123"
+	p_edit.custom_minimum_size = Vector2(160, 26)
+	grid.add_child(p_edit)
+	body_vbox.add_child(grid)
+	
+	var b_spacer = Control.new()
+	b_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_vbox.add_child(b_spacer)
+	
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+	
+	var ok_btn = Button.new()
+	ok_btn.text = "OK"
+	ok_btn.custom_minimum_size = Vector2(75, 28)
+	ok_btn.pressed.connect(func():
+		var username = u_edit.text.strip_edges()
+		var password = p_edit.text
+		if (username.to_lower() == "student1" or username.to_lower() == "administrator") and password == "P@ssword123":
+			dialog.queue_free()
+			_show_pc2_welcome_and_restart_prompt()
+		else:
+			_show_pc1_toast("Access denied: Invalid credentials.")
+	)
+	btn_hbox.add_child(ok_btn)
+	
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(75, 28)
+	cancel_btn.pressed.connect(func(): dialog.queue_free())
+	btn_hbox.add_child(cancel_btn)
+	
+	body_vbox.add_child(btn_hbox)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+	root.add_child(dialog)
+
+func _show_pc2_welcome_and_restart_prompt() -> void:
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay):
+		return
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root:
+		return
+		
+	var alert = PanelContainer.new()
+	alert.anchor_left = 0.5
+	alert.anchor_top = 0.5
+	alert.anchor_right = 0.5
+	alert.anchor_bottom = 0.5
+	alert.offset_left = -180.0
+	alert.offset_top = -90.0
+	alert.offset_right = 180.0
+	alert.offset_bottom = 90.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	alert.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	
+	var title = Label.new()
+	title.text = "Computer Name / Domain Changes"
+	title.add_theme_font_size_override("font_size", 12)
+	title.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	vbox.add_child(title)
+	
+	var msg = Label.new()
+	msg.text = "Welcome to the circuit.local domain."
+	msg.add_theme_font_size_override("font_size", 13)
+	msg.add_theme_color_override("font_color", Color(0.1, 0.6, 0.2))
+	vbox.add_child(msg)
+	
+	var ok_btn = Button.new()
+	ok_btn.text = "OK"
+	ok_btn.custom_minimum_size = Vector2(75, 28)
+	ok_btn.pressed.connect(func():
+		alert.queue_free()
+		_show_pc2_restart_required_prompt()
+	)
+	vbox.add_child(ok_btn)
+	alert.add_child(vbox)
+	root.add_child(alert)
+
+func _show_pc2_restart_required_prompt() -> void:
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay):
+		return
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root:
+		return
+		
+	var dialog = PanelContainer.new()
+	dialog.anchor_left = 0.5
+	dialog.anchor_top = 0.5
+	dialog.anchor_right = 0.5
+	dialog.anchor_bottom = 0.5
+	dialog.offset_left = -210.0
+	dialog.offset_top = -80.0
+	dialog.offset_right = 210.0
+	dialog.offset_bottom = 80.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	style.content_margin_left = 14
+	style.content_margin_top = 14
+	style.content_margin_right = 14
+	style.content_margin_bottom = 14
+	dialog.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 14)
+	
+	var msg = Label.new()
+	msg.text = "You must restart your computer to apply these changes."
+	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	msg.add_theme_font_size_override("font_size", 13)
+	msg.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	vbox.add_child(msg)
+	
+	var spacer = Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(spacer)
+	
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+	
+	var restart_btn = Button.new()
+	restart_btn.text = "Restart Now"
+	restart_btn.custom_minimum_size = Vector2(95, 28)
+	restart_btn.pressed.connect(func():
+		dialog.queue_free()
+		if pc2_sysdm_window and is_instance_valid(pc2_sysdm_window):
+			pc2_sysdm_window.queue_free()
+			pc2_sysdm_window = null
+		_show_pc2_restart_confirmation(func():
+			_trigger_pc2_domain_restart_sequence()
+		)
+	)
+	btn_hbox.add_child(restart_btn)
+	
+	var later_btn = Button.new()
+	later_btn.text = "Restart Later"
+	later_btn.custom_minimum_size = Vector2(95, 28)
+	later_btn.pressed.connect(func(): dialog.queue_free())
+	btn_hbox.add_child(later_btn)
+	
+	vbox.add_child(btn_hbox)
+	dialog.add_child(vbox)
+	root.add_child(dialog)
+
+func _show_pc2_restart_confirmation(on_confirm: Callable) -> void:
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay):
+		on_confirm.call()
+		return
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root:
+		on_confirm.call()
+		return
+		
+	var dialog = PanelContainer.new()
+	dialog.name = "PC2RestartConfirmDialog"
+	dialog.anchor_left = 0.5
+	dialog.anchor_top = 0.5
+	dialog.anchor_right = 0.5
+	dialog.anchor_bottom = 0.5
+	dialog.offset_left = -220.0
+	dialog.offset_top = -140.0
+	dialog.offset_right = 220.0
+	dialog.offset_bottom = 140.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	dialog.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	dialog.add_child(vbox)
+	
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+	
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Shut Down Windows - PC_2"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 12)
+	tb_hbox.add_child(title_lbl)
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, dialog)
+	
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 14)
+	body_margin.add_theme_constant_override("margin_right", 14)
+	body_margin.add_theme_constant_override("margin_top", 12)
+	body_margin.add_theme_constant_override("margin_bottom", 12)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var b_vbox = VBoxContainer.new()
+	b_vbox.add_theme_constant_override("separation", 8)
+	
+	var q_lbl = Label.new()
+	q_lbl.text = "Why do you want to restart this computer?"
+	q_lbl.add_theme_font_size_override("font_size", 12)
+	q_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	b_vbox.add_child(q_lbl)
+	
+	var opts = [
+		"Operating System: Reconfiguration (Planned)",
+		"Application: Installation (Planned)",
+		"Hardware: Maintenance (Planned)",
+		"Other (Planned)"
+	]
+	var group = ButtonGroup.new()
+	for i in range(opts.size()):
+		var r = CheckBox.new()
+		r.text = opts[i]
+		r.button_group = group
+		r.button_pressed = (i == 0)
+		r.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+		r.add_theme_color_override("font_pressed_color", Color(0.1, 0.1, 0.1))
+		r.add_theme_color_override("font_hover_color", Color(0.1, 0.1, 0.1))
+		b_vbox.add_child(r)
+		
+	var spacer = Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	b_vbox.add_child(spacer)
+	
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+	
+	var restart_btn = Button.new()
+	restart_btn.text = "Restart"
+	restart_btn.custom_minimum_size = Vector2(75, 28)
+	restart_btn.pressed.connect(func():
+		dialog.queue_free()
+		on_confirm.call()
+	)
+	btn_hbox.add_child(restart_btn)
+	
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(75, 28)
+	cancel_btn.pressed.connect(func(): dialog.queue_free())
+	btn_hbox.add_child(cancel_btn)
+	
+	b_vbox.add_child(btn_hbox)
+	body_margin.add_child(b_vbox)
+	vbox.add_child(body_margin)
+	root.add_child(dialog)
+
+func _trigger_pc2_domain_restart_sequence() -> void:
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay):
+		return
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root:
+		return
+		
+	# Clean up any open windows on PC_2 automatically
+	if pc2_sysdm_window and is_instance_valid(pc2_sysdm_window):
+		pc2_sysdm_window.queue_free()
+		pc2_sysdm_window = null
+	if pc2_ncpa_window and is_instance_valid(pc2_ncpa_window):
+		pc2_ncpa_window.queue_free()
+		pc2_ncpa_window = null
+	if pc2_run_dialog and is_instance_valid(pc2_run_dialog):
+		pc2_run_dialog.queue_free()
+		pc2_run_dialog = null
+	if pc2_start_menu and is_instance_valid(pc2_start_menu):
+		pc2_start_menu.queue_free()
+		pc2_start_menu = null
+		
+	var screen_tex_rect = root.get_node_or_null("ScreenTexture") as TextureRect
+	var spinner_label = root.get_node_or_null("LoadingSpinner") as Label
+	var welcome_box = root.get_node_or_null("WelcomeBox")
+	if welcome_box:
+		welcome_box.visible = false
+		
+	# Step 1: Immediately show pure black screen
+	var black_overlay = ColorRect.new()
+	black_overlay.color = Color(0, 0, 0, 1)
+	black_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(black_overlay)
+	
+	await get_tree().create_timer(1.0).timeout
+	if not is_instance_valid(pc2_monitor_overlay):
+		return
+		
+	# Step 2: BOOT SCREEN for 3 seconds with bottom-center spinner
+	pc2_screen_stage = PC2ScreenStage.BOOT
+	var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
+	if screen_tex_rect:
+		screen_tex_rect.texture = boot_tex
+	_apply_screen_texture_to_pc2_3d(boot_tex)
+	if is_instance_valid(black_overlay):
+		black_overlay.queue_free()
+		
+	if spinner_label:
+		spinner_label.visible = true
+		_animate_pc2_loading_spinner(spinner_label)
+		
+	await get_tree().create_timer(3.0).timeout
+	if not is_instance_valid(pc2_monitor_overlay):
+		return
+		
+	# Step 3: LOADING SCREEN for 3 seconds with bottom-center spinner
+	pc2_screen_stage = PC2ScreenStage.LOADING
+	var loading_tex = load("res://assets/Screens/LOADING SCREEN.png") as Texture2D
+	if not loading_tex:
+		loading_tex = load("res://assets/Screens/Server_Loading_Screen.png") as Texture2D
+	if screen_tex_rect:
+		screen_tex_rect.texture = loading_tex
+	_apply_screen_texture_to_pc2_3d(loading_tex)
+	
+	await get_tree().create_timer(3.0).timeout
+	if not is_instance_valid(pc2_monitor_overlay):
+		return
+		
+	# Step 4: Open Domain User Login screen
+	if spinner_label:
+		spinner_label.visible = false
+		
+	Global.pc2_domain_joined = true
+	_open_pc2_domain_login_screen()
+
+func _open_pc2_domain_login_screen() -> void:
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay):
+		return
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root:
+		return
+		
+	var screen_tex_rect = root.get_node_or_null("ScreenTexture") as TextureRect
+	var welcome_tex = load("res://assets/Screens/WELCOME SCREEN.png") as Texture2D
+	if screen_tex_rect:
+		screen_tex_rect.texture = welcome_tex
+	_apply_screen_texture_to_pc2_3d(welcome_tex)
+	
+	var login_panel = PanelContainer.new()
+	login_panel.name = "PC2DomainLoginPanel"
+	login_panel.anchor_left = 0.5
+	login_panel.anchor_top = 0.5
+	login_panel.anchor_right = 0.5
+	login_panel.anchor_bottom = 0.5
+	login_panel.offset_left = -160.0
+	login_panel.offset_top = 30.0
+	login_panel.offset_right = 160.0
+	login_panel.offset_bottom = 260.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.1, 0.12, 0.16, 0.95)
+	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 14
+	style.content_margin_top = 14
+	style.content_margin_right = 14
+	style.content_margin_bottom = 14
+	login_panel.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	
+	var u_lbl = Label.new()
+	u_lbl.text = "Other user"
+	u_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	u_lbl.add_theme_font_size_override("font_size", 18)
+	u_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	vbox.add_child(u_lbl)
+	
+	var un_edit = LineEdit.new()
+	un_edit.text = "student1"
+	un_edit.placeholder_text = "User name"
+	vbox.add_child(un_edit)
+	
+	var pw_edit = LineEdit.new()
+	pw_edit.secret = true
+	pw_edit.text = "P@ssword123"
+	pw_edit.placeholder_text = "Password"
+	vbox.add_child(pw_edit)
+	
+	var signin_lbl = Label.new()
+	signin_lbl.text = "Sign in to: CIRCUIT"
+	signin_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	signin_lbl.add_theme_font_size_override("font_size", 11)
+	signin_lbl.add_theme_color_override("font_color", Color(0.7, 0.75, 0.85))
+	vbox.add_child(signin_lbl)
+	
+	var submit_login = func():
+		var un = un_edit.text.strip_edges()
+		var pw = pw_edit.text
+		var valid_user = false
+		for u in Global.pc1_ad_users:
+			if u.get("logon", "").to_lower() == un.to_lower() and pw == "P@ssword123":
+				valid_user = true
+				break
+		if (un.to_lower() == "student1" or un.to_lower() == "administrator") and pw == "P@ssword123":
+			valid_user = true
+			
+		if valid_user:
+			Global.pc2_logged_in_user = un
+			login_panel.queue_free()
+			_advance_pc2_screen_to_main()
+		else:
+			_show_pc1_toast("Invalid credentials.")
+			
+	un_edit.text_submitted.connect(func(_t): submit_login.call())
+	pw_edit.text_submitted.connect(func(_t): submit_login.call())
+	
+	var login_btn = Button.new()
+	login_btn.text = "Sign In"
+	login_btn.custom_minimum_size = Vector2(0, 30)
+	login_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	login_btn.pressed.connect(submit_login)
+	vbox.add_child(login_btn)
+	
+	login_panel.add_child(vbox)
+	root.add_child(login_panel)
+
+# --- PC_2 Run Dialog ---
+func _open_pc2_run_dialog() -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay):
+		return
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root:
+		return
+		
+	if pc2_run_dialog and is_instance_valid(pc2_run_dialog):
+		pc2_run_dialog.visible = true
+		root.move_child(pc2_run_dialog, root.get_child_count() - 1)
+		return
+		
+	pc2_run_dialog = PanelContainer.new()
+	pc2_run_dialog.name = "PC2RunDialog"
+	pc2_run_dialog.anchor_left = 0.0
+	pc2_run_dialog.anchor_top = 1.0
+	pc2_run_dialog.anchor_right = 0.0
+	pc2_run_dialog.anchor_bottom = 1.0
+	pc2_run_dialog.offset_left = 10.0
+	pc2_run_dialog.offset_top = -210.0
+	pc2_run_dialog.offset_right = 320.0
+	pc2_run_dialog.offset_bottom = -50.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	pc2_run_dialog.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	pc2_run_dialog.add_child(vbox)
+	
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+	
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Run"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	tb_hbox.add_child(title_lbl)
+	
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+	
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): pc2_run_dialog.visible = false)
+	tb_hbox.add_child(close_btn)
+	
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, pc2_run_dialog)
+	
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 12)
+	body_margin.add_theme_constant_override("margin_right", 12)
+	body_margin.add_theme_constant_override("margin_top", 10)
+	body_margin.add_theme_constant_override("margin_bottom", 10)
+	
+	var b_vbox = VBoxContainer.new()
+	b_vbox.add_theme_constant_override("separation", 8)
+	
+	var prompt_lbl = Label.new()
+	prompt_lbl.text = "Type the name of a program or document:"
+	prompt_lbl.add_theme_font_size_override("font_size", 11)
+	prompt_lbl.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+	b_vbox.add_child(prompt_lbl)
+	
+	var line_edit = LineEdit.new()
+	line_edit.placeholder_text = "ncpa.cpl or sysdm.cpl"
+	b_vbox.add_child(line_edit)
+	
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	
+	var ok_btn = Button.new()
+	ok_btn.text = "OK"
+	ok_btn.custom_minimum_size = Vector2(65, 26)
+	ok_btn.pressed.connect(func():
+		pc2_run_dialog.visible = false
+		var cmd = line_edit.text.strip_edges().to_lower()
+		if cmd == "ncpa.cpl":
+			_open_pc2_ncpa_window()
+		elif cmd == "sysdm.cpl":
+			_open_pc2_sysdm_window()
+		else:
+			_show_pc1_toast("Command not recognized: " + cmd)
+	)
+	btn_hbox.add_child(ok_btn)
+	b_vbox.add_child(btn_hbox)
+	body_margin.add_child(b_vbox)
+	vbox.add_child(body_margin)
+	root.add_child(pc2_run_dialog)
