@@ -28,6 +28,24 @@ var mesh_plug1_ups1_cable: MeshInstance3D = null
 var mesh_plug2_ups1_cable: MeshInstance3D = null
 var mesh_plug1_ups2_cable: MeshInstance3D = null
 var mesh_plug2_ups2_cable: MeshInstance3D = null
+var mesh_plug1_ups3_cable: MeshInstance3D = null
+var mesh_plug2_ups3_cable: MeshInstance3D = null
+var mesh_plug1_ups4_cable: MeshInstance3D = null
+var mesh_plug2_ups4_cable: MeshInstance3D = null
+var mesh_ups3_cable: MeshInstance3D = null
+var mesh_ups4_cable: MeshInstance3D = null
+var mesh_plug1_ups5_cable: MeshInstance3D = null
+var mesh_plug2_ups5_cable: MeshInstance3D = null
+var mesh_plug1_ups6_cable: MeshInstance3D = null
+var mesh_plug2_ups6_cable: MeshInstance3D = null
+var mesh_ups5_cable: MeshInstance3D = null
+var mesh_ups6_cable: MeshInstance3D = null
+var mesh_plug1_ups7_cable: MeshInstance3D = null
+var mesh_plug2_ups7_cable: MeshInstance3D = null
+var mesh_plug1_ups8_cable: MeshInstance3D = null
+var mesh_plug2_ups8_cable: MeshInstance3D = null
+var mesh_ups7_cable: MeshInstance3D = null
+var mesh_ups8_cable: MeshInstance3D = null
 var mesh_rj45_pc1_cable: MeshInstance3D = null
 var mesh_rj45_pc2_cable: MeshInstance3D = null
 
@@ -54,8 +72,7 @@ func _init_shared_material() -> void:
 		_blue_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 func _process(_delta: float) -> void:
-	# Optimization: Disabled per-frame editor regeneration to eliminate lag now that calibration is complete.
-	# To manually rebuild cables in the editor, click "Rebuild Cables" in the Inspector.
+	# Per-frame editor update disabled per user request
 	pass
 
 func _collect_control_node3ds(start: Node, out_list: Array[Node3D]) -> void:
@@ -365,6 +382,356 @@ func generate_cables() -> void:
 		if points_pc2.size() >= 2:
 			mesh_rj45_pc2_cable = _update_or_create_mesh_instance(mesh_rj45_pc2_cable, "RJ45_TO_PC2_Cable_Mesh")
 			_build_cable_mesh(mesh_rj45_pc2_cable, points_pc2, _blue_material)
+
+	# --- 16. PLUG1_UPS3 Cable (Black Cable for PC 3) ---
+	var plug1_ups3_node = _find_anywhere(container, "PLUG1_UPS3")
+	if plug1_ups3_node:
+		var plug1_ups3_names = [
+			"Cable_Start_To_PC_3",
+			"Cable_Start_To_PC_3_Curve",
+			"Cable_Start_To_PC_3_Curve2",
+			"Cable_Start_To_PC_3_Curve3",
+			"Cable_Start_To_PC_3_Curve4",
+			"Cable_Start_To_PC_3_Curve5",
+			"Cable_Start_To_PC_3_Curve6",
+			"Cable_Start_To_PC_3_END"
+		]
+		var points_p1_ups3 = _get_control_point_positions(plug1_ups3_node, plug1_ups3_names)
+		if points_p1_ups3.size() < 2:
+			points_p1_ups3 = _get_all_child_control_points(plug1_ups3_node)
+		if points_p1_ups3.size() >= 2:
+			mesh_plug1_ups3_cable = _update_or_create_mesh_instance(mesh_plug1_ups3_cable, "PLUG1_UPS3_Cable_Mesh")
+			_build_cable_mesh(mesh_plug1_ups3_cable, points_p1_ups3)
+
+	# --- 17. PLUG2_UPS3 Cable (Black Cable for PC 3) ---
+	var plug2_ups3_node = _find_anywhere(container, "PLUG2_UPS3")
+	if plug2_ups3_node:
+		var plug2_ups3_names = [
+			"Cable_Start_To_PC_3",
+			"Cable_Start_To_PC_3_Curve",
+			"Cable_Start_To_PC_3_Curve2",
+			"Cable_Start_To_PC_3_Curve3",
+			"Cable_Start_To_PC_3_Curve4",
+			"Cable_Start_To_PC_3_Curve5",
+			"Cable_Start_To_PC_3_END"
+		]
+		var points_p2_ups3 = _get_control_point_positions(plug2_ups3_node, plug2_ups3_names)
+		if points_p2_ups3.size() < 2:
+			points_p2_ups3 = _get_all_child_control_points(plug2_ups3_node)
+		if points_p2_ups3.size() >= 2:
+			mesh_plug2_ups3_cable = _update_or_create_mesh_instance(mesh_plug2_ups3_cable, "PLUG2_UPS3_Cable_Mesh")
+			_build_cable_mesh(mesh_plug2_ups3_cable, points_p2_ups3)
+
+	# --- 18. PLUG1_UPS4 Cable (Black Cable for PC 4) ---
+	var plug1_ups4_node = _find_anywhere(container, "PLUG1_UPS4")
+	if plug1_ups4_node:
+		var plug1_ups4_names = [
+			"Cable_Start_To_PC_4",
+			"Cable_Start_To_PC_4_Curve",
+			"Cable_Start_To_PC_4_Curve2",
+			"Cable_Start_To_PC_4_Curve3",
+			"Cable_Start_To_PC_4_Curve4",
+			"Cable_Start_To_PC_4_Curve5",
+			"Cable_Start_To_PC_4_End"
+		]
+		var points_p1_ups4 = _get_control_point_positions(plug1_ups4_node, plug1_ups4_names)
+		if points_p1_ups4.size() < 2:
+			points_p1_ups4 = _get_all_child_control_points(plug1_ups4_node)
+		if points_p1_ups4.size() >= 2:
+			mesh_plug1_ups4_cable = _update_or_create_mesh_instance(mesh_plug1_ups4_cable, "PLUG1_UPS4_Cable_Mesh")
+			_build_cable_mesh(mesh_plug1_ups4_cable, points_p1_ups4)
+
+	# --- 19. PLUG2_UPS4 Cable (Black Cable for PC 4) ---
+	var plug2_ups4_node = _find_anywhere(container, "PLUG2_UPS4")
+	if plug2_ups4_node:
+		var plug2_ups4_names = [
+			"Cable_Start_To_PC4",
+			"Cable_Start_To_PC4_Curve",
+			"Cable_Start_To_PC4_Curve2",
+			"Cable_Start_To_PC4_Curve3",
+			"Cable_Start_To_PC4_Curve4",
+			"Cable_Start_To_PC4_Curve5",
+			"Cable_Start_To_PC4_End"
+		]
+		var points_p2_ups4 = _get_control_point_positions(plug2_ups4_node, plug2_ups4_names)
+		if points_p2_ups4.size() < 2:
+			points_p2_ups4 = _get_all_child_control_points(plug2_ups4_node)
+		if points_p2_ups4.size() >= 2:
+			mesh_plug2_ups4_cable = _update_or_create_mesh_instance(mesh_plug2_ups4_cable, "PLUG2_UPS4_Cable_Mesh")
+			_build_cable_mesh(mesh_plug2_ups4_cable, points_p2_ups4)
+
+	# --- 20. UPS3 Extension Cable (Extension_For_PC3_PC4 -> UPS3_Cable) ---
+	var ups3_cable_node = _find_anywhere(container, "UPS3_Cable")
+	if ups3_cable_node:
+		var ups3_names = [
+			"Cable_Start_To_UPS3",
+			"Cable_Start_To_UPS3_Curve",
+			"Cable_Start_To_UPS3_Curve2",
+			"Cable_Start_To_UPS3_Curve3",
+			"Cable_Start_To_UPS3_Curve4",
+			"Cable_Start_To_UPS3_END"
+		]
+		var points_ups3 = _get_control_point_positions(ups3_cable_node, ups3_names)
+		if points_ups3.size() < 2:
+			points_ups3 = _get_all_child_control_points(ups3_cable_node)
+		if points_ups3.size() >= 2:
+			mesh_ups3_cable = _update_or_create_mesh_instance(mesh_ups3_cable, "UPS3_Cable_Mesh")
+			_build_cable_mesh(mesh_ups3_cable, points_ups3)
+
+	# --- 21. UPS4 Extension Cable (Extension_For_PC3_PC4 -> UPS4_Cable) ---
+	var ups4_cable_node = _find_anywhere(container, "UPS4_Cable")
+	if ups4_cable_node:
+		var ups4_names = [
+			"Cable_Start_To_UPS4",
+			"Cable_Start_To_UPS4_Curve",
+			"Cable_Start_To_UPS4_Curve2",
+			"Cable_Start_To_UPS4_Curve3",
+			"Cable_Start_To_UPS4_Curve4",
+			"Cable_Start_To_UPS4_END"
+		]
+		var points_ups4 = _get_control_point_positions(ups4_cable_node, ups4_names)
+		if points_ups4.size() < 2:
+			points_ups4 = _get_all_child_control_points(ups4_cable_node)
+		if points_ups4.size() >= 2:
+			mesh_ups4_cable = _update_or_create_mesh_instance(mesh_ups4_cable, "UPS4_Cable_Mesh")
+			_build_cable_mesh(mesh_ups4_cable, points_ups4)
+
+	# --- 22. PLUG1_UPS5 Cable (Black Cable for PC 5) ---
+	var plug1_ups5_node = _find_anywhere(container, "PLUG1_UPS5")
+	if plug1_ups5_node:
+		var plug1_ups5_names = [
+			"Cable_Start_UPS5_To_PC5",
+			"Cable_Start_UPS5_To_PC5_Curve",
+			"Cable_Start_UPS5_To_PC5_Curve2",
+			"Cable_Start_UPS5_To_PC5_Curve3",
+			"Cable_Start_UPS5_To_PC5_Curve4",
+			"Cable_Start_UPS5_To_PC5_Curve5",
+			"Cable_Start_UPS5_To_PC5_Curve6",
+			"Cable_Start_UPS5_To_PC5_End"
+		]
+		var points_p1_ups5 = _get_control_point_positions(plug1_ups5_node, plug1_ups5_names)
+		if points_p1_ups5.size() < 2:
+			points_p1_ups5 = _get_all_child_control_points(plug1_ups5_node)
+		if points_p1_ups5.size() >= 2:
+			mesh_plug1_ups5_cable = _update_or_create_mesh_instance(mesh_plug1_ups5_cable, "PLUG1_UPS5_Cable_Mesh")
+			_build_cable_mesh(mesh_plug1_ups5_cable, points_p1_ups5)
+
+	# --- 23. PLUG2_UPS5 Cable (Black Cable for PC 5) ---
+	var plug2_ups5_node = _find_anywhere(container, "PLUG2_UPS5")
+	if plug2_ups5_node:
+		var plug2_ups5_names = [
+			"Cable_Start_UPS5_To_PC5",
+			"Cable_Start_UPS5_To_PC5_Curve",
+			"Cable_Start_UPS5_To_PC5_Curve2",
+			"Cable_Start_UPS5_To_PC5_Curve3",
+			"Cable_Start_UPS5_To_PC5_Curve4",
+			"Cable_Start_UPS5_To_PC5_Curve5",
+			"Cable_Start_UPS5_To_PC5_Curve6",
+			"Cable_Start_UPS5_To_PC5_Curve7",
+			"Cable_Start_UPS5_To_PC5_End"
+		]
+		var points_p2_ups5 = _get_control_point_positions(plug2_ups5_node, plug2_ups5_names)
+		if points_p2_ups5.size() < 2:
+			points_p2_ups5 = _get_all_child_control_points(plug2_ups5_node)
+		if points_p2_ups5.size() >= 2:
+			mesh_plug2_ups5_cable = _update_or_create_mesh_instance(mesh_plug2_ups5_cable, "PLUG2_UPS5_Cable_Mesh")
+			_build_cable_mesh(mesh_plug2_ups5_cable, points_p2_ups5)
+
+	# --- 24. PLUG1_UPS6 Cable (Black Cable for PC 6) ---
+	var plug1_ups6_node = _find_anywhere(container, "PLUG1_UPS6")
+	if plug1_ups6_node:
+		var plug1_ups6_names = [
+			"Cable_Start_to_PC6",
+			"Cable_Start_to_PC6_Curve",
+			"Cable_Start_to_PC6_Curve2",
+			"Cable_Start_to_PC6_Curve3",
+			"Cable_Start_to_PC6_Curve4",
+			"Cable_Start_to_PC6_Curve5",
+			"Cable_Start_to_PC6_Curve6",
+			"Cable_Start_to_PC6_Curve7",
+			"Cable_Start_to_PC6_Curve8",
+			"Cable_Start_to_PC6_End"
+		]
+		var points_p1_ups6 = _get_control_point_positions(plug1_ups6_node, plug1_ups6_names)
+		if points_p1_ups6.size() < 2:
+			points_p1_ups6 = _get_all_child_control_points(plug1_ups6_node)
+		if points_p1_ups6.size() >= 2:
+			mesh_plug1_ups6_cable = _update_or_create_mesh_instance(mesh_plug1_ups6_cable, "PLUG1_UPS6_Cable_Mesh")
+			_build_cable_mesh(mesh_plug1_ups6_cable, points_p1_ups6)
+
+	# --- 25. PLUG2_UPS6 Cable (Black Cable for PC 6) ---
+	var plug2_ups6_node = _find_anywhere(container, "PLUG2_UPS6")
+	if plug2_ups6_node:
+		var plug2_ups6_names = [
+			"Cable_Start_to_PC6",
+			"Cable_Start_to_PC6_Curve",
+			"Cable_Start_to_PC6_Curve2",
+			"Cable_Start_to_PC6_Curve3",
+			"Cable_Start_to_PC6_Curve4",
+			"Cable_Start_to_PC6_Curve5",
+			"Cable_Start_to_PC6_End"
+		]
+		var points_p2_ups6 = _get_control_point_positions(plug2_ups6_node, plug2_ups6_names)
+		if points_p2_ups6.size() < 2:
+			points_p2_ups6 = _get_all_child_control_points(plug2_ups6_node)
+		if points_p2_ups6.size() >= 2:
+			mesh_plug2_ups6_cable = _update_or_create_mesh_instance(mesh_plug2_ups6_cable, "PLUG2_UPS6_Cable_Mesh")
+			_build_cable_mesh(mesh_plug2_ups6_cable, points_p2_ups6)
+
+	# --- 26. UPS5 Extension Cable (Extension_For_PC5_PC6 -> Cable_To_UPS5) ---
+	var ups5_cable_node = _find_anywhere(container, "Cable_To_UPS5")
+	if ups5_cable_node:
+		var ups5_names = [
+			"Cable_Start_To_UPS5",
+			"Cable_Start_To_UPS5_Curve",
+			"Cable_Start_To_UPS5_Curve2",
+			"Cable_Start_To_UPS5_Curve3",
+			"Cable_Start_To_UPS5_Curve4",
+			"Cable_Start_To_UPS5_End"
+		]
+		var points_ups5 = _get_control_point_positions(ups5_cable_node, ups5_names)
+		if points_ups5.size() < 2:
+			points_ups5 = _get_all_child_control_points(ups5_cable_node)
+		if points_ups5.size() >= 2:
+			mesh_ups5_cable = _update_or_create_mesh_instance(mesh_ups5_cable, "UPS5_Cable_Mesh")
+			_build_cable_mesh(mesh_ups5_cable, points_ups5)
+
+	# --- 27. UPS6 Extension Cable (Extension_For_PC5_PC6 -> Cable_To_UPS6) ---
+	var ups6_cable_node = _find_anywhere(container, "Cable_To_UPS6")
+	if ups6_cable_node:
+		var ups6_names = [
+			"Cable_Start_To_UPS6",
+			"Cable_Start_To_UPS6_Curve",
+			"Cable_Start_To_UPS6_Curve2",
+			"Cable_Start_To_UPS6_Curve3",
+			"Cable_Start_To_UPS6_Curve4",
+			"Cable_Start_To_UPS6_End"
+		]
+		var points_ups6 = _get_control_point_positions(ups6_cable_node, ups6_names)
+		if points_ups6.size() < 2:
+			points_ups6 = _get_all_child_control_points(ups6_cable_node)
+		if points_ups6.size() >= 2:
+			mesh_ups6_cable = _update_or_create_mesh_instance(mesh_ups6_cable, "UPS6_Cable_Mesh")
+			_build_cable_mesh(mesh_ups6_cable, points_ups6)
+
+	# --- 28. PLUG1_UPS7 Cable (Black Cable for PC 7) ---
+	var plug1_ups7_node = _find_anywhere(container, "PLUG1_UPS7")
+	if plug1_ups7_node:
+		var plug1_ups7_names = [
+			"Cable_Start_To_PC7",
+			"Cable_Start_To_PC7_Curve",
+			"Cable_Start_To_PC7_Curve2",
+			"Cable_Start_To_PC7_Curve3",
+			"Cable_Start_To_PC7_Curve4",
+			"Cable_Start_To_PC7_Curve5",
+			"Cable_Start_To_PC7_Curve6",
+			"Cable_Start_To_PC7_End"
+		]
+		var points_p1_ups7 = _get_control_point_positions(plug1_ups7_node, plug1_ups7_names)
+		if points_p1_ups7.size() < 2:
+			points_p1_ups7 = _get_all_child_control_points(plug1_ups7_node)
+		if points_p1_ups7.size() >= 2:
+			mesh_plug1_ups7_cable = _update_or_create_mesh_instance(mesh_plug1_ups7_cable, "PLUG1_UPS7_Cable_Mesh")
+			_build_cable_mesh(mesh_plug1_ups7_cable, points_p1_ups7)
+
+	# --- 29. PLUG2_UPS7 Cable (Black Cable for PC 7) ---
+	var plug2_ups7_node = _find_anywhere(container, "PLUG2_UPS7")
+	if plug2_ups7_node:
+		var plug2_ups7_names = [
+			"Cable_Start_To_PC7",
+			"Cable_Start_To_PC7_Curve",
+			"Cable_Start_To_PC7_Curve2",
+			"Cable_Start_To_PC7_Curve3",
+			"Cable_Start_To_PC7_Curve4",
+			"Cable_Start_To_PC7_Curve5",
+			"Cable_Start_To_PC7_End"
+		]
+		var points_p2_ups7 = _get_control_point_positions(plug2_ups7_node, plug2_ups7_names)
+		if points_p2_ups7.size() < 2:
+			points_p2_ups7 = _get_all_child_control_points(plug2_ups7_node)
+		if points_p2_ups7.size() >= 2:
+			mesh_plug2_ups7_cable = _update_or_create_mesh_instance(mesh_plug2_ups7_cable, "PLUG2_UPS7_Cable_Mesh")
+			_build_cable_mesh(mesh_plug2_ups7_cable, points_p2_ups7)
+
+	# --- 30. PLUG1_UPS8 Cable (Black Cable for PC 8) ---
+	var plug1_ups8_node = _find_anywhere(container, "PLUG1_UPS8")
+	if plug1_ups8_node:
+		var plug1_ups8_names = [
+			"Cable_Start_To_Start",
+			"Cable_Start_To_Start_Curve",
+			"Cable_Start_To_Start_Curve2",
+			"Cable_Start_To_Start_Curve3",
+			"Cable_Start_To_Start_Curve4",
+			"Cable_Start_To_Start_Curve5",
+			"Cable_Start_To_Start_Curve6",
+			"Cable_Start_To_Start_Curve7",
+			"Cable_Start_To_Start_End"
+		]
+		var points_p1_ups8 = _get_control_point_positions(plug1_ups8_node, plug1_ups8_names)
+		if points_p1_ups8.size() < 2:
+			points_p1_ups8 = _get_all_child_control_points(plug1_ups8_node)
+		if points_p1_ups8.size() >= 2:
+			mesh_plug1_ups8_cable = _update_or_create_mesh_instance(mesh_plug1_ups8_cable, "PLUG1_UPS8_Cable_Mesh")
+			_build_cable_mesh(mesh_plug1_ups8_cable, points_p1_ups8)
+
+	# --- 31. PLUG2_UPS8 Cable (Black Cable for PC 8) ---
+	var plug2_ups8_node = _find_anywhere(container, "PLUG2_UPS8")
+	if plug2_ups8_node:
+		var plug2_ups8_names = [
+			"Cable_Start_To_Start",
+			"Cable_Start_To_Start_Curve",
+			"Cable_Start_To_Start_Curve2",
+			"Cable_Start_To_Start_Curve3",
+			"Cable_Start_To_Start_Curve4",
+			"Cable_Start_To_Start_Curve5",
+			"Cable_Start_To_Start_End"
+		]
+		var points_p2_ups8 = _get_control_point_positions(plug2_ups8_node, plug2_ups8_names)
+		if points_p2_ups8.size() < 2:
+			points_p2_ups8 = _get_all_child_control_points(plug2_ups8_node)
+		if points_p2_ups8.size() >= 2:
+			mesh_plug2_ups8_cable = _update_or_create_mesh_instance(mesh_plug2_ups8_cable, "PLUG2_UPS8_Cable_Mesh")
+			_build_cable_mesh(mesh_plug2_ups8_cable, points_p2_ups8)
+
+	# --- 32. UPS7 Extension Cable (Extension_For_PC7_PC8 -> Cable_Start_To_UPS7_Plug1) ---
+	var ups7_cable_node = _find_anywhere(container, "Cable_Start_To_UPS7_Plug1")
+	if not ups7_cable_node:
+		ups7_cable_node = _find_anywhere(container, "UPS7_Cable")
+	if ups7_cable_node:
+		var ups7_names = [
+			"Cable_Start_To_UPS7",
+			"Cable_Start_To_UPS7_Curve",
+			"Cable_Start_To_UPS7_Curve2",
+			"Cable_Start_To_UPS7_Curve3",
+			"Cable_Start_To_UPS7_Curve4",
+			"Cable_Start_To_UPS7_End"
+		]
+		var points_ups7 = _get_control_point_positions(ups7_cable_node, ups7_names)
+		if points_ups7.size() < 2:
+			points_ups7 = _get_all_child_control_points(ups7_cable_node)
+		if points_ups7.size() >= 2:
+			mesh_ups7_cable = _update_or_create_mesh_instance(mesh_ups7_cable, "UPS7_Cable_Mesh")
+			_build_cable_mesh(mesh_ups7_cable, points_ups7)
+
+	# --- 33. UPS8 Extension Cable (Extension_For_PC7_PC8 -> Cable_Start_To_UPS8_Plug2) ---
+	var ups8_cable_node = _find_anywhere(container, "Cable_Start_To_UPS8_Plug2")
+	if not ups8_cable_node:
+		ups8_cable_node = _find_anywhere(container, "UPS8_Cable")
+	if ups8_cable_node:
+		var ups8_names = [
+			"Cable_Start_To_UPS8",
+			"Cable_Start_To_UPS8_Curve",
+			"Cable_Start_To_UPS8_Curve2",
+			"Cable_Start_To_UPS8_Curve3",
+			"Cable_Start_To_UPS8_Curve4",
+			"Cable_Start_To_UPS8_End"
+		]
+		var points_ups8 = _get_control_point_positions(ups8_cable_node, ups8_names)
+		if points_ups8.size() < 2:
+			points_ups8 = _get_all_child_control_points(ups8_cable_node)
+		if points_ups8.size() >= 2:
+			mesh_ups8_cable = _update_or_create_mesh_instance(mesh_ups8_cable, "UPS8_Cable_Mesh")
+			_build_cable_mesh(mesh_ups8_cable, points_ups8)
 
 func _calculate_control_points_hash() -> int:
 	var container = get_parent() if get_parent() else self
