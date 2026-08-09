@@ -2590,9 +2590,9 @@ var pc2_domain_change_dialog: Control = null
 var pc2_sec_auth_dialog: Control = null
 var pc2_run_dialog: Control = null
 
-var pc1_draft_ip: String = "192.168.2.2"
-var pc1_draft_subnet: String = "255.255.255.0"
-var pc1_draft_dns: String = "192.168.2.2"
+var pc1_draft_ip: String = ""
+var pc1_draft_subnet: String = ""
+var pc1_draft_dns: String = ""
 
 var server_switch_power_on: bool = false
 var _server_light_timer: float = 0.0
@@ -4277,7 +4277,9 @@ func _open_pc1_ipv4_properties() -> void:
 	ip_grid.add_child(lbl_ip)
 	var ip_edit = LineEdit.new()
 	ip_edit.text = pc1_draft_ip
+	ip_edit.placeholder_text = "192.168.2.2"
 	ip_edit.custom_minimum_size = Vector2(220, 28)
+	_style_input_field(ip_edit)
 	ip_grid.add_child(ip_edit)
 	
 	var lbl_sub = Label.new()
@@ -4286,8 +4288,18 @@ func _open_pc1_ipv4_properties() -> void:
 	ip_grid.add_child(lbl_sub)
 	var subnet_edit = LineEdit.new()
 	subnet_edit.text = pc1_draft_subnet
+	subnet_edit.placeholder_text = "255.255.255.0"
 	subnet_edit.custom_minimum_size = Vector2(220, 28)
+	_style_input_field(subnet_edit)
 	ip_grid.add_child(subnet_edit)
+	
+	# Automatically populate Subnet Mask (255.255.255.0) ONLY after player types 192.168.2.2 into IP Address field
+	ip_edit.text_changed.connect(func(new_text: String):
+		var clean_ip = new_text.strip_edges()
+		if clean_ip == "192.168.2.2" and subnet_edit.text == "":
+			subnet_edit.text = "255.255.255.0"
+			pc1_draft_subnet = "255.255.255.0"
+	)
 	
 	var lbl_gw = Label.new()
 	lbl_gw.text = "Default gateway:"
@@ -4297,6 +4309,7 @@ func _open_pc1_ipv4_properties() -> void:
 	gw_edit.text = Global.pc1_gateway
 	gw_edit.placeholder_text = "192.168.2.1"
 	gw_edit.custom_minimum_size = Vector2(220, 28)
+	_style_input_field(gw_edit)
 	ip_grid.add_child(gw_edit)
 	
 	var lbl_dns = Label.new()
@@ -4305,7 +4318,9 @@ func _open_pc1_ipv4_properties() -> void:
 	ip_grid.add_child(lbl_dns)
 	var dns_edit = LineEdit.new()
 	dns_edit.text = pc1_draft_dns
+	dns_edit.placeholder_text = "192.168.2.2"
 	dns_edit.custom_minimum_size = Vector2(220, 28)
+	_style_input_field(dns_edit)
 	ip_grid.add_child(dns_edit)
 	
 	body_vbox.add_child(ip_grid)
@@ -5222,23 +5237,25 @@ func _render_dc_promo_wizard_page(container: VBoxContainer, state: Dictionary, d
 			eye2_btn.pressed.connect(func(): p2_edit.secret = not p2_edit.secret)
 			grid.add_child(eye2_btn)
 			
+			state["_p1_edit"] = p1_edit
+			state["_p2_edit"] = p2_edit
 			container.add_child(grid)
 			
-		2, 3, 4:
+		2:
 			p_title.text = "Additional Options & Paths"
 			var info = Label.new()
 			info.text = "Database location: C:\\Windows\\NTDS\nLog files location: C:\\Windows\\NTDS\nSYSVOL location: C:\\Windows\\SYSVOL"
 			info.add_theme_color_override("font_color", Color(0.3, 0.3, 0.3))
 			container.add_child(info)
 			
-		5:
+		3:
 			p_title.text = "Review Options"
 			var rev = Label.new()
 			rev.text = "Domain Name: " + state["domain_name"] + "\nForest Functional Level: Windows Server 2016\nGlobal Catalog: Yes\nDNS Server: Yes"
 			rev.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
 			container.add_child(rev)
 			
-		6:
+		4:
 			p_title.text = "Prerequisites Check"
 			var chk_lbl = Label.new()
 			chk_lbl.text = "✔ All prerequisite checks passed successfully. Click Install to begin installation."
@@ -5255,7 +5272,7 @@ func _render_dc_promo_wizard_page(container: VBoxContainer, state: Dictionary, d
 	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
 	btn_hbox.add_theme_constant_override("separation", 8)
 	
-	if page_idx > 0 and page_idx < 6:
+	if page_idx > 0 and page_idx < 4:
 		var back_btn = Button.new()
 		back_btn.text = "< Back"
 		back_btn.custom_minimum_size = Vector2(75, 28)
@@ -5265,10 +5282,36 @@ func _render_dc_promo_wizard_page(container: VBoxContainer, state: Dictionary, d
 		)
 		btn_hbox.add_child(back_btn)
 		
-	if page_idx < 6:
+	if page_idx < 4:
 		var next_btn = Button.new()
 		next_btn.text = "Next >"
 		next_btn.custom_minimum_size = Vector2(75, 28)
+		_style_action_button(next_btn, true)
+		
+		# Validation for Page 1 (DSRM Password): Disable Next > until Password and Confirm Password are non-empty and match
+		if page_idx == 1:
+			var update_dsrm_next = func():
+				var p1 = state.get("password", "").strip_edges()
+				var p2 = state.get("confirm_password", "").strip_edges()
+				var is_valid = (p1 != "" and p2 != "" and p1 == p2)
+				next_btn.disabled = not is_valid
+				_style_action_button(next_btn, is_valid)
+				
+			update_dsrm_next.call()
+			
+			var ed1 = state.get("_p1_edit") as LineEdit
+			var ed2 = state.get("_p2_edit") as LineEdit
+			if ed1 and is_instance_valid(ed1):
+				ed1.text_changed.connect(func(t):
+					state["password"] = t
+					update_dsrm_next.call()
+				)
+			if ed2 and is_instance_valid(ed2):
+				ed2.text_changed.connect(func(t):
+					state["confirm_password"] = t
+					update_dsrm_next.call()
+				)
+				
 		next_btn.pressed.connect(func():
 			if page_idx == 1:
 				var pw = state.get("password", "").strip_edges()
@@ -5278,15 +5321,16 @@ func _render_dc_promo_wizard_page(container: VBoxContainer, state: Dictionary, d
 					return
 			next_btn.disabled = true
 			next_btn.text = "Verifying..."
-			await get_tree().create_timer(1.2).timeout
+			await get_tree().create_timer(0.6).timeout
 			state["page"] += 1
 			_render_dc_promo_wizard_page(container, state, dialog)
 		)
 		btn_hbox.add_child(next_btn)
-	elif page_idx == 6:
+	elif page_idx == 4:
 		var inst_btn = Button.new()
 		inst_btn.text = "Install"
 		inst_btn.custom_minimum_size = Vector2(75, 28)
+		_style_action_button(inst_btn, true)
 		inst_btn.pressed.connect(func():
 			dialog.visible = false
 			_trigger_pc1_dc_restart_sequence()
@@ -6008,6 +6052,7 @@ func _render_new_user_wizard_step(container: VBoxContainer, state: Dictionary, d
 			chk_must.add_theme_color_override("font_hover_color", Color(0.1, 0.1, 0.1))
 			chk_must.toggled.connect(func(p): state["must_change"] = p)
 			container.add_child(chk_must)
+			state["_chk_must"] = chk_must
 			
 			var chk_never = CheckBox.new()
 			chk_never.text = "Password never expires"
@@ -6017,6 +6062,7 @@ func _render_new_user_wizard_step(container: VBoxContainer, state: Dictionary, d
 			chk_never.add_theme_color_override("font_hover_color", Color(0.1, 0.1, 0.1))
 			chk_never.toggled.connect(func(p): state["never_expires"] = p)
 			container.add_child(chk_never)
+			state["_chk_never"] = chk_never
 			
 		2: # Summary & Finalize
 			var s_title = Label.new()
@@ -6053,6 +6099,24 @@ func _render_new_user_wizard_step(container: VBoxContainer, state: Dictionary, d
 		var next_btn = Button.new()
 		next_btn.text = "Next >"
 		next_btn.custom_minimum_size = Vector2(75, 28)
+		_style_action_button(next_btn, true)
+		
+		# Validation for Form 2 (step 1): Disable Next > until 'must_change' is unchecked AND 'never_expires' is checked
+		if step == 1:
+			var update_user_form2_next = func():
+				var is_valid = (state["must_change"] == false and state["never_expires"] == true)
+				next_btn.disabled = not is_valid
+				_style_action_button(next_btn, is_valid)
+				
+			update_user_form2_next.call()
+			
+			var cm = state.get("_chk_must") as CheckBox
+			var cn = state.get("_chk_never") as CheckBox
+			if cm and is_instance_valid(cm):
+				cm.toggled.connect(func(_p): update_user_form2_next.call())
+			if cn and is_instance_valid(cn):
+				cn.toggled.connect(func(_p): update_user_form2_next.call())
+				
 		next_btn.pressed.connect(func():
 			state["step"] += 1
 			_render_new_user_wizard_step(container, state, dialog)
@@ -8822,8 +8886,10 @@ func _open_pc2_ipv4_props_dialog() -> void:
 	grid.add_child(dns_lbl)
 	
 	var dns_edit = LineEdit.new()
-	dns_edit.text = "192.168.2.2"
+	dns_edit.text = "" # Blank by default when 'Obtain an IP address automatically' is selected
+	dns_edit.placeholder_text = "192.168.2.2"
 	dns_edit.custom_minimum_size = Vector2(130, 26)
+	_style_input_field(dns_edit)
 	grid.add_child(dns_edit)
 	body_vbox.add_child(grid)
 	
@@ -10198,11 +10264,16 @@ func _handle_pc2_cmd_command(cmd_str: String, rtl: RichTextLabel) -> void:
 		if OS.has_feature("mobile") or Global.is_mobile:
 			Input.vibrate_handheld(40)
 		rtl.append_text("\nWindows IP Configuration\n\n   Host Name . . . . . . . . . . . . : PC_2\n   Primary Dns Suffix  . . . . . . . : circuit.local\n   Node Type . . . . . . . . . . . . : Hybrid\n   DHCP Enabled. . . . . . . . . . . : Yes\n   IPv4 Address. . . . . . . . . . . : 192.168.2.10(Preferred)\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.2.1\n   DHCP Server . . . . . . . . . . . : 192.168.2.2\n   DNS Servers . . . . . . . . . . . : 192.168.2.2\n\n")
-	elif c == "ping circuit.local" or c == "ping 192.168.2.2" or c.begins_with("ping"):
-		pc2_ping_done = true
-		if OS.has_feature("mobile") or Global.is_mobile:
-			Input.vibrate_handheld(40)
-		rtl.append_text("\nPinging circuit.local [192.168.2.2] with 32 bytes of data:\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\n\nPing statistics for 192.168.2.2:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss),\nApproximate round trip times in milli-seconds:\n    Minimum = 0ms, Maximum = 0ms, Average = 0ms\n\n")
+	elif c.begins_with("ping"):
+		var target = c.replace("ping", "").strip_edges()
+		if target == "": target = "circuit.local"
+		if (target == "circuit.local" or target == "192.168.2.2") and _is_pc2_network_connected() and Global.pc1_domain_controller_promoted and Global.pc2_domain_joined:
+			pc2_ping_done = true
+			if OS.has_feature("mobile") or Global.is_mobile:
+				Input.vibrate_handheld(40)
+			rtl.append_text("\nPinging " + target + " [192.168.2.2] with 32 bytes of data:\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\n\nPing statistics for 192.168.2.2:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss),\nApproximate round trip times in milli-seconds:\n    Minimum = 0ms, Maximum = 0ms, Average = 0ms\n\n")
+		else:
+			rtl.append_text("\nPinging " + target + "...\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPing statistics for " + target + ":\n    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)\n\n")
 	else:
 		rtl.append_text("'" + cmd_str + "' is not recognized as an internal or external command, operable program or batch file.\n\n")
 		
