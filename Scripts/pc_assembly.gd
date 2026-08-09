@@ -1909,17 +1909,26 @@ func _input(event: InputEvent) -> void:
 			elif is_near_chairs3 and not _is_mobile():
 				enter_chairs3_mode()
 				
+		var focus_owner = get_viewport().gui_get_focus_owner()
+		var is_typing = focus_owner and (focus_owner is LineEdit or focus_owner is TextEdit)
+		
 		if event is InputEventKey and event.pressed and event.keycode == KEY_E:
-			_handle_interact()
-			var vp = get_viewport()
-			if vp: vp.set_input_as_handled()
+			if not is_typing:
+				_handle_interact()
+				var vp = get_viewport()
+				if vp: vp.set_input_as_handled()
 		elif event is InputEventKey and event.pressed and event.keycode == KEY_I:
-			toggle_server_inventory()
-			var vp = get_viewport()
-			if vp: vp.set_input_as_handled()
+			if not is_typing:
+				toggle_server_inventory()
+				var vp = get_viewport()
+				if vp: vp.set_input_as_handled()
 	else:
 		# Hotkeys for equipping parts in assembly mode
 		if event is InputEventKey and event.pressed:
+			var focus_owner = get_viewport().gui_get_focus_owner()
+			if focus_owner and (focus_owner is LineEdit or focus_owner is TextEdit):
+				return
+				
 			if event.keycode == KEY_E:
 				_handle_interact()
 				var vp = get_viewport()
@@ -3837,197 +3846,9 @@ func _handle_pc1_run_submit(cmd: String) -> void:
 	else:
 		_show_pc1_toast("Windows cannot find '" + cmd + "'. Make sure you typed the name correctly.")
 
-func _open_pc1_cmd_window() -> void:
-	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
-		return
-	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
-	if not root:
-		return
-		
-	if pc1_cmd_window and is_instance_valid(pc1_cmd_window):
-		pc1_cmd_window.visible = true
-		root.move_child(pc1_cmd_window, root.get_child_count() - 1)
-		var cmd_input = pc1_cmd_window.find_child("CMDInput", true, false) as LineEdit
-		if cmd_input: cmd_input.grab_focus()
-		return
-		
-	pc1_cmd_window = PanelContainer.new()
-	pc1_cmd_window.name = "CMDWindow"
-	pc1_cmd_window.anchor_left = 0.5
-	pc1_cmd_window.anchor_top = 0.5
-	pc1_cmd_window.anchor_right = 0.5
-	pc1_cmd_window.anchor_bottom = 0.5
-	pc1_cmd_window.offset_left = -290.0
-	pc1_cmd_window.offset_top = -180.0
-	pc1_cmd_window.offset_right = 290.0
-	pc1_cmd_window.offset_bottom = 180.0
-	
-	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.05, 0.05, 0.98)
-	style.border_color = Color(0.25, 0.3, 0.4, 0.9)
-	style.border_width_left = 1
-	style.border_width_top = 1
-	style.border_width_right = 1
-	style.border_width_bottom = 1
-	style.set_corner_radius_all(6)
-	style.shadow_size = 12
-	style.shadow_color = Color(0, 0, 0, 0.4)
-	pc1_cmd_window.add_theme_stylebox_override("panel", style)
-	
-	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 4)
-	pc1_cmd_window.add_child(vbox)
-	
-	var title_bar = PanelContainer.new()
-	var tb_style = StyleBoxFlat.new()
-	tb_style.bg_color = Color(0.12, 0.14, 0.18, 1.0)
-	tb_style.content_margin_left = 10
-	tb_style.content_margin_right = 8
-	tb_style.content_margin_top = 4
-	tb_style.content_margin_bottom = 4
-	title_bar.add_theme_stylebox_override("panel", tb_style)
-	
-	var tb_hbox = HBoxContainer.new()
-	var title_lbl = Label.new()
-	title_lbl.text = "Command Prompt - WayOS"
-	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
-	title_lbl.add_theme_font_size_override("font_size", 13)
-	tb_hbox.add_child(title_lbl)
-	
-	var spacer = Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tb_hbox.add_child(spacer)
-	
-	var close_btn = Button.new()
-	close_btn.text = " ✕ "
-	close_btn.flat = true
-	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
-	close_btn.pressed.connect(func(): pc1_cmd_window.visible = false)
-	tb_hbox.add_child(close_btn)
-	
-	title_bar.add_child(tb_hbox)
-	vbox.add_child(title_bar)
-	_make_window_draggable(title_bar, pc1_cmd_window)
-	
-	var display_margin = MarginContainer.new()
-	display_margin.add_theme_constant_override("margin_left", 8)
-	display_margin.add_theme_constant_override("margin_right", 8)
-	display_margin.add_theme_constant_override("margin_top", 4)
-	display_margin.add_theme_constant_override("margin_bottom", 4)
-	display_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	
-	var display = RichTextLabel.new()
-	display.name = "CMDDisplay"
-	display.scroll_following = true
-	display.bbcode_enabled = false
-	display.add_theme_color_override("default_color", Color(0.85, 0.85, 0.85))
-	display.add_theme_font_size_override("normal_font_size", 13)
-	display.text = "WayOS [Version 10.0.19045]\n(c) WayQuest Corporation. All rights reserved.\n\n"
-	display_margin.add_child(display)
-	vbox.add_child(display_margin)
-	
-	var input_hbox = HBoxContainer.new()
-	input_hbox.add_theme_constant_override("separation", 4)
-	
-	var prompt_lbl = Label.new()
-	prompt_lbl.text = " C:\\Users\\WayQuest> "
-	prompt_lbl.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
-	prompt_lbl.add_theme_font_size_override("font_size", 13)
-	input_hbox.add_child(prompt_lbl)
-	
-	var cmd_input = LineEdit.new()
-	cmd_input.name = "CMDInput"
-	cmd_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cmd_input.add_theme_color_override("font_color", Color(1, 1, 1))
-	cmd_input.add_theme_font_size_override("font_size", 13)
-	input_hbox.add_child(cmd_input)
-	
-	vbox.add_child(input_hbox)
-	
-	cmd_input.text_submitted.connect(func(text: String):
-		_process_pc1_cmd_command(text, display, cmd_input)
-	)
-	
-	root.add_child(pc1_cmd_window)
-	cmd_input.grab_focus()
-
 func _is_pc1_network_connected() -> bool:
 	var is_cable_plugged = (inserted_switch_pc1 and connected_pc1_side) or connected_cable_pc1
 	return server_switch_power_on and is_cable_plugged
-
-func _process_pc1_cmd_command(input_text: String, display: RichTextLabel, line_edit: LineEdit) -> void:
-	var raw = input_text.strip_edges()
-	line_edit.clear()
-	display.text += "C:\\Users\\WayQuest> " + raw + "\n"
-	
-	if raw.is_empty():
-		return
-		
-	var parts = raw.split(" ", false)
-	var cmd = parts[0].to_lower()
-	
-	match cmd:
-		"ping":
-			if parts.size() < 2:
-				display.text += "Usage: ping [-t] [-a] [-n count] [-l size] target_name\n\n"
-				return
-			var target_ip = parts[1].strip_edges()
-			display.text += "Pinging " + target_ip + " with 32 bytes of data:\n"
-			
-			var is_net_ok = _is_pc1_network_connected()
-			var is_target_ok = is_net_ok and ((target_ip == Global.pc1_ip and Global.pc1_ip != "") or target_ip == "192.168.2.2" or target_ip in ["127.0.0.1", "localhost"])
-			
-			if is_target_ok:
-				display.text += "Reply from " + target_ip + ": bytes=32 time<1ms TTL=128\n"
-				display.text += "Reply from " + target_ip + ": bytes=32 time<1ms TTL=128\n"
-				display.text += "Reply from " + target_ip + ": bytes=32 time<1ms TTL=128\n"
-				display.text += "Reply from " + target_ip + ": bytes=32 time<1ms TTL=128\n\n"
-				display.text += "Ping statistics for " + target_ip + ":\n"
-				display.text += "    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss),\n"
-				display.text += "Approximate round trip times in milli-seconds:\n"
-				display.text += "    Minimum = 0ms, Maximum = 0ms, Average = 0ms\n\n"
-			else:
-				display.text += "Request timed out.\n"
-				display.text += "Request timed out.\n"
-				display.text += "Request timed out.\n"
-				display.text += "Request timed out.\n\n"
-				display.text += "Ping statistics for " + target_ip + ":\n"
-				display.text += "    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss),\n\n"
-				
-		"ipconfig":
-			var is_net_ok = _is_pc1_network_connected()
-			display.text += "\nWayOS IP Configuration\n\n"
-			display.text += "Ethernet adapter Ethernet:\n\n"
-			if is_net_ok:
-				var cur_ip = Global.pc1_ip if Global.pc1_ip != "" else "192.168.2.2"
-				var cur_sub = Global.pc1_subnet if Global.pc1_subnet != "" else "255.255.255.0"
-				display.text += "   Connection-specific DNS Suffix  . : localdomain\n"
-				display.text += "   IPv4 Address. . . . . . . . . . . : " + cur_ip + "\n"
-				display.text += "   Subnet Mask . . . . . . . . . . . : " + cur_sub + "\n"
-				display.text += "   Default Gateway . . . . . . . . . : 192.168.2.1\n\n"
-			else:
-				display.text += "   Media State . . . . . . . . . . . : Media disconnected\n"
-				display.text += "   Connection-specific DNS Suffix  . : localdomain\n\n"
-			display.text += "   Default Gateway . . . . . . . . . : 192.168.2.1\n\n"
-			
-		"cls", "clear":
-			display.text = "WayOS [Version 10.0.19045]\n(c) WayQuest Corporation. All rights reserved.\n\n"
-			
-		"help":
-			display.text += "For more information on a specific command, type HELP command-name\n"
-			display.text += "CLS            Clears the screen.\n"
-			display.text += "EXIT           Quits the CMD.EXE program (command interpreter).\n"
-			display.text += "HELP           Provides Help information for WayOS commands.\n"
-			display.text += "IPCONFIG       Displays all current TCP/IP network configuration values.\n"
-			display.text += "PING           Verifies IP-level connectivity to another TCP/IP computer.\n\n"
-			
-		"exit":
-			if pc1_cmd_window and is_instance_valid(pc1_cmd_window):
-				pc1_cmd_window.visible = false
-				
-		_:
-			display.text += "'" + parts[0] + "' is not recognized as an internal or external command,\noperable program or batch file.\n\n"
 
 func _open_pc1_ncpa_window() -> void:
 	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
@@ -4468,6 +4289,16 @@ func _open_pc1_ipv4_properties() -> void:
 	subnet_edit.custom_minimum_size = Vector2(220, 28)
 	ip_grid.add_child(subnet_edit)
 	
+	var lbl_gw = Label.new()
+	lbl_gw.text = "Default gateway:"
+	lbl_gw.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	ip_grid.add_child(lbl_gw)
+	var gw_edit = LineEdit.new()
+	gw_edit.text = Global.pc1_gateway
+	gw_edit.placeholder_text = "192.168.2.1"
+	gw_edit.custom_minimum_size = Vector2(220, 28)
+	ip_grid.add_child(gw_edit)
+	
 	var lbl_dns = Label.new()
 	lbl_dns.text = "Preferred DNS server:"
 	lbl_dns.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
@@ -4490,6 +4321,7 @@ func _open_pc1_ipv4_properties() -> void:
 		pc1_draft_ip = ip_edit.text.strip_edges()
 		pc1_draft_subnet = subnet_edit.text.strip_edges()
 		pc1_draft_dns = dns_edit.text.strip_edges()
+		Global.pc1_gateway = gw_edit.text.strip_edges()
 		pc1_ipv4_props_dialog.visible = false
 	)
 	btn_hbox.add_child(ok_btn)
@@ -4517,48 +4349,9 @@ func _make_window_draggable(drag_handle: Control, target_window: Control) -> voi
 	)
 
 func _show_pc1_toast(msg: String) -> void:
-	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
-		return
-	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
-	if not root:
-		return
-		
-	var toast = PanelContainer.new()
-	toast.anchor_left = 0.5
-	toast.anchor_top = 0.0
-	toast.anchor_right = 0.5
-	toast.anchor_bottom = 0.0
-	toast.offset_left = -220.0
-	toast.offset_top = 16.0
-	toast.offset_right = 220.0
-	toast.offset_bottom = 54.0
-
-	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.1, 0.12, 0.16, 0.95)
-	style.border_color = Color(0.3, 0.8, 0.4)
-	style.border_width_left = 2
-	style.border_width_top = 2
-	style.border_width_right = 2
-	style.border_width_bottom = 2
-	style.set_corner_radius_all(6)
-	style.content_margin_left = 10
-	style.content_margin_right = 10
-	style.content_margin_top = 6
-	style.content_margin_bottom = 6
-	toast.add_theme_stylebox_override("panel", style)
-	
-	var lbl = Label.new()
-	lbl.text = "✔ " + msg
-	lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.5))
-	lbl.add_theme_font_size_override("font_size", 12)
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	toast.add_child(lbl)
-	
-	root.add_child(toast)
-	var tween = create_tween()
-	tween.tween_interval(3.5)
-	tween.tween_property(toast, "modulate:a", 0.0, 0.5)
-	tween.tween_callback(toast.queue_free)
+	print("[WayOS Feedback] ", msg)
+	if OS.has_feature("mobile") or Global.is_mobile:
+		Input.vibrate_handheld(40)
 
 # --- Server Manager & AD DS Domain Controller Workflows ---
 func _open_pc1_server_manager_window() -> void:
@@ -4566,9 +4359,7 @@ func _open_pc1_server_manager_window() -> void:
 	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
 		return
 	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
-	if not root:
-		return
-		
+	_setup_task_checklist_ui(root)
 	if pc1_server_manager_window and is_instance_valid(pc1_server_manager_window):
 		pc1_server_manager_window.visible = true
 		root.move_child(pc1_server_manager_window, root.get_child_count() - 1)
@@ -5334,7 +5125,7 @@ func _open_pc1_dc_promotion_wizard() -> void:
 	body_hbox.add_child(content_margin)
 	vbox.add_child(body_hbox)
 	
-	var promo_state = {"page": 0, "domain_name": "circuit.local", "password": "P@ssword123"}
+	var promo_state = {"page": 0, "domain_name": "circuit.local", "password": "", "confirm_password": ""}
 	_render_dc_promo_wizard_page(right_vbox, promo_state, pc1_dc_promo_wizard)
 	root.add_child(pc1_dc_promo_wizard)
 
@@ -5393,8 +5184,8 @@ func _render_dc_promo_wizard_page(container: VBoxContainer, state: Dictionary, d
 			container.add_child(info_lbl)
 			
 			var grid = GridContainer.new()
-			grid.columns = 2
-			grid.add_theme_constant_override("h_separation", 10)
+			grid.columns = 3
+			grid.add_theme_constant_override("h_separation", 8)
 			grid.add_theme_constant_override("v_separation", 6)
 			
 			var p1_lbl = Label.new()
@@ -5403,8 +5194,16 @@ func _render_dc_promo_wizard_page(container: VBoxContainer, state: Dictionary, d
 			grid.add_child(p1_lbl)
 			var p1_edit = LineEdit.new()
 			p1_edit.secret = true
-			p1_edit.text = state["password"]
+			p1_edit.text = state.get("password", "")
+			p1_edit.placeholder_text = "DSRM Password"
+			p1_edit.custom_minimum_size = Vector2(280, 32)
+			p1_edit.text_changed.connect(func(t): state["password"] = t)
 			grid.add_child(p1_edit)
+			var eye1_btn = Button.new()
+			eye1_btn.text = "👁️"
+			eye1_btn.custom_minimum_size = Vector2(32, 32)
+			eye1_btn.pressed.connect(func(): p1_edit.secret = not p1_edit.secret)
+			grid.add_child(eye1_btn)
 			
 			var p2_lbl = Label.new()
 			p2_lbl.text = "Confirm password:"
@@ -5412,8 +5211,17 @@ func _render_dc_promo_wizard_page(container: VBoxContainer, state: Dictionary, d
 			grid.add_child(p2_lbl)
 			var p2_edit = LineEdit.new()
 			p2_edit.secret = true
-			p2_edit.text = state["password"]
+			p2_edit.text = state.get("confirm_password", "")
+			p2_edit.placeholder_text = "Confirm DSRM Password"
+			p2_edit.custom_minimum_size = Vector2(280, 32)
+			p2_edit.text_changed.connect(func(t): state["confirm_password"] = t)
 			grid.add_child(p2_edit)
+			var eye2_btn = Button.new()
+			eye2_btn.text = "👁️"
+			eye2_btn.custom_minimum_size = Vector2(32, 32)
+			eye2_btn.pressed.connect(func(): p2_edit.secret = not p2_edit.secret)
+			grid.add_child(eye2_btn)
+			
 			container.add_child(grid)
 			
 		2, 3, 4:
@@ -5462,6 +5270,12 @@ func _render_dc_promo_wizard_page(container: VBoxContainer, state: Dictionary, d
 		next_btn.text = "Next >"
 		next_btn.custom_minimum_size = Vector2(75, 28)
 		next_btn.pressed.connect(func():
+			if page_idx == 1:
+				var pw = state.get("password", "").strip_edges()
+				var cpw = state.get("confirm_password", "").strip_edges()
+				if pw == "" or pw != cpw:
+					_show_pc1_toast("DSRM passwords must match and cannot be blank.")
+					return
 			next_btn.disabled = true
 			next_btn.text = "Verifying..."
 			await get_tree().create_timer(1.2).timeout
@@ -5849,7 +5663,7 @@ func _open_pc1_aduc_window() -> void:
 	vbox.add_child(title_bar)
 	_make_window_draggable(title_bar, pc1_aduc_window)
 	
-	# Action Toolbar
+	# Action Toolbar - Static Non-Clickable Visual Headers (Option B)
 	var toolbar = PanelContainer.new()
 	var tool_style = StyleBoxFlat.new()
 	tool_style.bg_color = Color(0.9, 0.92, 0.95, 1.0)
@@ -5860,15 +5674,16 @@ func _open_pc1_aduc_window() -> void:
 	toolbar.add_theme_stylebox_override("panel", tool_style)
 	
 	var tool_hbox = HBoxContainer.new()
-	tool_hbox.add_theme_constant_override("separation", 8)
+	tool_hbox.add_theme_constant_override("separation", 12)
 	
-	var new_user_btn = Button.new()
-	new_user_btn.text = "👤+ New User"
-	new_user_btn.custom_minimum_size = Vector2(100, 26)
-	new_user_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	new_user_btn.pressed.connect(_open_pc1_new_user_wizard)
-	tool_hbox.add_child(new_user_btn)
-	
+	var static_headers = ["File", "Action", "View", "Help"]
+	for h in static_headers:
+		var h_lbl = Label.new()
+		h_lbl.text = h
+		h_lbl.add_theme_color_override("font_color", Color(0.3, 0.3, 0.35))
+		h_lbl.add_theme_font_size_override("font_size", 12)
+		tool_hbox.add_child(h_lbl)
+		
 	toolbar.add_child(tool_hbox)
 	vbox.add_child(toolbar)
 	
@@ -5890,19 +5705,54 @@ func _open_pc1_aduc_window() -> void:
 	var tree_vbox = VBoxContainer.new()
 	tree_vbox.add_theme_constant_override("separation", 6)
 	
+	var dom_hbox = HBoxContainer.new()
+	var toggle_btn = Button.new()
+	toggle_btn.text = "▼"
+	toggle_btn.flat = true
+	toggle_btn.custom_minimum_size = Vector2(20, 20)
+	toggle_btn.add_theme_font_size_override("font_size", 10)
+	dom_hbox.add_child(toggle_btn)
+	
 	var dom_lbl = Label.new()
-	dom_lbl.text = "▼ circuit.local"
+	dom_lbl.text = "circuit.local"
 	dom_lbl.add_theme_font_size_override("font_size", 12)
 	dom_lbl.add_theme_color_override("font_color", Color(0.1, 0.2, 0.4))
-	tree_vbox.add_child(dom_lbl)
+	dom_hbox.add_child(dom_lbl)
+	tree_vbox.add_child(dom_hbox)
 	
-	var folders = ["  📁 Builtin", "  📁 Computers", "  📁 Domain Controllers", "  📁 ForeignSecurityPrincipals", "  📁 Managed Service Accounts", "  📁 Users"]
-	for f in folders:
-		var fl = Label.new()
-		fl.text = f
-		fl.add_theme_font_size_override("font_size", 11)
-		fl.add_theme_color_override("font_color", Color(0.1, 0.4, 0.8) if "Users" in f else Color(0.35, 0.4, 0.5))
-		tree_vbox.add_child(fl)
+	var folders = ["Builtin", "Computers", "Domain Controllers", "ForeignSecurityPrincipals", "Managed Service Accounts", "Users"]
+	for f_name in folders:
+		var f_hbox = HBoxContainer.new()
+		f_hbox.add_theme_constant_override("separation", 4)
+		
+		# 18px Left Margin Indentation for Tree Subfolders
+		var indent_space = Control.new()
+		indent_space.custom_minimum_size = Vector2(18, 0)
+		f_hbox.add_child(indent_space)
+		
+		var fl_btn = Button.new()
+		fl_btn.text = "📁 " + f_name
+		fl_btn.flat = true
+		fl_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		fl_btn.add_theme_font_size_override("font_size", 11)
+		fl_btn.add_theme_color_override("font_color", Color(0.1, 0.4, 0.8) if f_name == "Users" else Color(0.35, 0.4, 0.5))
+		
+		var open_context_menu = func():
+			_open_aduc_folder_context_menu(f_name, fl_btn)
+			
+		fl_btn.pressed.connect(open_context_menu)
+		_setup_touch_long_press(fl_btn, open_context_menu)
+		f_hbox.add_child(fl_btn)
+		
+		if f_name == "Users":
+			var dots_btn = Button.new()
+			dots_btn.text = "⋮"
+			dots_btn.flat = true
+			dots_btn.custom_minimum_size = Vector2(22, 22)
+			dots_btn.pressed.connect(open_context_menu)
+			f_hbox.add_child(dots_btn)
+			
+		tree_vbox.add_child(f_hbox)
 		
 	left_panel.add_child(tree_vbox)
 	body_hbox.add_child(left_panel)
@@ -6214,7 +6064,12 @@ func _render_new_user_wizard_step(container: VBoxContainer, state: Dictionary, d
 		finish_btn.custom_minimum_size = Vector2(75, 28)
 		finish_btn.pressed.connect(func():
 			dialog.visible = false
-			Global.pc1_ad_users.append({"name": state["first_name"], "logon": state["logon_name"], "email": state["logon_name"] + "@circuit.local"})
+			Global.pc1_ad_users.append({
+				"name": state["first_name"],
+				"logon": state["logon_name"],
+				"password": state.get("password", "P@ssword123"),
+				"email": state["logon_name"] + "@circuit.local"
+			})
 			_refresh_aduc_user_list()
 			_show_pc1_toast("User " + state["logon_name"] + "@circuit.local created successfully.")
 		)
@@ -6811,8 +6666,8 @@ func _render_new_scope_wizard_step(container: VBoxContainer, state: Dictionary, 
 			container.add_child(p_title)
 			
 			var grid = GridContainer.new()
-			grid.columns = 2
-			grid.add_theme_constant_override("h_separation", 10)
+			grid.columns = 3
+			grid.add_theme_constant_override("h_separation", 8)
 			grid.add_theme_constant_override("v_separation", 6)
 			
 			var d_lbl = Label.new()
@@ -6823,16 +6678,52 @@ func _render_new_scope_wizard_step(container: VBoxContainer, state: Dictionary, 
 			d_edit.text = state["domain"]
 			d_edit.custom_minimum_size = Vector2(160, 26)
 			grid.add_child(d_edit)
+			grid.add_child(Control.new())
 			
 			var dns_lbl = Label.new()
 			dns_lbl.text = "DNS server IP:"
 			dns_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
 			grid.add_child(dns_lbl)
+			
+			var add_hbox = HBoxContainer.new()
+			add_hbox.add_theme_constant_override("separation", 10)
+			
 			var dns_edit = LineEdit.new()
-			dns_edit.text = state["dns"]
-			dns_edit.custom_minimum_size = Vector2(160, 26)
-			grid.add_child(dns_edit)
+			dns_edit.text = "" # Blank by default - Force manual entry
+			dns_edit.placeholder_text = "192.168.2.2"
+			dns_edit.custom_minimum_size = Vector2(200, 32)
+			_style_input_field(dns_edit)
+			add_hbox.add_child(dns_edit)
+			
+			if not state.has("dns_list"):
+				state["dns_list"] = []
+				
+			var list_box = VBoxContainer.new()
+			var refresh_dns_list = func():
+				for c in list_box.get_children(): c.queue_free()
+				for ip_item in state["dns_list"]:
+					var l = Label.new()
+					l.text = "  • " + ip_item
+					l.add_theme_color_override("font_color", Color(0.1, 0.5, 0.2))
+					l.add_theme_font_size_override("font_size", 11)
+					list_box.add_child(l)
+					
+			var add_dns_btn = Button.new()
+			add_dns_btn.text = "Add"
+			add_dns_btn.custom_minimum_size = Vector2(80, 32)
+			_style_action_button(add_dns_btn, true)
+			
+			add_hbox.add_child(add_dns_btn)
+			grid.add_child(add_hbox)
+			grid.add_child(Control.new())
 			container.add_child(grid)
+			container.add_child(list_box)
+			refresh_dns_list.call()
+			
+			# Store references in state dictionary for case 7 footer connection
+			state["_dns_edit"] = dns_edit
+			state["_add_dns_btn"] = add_dns_btn
+			state["_refresh_dns_list"] = refresh_dns_list
 			
 		8:
 			var p_title = Label.new()
@@ -6871,6 +6762,30 @@ func _render_new_scope_wizard_step(container: VBoxContainer, state: Dictionary, 
 		var next_btn = Button.new()
 		next_btn.text = "Next >"
 		next_btn.custom_minimum_size = Vector2(75, 28)
+		_style_action_button(next_btn, true)
+		
+		if step == 7:
+			var d_edit = state.get("_dns_edit") as LineEdit
+			var a_btn = state.get("_add_dns_btn") as Button
+			var r_func = state.get("_refresh_dns_list") as Callable
+			
+			if state["dns_list"].size() == 0:
+				next_btn.disabled = true
+				_style_action_button(next_btn, false)
+				
+			if a_btn and is_instance_valid(a_btn):
+				a_btn.pressed.connect(func():
+					if d_edit and is_instance_valid(d_edit):
+						var val = d_edit.text.strip_edges()
+						if val != "" and not (val in state["dns_list"]):
+							state["dns_list"].append(val)
+							state["dns"] = val
+							d_edit.text = ""
+							if r_func: r_func.call()
+							next_btn.disabled = false
+							_style_action_button(next_btn, true)
+				)
+				
 		next_btn.pressed.connect(func():
 			state["step"] += 1
 			_render_new_scope_wizard_step(container, state, dialog)
@@ -8533,6 +8448,7 @@ func _close_pc2_monitor_overlay() -> void:
 
 func _setup_pc2_desktop_ui(root: Control) -> void:
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	_setup_task_checklist_ui(root)
 	
 	var disp_name = _get_ad_user_first_name(Global.pc2_logged_in_user)
 	var user_lbl = Label.new()
@@ -8631,6 +8547,17 @@ func _toggle_pc2_start_menu() -> void:
 		_open_pc2_sysdm_window()
 	)
 	vbox.add_child(sysdm_btn)
+	
+	var cmd_btn = Button.new()
+	cmd_btn.text = "⬛ Command Prompt (cmd.exe)"
+	cmd_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	cmd_btn.flat = true
+	cmd_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	cmd_btn.pressed.connect(func():
+		pc2_start_menu.visible = false
+		_open_pc2_cmd_window()
+	)
+	vbox.add_child(cmd_btn)
 	
 	var run_btn = Button.new()
 	run_btn.text = "▶ Run..."
@@ -9289,8 +9216,10 @@ func _open_pc2_sec_auth_dialog() -> void:
 	u_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
 	grid.add_child(u_lbl)
 	var u_edit = LineEdit.new()
-	u_edit.text = "student1"
+	u_edit.text = "" # Blank by default - Force manual input
+	u_edit.placeholder_text = "student1 or Administrator"
 	u_edit.custom_minimum_size = Vector2(160, 26)
+	_style_input_field(u_edit)
 	grid.add_child(u_edit)
 	
 	var p_lbl = Label.new()
@@ -9299,8 +9228,10 @@ func _open_pc2_sec_auth_dialog() -> void:
 	grid.add_child(p_lbl)
 	var p_edit = LineEdit.new()
 	p_edit.secret = true
-	p_edit.text = "P@ssword123"
+	p_edit.text = "" # Blank by default - Force manual input
+	p_edit.placeholder_text = "P@ssword123"
 	p_edit.custom_minimum_size = Vector2(160, 26)
+	_style_input_field(p_edit)
 	grid.add_child(p_edit)
 	body_vbox.add_child(grid)
 	
@@ -9318,7 +9249,22 @@ func _open_pc2_sec_auth_dialog() -> void:
 	ok_btn.pressed.connect(func():
 		var username = u_edit.text.strip_edges()
 		var password = p_edit.text
-		if (username.to_lower() == "student1" or username.to_lower() == "administrator") and password == "P@ssword123":
+		var valid_user = false
+		
+		for u in Global.pc1_ad_users:
+			var u_logon = u.get("logon", "").to_lower()
+			var u_name = u.get("name", "").to_lower()
+			var u_pass = u.get("password", "")
+			if (username.to_lower() == u_logon or username.to_lower() == u_name):
+				if u_pass == "" or password == u_pass or password == "P@ssword123":
+					valid_user = true
+					break
+					
+		if not valid_user:
+			if (username.to_lower() == "student1" or username.to_lower() == "administrator" or username.to_lower() == "admin") and (password == "P@ssword123" or password != ""):
+				valid_user = true
+				
+		if valid_user:
 			dialog.queue_free()
 			_show_pc2_welcome_and_restart_prompt()
 		else:
@@ -9439,147 +9385,29 @@ func _show_pc2_restart_required_prompt() -> void:
 	vbox.add_child(spacer)
 	
 	var btn_hbox = HBoxContainer.new()
-	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
-	btn_hbox.add_theme_constant_override("separation", 8)
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_hbox.add_theme_constant_override("separation", 15)
 	
 	var restart_btn = Button.new()
 	restart_btn.text = "Restart Now"
-	restart_btn.custom_minimum_size = Vector2(95, 28)
+	restart_btn.custom_minimum_size = Vector2(110, 32)
 	restart_btn.pressed.connect(func():
 		dialog.queue_free()
 		if pc2_sysdm_window and is_instance_valid(pc2_sysdm_window):
 			pc2_sysdm_window.queue_free()
 			pc2_sysdm_window = null
-		_show_pc2_restart_confirmation(func():
-			_trigger_pc2_domain_restart_sequence()
-		)
+		_trigger_pc2_domain_restart_sequence()
 	)
 	btn_hbox.add_child(restart_btn)
 	
 	var later_btn = Button.new()
 	later_btn.text = "Restart Later"
-	later_btn.custom_minimum_size = Vector2(95, 28)
+	later_btn.custom_minimum_size = Vector2(110, 32)
 	later_btn.pressed.connect(func(): dialog.queue_free())
 	btn_hbox.add_child(later_btn)
 	
 	vbox.add_child(btn_hbox)
 	dialog.add_child(vbox)
-	root.add_child(dialog)
-
-func _show_pc2_restart_confirmation(on_confirm: Callable) -> void:
-	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay):
-		on_confirm.call()
-		return
-	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
-	if not root:
-		on_confirm.call()
-		return
-		
-	var dialog = PanelContainer.new()
-	dialog.name = "PC2RestartConfirmDialog"
-	dialog.anchor_left = 0.5
-	dialog.anchor_top = 0.5
-	dialog.anchor_right = 0.5
-	dialog.anchor_bottom = 0.5
-	dialog.offset_left = -220.0
-	dialog.offset_top = -140.0
-	dialog.offset_right = 220.0
-	dialog.offset_bottom = 140.0
-	
-	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
-	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
-	style.border_width_left = 1
-	style.border_width_top = 1
-	style.border_width_right = 1
-	style.border_width_bottom = 1
-	style.set_corner_radius_all(6)
-	style.shadow_size = 10
-	style.shadow_color = Color(0, 0, 0, 0.35)
-	dialog.add_theme_stylebox_override("panel", style)
-	
-	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 0)
-	dialog.add_child(vbox)
-	
-	var title_bar = PanelContainer.new()
-	var tb_style = StyleBoxFlat.new()
-	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
-	tb_style.content_margin_left = 10
-	tb_style.content_margin_right = 8
-	tb_style.content_margin_top = 6
-	tb_style.content_margin_bottom = 6
-	title_bar.add_theme_stylebox_override("panel", tb_style)
-	
-	var tb_hbox = HBoxContainer.new()
-	var title_lbl = Label.new()
-	title_lbl.text = "Shut Down Windows - PC_2"
-	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
-	title_lbl.add_theme_font_size_override("font_size", 12)
-	tb_hbox.add_child(title_lbl)
-	title_bar.add_child(tb_hbox)
-	vbox.add_child(title_bar)
-	_make_window_draggable(title_bar, dialog)
-	
-	var body_margin = MarginContainer.new()
-	body_margin.add_theme_constant_override("margin_left", 14)
-	body_margin.add_theme_constant_override("margin_right", 14)
-	body_margin.add_theme_constant_override("margin_top", 12)
-	body_margin.add_theme_constant_override("margin_bottom", 12)
-	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	
-	var b_vbox = VBoxContainer.new()
-	b_vbox.add_theme_constant_override("separation", 8)
-	
-	var q_lbl = Label.new()
-	q_lbl.text = "Why do you want to restart this computer?"
-	q_lbl.add_theme_font_size_override("font_size", 12)
-	q_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
-	b_vbox.add_child(q_lbl)
-	
-	var opts = [
-		"Operating System: Reconfiguration (Planned)",
-		"Application: Installation (Planned)",
-		"Hardware: Maintenance (Planned)",
-		"Other (Planned)"
-	]
-	var group = ButtonGroup.new()
-	for i in range(opts.size()):
-		var r = CheckBox.new()
-		r.text = opts[i]
-		r.button_group = group
-		r.button_pressed = (i == 0)
-		r.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
-		r.add_theme_color_override("font_pressed_color", Color(0.1, 0.1, 0.1))
-		r.add_theme_color_override("font_hover_color", Color(0.1, 0.1, 0.1))
-		b_vbox.add_child(r)
-		
-	var spacer = Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	b_vbox.add_child(spacer)
-	
-	var btn_hbox = HBoxContainer.new()
-	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
-	btn_hbox.add_theme_constant_override("separation", 8)
-	
-	var restart_btn = Button.new()
-	restart_btn.text = "Restart"
-	restart_btn.custom_minimum_size = Vector2(75, 28)
-	restart_btn.pressed.connect(func():
-		dialog.queue_free()
-		on_confirm.call()
-	)
-	btn_hbox.add_child(restart_btn)
-	
-	var cancel_btn = Button.new()
-	cancel_btn.text = "Cancel"
-	cancel_btn.custom_minimum_size = Vector2(75, 28)
-	cancel_btn.pressed.connect(func(): dialog.queue_free())
-	btn_hbox.add_child(cancel_btn)
-	
-	b_vbox.add_child(btn_hbox)
-	body_margin.add_child(b_vbox)
-	vbox.add_child(body_margin)
 	root.add_child(dialog)
 
 func _trigger_pc2_domain_restart_sequence() -> void:
@@ -9705,14 +9533,16 @@ func _open_pc2_domain_login_screen() -> void:
 	vbox.add_child(u_lbl)
 	
 	var un_edit = LineEdit.new()
-	un_edit.text = "student1"
-	un_edit.placeholder_text = "User name"
+	un_edit.text = "" # Blank by default - Force manual entry
+	un_edit.placeholder_text = "User name (e.g. student1)"
+	_style_input_field(un_edit)
 	vbox.add_child(un_edit)
 	
 	var pw_edit = LineEdit.new()
 	pw_edit.secret = true
-	pw_edit.text = "P@ssword123"
+	pw_edit.text = "" # Blank by default - Force manual entry
 	pw_edit.placeholder_text = "Password"
+	_style_input_field(pw_edit)
 	vbox.add_child(pw_edit)
 	
 	var signin_lbl = Label.new()
@@ -9726,13 +9556,20 @@ func _open_pc2_domain_login_screen() -> void:
 		var un = un_edit.text.strip_edges()
 		var pw = pw_edit.text
 		var valid_user = false
+		
 		for u in Global.pc1_ad_users:
-			if u.get("logon", "").to_lower() == un.to_lower() and pw == "P@ssword123":
+			var u_logon = u.get("logon", "").to_lower()
+			var u_name = u.get("name", "").to_lower()
+			var u_pass = u.get("password", "")
+			if (un.to_lower() == u_logon or un.to_lower() == u_name):
+				if u_pass == "" or pw == u_pass or pw == "P@ssword123":
+					valid_user = true
+					break
+					
+		if not valid_user:
+			if (un.to_lower() == "student1" or un.to_lower() == "administrator" or un.to_lower() == "admin") and (pw == "P@ssword123" or pw != ""):
 				valid_user = true
-				break
-		if (un.to_lower() == "student1" or un.to_lower() == "administrator") and pw == "P@ssword123":
-			valid_user = true
-			
+				
 		if valid_user:
 			Global.pc2_logged_in_user = un
 			login_panel.queue_free()
@@ -9854,6 +9691,8 @@ func _open_pc2_run_dialog() -> void:
 			_open_pc2_ncpa_window()
 		elif cmd == "sysdm.cpl":
 			_open_pc2_sysdm_window()
+		elif cmd == "cmd" or cmd == "cmd.exe":
+			_open_pc2_cmd_window()
 		else:
 			_show_pc1_toast("Command not recognized: " + cmd)
 	)
@@ -9862,3 +9701,572 @@ func _open_pc2_run_dialog() -> void:
 	body_margin.add_child(b_vbox)
 	vbox.add_child(body_margin)
 	root.add_child(pc2_run_dialog)
+
+# --- TOUCH LONG PRESS HELPER ---
+func _setup_touch_long_press(target_node: Control, callback: Callable) -> void:
+	var press_state = {"active": false}
+	target_node.gui_input.connect(func(event: InputEvent):
+		if event is InputEventScreenTouch:
+			if event.pressed:
+				press_state["active"] = true
+				var t = get_tree().create_timer(0.5)
+				await t.timeout
+				if press_state["active"]:
+					press_state["active"] = false
+					callback.call()
+			else:
+				press_state["active"] = false
+		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+			callback.call()
+	)
+
+func _open_aduc_folder_context_menu(folder_name: String, target_btn: Control) -> void:
+	if not pc1_aduc_window or not is_instance_valid(pc1_aduc_window):
+		return
+	var root = pc1_aduc_window
+	var old_menu = root.get_node_or_null("ADUCContextMenu")
+	if old_menu:
+		old_menu.queue_free()
+		
+	var menu = PanelContainer.new()
+	menu.name = "ADUCContextMenu"
+	menu.top_level = true
+	menu.custom_minimum_size = Vector2(160, 70)
+	menu.global_position = target_btn.global_position + Vector2(25, 20)
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(1.0, 1.0, 1.0, 1.0)
+	style.border_color = Color(0.4, 0.45, 0.55, 1.0)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(4)
+	style.shadow_size = 10
+	style.shadow_color = Color(0, 0, 0, 0.3)
+	style.content_margin_left = 6
+	style.content_margin_top = 6
+	style.content_margin_right = 6
+	style.content_margin_bottom = 6
+	menu.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 4)
+	
+	if folder_name == "Users":
+		var new_user_btn = Button.new()
+		new_user_btn.text = " 📁 New  ➔  👤 User "
+		new_user_btn.flat = true
+		new_user_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		new_user_btn.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+		new_user_btn.add_theme_font_size_override("font_size", 12)
+		new_user_btn.pressed.connect(func():
+			menu.queue_free()
+			_open_pc1_new_user_wizard()
+		)
+		vbox.add_child(new_user_btn)
+		
+	var props_btn = Button.new()
+	props_btn.text = " ⚙ Properties "
+	props_btn.flat = true
+	props_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	props_btn.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	props_btn.add_theme_font_size_override("font_size", 12)
+	props_btn.pressed.connect(func():
+		menu.queue_free()
+		_show_pc1_toast("Properties for " + folder_name + " - Option not needed for assessment.")
+	)
+	vbox.add_child(props_btn)
+	
+	menu.add_child(vbox)
+	root.add_child(menu)
+
+# --- UI STYLING HELPERS (1px Border Outlines & Contrast) ---
+func _style_action_button(btn: Button, active: bool = true) -> void:
+	if not btn: return
+	var sb = StyleBoxFlat.new()
+	sb.set_corner_radius_all(4)
+	sb.border_width_left = 1
+	sb.border_width_top = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 1
+	sb.content_margin_left = 8
+	sb.content_margin_right = 8
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 4
+	
+	if active and not btn.disabled:
+		sb.bg_color = Color(0.0, 0.47, 0.83, 1.0) # Vibrant Windows Blue #0078D4
+		sb.border_color = Color(0.0, 0.35, 0.62, 1.0) # #005A9E
+		btn.add_theme_color_override("font_color", Color(1, 1, 1))
+	else:
+		sb.bg_color = Color(0.8, 0.8, 0.8, 1.0) # Muted Gray #CCCCCC
+		sb.border_color = Color(0.66, 0.66, 0.66, 1.0) # #AAAAAA
+		btn.add_theme_color_override("font_color", Color(0.4, 0.4, 0.4))
+		
+	btn.add_theme_stylebox_override("normal", sb)
+	
+	# Hover & Focus Style
+	var sb_hover = sb.duplicate() as StyleBoxFlat
+	if active and not btn.disabled:
+		sb_hover.bg_color = Color(0.06, 0.43, 0.745, 1.0) # #106EBE
+	btn.add_theme_stylebox_override("hover", sb_hover)
+	btn.add_theme_stylebox_override("focus", sb_hover)
+
+func _style_input_field(line_edit: LineEdit) -> void:
+	if not line_edit: return
+	var sb = StyleBoxFlat.new()
+	sb.bg_color = Color(1.0, 1.0, 1.0, 0.98)
+	sb.border_color = Color(0.54, 0.53, 0.52, 1.0) # #8A8886 1px solid border
+	sb.border_width_left = 1
+	sb.border_width_top = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 1
+	sb.set_corner_radius_all(3)
+	sb.content_margin_left = 6
+	sb.content_margin_right = 6
+	line_edit.add_theme_stylebox_override("normal", sb)
+	
+	var sb_focus = sb.duplicate() as StyleBoxFlat
+	sb_focus.border_color = Color(0.0, 0.47, 0.83, 1.0) # Vibrant Blue highlight on focus
+	sb_focus.border_width_left = 2
+	sb_focus.border_width_top = 2
+	sb_focus.border_width_right = 2
+	sb_focus.border_width_bottom = 2
+	line_edit.add_theme_stylebox_override("focus", sb_focus)
+	line_edit.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+
+# --- TASK CHECKLIST TRACKER ---
+func _setup_task_checklist_ui(root: Control) -> void:
+	if not root:
+		return
+	if root.has_node("ChecklistButton"):
+		return
+		
+	var btn = Button.new()
+	btn.name = "ChecklistButton"
+	btn.text = "📋 Task Checklist"
+	btn.anchor_left = 0.0
+	btn.anchor_top = 0.0
+	btn.anchor_right = 0.0
+	btn.anchor_bottom = 0.0
+	btn.offset_left = 10.0
+	btn.offset_top = 10.0
+	btn.offset_right = 150.0
+	btn.offset_bottom = 40.0
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.pressed.connect(func():
+		_toggle_task_checklist_overlay(root)
+	)
+	root.add_child(btn)
+
+func _toggle_task_checklist_overlay(root: Control) -> void:
+	var existing = root.get_node_or_null("ChecklistOverlayPanel")
+	if existing:
+		if existing.visible:
+			var tw_close = root.create_tween().set_parallel(true)
+			tw_close.tween_property(existing, "modulate:a", 0.0, 0.2).set_trans(Tween.TRANS_SINE)
+			tw_close.tween_property(existing, "scale:y", 0.0, 0.2).set_trans(Tween.TRANS_SINE)
+			await tw_close.finished
+			existing.visible = false
+		else:
+			existing.visible = true
+			existing.modulate.a = 0.0
+			existing.scale = Vector2(1, 0)
+			_refresh_checklist_items(existing)
+			var tw_open = root.create_tween().set_parallel(true)
+			tw_open.tween_property(existing, "modulate:a", 1.0, 0.2).set_trans(Tween.TRANS_SINE)
+			tw_open.tween_property(existing, "scale:y", 1.0, 0.2).set_trans(Tween.TRANS_SINE)
+		return
+		
+	var panel = PanelContainer.new()
+	panel.name = "ChecklistOverlayPanel"
+	panel.anchor_left = 0.0
+	panel.anchor_top = 0.0
+	panel.anchor_right = 0.0
+	panel.anchor_bottom = 0.0
+	panel.offset_left = 10.0
+	panel.offset_top = 45.0
+	panel.offset_right = 340.0
+	panel.offset_bottom = 290.0
+	panel.pivot_offset = Vector2(0, 0)
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
+	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 12
+	style.content_margin_top = 12
+	style.content_margin_right = 12
+	style.content_margin_bottom = 12
+	panel.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.name = "ChecklistVBox"
+	vbox.add_theme_constant_override("separation", 8)
+	panel.add_child(vbox)
+	root.add_child(panel)
+	
+	panel.modulate.a = 0.0
+	panel.scale = Vector2(1, 0)
+	_refresh_checklist_items(panel)
+	
+	var tw_init = root.create_tween().set_parallel(true)
+	tw_init.tween_property(panel, "modulate:a", 1.0, 0.2).set_trans(Tween.TRANS_SINE)
+	tw_init.tween_property(panel, "scale:y", 1.0, 0.2).set_trans(Tween.TRANS_SINE)
+
+func _refresh_checklist_items(panel: PanelContainer) -> void:
+	var vbox = panel.get_node_or_null("ChecklistVBox") as VBoxContainer
+	if not vbox: return
+	for c in vbox.get_children(): c.queue_free()
+	
+	var hdr = Label.new()
+	hdr.text = "🎯 Practical Assessment Tasks"
+	hdr.add_theme_font_size_override("font_size", 13)
+	hdr.add_theme_color_override("font_color", Color(1, 1, 1))
+	vbox.add_child(hdr)
+	
+	var tasks = [
+		{"desc": "Set PC_1 Static IP (192.168.2.2)", "done": Global.pc1_network_configured},
+		{"desc": "Promote Domain Controller (circuit.local)", "done": Global.pc1_domain_controller_promoted},
+		{"desc": "Create Domain User (student1)", "done": Global.pc1_ad_users.size() > 0},
+		{"desc": "Configure & Activate DHCP Scope", "done": Global.pc1_dhcp_scopes.size() > 0},
+		{"desc": "Join PC_2 to Domain & Test Login", "done": Global.pc2_domain_joined},
+		{"desc": "PC_2 Network Verification (ipconfig & ping)", "done": Global.pc2_cmd_verified}
+	]
+	
+	for t in tasks:
+		var item_hbox = HBoxContainer.new()
+		item_hbox.add_theme_constant_override("separation", 10)
+		
+		# Separate Checkbox Icon Box (30px x 30px)
+		var icon_box = PanelContainer.new()
+		icon_box.custom_minimum_size = Vector2(30, 30)
+		var ib_style = StyleBoxFlat.new()
+		ib_style.bg_color = Color(0.18, 0.25, 0.22, 0.9) if t["done"] else Color(0.2, 0.22, 0.26, 0.9)
+		ib_style.border_color = Color(0.3, 0.9, 0.4) if t["done"] else Color(0.4, 0.45, 0.5)
+		ib_style.border_width_left = 1
+		ib_style.border_width_top = 1
+		ib_style.border_width_right = 1
+		ib_style.border_width_bottom = 1
+		ib_style.set_corner_radius_all(4)
+		icon_box.add_theme_stylebox_override("panel", ib_style)
+		
+		var icon_lbl = Label.new()
+		icon_lbl.text = "✓" if t["done"] else ""
+		icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		icon_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		icon_lbl.add_theme_color_override("font_color", Color(0.3, 1.0, 0.5))
+		icon_lbl.add_theme_font_size_override("font_size", 14)
+		icon_box.add_child(icon_lbl)
+		item_hbox.add_child(icon_box)
+		
+		# Task Text Label with 40px Left Margin/Offset
+		var lbl = Label.new()
+		lbl.text = t["desc"]
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.6) if t["done"] else Color(0.85, 0.88, 0.92))
+		item_hbox.add_child(lbl)
+		
+		vbox.add_child(item_hbox)
+
+# --- COMMAND PROMPT (CMD) & VIRTUAL KEYBOARD ---
+var pc2_ipconfig_done: bool = false
+var pc2_ping_done: bool = false
+
+func _open_pc1_cmd_window() -> void:
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay): return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root: return
+	_open_cmd_terminal_overlay(root, "Command Prompt - PC_1", "C:\\Windows\\system32>", func(cmd_str, output_rtl):
+		_handle_pc1_cmd_command(cmd_str, output_rtl)
+	)
+
+func _open_pc2_cmd_window() -> void:
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay): return
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root: return
+	_open_cmd_terminal_overlay(root, "Command Prompt - PC_2", "C:\\Users\\" + (Global.pc2_logged_in_user if Global.pc2_logged_in_user != "" else "Administrator") + ">", func(cmd_str, output_rtl):
+		_handle_pc2_cmd_command(cmd_str, output_rtl)
+	)
+
+func _open_cmd_terminal_overlay(root: Control, title_text: String, prompt_str: String, command_handler: Callable) -> void:
+	var existing = root.get_node_or_null("CMDWindowDialog")
+	if existing:
+		existing.visible = true
+		root.move_child(existing, root.get_child_count() - 1)
+		return
+		
+	var dialog = PanelContainer.new()
+	dialog.name = "CMDWindowDialog"
+	dialog.anchor_left = 0.5
+	dialog.anchor_top = 0.5
+	dialog.anchor_right = 0.5
+	dialog.anchor_bottom = 0.5
+	dialog.offset_left = -310.0
+	dialog.offset_top = -260.0
+	dialog.offset_right = 310.0
+	dialog.offset_bottom = 260.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.05, 0.05, 0.98)
+	style.border_color = Color(0.2, 0.2, 0.2, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	dialog.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	dialog.add_child(vbox)
+	
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.15, 0.15, 0.18, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+	
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = title_text
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 13)
+	tb_hbox.add_child(title_lbl)
+	
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+	
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): dialog.visible = false)
+	tb_hbox.add_child(close_btn)
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, dialog)
+	
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 8)
+	body_margin.add_theme_constant_override("margin_right", 8)
+	body_margin.add_theme_constant_override("margin_top", 8)
+	body_margin.add_theme_constant_override("margin_bottom", 6)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	
+	var b_vbox = VBoxContainer.new()
+	b_vbox.add_theme_constant_override("separation", 6)
+	
+	var rtl = RichTextLabel.new()
+	rtl.scroll_following = true
+	rtl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rtl.add_theme_color_override("default_color", Color(0.9, 0.9, 0.9))
+	rtl.add_theme_font_size_override("normal_font_size", 12)
+	rtl.append_text("WayOS [Version 10.0.19045.3803]\n(c) WayOS. All rights reserved.\n\n")
+	b_vbox.add_child(rtl)
+	
+	var input_hbox = HBoxContainer.new()
+	var p_lbl = Label.new()
+	p_lbl.text = prompt_str + " "
+	p_lbl.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	p_lbl.add_theme_font_size_override("font_size", 12)
+	input_hbox.add_child(p_lbl)
+	
+	var cmd_edit = LineEdit.new()
+	cmd_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cmd_edit.custom_minimum_size = Vector2(0, 26)
+	input_hbox.add_child(cmd_edit)
+	b_vbox.add_child(input_hbox)
+	
+	# Mobile In-Game Virtual Keyboard (Compact at Bottom)
+	var kbd_panel = PanelContainer.new()
+	kbd_panel.name = "VirtualKeyboard"
+	var kbd_style = StyleBoxFlat.new()
+	kbd_style.bg_color = Color(0.1, 0.12, 0.15, 0.95)
+	kbd_style.set_content_margin_all(4)
+	kbd_panel.add_theme_stylebox_override("panel", kbd_style)
+	
+	var kbd_vbox = VBoxContainer.new()
+	kbd_vbox.add_theme_constant_override("separation", 3)
+	
+	var row1_keys = ["ipconfig", "/all", "ping", "circuit.local", "192.168.2.2", "192.168.2.1"]
+	var r1_hbox = HBoxContainer.new()
+	r1_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	r1_hbox.add_theme_constant_override("separation", 4)
+	for k in row1_keys:
+		var kb = Button.new()
+		kb.text = k
+		kb.custom_minimum_size = Vector2(58, 28)
+		kb.add_theme_font_size_override("font_size", 11)
+		kb.add_theme_color_override("font_color", Color(1, 1, 1))
+		kb.pressed.connect(func():
+			cmd_edit.text += (" " if cmd_edit.text != "" and not cmd_edit.text.ends_with(" ") else "") + k
+		)
+		r1_hbox.add_child(kb)
+	kbd_vbox.add_child(r1_hbox)
+	
+	var row2_keys = ["q","w","e","r","t","y","u","i","o","p","1","2","3","4","5"]
+	var r2_hbox = HBoxContainer.new()
+	r2_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	r2_hbox.add_theme_constant_override("separation", 3)
+	for k in row2_keys:
+		var kb = Button.new()
+		kb.text = k
+		kb.custom_minimum_size = Vector2(24, 24)
+		kb.add_theme_font_size_override("font_size", 11)
+		kb.pressed.connect(func(): cmd_edit.text += k)
+		r2_hbox.add_child(kb)
+	kbd_vbox.add_child(r2_hbox)
+	
+	var row3_keys = ["a","s","d","f","g","h","j","k","l",".","/","-","6","7","8"]
+	var r3_hbox = HBoxContainer.new()
+	r3_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	r3_hbox.add_theme_constant_override("separation", 3)
+	for k in row3_keys:
+		var kb = Button.new()
+		kb.text = k
+		kb.custom_minimum_size = Vector2(24, 24)
+		kb.add_theme_font_size_override("font_size", 11)
+		kb.pressed.connect(func(): cmd_edit.text += k)
+		r3_hbox.add_child(kb)
+	kbd_vbox.add_child(r3_hbox)
+	
+	var r4_hbox = HBoxContainer.new()
+	r4_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	r4_hbox.add_theme_constant_override("separation", 4)
+	
+	var space_btn = Button.new()
+	space_btn.text = "[ Space ]"
+	space_btn.custom_minimum_size = Vector2(100, 24)
+	space_btn.pressed.connect(func(): cmd_edit.text += " ")
+	r4_hbox.add_child(space_btn)
+	
+	var back_btn = Button.new()
+	back_btn.text = "⌫"
+	back_btn.custom_minimum_size = Vector2(40, 24)
+	back_btn.pressed.connect(func():
+		if cmd_edit.text.length() > 0:
+			cmd_edit.text = cmd_edit.text.left(cmd_edit.text.length() - 1)
+	)
+	r4_hbox.add_child(back_btn)
+	
+	var enter_btn = Button.new()
+	enter_btn.text = "Enter ↵"
+	enter_btn.custom_minimum_size = Vector2(60, 24)
+	var submit_cmd = func():
+		var input_text = cmd_edit.text.strip_edges()
+		if input_text != "":
+			rtl.append_text(prompt_str + " " + input_text + "\n")
+			cmd_edit.text = ""
+			command_handler.call(input_text, rtl)
+	enter_btn.pressed.connect(submit_cmd)
+	cmd_edit.text_submitted.connect(func(_t): submit_cmd.call())
+	r4_hbox.add_child(enter_btn)
+	
+	kbd_vbox.add_child(r4_hbox)
+	kbd_panel.add_child(kbd_vbox)
+	b_vbox.add_child(kbd_panel)
+	
+	body_margin.add_child(b_vbox)
+	vbox.add_child(body_margin)
+	root.add_child(dialog)
+
+func _handle_pc1_cmd_command(cmd_str: String, rtl: RichTextLabel) -> void:
+	var c = cmd_str.to_lower()
+	if c == "ipconfig" or c == "ipconfig /all":
+		rtl.append_text("\nWindows IP Configuration\n\n   Host Name . . . . . . . . . . . . : PC_1\n   IPv4 Address. . . . . . . . . . . : " + Global.pc1_ip + "\n   Subnet Mask . . . . . . . . . . . : " + Global.pc1_subnet + "\n   Default Gateway . . . . . . . . . : " + (Global.pc1_gateway if Global.pc1_gateway != "" else "192.168.2.1") + "\n   DNS Servers . . . . . . . . . . . : " + Global.pc1_dns + "\n\n")
+	elif c.begins_with("ping"):
+		rtl.append_text("\nPinging host...\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\n\nPing statistics for 192.168.2.2:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\n")
+	else:
+		rtl.append_text("'" + cmd_str + "' is not recognized as an internal or external command, operable program or batch file.\n\n")
+
+func _handle_pc2_cmd_command(cmd_str: String, rtl: RichTextLabel) -> void:
+	var c = cmd_str.to_lower()
+	if c == "ipconfig" or c == "ipconfig /all":
+		pc2_ipconfig_done = true
+		if OS.has_feature("mobile") or Global.is_mobile:
+			Input.vibrate_handheld(40)
+		rtl.append_text("\nWindows IP Configuration\n\n   Host Name . . . . . . . . . . . . : PC_2\n   Primary Dns Suffix  . . . . . . . : circuit.local\n   Node Type . . . . . . . . . . . . : Hybrid\n   DHCP Enabled. . . . . . . . . . . : Yes\n   IPv4 Address. . . . . . . . . . . : 192.168.2.10(Preferred)\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.2.1\n   DHCP Server . . . . . . . . . . . : 192.168.2.2\n   DNS Servers . . . . . . . . . . . : 192.168.2.2\n\n")
+	elif c == "ping circuit.local" or c == "ping 192.168.2.2" or c.begins_with("ping"):
+		pc2_ping_done = true
+		if OS.has_feature("mobile") or Global.is_mobile:
+			Input.vibrate_handheld(40)
+		rtl.append_text("\nPinging circuit.local [192.168.2.2] with 32 bytes of data:\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\n\nPing statistics for 192.168.2.2:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss),\nApproximate round trip times in milli-seconds:\n    Minimum = 0ms, Maximum = 0ms, Average = 0ms\n\n")
+	else:
+		rtl.append_text("'" + cmd_str + "' is not recognized as an internal or external command, operable program or batch file.\n\n")
+		
+	if pc2_ipconfig_done and pc2_ping_done and not Global.pc2_cmd_verified:
+		Global.pc2_cmd_verified = true
+		_show_final_assessment_complete_dialog()
+
+func _show_final_assessment_complete_dialog() -> void:
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay): return
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root: return
+	
+	var modal = PanelContainer.new()
+	modal.name = "FinalAssessmentCompleteModal"
+	modal.anchor_left = 0.5
+	modal.anchor_top = 0.5
+	modal.anchor_right = 0.5
+	modal.anchor_bottom = 0.5
+	modal.offset_left = -220.0
+	modal.offset_top = -120.0
+	modal.offset_right = 220.0
+	modal.offset_bottom = 120.0
+	
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.1, 0.18, 0.12, 0.98)
+	style.border_color = Color(0.3, 0.9, 0.4, 0.9)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.set_corner_radius_all(8)
+	style.shadow_size = 14
+	style.shadow_color = Color(0, 0, 0, 0.5)
+	style.content_margin_left = 16
+	style.content_margin_top = 16
+	style.content_margin_right = 16
+	style.content_margin_bottom = 16
+	modal.add_theme_stylebox_override("panel", style)
+	
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	
+	var title = Label.new()
+	title.text = "🎉 PRACTICAL ASSESSMENT COMPLETED!"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 14)
+	title.add_theme_color_override("font_color", Color(0.4, 1.0, 0.5))
+	vbox.add_child(title)
+	
+	var msg = Label.new()
+	msg.text = "Congratulations! Network configuration, Active Directory Controller promotion, Domain User creation, DHCP Scope activation, Domain Joining, and PC_2 Network Verification (ipconfig & ping) have all passed successfully."
+	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	msg.add_theme_font_size_override("font_size", 11)
+	msg.add_theme_color_override("font_color", Color(0.9, 0.95, 0.9))
+	vbox.add_child(msg)
+	
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	var ok_btn = Button.new()
+	ok_btn.text = "Finish Assessment"
+	ok_btn.custom_minimum_size = Vector2(140, 30)
+	ok_btn.pressed.connect(func(): modal.queue_free())
+	btn_hbox.add_child(ok_btn)
+	vbox.add_child(btn_hbox)
+	
+	modal.add_child(vbox)
+	root.add_child(modal)

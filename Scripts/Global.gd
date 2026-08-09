@@ -181,9 +181,10 @@ var rj45_cable_sequence: Array = [-1, -1, -1, -1, -1, -1, -1, -1]
 var rj45_cable_correct: bool = false
 var rj45_cable_tested: bool = false
 var pc_ethernet_connected: bool = false
-var pc1_ip: String = ""
-var pc1_subnet: String = ""
-var pc1_dns: String = ""
+var pc1_ip: String = "192.168.2.2"
+var pc1_subnet: String = "255.255.255.0"
+var pc1_dns: String = "192.168.2.2"
+var pc1_gateway: String = ""
 var pc1_network_configured: bool = false
 var pc1_ad_ds_installed: bool = false
 var pc1_domain_controller_promoted: bool = false
@@ -196,7 +197,8 @@ var pc2_ip: String = ""
 var pc2_dns: String = ""
 var pc2_dhcp_enabled: bool = false
 var pc2_domain_joined: bool = false
-var pc2_logged_in_user: String = "PC_2"
+var pc2_logged_in_user: String = ""
+var pc2_cmd_verified: bool = false
 var avr_power_on: bool = false
 var tutorial_step: int = 0
 var tutorial_backup_global: Dictionary = {}
@@ -205,7 +207,7 @@ var active_pano_spheres: Array = []
 var view_mode: String = ""
 var player_position: Vector3 = Vector3.ZERO
 
-# --- OS / BIOS SIMULATION STATE VARIABLES ---
+# --- OS / BIOS SIMULATION & SETTINGS STATE VARIABLES ---
 @warning_ignore("unused_signal")
 signal os_installed_completed
 var is_pc_power_on: bool = false
