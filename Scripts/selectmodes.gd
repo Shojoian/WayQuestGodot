@@ -85,15 +85,348 @@ func _on_wayfinder_pressed() -> void:
 func _on_start_pressed() -> void:
 	_on_wayfinder_pressed()
 
-# --- WAYSIMULATOR BUTTON — opens quest room directly ---
-func _on_simulation_pressed() -> void:
-	_launch_simulator()
+# --- QUEST LIST BUTTON & SCREEN ---
+var _quest_list_overlay: Control = null
+var _selected_filter: String = "All Quests"
 
-func _on_settings_pressed() -> void:
-	_launch_simulator()
+var _available_quests: Array = [
+	{
+		"id": 1,
+		"name": "Quest 1: Power Diagnostics",
+		"desc": "A classroom workstation is refusing to boot. Go to the classroom, open the case, diagnose and replace the faulty RAM.",
+		"categories": ["All Quests", "COC 1", "Mission"]
+	},
+	{
+		"id": 2,
+		"name": "Quest 2: BSOD Recovery",
+		"desc": "A workstation is stuck on the BSOD screen. Reinstall the OS using a bootable USB drive.",
+		"categories": ["All Quests", "COC 2", "Mission"]
+	}
+]
 
-func _on_waysimulator_pressed() -> void:
-	_launch_simulator()
+func _on_quest_list_pressed() -> void:
+	Global.play_click()
+	_open_quest_list_screen()
+
+func _open_quest_list_screen() -> void:
+	if _quest_list_overlay and is_instance_valid(_quest_list_overlay):
+		_quest_list_overlay.visible = true
+		_rebuild_quest_list_items()
+		var menu = get_node_or_null("MenuPanel")
+		if menu: menu.visible = false
+		return
+
+	var is_portrait = Global.is_portrait
+
+	_quest_list_overlay = Control.new()
+	_quest_list_overlay.name = "QuestListOverlay"
+	_quest_list_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_quest_list_overlay)
+
+	var panel = PanelContainer.new()
+	panel.name = "MainPanel"
+	panel.anchor_left   = 0.5
+	panel.anchor_right  = 0.5
+	panel.anchor_top    = 0.5
+	panel.anchor_bottom = 0.5
+	var width = 740 if not is_portrait else 660
+	var height = 520 if not is_portrait else 620
+	panel.offset_left   = -width / 2.0
+	panel.offset_right  =  width / 2.0
+	panel.offset_top    = -height / 2.0
+	panel.offset_bottom =  height / 2.0
+
+	var ps = StyleBoxFlat.new()
+	ps.bg_color              = Color(0.04, 0.07, 0.16, 0.95)
+	ps.border_width_left     = 2
+	ps.border_width_right    = 2
+	ps.border_width_top      = 2
+	ps.border_width_bottom   = 2
+	ps.border_color          = Color(0.3, 0.55, 0.9, 0.6)
+	ps.corner_radius_top_left     = 16
+	ps.corner_radius_top_right    = 16
+	ps.corner_radius_bottom_left  = 16
+	ps.corner_radius_bottom_right = 16
+	ps.shadow_color = Color(0, 0, 0, 0.6)
+	ps.shadow_size  = 16
+	panel.add_theme_stylebox_override("panel", ps)
+	_quest_list_overlay.add_child(panel)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left",   20)
+	margin.add_theme_constant_override("margin_right",  20)
+	margin.add_theme_constant_override("margin_top",    18)
+	margin.add_theme_constant_override("margin_bottom", 18)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 14)
+	margin.add_child(vbox)
+
+	# Top Header Bar
+	var top_header = HBoxContainer.new()
+	vbox.add_child(top_header)
+
+	var title_lbl = Label.new()
+	title_lbl.text = "QUEST LIST"
+	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_lbl.add_theme_font_size_override("font_size", 26 if not is_portrait else 30)
+	title_lbl.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
+	top_header.add_child(title_lbl)
+
+	var close_btn = Button.new()
+	close_btn.text = "✕"
+	close_btn.custom_minimum_size = Vector2(36, 36)
+	var sb_close = StyleBoxFlat.new()
+	sb_close.bg_color = Color(0.2, 0.1, 0.1, 0.8)
+	sb_close.corner_radius_top_left = 6
+	sb_close.corner_radius_top_right = 6
+	sb_close.corner_radius_bottom_left = 6
+	sb_close.corner_radius_bottom_right = 6
+	close_btn.add_theme_stylebox_override("normal", sb_close)
+	close_btn.pressed.connect(func():
+		Global.play_click()
+		_quest_list_overlay.visible = false
+		var menu = get_node_or_null("MenuPanel")
+		if menu: menu.visible = true
+	)
+	top_header.add_child(close_btn)
+
+	# Filter Bar: [ All Quests ] | [ COC 1 ] | [ COC 2 ] | [ COC 3 ] | [ COC 4 ] | [ Mission ]
+	var filter_scroll = ScrollContainer.new()
+	filter_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	filter_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	vbox.add_child(filter_scroll)
+
+	var filter_hbox = HBoxContainer.new()
+	filter_hbox.name = "FilterHBox"
+	filter_hbox.add_theme_constant_override("separation", 8)
+	filter_scroll.add_child(filter_hbox)
+
+	var filters = ["All Quests", "COC 1", "COC 2", "COC 3", "COC 4", "Mission"]
+	for f_name in filters:
+		var f_btn = Button.new()
+		f_btn.text = f_name
+		f_btn.custom_minimum_size = Vector2(100, 36)
+		f_btn.name = "Filter_" + f_name.replace(" ", "_")
+		f_btn.pressed.connect(func():
+			Global.play_click()
+			_selected_filter = f_name
+			_update_filter_button_styles()
+			_rebuild_quest_list_items()
+		)
+		filter_hbox.add_child(f_btn)
+
+	_update_filter_button_styles()
+
+	vbox.add_child(HSeparator.new())
+
+	# Scrollable Quest List
+	var scroll_container = ScrollContainer.new()
+	scroll_container.name = "QuestScrollContainer"
+	scroll_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll_container.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vbox.add_child(scroll_container)
+
+	var cards_vbox = VBoxContainer.new()
+	cards_vbox.name = "CardsVBox"
+	cards_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cards_vbox.add_theme_constant_override("separation", 12)
+	scroll_container.add_child(cards_vbox)
+
+	_rebuild_quest_list_items()
+
+	var menu = get_node_or_null("MenuPanel")
+	if menu: menu.visible = false
+
+func _update_filter_button_styles() -> void:
+	if not _quest_list_overlay or not is_instance_valid(_quest_list_overlay): return
+	var filter_hbox = _quest_list_overlay.find_child("FilterHBox", true, false)
+	if not filter_hbox: return
+
+	for child in filter_hbox.get_children():
+		if child is Button:
+			var btn_text = child.text
+			var is_active = (btn_text == _selected_filter)
+
+			var sb = StyleBoxFlat.new()
+			sb.corner_radius_top_left     = 8
+			sb.corner_radius_top_right    = 8
+			sb.corner_radius_bottom_left  = 8
+			sb.corner_radius_bottom_right = 8
+			sb.set_content_margin_all(8)
+
+			if is_active:
+				sb.bg_color = Color(0.18, 0.45, 0.85, 0.95)
+				sb.border_width_left   = 2
+				sb.border_width_right  = 2
+				sb.border_width_top    = 2
+				sb.border_width_bottom = 2
+				sb.border_color = Color(0.6, 0.85, 1.0, 1.0)
+				child.add_theme_color_override("font_color", Color(1, 1, 1, 1))
+			else:
+				sb.bg_color = Color(0.1, 0.14, 0.24, 0.6)
+				sb.border_width_left   = 1
+				sb.border_width_right  = 1
+				sb.border_width_top    = 1
+				sb.border_width_bottom = 1
+				sb.border_color = Color(0.3, 0.4, 0.6, 0.3)
+				child.add_theme_color_override("font_color", Color(0.75, 0.8, 0.9, 0.8))
+
+			child.add_theme_stylebox_override("normal",  sb)
+			child.add_theme_stylebox_override("hover",   sb)
+			child.add_theme_stylebox_override("pressed", sb)
+
+func _rebuild_quest_list_items() -> void:
+	if not _quest_list_overlay or not is_instance_valid(_quest_list_overlay): return
+	var cards_vbox = _quest_list_overlay.find_child("CardsVBox", true, false)
+	if not cards_vbox: return
+
+	for c in cards_vbox.get_children():
+		c.queue_free()
+
+	var is_portrait = Global.is_portrait
+	var count = 0
+
+	for q in _available_quests:
+		var categories: Array = q["categories"]
+		if _selected_filter != "All Quests" and not categories.has(_selected_filter):
+			continue
+
+		count += 1
+		var q_id = q["id"]
+		var progress_val = Global.get_quest_progress(q_id)
+		if q_id == 2 and Global.quest2_completed:
+			progress_val = maxf(progress_val, 100.0)
+
+		# Card Container
+		var card = PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+		var cs = StyleBoxFlat.new()
+		cs.bg_color = Color(0.08, 0.12, 0.22, 0.9)
+		cs.corner_radius_top_left     = 10
+		cs.corner_radius_top_right    = 10
+		cs.corner_radius_bottom_left  = 10
+		cs.corner_radius_bottom_right = 10
+		cs.border_width_left   = 1
+		cs.border_width_right  = 1
+		cs.border_width_top    = 1
+		cs.border_width_bottom = 1
+		cs.border_color = Color(0.3, 0.5, 0.8, 0.4)
+		cs.set_content_margin_all(12)
+		card.add_theme_stylebox_override("panel", cs)
+		cards_vbox.add_child(card)
+
+		# HBox per wireframe: [ Quest Image Area (Black) ] [ Info & Progress ] [ Enter/Continue Button ]
+		var hbox = HBoxContainer.new()
+		hbox.add_theme_constant_override("separation", 14)
+		card.add_child(hbox)
+
+		# 3. Quest Image - Black/Empty Area
+		var img_rect = ColorRect.new()
+		img_rect.color = Color(0, 0, 0, 1)
+		img_rect.custom_minimum_size = Vector2(110, 85) if not is_portrait else Vector2(90, 75)
+		img_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		hbox.add_child(img_rect)
+
+		# Center: Mission Name, Mission Description, Progress Bar
+		var center_vbox = VBoxContainer.new()
+		center_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		center_vbox.add_theme_constant_override("separation", 6)
+		hbox.add_child(center_vbox)
+
+		# 4. Mission Name
+		var title = Label.new()
+		title.text = q["name"]
+		title.add_theme_font_size_override("font_size", 16 if not is_portrait else 18)
+		title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+		center_vbox.add_child(title)
+
+		# 5. Mission Description
+		var desc = Label.new()
+		desc.text = q["desc"]
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc.add_theme_font_size_override("font_size", 12 if not is_portrait else 13)
+		desc.add_theme_color_override("font_color", Color(0.8, 0.84, 0.92))
+		center_vbox.add_child(desc)
+
+		# 6. Progress Bar
+		var pbar_container = HBoxContainer.new()
+		pbar_container.add_theme_constant_override("separation", 8)
+		center_vbox.add_child(pbar_container)
+
+		var pbar = ProgressBar.new()
+		pbar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pbar.custom_minimum_size.y = 16
+		pbar.max_value = 100.0
+		pbar.value = progress_val
+		pbar.show_percentage = false
+
+		var pbar_bg = StyleBoxFlat.new()
+		pbar_bg.bg_color = Color(0.05, 0.08, 0.14, 0.9)
+		pbar_bg.corner_radius_top_left = 4
+		pbar_bg.corner_radius_top_right = 4
+		pbar_bg.corner_radius_bottom_left = 4
+		pbar_bg.corner_radius_bottom_right = 4
+		pbar.add_theme_stylebox_override("background", pbar_bg)
+
+		var pbar_fill = StyleBoxFlat.new()
+		pbar_fill.bg_color = Color(0.2, 0.75, 1.0, 0.9) if progress_val < 100.0 else Color(0.2, 0.9, 0.4, 0.95)
+		pbar_fill.corner_radius_top_left = 4
+		pbar_fill.corner_radius_top_right = 4
+		pbar_fill.corner_radius_bottom_left = 4
+		pbar_fill.corner_radius_bottom_right = 4
+		pbar.add_theme_stylebox_override("fill", pbar_fill)
+		pbar_container.add_child(pbar)
+
+		var p_label = Label.new()
+		p_label.text = "%d%%" % int(progress_val)
+		p_label.add_theme_font_size_override("font_size", 11)
+		p_label.add_theme_color_override("font_color", Color(0.7, 0.9, 1.0))
+		pbar_container.add_child(p_label)
+
+		# 2. Enter / Continue Button
+		var enter_btn = Button.new()
+		var btn_text = "Continue" if progress_val > 0.0 else "Enter"
+		enter_btn.text = btn_text
+		enter_btn.custom_minimum_size = Vector2(95, 42) if not is_portrait else Vector2(85, 38)
+		enter_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+		var eb_norm = StyleBoxFlat.new()
+		eb_norm.bg_color = Color(0.12, 0.42, 0.25, 0.95) if btn_text == "Continue" else Color(0.15, 0.35, 0.7, 0.95)
+		eb_norm.corner_radius_top_left     = 8
+		eb_norm.corner_radius_top_right    = 8
+		eb_norm.corner_radius_bottom_left  = 8
+		eb_norm.corner_radius_bottom_right = 8
+		eb_norm.set_content_margin_all(8)
+		var eb_hov = eb_norm.duplicate()
+		eb_hov.bg_color = Color(0.18, 0.60, 0.35, 1.0) if btn_text == "Continue" else Color(0.22, 0.50, 0.9, 1.0)
+
+		enter_btn.add_theme_stylebox_override("normal",  eb_norm)
+		enter_btn.add_theme_stylebox_override("hover",   eb_hov)
+		enter_btn.add_theme_stylebox_override("pressed", eb_norm)
+		hbox.add_child(enter_btn)
+
+		enter_btn.pressed.connect(func():
+			Global.play_click()
+			if _quest_list_overlay: _quest_list_overlay.queue_free()
+			Global.approached_quest_model = false
+			Global.active_simulator_quest = q_id
+			Global.is_pc_quest_mode = true
+			Global.stop_music()
+			get_tree().change_scene_to_file("res://scenes/quest.tscn")
+		)
+
+	if count == 0:
+		var empty_lbl = Label.new()
+		empty_lbl.text = "No quests available in '%s'." % _selected_filter
+		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		empty_lbl.add_theme_font_size_override("font_size", 14)
+		empty_lbl.add_theme_color_override("font_color", Color(0.6, 0.65, 0.75))
+		cards_vbox.add_child(empty_lbl)
 
 func _show_quest_picker() -> void:
 	var is_portrait = Global.is_portrait

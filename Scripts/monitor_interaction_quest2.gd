@@ -348,6 +348,7 @@ func _on_back_pressed(forced: bool = false):
 		elif Global.is_os_installed and forced:
 			# Clicked the proper on-screen buttons
 			Global.quest2_completed = true
+			Global.update_quest_progress(2, 100.0)
 			
 	if Global.is_simulator_mode:
 		get_tree().change_scene_to_file("res://scenes/quest.tscn")
@@ -1699,6 +1700,7 @@ func _perform_stage_switch(stage: SIM_STAGE) -> void:
 			t.tween_interval(3.0)
 			t.tween_callback(func():
 				Global.quest2_completed = true
+				Global.update_quest_progress(2, 100.0)
 				get_tree().change_scene_to_file("res://scenes/quest.tscn")
 			)
 

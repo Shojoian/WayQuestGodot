@@ -271,6 +271,36 @@ func _load_best_times() -> void:
 		if parsed is Dictionary:
 			simulator_best_times = parsed
 
+# ── Quest Progress Persistence ────────────────────────────────────────────────
+var quest_progress: Dictionary = {} # Key: quest_id (int or str), Value: float percentage 0..100
+
+func get_quest_progress(quest_id: int) -> float:
+	if quest_progress.has(quest_id):
+		return float(quest_progress[quest_id])
+	if quest_progress.has(str(quest_id)):
+		return float(quest_progress[str(quest_id)])
+	return 0.0
+
+func update_quest_progress(quest_id: int, pct: float) -> void:
+	pct = clampf(pct, 0.0, 100.0)
+	var current = get_quest_progress(quest_id)
+	if pct > current:
+		quest_progress[quest_id] = pct
+		_save_quest_progress()
+
+func _save_quest_progress() -> void:
+	var f = FileAccess.open("user://quest_progress.dat", FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(quest_progress))
+
+func _load_quest_progress() -> void:
+	if not FileAccess.file_exists("user://quest_progress.dat"): return
+	var f = FileAccess.open("user://quest_progress.dat", FileAccess.READ)
+	if f:
+		var parsed = JSON.parse_string(f.get_as_text())
+		if parsed is Dictionary:
+			quest_progress = parsed
+
 # ── Settings persistence ──────────────────────────────────────────────────────
 func save_settings() -> void:
 	var f = FileAccess.open("user://settings.dat", FileAccess.WRITE)
@@ -362,6 +392,7 @@ func _ready() -> void:
 	call_deferred("load_settings")          # restores audio, graphics, sensitivity
 	call_deferred("apply_graphics_settings", graphics_quality)
 	call_deferred("_load_best_times")
+	call_deferred("_load_quest_progress")
 	call_deferred("_load_auth")
 	
 	# Create persistent scene transition overlay CanvasLayer

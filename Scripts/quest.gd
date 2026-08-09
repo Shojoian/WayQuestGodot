@@ -1194,6 +1194,7 @@ func _on_dialogue_advanced() -> void:
 			return
 		elif q1_state == Quest1State.SAY_THANK_YOU:
 			q1_state = Quest1State.COMPLETED
+			Global.update_quest_progress(1, 100.0)
 			is_dialogue_active = false
 			if _teacher_ui:
 				_teacher_ui.show_ui(false)
@@ -1690,6 +1691,8 @@ func _start_quest(quest_id: int) -> void:
 		ITEM_DETAILS["RAM_001"]["causes"] = ["Electrostatic discharge (ESD) damage during handling.", "Overheating due to poor chassis airflow.", "Manufacturing defect or component degradation over time.", "Incorrect voltage configuration in BIOS."]
 	
 	Global.active_simulator_quest = quest_id
+	if quest_id > 0:
+		Global.update_quest_progress(quest_id, 25.0)
 	
 	if not Global.is_os_installed:
 		Global.is_pc_power_on = false
