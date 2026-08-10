@@ -4,10 +4,14 @@ extends Node3D
 
 @export var rebuild_cables: bool = false:
 	set(_val):
+		_force_rebuild = true
+		_cable_hashes.clear()
 		_init_shared_material()
 		generate_cables()
+		_force_rebuild = false
 
-@export var enable_in_editor: bool = true
+@export var enable_in_editor: bool = false
+@export_range(0.05, 1.0, 0.05) var editor_update_interval: float = 0.1
 
 @export_group("Cable Thicknesses")
 @export var cable_radius: float = 0.008:
@@ -66,12 +70,16 @@ var mesh_cable_start_to_router: MeshInstance3D = null
 var mesh_cable_start_to_ups_main: MeshInstance3D = null
 var mesh_plug1_ups_main_cable: MeshInstance3D = null
 var mesh_plug2_ups_main_cable: MeshInstance3D = null
+var mesh_rj45_to_pc_main_cable: MeshInstance3D = null
 
 var _cached_nodes: Dictionary = {}
+var _cable_hashes: Dictionary = {}
 var _shared_material: StandardMaterial3D = null
 var _blue_material: StandardMaterial3D = null
 var _last_points_hash: int = 0
 var _tracked_control_points: Array[Node3D] = []
+var _update_timer: float = 0.0
+var _force_rebuild: bool = false
 
 func _ready() -> void:
 	_init_shared_material()
@@ -92,12 +100,9 @@ func _init_shared_material() -> void:
 		_blue_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 func _process(_delta: float) -> void:
-	if Engine.is_editor_hint() and enable_in_editor:
-		var current_hash = _fast_hash()
-		if current_hash != _last_points_hash:
-			_last_points_hash = current_hash
-			_cached_nodes.clear()
-			generate_cables()
+	# Disabled in editor mode to eliminate real-time mesh recalculation lag when moving nodes.
+	# Cables regenerate when scene runs or when 'rebuild_cables' is clicked in the Inspector.
+	pass
 
 func _fast_hash() -> int:
 	var h: int = 0
@@ -857,6 +862,36 @@ func generate_cables() -> void:
 			mesh_plug2_ups_main_cable = _update_or_create_mesh_instance(mesh_plug2_ups_main_cable, "PLUG2_UPS_Main_Cable_Mesh")
 			_build_cable_mesh(mesh_plug2_ups_main_cable, points_p2, _shared_material, plug1_2_ups_main_radius)
 
+	# --- 40. RJ45_TO_PC_Main (Blue Cable) ---
+	var rj45_pc_main_node = _find_node_with_children(container, "RJ45_TO_PC_Main", "RJ45Cable_Start_To_PC_Main")
+	if not rj45_pc_main_node:
+		rj45_pc_main_node = _find_anywhere(container, "RJ45_TO_PC_Main")
+	if rj45_pc_main_node:
+		var pc_main_names = [
+			"RJ45Cable_Start_To_PC_Main",
+			"RJ45Cable_Start_To_PC_Main_Curve",
+			"RJ45Cable_Start_To_PC_Main_Curve2",
+			"RJ45Cable_Start_To_PC_Main_Curve3",
+			"RJ45Cable_Start_To_PC_Main_Curve4",
+			"RJ45Cable_Start_To_PC_Main_Curve5",
+			"RJ45Cable_Start_To_PC_Main_Curve6",
+			"RJ45Cable_Start_To_PC_Main_Curve7",
+			"RJ45Cable_Start_To_PC_Main_Curve8"
+		]
+		var points_pc_main = _get_control_point_positions(rj45_pc_main_node, pc_main_names)
+		if points_pc_main.size() < 2:
+			points_pc_main = _get_all_child_control_points(rj45_pc_main_node)
+			
+		var end_node = _find_anywhere(container, "RJ45Cable_End_To_PC_Main")
+		if end_node and end_node is Node3D:
+			points_pc_main.append(end_node.global_position)
+			
+		if points_pc_main.size() >= 2:
+			mesh_rj45_to_pc_main_cable = _update_or_create_mesh_instance(mesh_rj45_to_pc_main_cable, "RJ45_TO_PC_Main_Cable_Mesh")
+			_build_cable_mesh(mesh_rj45_to_pc_main_cable, points_pc_main, _blue_material)
+			if mesh_rj45_to_pc_main_cable:
+				mesh_rj45_to_pc_main_cable.visible = Global.is_network_wired or Global.pc_ethernet_connected
+
 	# After rebuilding all cables, refresh the list of tracked control nodes
 	# so _fast_hash() watches exactly these nodes every frame
 	_collect_tracked_nodes()
@@ -970,9 +1005,21 @@ func _update_or_create_mesh_instance(existing: MeshInstance3D, node_name: String
 		new_mesh_inst.owner = get_tree().edited_scene_root
 	return new_mesh_inst
 
+func _hash_control_points(points: Array, custom_radius: float) -> int:
+	var h: int = points.size() ^ int(custom_radius * 10000)
+	for p in points:
+		var v: Vector3 = p
+		h = h ^ (int(v.x * 1000) * 73856093) ^ (int(v.y * 1000) * 19349663) ^ (int(v.z * 1000) * 83492791)
+	return h
+
 func _build_cable_mesh(mesh_inst: MeshInstance3D, control_points: Array, mat_override: Material = null, custom_radius: float = -1.0) -> void:
 	if control_points.size() < 2:
 		return
+
+	var p_hash = _hash_control_points(control_points, custom_radius)
+	if not _force_rebuild and mesh_inst.has_meta("cable_hash") and mesh_inst.get_meta("cable_hash") == p_hash and mesh_inst.mesh != null:
+		return
+	mesh_inst.set_meta("cable_hash", p_hash)
 	
 	var sampled_points: Array[Vector3] = _sample_catmull_rom(control_points, points_per_segment)
 	if sampled_points.size() < 2:

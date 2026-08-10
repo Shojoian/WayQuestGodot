@@ -99,6 +99,12 @@ var usb_quest_state: USBQuestState = USBQuestState.NOT_STARTED
 var usb_detection_area: Area3D = null
 var usb_insert_detection_area: Area3D = null
 
+# UPS_Main & AssemblyArea state
+var ups_main_power_on: bool = false
+var rj45_main_router_plugged: bool = false
+var rj45_main_pc_plugged: bool = false
+var no_boot_overlay: CanvasLayer = null
+
 # OS Simulation trigger variables
 var is_near_power_button: bool = false
 var is_near_monitor: bool = false
@@ -205,6 +211,7 @@ func _ready() -> void:
 	_setup_pause_button()
 	_setup_parts_list_toggle()
 	_setup_server_room_components()
+	_setup_ups_main_default_visuals()
 	
 	# Explicitly call clear_all_holograms to disable all collision shapes initially
 	clear_all_holograms()
@@ -300,7 +307,8 @@ func _ready() -> void:
 		add_child(cm)
 
 	# Reparent USB INSERT so it doesn't get hidden/freed when USB is picked up
-	usb_node = get_node_or_null("AssemblyArea/USB")
+	usb_node = get_node_or_null("AssemblyArea/USB_PC")
+	if not usb_node: usb_node = get_node_or_null("AssemblyArea/USB")
 	if usb_node:
 		original_usb_scale = usb_node.global_transform.basis.get_scale()
 		usb_insert_node = usb_node.get_node_or_null("USB INSERT")
@@ -1557,9 +1565,14 @@ func exit_crimping_mode() -> void:
 func _on_crimping_completed(success: bool) -> void:
 	if success:
 		Global.is_rj45_crimped = true
+		_setup_held_lan_cable_model()
+		if _held_lan_cable_mesh:
+			_held_lan_cable_mesh.visible = true
+			
 		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 		if status_label:
-			status_label.text = "RJ45 Cable Crimped Successfully!"
+			status_label.text = "RJ45 Cable Crimped Successfully! Carry it to the Router or PC Socket."
+			status_label.modulate = Color(0.3, 0.9, 1.0)
 		
 		# Log to server if in Free Build
 		if not Global.is_tutorial_mode and not Global.is_simulator_mode and not crimping_logged:
@@ -1990,49 +2003,7 @@ func _handle_interact() -> void:
 			if cm.call("interact_cable"):
 				return
 				
-		if usb_quest_state == USBQuestState.NOT_STARTED and is_near_usb:
-			# Pick up USB
-			usb_quest_state = USBQuestState.HAS_USB
-			Global.usb_quest_state = 1
-			if usb_node:
-				usb_node.visible = false
-			
-			# Free the pickup trigger area
-			if usb_detection_area:
-				usb_detection_area.queue_free()
-				usb_detection_area = null
-			is_near_usb = false
-			
-			# Play pickup sound
-			var pickup_sfx = load("res://Sounds/pickupitem.mp3")
-			if pickup_sfx:
-				var ap = AudioStreamPlayer.new()
-				ap.stream = pickup_sfx
-				add_child(ap)
-				ap.play()
-				ap.finished.connect(ap.queue_free)
-				
-			# Update status message immediately
-			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
-			if status_label:
-				status_label.text = "USB picked up! Find the USB INSERT slot."
-				status_label.modulate = Color(0.3, 0.8, 1.0)
-				
-		elif usb_quest_state == USBQuestState.HAS_USB and is_near_usb_insert:
-			_insert_usb()
-			
-		elif is_near_monitor and Global.is_pc_power_on and Global.active_simulator_quest != 1:
-			# Save player transform so they remain in front of the monitor on return
-			if player_body:
-				Global.saved_player_transform = player_body.global_transform
-				Global.has_saved_player_transform = true
-			# Go to monitor screen
-			if Global.active_simulator_quest == 2:
-				get_tree().change_scene_to_file("res://scenes/monitor_interaction_quest2.tscn")
-			else:
-				get_tree().change_scene_to_file("res://scenes/monitor_interaction.tscn")
-			
-		elif _handle_server_room_click():
+		if _handle_server_room_click():
 			pass
 		elif is_near_power_button and _power_button_is_hovered:
 			_press_power_button()
@@ -2122,25 +2093,34 @@ func _on_mobile_place_pressed() -> void:
 			break
 
 func _insert_usb() -> void:
-	usb_quest_state = USBQuestState.INSERTING
-	if usb_node and usb_insert_node:
-		usb_node.visible = true
+	if usb_quest_state != USBQuestState.HAS_USB:
+		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+		if status_label:
+			status_label.text = "You must pick up the USB from the desk first!"
+			status_label.modulate = Color(1.0, 0.4, 0.4)
+		return
 		
-		var target_pos = usb_insert_node.global_position
-		var offset_dir = usb_insert_node.global_transform.basis.z.normalized()
-		var start_pos = target_pos + offset_dir * 0.15
+	if _held_usb_mesh:
+		_held_usb_mesh.visible = false
 		
-		var base_basis = usb_insert_node.global_transform.basis.orthonormalized()
-		# Flip the basis 180 degrees around Y axis to insert the plug correctly
-		base_basis = base_basis.rotated(base_basis.y.normalized(), PI)
-		usb_node.global_transform.basis = base_basis
-		usb_node.global_transform.basis = usb_node.global_transform.basis.scaled(original_usb_scale * 1.5) # Made it 1.5x larger than the original USB model
-		usb_node.global_position = start_pos
+	var target_usb = usb_node
+	if not target_usb:
+		target_usb = get_node_or_null("AssemblyArea/USB_PC")
+		if not target_usb: target_usb = get_node_or_null("AssemblyArea/USB")
 		
-		var tween = create_tween()
-		tween.tween_property(usb_node, "global_position", target_pos, 0.8)\
-			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-			
+	if target_usb:
+		var target_pos = target_usb.global_position
+		if usb_insert_node:
+			target_pos = usb_insert_node.global_position
+			var base_basis = usb_insert_node.global_transform.basis.orthonormalized()
+			base_basis = base_basis.rotated(base_basis.y.normalized(), PI)
+			target_usb.global_transform.basis = base_basis
+			if original_usb_scale != Vector3.ZERO:
+				target_usb.global_transform.basis = target_usb.global_transform.basis.scaled(original_usb_scale * 1.5)
+				
+		target_usb.global_position = target_pos
+		target_usb.visible = true
+		
 		var insert_sfx = load("res://Sounds/placing.mp3")
 		if insert_sfx:
 			var ap = AudioStreamPlayer.new()
@@ -2148,49 +2128,57 @@ func _insert_usb() -> void:
 			add_child(ap)
 			ap.play()
 			ap.finished.connect(ap.queue_free)
-			
-		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
-		if status_label:
-			status_label.text = "Inserting USB..."
-			status_label.modulate = Color(1.0, 0.9, 0.6)
-			
-		await tween.finished
+
 		usb_quest_state = USBQuestState.INSERTED
 		Global.usb_quest_state = 3
 		
+		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 		if status_label:
 			status_label.text = "USB inserted successfully"
 			status_label.modulate = Color.GREEN
 
 func _press_power_button() -> void:
-	var sm = get_state_manager()
-	if not sm:
-		return
-		
-	# Robust component check: verify all 9 core internal parts are fully snapped/installed
-	var core_parts = ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD", "CasePanel"]
-	var all_installed = true
-	for part_name in core_parts:
-		if not sm.is_part_installed(part_name):
-			all_installed = false
-			break
-			
-	if not all_installed:
+	if not ups_main_power_on:
 		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 		if status_label:
-			status_label.text = "You need to put all the components."
+			status_label.text = "Turn on the UPS_Main first!"
 			status_label.modulate = Color.RED
-			
-			# Reset status label color after 2.5 seconds
 			get_tree().create_timer(2.5).timeout.connect(func():
-				status_label.modulate = Color.WHITE
+				if status_label: status_label.modulate = Color.WHITE
 			)
 		return
+
+	var sm = get_state_manager()
+	if sm:
+		# Robust component check: verify all 9 core internal parts are fully snapped/installed
+		var core_parts = ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD", "CasePanel"]
+		var all_installed = true
+		for part_name in core_parts:
+			if not sm.is_part_installed(part_name):
+				all_installed = false
+				break
+				
+		if not all_installed:
+			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+			if status_label:
+				status_label.text = "You need to put all the components."
+				status_label.modulate = Color.RED
+				
+				# Reset status label color after 2.5 seconds
+				get_tree().create_timer(2.5).timeout.connect(func():
+					if status_label: status_label.modulate = Color.WHITE
+				)
+			return
 		
 	# If complete, toggle power!
 	Global.is_pc_power_on = not Global.is_pc_power_on
 	_set_pc_power_visuals(Global.is_pc_power_on)
 	
+	if Global.is_pc_power_on:
+		_set_light_indicator_color(Color.GREEN)
+	else:
+		_set_light_indicator_color(Color.RED)
+		
 	# Play standard snap/placing sound as power switch click
 	var click_sfx = load("res://Sounds/placing.mp3")
 	if click_sfx:
@@ -2288,6 +2276,13 @@ func _on_return_button_pressed() -> void:
 		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 
 func _unhandled_input(event: InputEvent) -> void:
+	if no_boot_overlay and is_instance_valid(no_boot_overlay):
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+			_close_no_bootable_device_overlay()
+			var vp = get_viewport()
+			if vp: vp.set_input_as_handled()
+			return
+
 	if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
 		if event is InputEventKey and event.pressed and not event.echo:
 			if event.keycode == KEY_ESCAPE:
@@ -2309,6 +2304,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if has_node("GoodJobPopup") or has_node("TutorialExitPopupLayer") or get_node_or_null("PauseMenuCanvas") != null:
 		return
 	if event.is_action_pressed("ui_cancel"):
+		if no_boot_overlay and is_instance_valid(no_boot_overlay):
+			_close_no_bootable_device_overlay()
+			var vp = get_viewport()
+			if vp: vp.set_input_as_handled()
+			return
 		var vp = get_viewport()
 		if vp: vp.set_input_as_handled()
 		open_pause_menu()
@@ -2688,6 +2688,8 @@ var inventory_modal: CanvasLayer = null
 var selected_lan_cable_type: String = "" # "straight" or "crossover"
 var is_holding_lan_cable: bool = false
 var _held_lan_cable_mesh: Node3D = null
+var _held_usb_mesh: Node3D = null
+var rj45_connected_step: int = 0
 
 var inserted_switch_pc1: bool = false
 var inserted_switch_pc2: bool = false
@@ -2704,10 +2706,30 @@ func _setup_server_room_components() -> void:
 	# --- Server Switch Light & Power Button ---
 	_setup_server_switch_system()
 	
-	# --- Setup Inventory UI & Held LAN Cable ---
+	# --- Setup Inventory UI & Held LAN Cable / USB ---
 	_setup_server_inventory_ui()
 	_setup_held_lan_cable_model()
-	_init_server_cables_visibility()
+	_setup_held_usb_model()
+	_setup_ups_main_default_visuals()
+
+func _setup_held_usb_model() -> void:
+	if not player_camera:
+		return
+	if player_camera.has_node("HeldUSB"):
+		_held_usb_mesh = player_camera.get_node("HeldUSB")
+		return
+		
+	var usb_scene = load("res://assets/TOOLS/USB.glb") as PackedScene
+	if usb_scene:
+		var instance = usb_scene.instantiate()
+		instance.name = "HeldUSB"
+		# Positioned on bottom-right of player camera view, rotated and scaled to match reference screenshot
+		var rot_basis = Basis(Vector3.UP, deg_to_rad(105)) * Basis(Vector3.RIGHT, deg_to_rad(-18)) * Basis(Vector3.FORWARD, deg_to_rad(8))
+		instance.transform = Transform3D(rot_basis, Vector3(0.28, -0.18, -0.42))
+		instance.scale = Vector3(0.045, 0.045, 0.045)
+		player_camera.add_child(instance)
+		_held_usb_mesh = instance
+		_held_usb_mesh.visible = false
 
 func _init_server_cables_visibility() -> void:
 	# Hide RJ45 connectors and blue cables by default
@@ -2967,6 +2989,13 @@ func _update_server_room_hover() -> void:
 	var cam_forward = -player_camera.global_transform.basis.z.normalized()
 	
 	var candidates = [
+		{"id": "POWER_BUTTON_UPS_Main", "path": "UPS_Main/POWER_BUTTON_UPS2"},
+		{"id": "POWER_BUTTON_MAIN_PC", "path": "AssemblyArea/Power_Button_Main_PC"},
+		{"id": "USB_DESK", "path": "AssemblyArea/USB_Desk"},
+		{"id": "USB_PC", "path": "AssemblyArea/USB_PC"},
+		{"id": "ROUTER_RJ45_SOCKET", "path": "Router/RJ45 SOCKET ROUTER"},
+		{"id": "PC_MAIN_RJ45_SOCKET", "path": "Router/RJ45_TO_PC_Main_PC_Socket"},
+		{"id": "MAIN_PC_MONITOR", "path": "AssemblyArea/Monitor_Screen_Main_PC"},
 		{"id": "POWER_BUTTON_UPS1", "path": "UPS1/POWER_BUTTON_UPS1"},
 		{"id": "POWER_BUTTON_UPS2", "path": "UPS2/POWER_BUTTON_UPS2"},
 		{"id": "POWER_BUTTON_UPS3", "path": "UPS3/POWER_BUTTON_UPS3"},
@@ -2999,7 +3028,7 @@ func _update_server_room_hover() -> void:
 	]
 	
 	var best_btn: String = ""
-	var best_dot: float = 0.94
+	var best_dot: float = 0.85
 	
 	for c in candidates:
 		var node = get_node_or_null(c["path"])
@@ -3007,7 +3036,7 @@ func _update_server_room_hover() -> void:
 			node = _find_node_recursive(self, c["id"])
 		if node and player_body:
 			var dist = cam_pos.distance_to(node.global_position)
-			if dist < 4.0:
+			if dist < 5.0:
 				var to_target = (node.global_position - cam_pos).normalized()
 				var dot = cam_forward.dot(to_target)
 				if dot > best_dot:
@@ -3019,7 +3048,7 @@ func _update_server_room_hover() -> void:
 	if hovered_server_button != "":
 		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 		if status_label:
-			if hovered_server_button.begins_with("POWER_BUTTON_UPS"):
+			if hovered_server_button.begins_with("POWER_BUTTON_UPS") and hovered_server_button != "POWER_BUTTON_UPS_Main":
 				var ups_num = int(hovered_server_button.replace("POWER_BUTTON_UPS", ""))
 				status_label.text = ("Press [E] to Power OFF UPS" + str(ups_num)) if _get_ups_power(ups_num) else ("Press [E] to Power ON UPS" + str(ups_num))
 			elif hovered_server_button.begins_with("PC_") and hovered_server_button.ends_with("_POWER_BUTTON"):
@@ -3033,6 +3062,20 @@ func _update_server_room_hover() -> void:
 					status_label.text = "PC " + str(pc_num) + " must be turned on first"
 			else:
 				match hovered_server_button:
+					"POWER_BUTTON_UPS_Main":
+						status_label.text = "Press [E] to Power OFF UPS_Main" if ups_main_power_on else "Press [E] to Power ON UPS_Main"
+					"POWER_BUTTON_MAIN_PC":
+						status_label.text = ("Press [E] to Power OFF Main PC" if Global.is_pc_power_on else "Press [E] to Power ON Main PC") if ups_main_power_on else "Turn on the UPS_Main first!"
+					"USB_DESK":
+						status_label.text = "Press [E] to Pick Up USB Drive" if usb_quest_state == USBQuestState.NOT_STARTED else ""
+					"USB_PC":
+						status_label.text = "Press [E] to Insert USB into PC Slot" if usb_quest_state == USBQuestState.HAS_USB else ("USB Inserted" if usb_quest_state == USBQuestState.INSERTED else "Pick up the USB from desk first!")
+					"ROUTER_RJ45_SOCKET":
+						status_label.text = "Press [E] to Plug RJ45 Cable into Router Socket" if (Global.is_rj45_crimped and not rj45_main_router_plugged) else ("Router Socket Plugged" if rj45_main_router_plugged else "")
+					"PC_MAIN_RJ45_SOCKET":
+						status_label.text = "Press [E] to Plug RJ45 Cable into PC Socket" if (Global.is_rj45_crimped and not rj45_main_pc_plugged) else ("PC Socket Plugged" if rj45_main_pc_plugged else "")
+					"MAIN_PC_MONITOR":
+						status_label.text = "Press [E] to Interact with Monitor Screen" if Global.is_pc_power_on else "PC must be powered on first"
 					"SERVER_POWER_BUTTON":
 						status_label.text = "Press [E] to Power OFF Server Switch" if server_switch_power_on else "Press [E] to Power ON Server Switch"
 					"LANCABLE_INSERT_TO_PC1":
@@ -3049,7 +3092,37 @@ func _handle_server_room_click() -> bool:
 	if hovered_server_button == "":
 		return false
 		
-	if hovered_server_button.begins_with("POWER_BUTTON_UPS"):
+	match hovered_server_button:
+		"POWER_BUTTON_UPS_Main":
+			_toggle_ups_main()
+			return true
+		"POWER_BUTTON_MAIN_PC":
+			_press_power_button()
+			return true
+		"USB_DESK":
+			_pickup_usb_desk()
+			return true
+		"USB_PC":
+			if usb_quest_state == USBQuestState.HAS_USB:
+				_insert_usb()
+				return true
+			else:
+				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+				if status_label:
+					status_label.text = "You must pick up the USB from the desk first!"
+					status_label.modulate = Color(1.0, 0.4, 0.4)
+				return true
+		"ROUTER_RJ45_SOCKET":
+			_interact_rj45_socket("router")
+			return true
+		"PC_MAIN_RJ45_SOCKET":
+			_interact_rj45_socket("pc")
+			return true
+		"MAIN_PC_MONITOR":
+			_interact_main_pc_monitor()
+			return true
+
+	if hovered_server_button.begins_with("POWER_BUTTON_UPS") and hovered_server_button != "POWER_BUTTON_UPS_Main":
 		var ups_num = int(hovered_server_button.replace("POWER_BUTTON_UPS", ""))
 		_toggle_ups("UPS" + str(ups_num), ups_num)
 		return true
@@ -3090,6 +3163,335 @@ func _handle_server_room_click() -> bool:
 			"PC2_LAN_CABLE_INSERT":
 				return _interact_lan_port(2, "pc")
 	return false
+
+func _setup_ups_main_default_visuals() -> void:
+	var ups_main = get_node_or_null("UPS_Main")
+	if ups_main:
+		var ups_yellow = ups_main.get_node_or_null("LIGHT_YELLOW_UPS2")
+		if not ups_yellow: ups_yellow = ups_main.get_node_or_null("LIGHT_YELLOW_UPS_Main")
+		var ups_green = ups_main.get_node_or_null("LIGHT_GREEN_UPS2")
+		if not ups_green: ups_green = ups_main.get_node_or_null("LIGHT_GREEN_UPS_Main")
+		
+		if ups_yellow:
+			if not ups_yellow.has_node("IndicatorMesh"):
+				ups_yellow.add_child(_create_glowing_sphere_mesh(Color(1.0, 0.8, 0.0), 0.025))
+			ups_yellow.visible = true
+			
+		if ups_green:
+			if not ups_green.has_node("IndicatorMesh"):
+				ups_green.add_child(_create_glowing_sphere_mesh(Color(0.0, 1.0, 0.0), 0.025))
+			ups_green.visible = false
+			
+	var light_ind = get_node_or_null("AssemblyArea/Light_Indecator")
+	if light_ind:
+		light_ind.visible = false
+		if not light_ind.has_node("IndicatorMesh"):
+			var mesh_inst = _create_glowing_indicator_mesh(Color(1.0, 0.1, 0.1))
+			light_ind.add_child(mesh_inst)
+	
+	# Default hide USB_PC and RJ45 cable models in AssemblyArea/Router
+	var usb_pc = get_node_or_null("AssemblyArea/USB_PC")
+	if usb_pc: usb_pc.visible = false
+	if usb_node: usb_node.visible = false
+
+	var rj45_socket_router = get_node_or_null("Router/RJ45 SOCKET ROUTER")
+	if rj45_socket_router: rj45_socket_router.visible = false
+	
+	var rj45_cable = get_node_or_null("Router/RJ45_TO_PC_Main")
+	if rj45_cable:
+		rj45_cable.visible = false
+		for child in rj45_cable.get_children():
+			child.visible = false
+			
+	var rj45_pc_socket = get_node_or_null("Router/RJ45_TO_PC_Main_PC_Socket")
+	if rj45_pc_socket:
+		rj45_pc_socket.visible = false
+		for child in rj45_pc_socket.get_children():
+			child.visible = false
+			
+	var rj45_hand = get_node_or_null("RJ45_HAND")
+	if rj45_hand:
+		rj45_hand.visible = false
+
+func _set_light_indicator_color(col: Color) -> void:
+	var light_ind = get_node_or_null("AssemblyArea/Light_Indecator")
+	if not light_ind:
+		return
+	light_ind.visible = true
+	
+	if not light_ind.has_node("IndicatorMesh"):
+		var mesh_inst = _create_glowing_indicator_mesh(col)
+		light_ind.add_child(mesh_inst)
+		
+	var mat = StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.emission_enabled = true
+	mat.emission = col
+	mat.emission_energy_multiplier = 5.0
+
+	for child in light_ind.get_children():
+		if child is MeshInstance3D:
+			child.material_override = mat
+		elif child is Light3D:
+			child.light_color = col
+			child.light_energy = 3.0
+			child.visible = true
+			
+	var light_child = light_ind.get_node_or_null("IndicatorLight") as OmniLight3D
+	if not light_child:
+		light_child = OmniLight3D.new()
+		light_child.name = "IndicatorLight"
+		light_ind.add_child(light_child)
+		
+	light_child.visible = true
+	light_child.light_color = col
+	light_child.light_energy = 3.0
+	light_child.omni_range = 1.0
+
+func _toggle_ups_main() -> void:
+	ups_main_power_on = not ups_main_power_on
+	var ups_yellow = get_node_or_null("UPS_Main/LIGHT_YELLOW_UPS2")
+	if not ups_yellow: ups_yellow = get_node_or_null("UPS_Main/LIGHT_YELLOW_UPS_Main")
+	var ups_green = get_node_or_null("UPS_Main/LIGHT_GREEN_UPS2")
+	if not ups_green: ups_green = get_node_or_null("UPS_Main/LIGHT_GREEN_UPS_Main")
+	
+	if ups_yellow: ups_yellow.visible = not ups_main_power_on
+	if ups_green: ups_green.visible = ups_main_power_on
+	
+	if ups_main_power_on:
+		_set_light_indicator_color(Color.RED)
+		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+		if status_label:
+			status_label.text = "UPS_Main Power ON! AssemblyArea Light Indicator is RED."
+			status_label.modulate = Color(0.3, 0.9, 1.0)
+	else:
+		var light_ind = get_node_or_null("AssemblyArea/Light_Indecator")
+		if light_ind: light_ind.visible = false
+		if Global.is_pc_power_on:
+			Global.is_pc_power_on = false
+			_set_pc_power_visuals(false)
+		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+		if status_label:
+			status_label.text = "UPS_Main Power OFF."
+			status_label.modulate = Color(1.0, 0.5, 0.5)
+			
+	var click_sfx = load("res://Sounds/placing.mp3")
+	if click_sfx:
+		var ap = AudioStreamPlayer.new()
+		ap.stream = click_sfx
+		add_child(ap)
+		ap.play()
+		ap.finished.connect(ap.queue_free)
+
+func _pickup_usb_desk() -> void:
+	if usb_quest_state != USBQuestState.NOT_STARTED:
+		return
+	usb_quest_state = USBQuestState.HAS_USB
+	Global.usb_quest_state = 1
+	var usb_desk = get_node_or_null("AssemblyArea/USB_Desk")
+	if not usb_desk: usb_desk = get_node_or_null("AssemblyArea/USB")
+	if usb_desk:
+		usb_desk.visible = false
+	var usb_pc = get_node_or_null("AssemblyArea/USB_PC")
+	if usb_pc:
+		usb_pc.visible = false
+		
+	_setup_held_usb_model()
+	if _held_usb_mesh:
+		_held_usb_mesh.visible = true
+		
+	var pickup_sfx = load("res://Sounds/pickupitem.mp3")
+	if pickup_sfx:
+		var ap = AudioStreamPlayer.new()
+		ap.stream = pickup_sfx
+		add_child(ap)
+		ap.play()
+		ap.finished.connect(ap.queue_free)
+		
+	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+	if status_label:
+		status_label.text = "USB picked up! Go to the USB port on the PC to insert it."
+		status_label.modulate = Color(0.3, 0.8, 1.0)
+
+func _interact_rj45_socket(side: String) -> void:
+	if not Global.is_rj45_crimped:
+		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+		if status_label:
+			status_label.text = "You need to crimp the RJ45 cable first."
+			status_label.modulate = Color.RED
+		return
+
+	var cm = get_node_or_null("CableManager")
+	
+	if rj45_connected_step == 0:
+		rj45_connected_step = 1
+		if side == "router":
+			rj45_main_router_plugged = true
+			var rj45_socket_router = get_node_or_null("Router/RJ45 SOCKET ROUTER")
+			if rj45_socket_router: rj45_socket_router.visible = true
+			
+			var rj45_main = get_node_or_null("Router/RJ45_TO_PC_Main")
+			if rj45_main:
+				rj45_main.visible = true
+				for child in rj45_main.get_children():
+					if child.name.begins_with("RJ45Cable_Start_To_PC_Main_Curve"):
+						child.visible = false
+					elif child.name == "RJ45Cable_Start_To_PC_Main":
+						child.visible = true
+						
+			_setup_held_lan_cable_model()
+			if _held_lan_cable_mesh: _held_lan_cable_mesh.visible = true
+			
+			if cm and cm.has_method("transition_to_state"):
+				cm.call("transition_to_state", 2) # CableState.CONNECTED_ROUTER
+				
+			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+			if status_label:
+				status_label.text = "RJ45 Connector inserted into Router! Now insert the other end into PC Socket."
+				status_label.modulate = Color(0.3, 0.9, 1.0)
+				
+		elif side == "pc":
+			rj45_main_pc_plugged = true
+			var rj45_pc_socket = get_node_or_null("Router/RJ45_TO_PC_Main_PC_Socket")
+			if rj45_pc_socket:
+				rj45_pc_socket.visible = true
+				for child in rj45_pc_socket.get_children():
+					child.visible = true
+					
+			_setup_held_lan_cable_model()
+			if _held_lan_cable_mesh: _held_lan_cable_mesh.visible = true
+			
+			if cm and cm.has_method("transition_to_state"):
+				cm.call("transition_to_state", 3) # CableState.CONNECTED_PC
+				
+			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+			if status_label:
+				status_label.text = "RJ45 Connector inserted into PC Socket! Now insert the other end into Router Socket."
+				status_label.modulate = Color(0.3, 0.9, 1.0)
+				
+	elif rj45_connected_step == 1:
+		if (side == "router" and rj45_main_router_plugged) or (side == "pc" and rj45_main_pc_plugged):
+			return
+			
+		rj45_connected_step = 2
+		rj45_main_router_plugged = true
+		rj45_main_pc_plugged = true
+		
+		var rj45_socket_router = get_node_or_null("Router/RJ45 SOCKET ROUTER")
+		if rj45_socket_router: rj45_socket_router.visible = true
+		
+		var rj45_pc_socket = get_node_or_null("Router/RJ45_TO_PC_Main_PC_Socket")
+		if rj45_pc_socket:
+			rj45_pc_socket.visible = true
+			for child in rj45_pc_socket.get_children():
+				child.visible = true
+				
+		var rj45_main = get_node_or_null("Router/RJ45_TO_PC_Main")
+		if rj45_main:
+			rj45_main.visible = true
+			for child in rj45_main.get_children():
+				child.visible = true
+				
+		if _held_lan_cable_mesh:
+			_held_lan_cable_mesh.visible = false
+			
+		var server_cables = get_node_or_null("ServerCables")
+		if server_cables and server_cables.has_method("_update_cables"):
+			server_cables.call("_update_cables", true)
+			
+		var sc_rj45_mesh = get_node_or_null("ServerCables/RJ45_TO_PC_Main_Cable_Mesh")
+		if sc_rj45_mesh:
+			sc_rj45_mesh.visible = true
+		
+		Global.pc_ethernet_connected = true
+		Global.is_network_wired = true
+		
+		if cm and cm.has_method("transition_to_state"):
+			cm.call("transition_to_state", 4) # CableState.CONNECTED_BOTH
+			
+		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+		if status_label:
+			status_label.text = "RJ45 LAN Cable fully connected between Router and Main PC!"
+			status_label.modulate = Color.GREEN
+
+	var place_sfx = load("res://Sounds/placing.mp3")
+	if place_sfx:
+		var ap = AudioStreamPlayer.new()
+		ap.stream = place_sfx
+		add_child(ap)
+		ap.play()
+		ap.finished.connect(ap.queue_free)
+
+func _interact_main_pc_monitor() -> void:
+	if not Global.is_pc_power_on:
+		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+		if status_label:
+			status_label.text = "Turn on the PC power button first!"
+			status_label.modulate = Color.RED
+		return
+		
+	if usb_quest_state != USBQuestState.INSERTED:
+		_show_no_bootable_device_overlay()
+	else:
+		get_tree().change_scene_to_file("res://scenes/monitor_interaction.tscn")
+
+func _show_no_bootable_device_overlay() -> void:
+	if no_boot_overlay and is_instance_valid(no_boot_overlay):
+		return
+		
+	no_boot_overlay = CanvasLayer.new()
+	no_boot_overlay.name = "NoBootOverlay"
+	add_child(no_boot_overlay)
+	
+	var control = Control.new()
+	control.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	no_boot_overlay.add_child(control)
+	
+	# Background Texture: BOOT SCREEN.png
+	var bg_rect = TextureRect.new()
+	bg_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bg_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
+	if boot_tex:
+		bg_rect.texture = boot_tex
+	else:
+		var bg = ColorRect.new()
+		bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		bg.color = Color(0.02, 0.02, 0.04, 0.95)
+		control.add_child(bg)
+	control.add_child(bg_rect)
+	
+	# Bottom Center prompt layout
+	var bottom_box = VBoxContainer.new()
+	bottom_box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	bottom_box.offset_top = -140.0
+	bottom_box.offset_bottom = -30.0
+	bottom_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	bottom_box.add_theme_constant_override("separation", 8)
+	control.add_child(bottom_box)
+	
+	var msg = Label.new()
+	msg.text = "No bootable USB inserted"
+	msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	msg.add_theme_font_size_override("font_size", 26)
+	msg.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	bottom_box.add_child(msg)
+	
+	var esc_hint = Label.new()
+	esc_hint.text = "Press [ESC] to exit"
+	esc_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	esc_hint.add_theme_font_size_override("font_size", 16)
+	esc_hint.add_theme_color_override("font_color", Color(0.75, 0.75, 0.75))
+	bottom_box.add_child(esc_hint)
+	
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+func _close_no_bootable_device_overlay() -> void:
+	if no_boot_overlay and is_instance_valid(no_boot_overlay):
+		no_boot_overlay.queue_free()
+		no_boot_overlay = null
+		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 # Track individual port insertion states independently of order
 var connected_pc1_side: bool = false
