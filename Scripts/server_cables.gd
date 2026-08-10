@@ -8,7 +8,21 @@ extends Node3D
 		generate_cables()
 
 @export var enable_in_editor: bool = true
-@export var cable_radius: float = 0.008
+
+@export_group("Cable Thicknesses")
+@export var cable_radius: float = 0.008:
+	set(val):
+		cable_radius = val
+		_init_shared_material()
+		generate_cables()
+@export var plug1_2_ups_main_radius: float = 0.12:
+	set(val):
+		plug1_2_ups_main_radius = val
+		generate_cables()
+@export var router_cable_radius: float = 0.004:
+	set(val):
+		router_cable_radius = val
+		generate_cables()
 @export var cable_color: Color = Color(0.05, 0.05, 0.05, 1.0)
 @export var radial_segments: int = 12
 @export var points_per_segment: int = 20
@@ -48,10 +62,16 @@ var mesh_ups7_cable: MeshInstance3D = null
 var mesh_ups8_cable: MeshInstance3D = null
 var mesh_rj45_pc1_cable: MeshInstance3D = null
 var mesh_rj45_pc2_cable: MeshInstance3D = null
+var mesh_cable_start_to_router: MeshInstance3D = null
+var mesh_cable_start_to_ups_main: MeshInstance3D = null
+var mesh_plug1_ups_main_cable: MeshInstance3D = null
+var mesh_plug2_ups_main_cable: MeshInstance3D = null
 
 var _cached_nodes: Dictionary = {}
 var _shared_material: StandardMaterial3D = null
 var _blue_material: StandardMaterial3D = null
+var _last_points_hash: int = 0
+var _tracked_control_points: Array[Node3D] = []
 
 func _ready() -> void:
 	_init_shared_material()
@@ -72,8 +92,23 @@ func _init_shared_material() -> void:
 		_blue_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 func _process(_delta: float) -> void:
-	# Per-frame editor update disabled per user request
-	pass
+	if Engine.is_editor_hint() and enable_in_editor:
+		var current_hash = _fast_hash()
+		if current_hash != _last_points_hash:
+			_last_points_hash = current_hash
+			_cached_nodes.clear()
+			generate_cables()
+
+func _fast_hash() -> int:
+	var h: int = 0
+	for n in _tracked_control_points:
+		if not is_instance_valid(n):
+			# A tracked node was deleted/moved in tree — force full rebuild
+			_tracked_control_points.clear()
+			return _last_points_hash + 1
+		var p = n.global_position
+		h = h ^ (int(p.x * 1000) * 73856093) ^ (int(p.y * 1000) * 19349663) ^ (int(p.z * 1000) * 83492791)
+	return h
 
 func _collect_control_node3ds(start: Node, out_list: Array[Node3D]) -> void:
 	if not start:
@@ -733,19 +768,105 @@ func generate_cables() -> void:
 			mesh_ups8_cable = _update_or_create_mesh_instance(mesh_ups8_cable, "UPS8_Cable_Mesh")
 			_build_cable_mesh(mesh_ups8_cable, points_ups8)
 
-func _calculate_control_points_hash() -> int:
+	# --- 36. Cable_Start_To_Router Cable (Dedicated Thin Cable) ---
+	var router_cable_node = _find_anywhere(container, "Cable_Start_To_Router")
+	if router_cable_node:
+		var router_names = [
+			"Cable_Start_To_Router_Curve",
+			"Cable_Start_To_Router_Curve2",
+			"Cable_Start_To_Router_Curve3",
+			"Cable_Start_To_Router_Curve4",
+			"Cable_Start_To_Router_End"
+		]
+		var points_router: Array[Vector3] = [router_cable_node.global_position]
+		points_router.append_array(_get_control_point_positions(router_cable_node, router_names))
+		if points_router.size() < 2:
+			points_router = [router_cable_node.global_position]
+			points_router.append_array(_get_all_child_control_points(router_cable_node))
+		if points_router.size() >= 2:
+			mesh_cable_start_to_router = _update_or_create_mesh_instance(mesh_cable_start_to_router, "Cable_Start_To_Router_Mesh")
+			_build_cable_mesh(mesh_cable_start_to_router, points_router, _shared_material, router_cable_radius)
+
+	# --- 37. Cable_Start_To_UPS_Main Cable ---
+	var ups_main_cable_node = _find_anywhere(container, "Cable_Start_To_UPS_Main")
+	if ups_main_cable_node:
+		var ups_main_names = [
+			"Cable_Start_To_UPS_Main_Curve",
+			"Cable_Start_To_UPS_Main_Curve2",
+			"Cable_Start_To_UPS_Main_Curve3",
+			"Cable_Start_To_UPS_Main_Curve4",
+			"Cable_Start_To_UPS_Main_Curve5",
+			"Cable_Start_To_UPS_Main_Curve6",
+			"Cable_Start_To_UPS_Main_Curve7",
+			"Cable_Start_To_UPS_Main_End"
+		]
+		var points_ups_main: Array[Vector3] = [ups_main_cable_node.global_position]
+		points_ups_main.append_array(_get_control_point_positions(ups_main_cable_node, ups_main_names))
+		if points_ups_main.size() < 2:
+			points_ups_main = [ups_main_cable_node.global_position]
+			points_ups_main.append_array(_get_all_child_control_points(ups_main_cable_node))
+		if points_ups_main.size() >= 2:
+			mesh_cable_start_to_ups_main = _update_or_create_mesh_instance(mesh_cable_start_to_ups_main, "Cable_Start_To_UPS_Main_Mesh")
+			_build_cable_mesh(mesh_cable_start_to_ups_main, points_ups_main)
+
+	# --- 38. PLUG1_UPS_Main Cable (Thicker Cable) ---
+	var plug1_ups_main_node = _find_anywhere(container, "PLUG1_UPS_Main")
+	if plug1_ups_main_node:
+		var p1_names = [
+			"Cable_Start_PC_MAIN",
+			"Cable_Start_PC_MAIN_Curve",
+			"Cable_Start_PC_MAIN_Curve2",
+			"Cable_Start_PC_MAIN_Curve3",
+			"Cable_Start_PC_MAIN_Curve4",
+			"Cable_Start_PC_MAIN_Curve5",
+			"Cable_Start_PC_MAIN_Curve6",
+			"Cable_Start_PC_MAIN_Curve7",
+			"Cable_Start_PC_MAIN_Curve8",
+			"Cable_Start_PC_MAIN_Curve9",
+			"Cable_Start_PC_MAIN_Curve10",
+			"Cable_Start_PC_MAIN_End"
+		]
+		var points_p1 = _get_control_point_positions(plug1_ups_main_node, p1_names)
+		if points_p1.size() < 2:
+			points_p1 = _get_all_child_control_points(plug1_ups_main_node)
+		if points_p1.size() >= 2:
+			mesh_plug1_ups_main_cable = _update_or_create_mesh_instance(mesh_plug1_ups_main_cable, "PLUG1_UPS_Main_Cable_Mesh")
+			_build_cable_mesh(mesh_plug1_ups_main_cable, points_p1, _shared_material, plug1_2_ups_main_radius)
+
+	# --- 39. PLUG2_UPS_Main Cable (Thicker Cable) ---
+	var plug2_ups_main_node = _find_anywhere(container, "PLUG2_UPS_Main")
+	if plug2_ups_main_node:
+		var p2_names = [
+			"Cable_Start_PC_MAIN",
+			"Cable_Start_PC_MAIN_Curve",
+			"Cable_Start_PC_MAIN_Curve2",
+			"Cable_Start_PC_MAIN_Curve3",
+			"Cable_Start_PC_MAIN_Curve4",
+			"Cable_Start_PC_MAIN_Curve5",
+			"Cable_Start_PC_MAIN_Curve6",
+			"Cable_Start_PC_MAIN_Curve7",
+			"Cable_Start_PC_MAIN_Curve8",
+			"Cable_Start_PC_MAIN_Curve9",
+			"Cable_Start_PC_MAIN_Curve10",
+			"Cable_Start_PC_MAIN_End"
+		]
+		var points_p2 = _get_control_point_positions(plug2_ups_main_node, p2_names)
+		if points_p2.size() < 2:
+			points_p2 = _get_all_child_control_points(plug2_ups_main_node)
+		if points_p2.size() >= 2:
+			mesh_plug2_ups_main_cable = _update_or_create_mesh_instance(mesh_plug2_ups_main_cable, "PLUG2_UPS_Main_Cable_Mesh")
+			_build_cable_mesh(mesh_plug2_ups_main_cable, points_p2, _shared_material, plug1_2_ups_main_radius)
+
+	# After rebuilding all cables, refresh the list of tracked control nodes
+	# so _fast_hash() watches exactly these nodes every frame
+	_collect_tracked_nodes()
+
+func _collect_tracked_nodes() -> void:
+	# Collect every non-mesh Node3D that is a child of a cable container,
+	# so we only hash the actual cable path nodes — not the whole scene.
+	_tracked_control_points.clear()
 	var container = get_parent() if get_parent() else self
-	var root = container
-	if root and root.get_parent():
-		root = root.get_parent()
-	
-	var hash_val: int = 17
-	var nodes = _get_all_node3ds(root)
-	for n in nodes:
-		var pos = n.global_position
-		# Accumulate rounded position values to detect transform changes instantly
-		hash_val = hash_val * 31 + int(pos.x * 1000.0) + int(pos.y * 1000.0) + int(pos.z * 1000.0)
-	return hash_val
+	_collect_control_node3ds(container, _tracked_control_points)
 
 func _get_all_node3ds(start: Node) -> Array[Node3D]:
 	var list: Array[Node3D] = []
@@ -849,7 +970,7 @@ func _update_or_create_mesh_instance(existing: MeshInstance3D, node_name: String
 		new_mesh_inst.owner = get_tree().edited_scene_root
 	return new_mesh_inst
 
-func _build_cable_mesh(mesh_inst: MeshInstance3D, control_points: Array, mat_override: Material = null) -> void:
+func _build_cable_mesh(mesh_inst: MeshInstance3D, control_points: Array, mat_override: Material = null, custom_radius: float = -1.0) -> void:
 	if control_points.size() < 2:
 		return
 	
@@ -921,7 +1042,8 @@ func _build_cable_mesh(mesh_inst: MeshInstance3D, control_points: Array, mat_ove
 		for j in range(sides):
 			var angle = (float(j) / float(sides)) * TAU
 			var dir = norm_i * cos(angle) + binorm_i * sin(angle)
-			var vert_pos = center + dir * cable_radius
+			var actual_radius = custom_radius if custom_radius > 0.0 else cable_radius
+			var vert_pos = center + dir * actual_radius
 			var uv = Vector2(float(j) / float(sides), v_ratio * 10.0)
 			
 			st.set_normal(dir.normalized())
