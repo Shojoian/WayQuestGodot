@@ -285,6 +285,11 @@ func _ready() -> void:
 	# Hide the static decorator cables model so they don't appear incorrectly in the room
 	if has_node("cables"):
 		$cables.visible = false
+
+	# Hide Editor-only reference PC model in AssemblyArea during gameplay
+	var editor_pc_model = get_node_or_null("AssemblyArea/Sketchfab_Model")
+	if editor_pc_model:
+		editor_pc_model.visible = false
 			
 	# Instantiate and attach our modular CableManager
 	var cm_script = load("res://Scripts/CableManager.gd")
@@ -780,11 +785,28 @@ func _apply_textures(node: Node) -> void:
 	for child in node.get_children():
 		_apply_textures(child)
 
+var _node_lookup_cache: Dictionary = {}
+
 func _find_node_recursive(node: Node, target_name: String) -> Node:
+	if not node:
+		return null
+	var key := str(node.get_instance_id()) + "_" + target_name
+	if _node_lookup_cache.has(key):
+		var cached = _node_lookup_cache[key]
+		if cached == null or is_instance_valid(cached):
+			return cached
+		else:
+			_node_lookup_cache.erase(key)
+
+	var res := _uncached_find_node_recursive(node, target_name)
+	_node_lookup_cache[key] = res
+	return res
+
+func _uncached_find_node_recursive(node: Node, target_name: String) -> Node:
 	if node.name == target_name:
 		return node
 	for child in node.get_children():
-		var res = _find_node_recursive(child, target_name)
+		var res = _uncached_find_node_recursive(child, target_name)
 		if res:
 			return res
 	return null
@@ -2553,8 +2575,68 @@ func _apply_power_button_idle_material() -> void:
 
 var ups1_power_on: bool = false
 var ups2_power_on: bool = false
+var ups3_power_on: bool = false
+var ups4_power_on: bool = false
+var ups5_power_on: bool = false
+var ups6_power_on: bool = false
+var ups7_power_on: bool = false
+var ups8_power_on: bool = false
+
 var pc1_power_on: bool = false
 var pc2_power_on: bool = false
+var pc3_power_on: bool = false
+var pc4_power_on: bool = false
+var pc5_power_on: bool = false
+var pc6_power_on: bool = false
+var pc7_power_on: bool = false
+var pc8_power_on: bool = false
+
+func _get_ups_power(index: int) -> bool:
+	match index:
+		1: return ups1_power_on
+		2: return ups2_power_on
+		3: return ups3_power_on
+		4: return ups4_power_on
+		5: return ups5_power_on
+		6: return ups6_power_on
+		7: return ups7_power_on
+		8: return ups8_power_on
+	return false
+
+func _set_ups_power(index: int, value: bool) -> void:
+	match index:
+		1: ups1_power_on = value
+		2: ups2_power_on = value
+		3: ups3_power_on = value
+		4: ups4_power_on = value
+		5: ups5_power_on = value
+		6: ups6_power_on = value
+		7: ups7_power_on = value
+		8: ups8_power_on = value
+
+func _get_pc_power(index: int) -> bool:
+	match index:
+		1: return pc1_power_on
+		2: return pc2_power_on
+		3: return pc3_power_on
+		4: return pc4_power_on
+		5: return pc5_power_on
+		6: return pc6_power_on
+		7: return pc7_power_on
+		8: return pc8_power_on
+	return false
+
+func _set_pc_power(index: int, value: bool) -> void:
+	match index:
+		1: pc1_power_on = value
+		2: pc2_power_on = value
+		3: pc3_power_on = value
+		4: pc4_power_on = value
+		5: pc5_power_on = value
+		6: pc6_power_on = value
+		7: pc7_power_on = value
+		8: pc8_power_on = value
+
 
 var pc1_monitor_overlay: CanvasLayer = null
 enum PC1ScreenStage { OFF, BOOT, LOADING, WELCOME, MAIN }
@@ -2613,13 +2695,11 @@ var connected_cable_pc1: bool = false
 var connected_cable_pc2: bool = false
 
 func _setup_server_room_components() -> void:
-	# --- UPS 1 & 2 Lights & Interaction Areas ---
-	_setup_ups_system("UPS1", "LIGHT_YELLOW_UPS1", "LIGHT_GREEN_UPS1", "POWER_BUTTON_UPS1")
-	_setup_ups_system("UPS2", "LIGHT_YELLOW_UPS2", "LIGHT_GREEN_UPS2", "POWER_BUTTON_UPS2")
-	
-	# --- PC 1 & 2 Indicators, Buttons & Screen Materials ---
-	_setup_pc_system("pc_1", "PC_1_LIGHT_INDECATOR", "PC_1_POWER_BUTTON", "PC_1_SCREEN")
-	_setup_pc_system("pc_2", "PC_2_LIGHT_INDECATOR", "PC_2_POWER_BUTTON", "PC_2_SCREEN")
+	# --- UPS 1 to 8 Lights, PC 1 to 8 Indicators & Interaction Areas ---
+	for i in range(1, 9):
+		_setup_ups_system("UPS" + str(i), "LIGHT_YELLOW_UPS" + str(i), "LIGHT_GREEN_UPS" + str(i), "POWER_BUTTON_UPS" + str(i))
+		_setup_pc_system("pc_" + str(i), "PC_" + str(i) + "_LIGHT_INDECATOR", "PC_" + str(i) + "_POWER_BUTTON", "PC_" + str(i) + "_SCREEN")
+
 	
 	# --- Server Switch Light & Power Button ---
 	_setup_server_switch_system()
@@ -2889,10 +2969,28 @@ func _update_server_room_hover() -> void:
 	var candidates = [
 		{"id": "POWER_BUTTON_UPS1", "path": "UPS1/POWER_BUTTON_UPS1"},
 		{"id": "POWER_BUTTON_UPS2", "path": "UPS2/POWER_BUTTON_UPS2"},
+		{"id": "POWER_BUTTON_UPS3", "path": "UPS3/POWER_BUTTON_UPS3"},
+		{"id": "POWER_BUTTON_UPS4", "path": "UPS4/POWER_BUTTON_UPS4"},
+		{"id": "POWER_BUTTON_UPS5", "path": "UPS5/POWER_BUTTON_UPS5"},
+		{"id": "POWER_BUTTON_UPS6", "path": "UPS6/POWER_BUTTON_UPS6"},
+		{"id": "POWER_BUTTON_UPS7", "path": "UPS7/POWER_BUTTON_UPS7"},
+		{"id": "POWER_BUTTON_UPS8", "path": "UPS8/POWER_BUTTON_UPS8"},
 		{"id": "PC_1_POWER_BUTTON", "path": "pc_1/PC_1_POWER_BUTTON"},
 		{"id": "PC_2_POWER_BUTTON", "path": "pc_2/PC_2_POWER_BUTTON"},
+		{"id": "PC_3_POWER_BUTTON", "path": "pc_3/PC_3_POWER_BUTTON"},
+		{"id": "PC_4_POWER_BUTTON", "path": "pc_4/PC_4_POWER_BUTTON"},
+		{"id": "PC_5_POWER_BUTTON", "path": "pc_5/PC_5_POWER_BUTTON"},
+		{"id": "PC_6_POWER_BUTTON", "path": "pc_6/PC_6_POWER_BUTTON"},
+		{"id": "PC_7_POWER_BUTTON", "path": "pc_7/PC_7_POWER_BUTTON"},
+		{"id": "PC_8_POWER_BUTTON", "path": "pc_8/PC_8_POWER_BUTTON"},
 		{"id": "PC_1_SCREEN", "path": "pc_1/PC_1_SCREEN"},
 		{"id": "PC_2_SCREEN", "path": "pc_2/PC_2_SCREEN"},
+		{"id": "PC_3_SCREEN", "path": "pc_3/PC_3_SCREEN"},
+		{"id": "PC_4_SCREEN", "path": "pc_4/PC_4_SCREEN"},
+		{"id": "PC_5_SCREEN", "path": "pc_5/PC_5_SCREEN"},
+		{"id": "PC_6_SCREEN", "path": "pc_6/PC_6_SCREEN"},
+		{"id": "PC_7_SCREEN", "path": "pc_7/PC_7_SCREEN"},
+		{"id": "PC_8_SCREEN", "path": "pc_8/PC_8_SCREEN"},
 		{"id": "SERVER_POWER_BUTTON", "path": "SERVER_SWITCH/SERVER_POWER_BUTTON"},
 		{"id": "LANCABLE_INSERT_TO_PC1", "path": "SERVER_SWITCH/LANCABLE_INSERT_TO_PC1"},
 		{"id": "LANCABLE_INSERT_TO_PC2", "path": "SERVER_SWITCH/LANCABLE_INSERT_TO_PC2"},
@@ -2921,85 +3019,76 @@ func _update_server_room_hover() -> void:
 	if hovered_server_button != "":
 		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 		if status_label:
-			match hovered_server_button:
-				"POWER_BUTTON_UPS1":
-					status_label.text = "Press [E] to Power OFF UPS1" if ups1_power_on else "Press [E] to Power ON UPS1"
-				"POWER_BUTTON_UPS2":
-					status_label.text = "Press [E] to Power OFF UPS2" if ups2_power_on else "Press [E] to Power ON UPS2"
-				"PC_1_POWER_BUTTON":
-					status_label.text = "Press [E] to Power OFF PC 1" if pc1_power_on else ("Press [E] to Power ON PC 1" if ups1_power_on else "PC 1 Needs Power from UPS1")
-				"PC_2_POWER_BUTTON":
-					status_label.text = "Press [E] to Power OFF PC 2" if pc2_power_on else ("Press [E] to Power ON PC 2" if ups2_power_on else "PC 2 Needs Power from UPS2")
-				"PC_1_SCREEN":
-					if pc1_power_on:
-						status_label.text = "Press [E] to interact with PC 1 Monitor"
-					else:
-						status_label.text = "PC 1 must be turned on first"
-				"PC_2_SCREEN":
-					if pc2_power_on:
-						status_label.text = "Press [E] to interact with PC 2 Monitor"
-					else:
-						status_label.text = "PC 2 must be turned on first"
-				"SERVER_POWER_BUTTON":
-					status_label.text = "Press [E] to Power OFF Server Switch" if server_switch_power_on else "Press [E] to Power ON Server Switch"
-				"LANCABLE_INSERT_TO_PC1":
-					status_label.text = "Press [E] to Connect LAN Cable to Server Switch (PC1 Port)" if is_holding_lan_cable and not inserted_switch_pc1 else ("Server Switch Port PC1 Plugged" if inserted_switch_pc1 else "Select LAN Cable from Inventory [I]")
-				"LANCABLE_INSERT_TO_PC2":
-					status_label.text = "Press [E] to Connect LAN Cable to Server Switch (PC2 Port)" if is_holding_lan_cable and not inserted_switch_pc2 else ("Server Switch Port PC2 Plugged" if inserted_switch_pc2 else "Select LAN Cable from Inventory [I]")
-				"PC1_LAN_CABLE_INSERT":
-					status_label.text = "Press [E] to Connect LAN Cable to PC 1" if is_holding_lan_cable and not connected_pc1_side else ("PC 1 Port Plugged" if connected_pc1_side else "Select LAN Cable from Inventory [I]")
-				"PC2_LAN_CABLE_INSERT":
-					status_label.text = "Press [E] to Connect LAN Cable to PC 2" if is_holding_lan_cable and not connected_pc2_side else ("PC 2 Port Plugged" if connected_pc2_side else "Select LAN Cable from Inventory [I]")
+			if hovered_server_button.begins_with("POWER_BUTTON_UPS"):
+				var ups_num = int(hovered_server_button.replace("POWER_BUTTON_UPS", ""))
+				status_label.text = ("Press [E] to Power OFF UPS" + str(ups_num)) if _get_ups_power(ups_num) else ("Press [E] to Power ON UPS" + str(ups_num))
+			elif hovered_server_button.begins_with("PC_") and hovered_server_button.ends_with("_POWER_BUTTON"):
+				var pc_num = int(hovered_server_button.split("_")[1])
+				status_label.text = ("Press [E] to Power OFF PC " + str(pc_num)) if _get_pc_power(pc_num) else (("Press [E] to Power ON PC " + str(pc_num)) if _get_ups_power(pc_num) else ("PC " + str(pc_num) + " Needs Power from UPS" + str(pc_num)))
+			elif hovered_server_button.begins_with("PC_") and hovered_server_button.ends_with("_SCREEN"):
+				var pc_num = int(hovered_server_button.split("_")[1])
+				if _get_pc_power(pc_num):
+					status_label.text = "Press [E] to interact with PC " + str(pc_num) + " Monitor"
+				else:
+					status_label.text = "PC " + str(pc_num) + " must be turned on first"
+			else:
+				match hovered_server_button:
+					"SERVER_POWER_BUTTON":
+						status_label.text = "Press [E] to Power OFF Server Switch" if server_switch_power_on else "Press [E] to Power ON Server Switch"
+					"LANCABLE_INSERT_TO_PC1":
+						status_label.text = "Press [E] to Connect LAN Cable to Server Switch (PC1 Port)" if is_holding_lan_cable and not inserted_switch_pc1 else ("Server Switch Port PC1 Plugged" if inserted_switch_pc1 else "Select LAN Cable from Inventory [I]")
+					"LANCABLE_INSERT_TO_PC2":
+						status_label.text = "Press [E] to Connect LAN Cable to Server Switch (PC2 Port)" if is_holding_lan_cable and not inserted_switch_pc2 else ("Server Switch Port PC2 Plugged" if inserted_switch_pc2 else "Select LAN Cable from Inventory [I]")
+					"PC1_LAN_CABLE_INSERT":
+						status_label.text = "Press [E] to Connect LAN Cable to PC 1" if is_holding_lan_cable and not connected_pc1_side else ("PC 1 Port Plugged" if connected_pc1_side else "Select LAN Cable from Inventory [I]")
+					"PC2_LAN_CABLE_INSERT":
+						status_label.text = "Press [E] to Connect LAN Cable to PC 2" if is_holding_lan_cable and not connected_pc2_side else ("PC 2 Port Plugged" if connected_pc2_side else "Select LAN Cable from Inventory [I]")
 			status_label.modulate = Color(1.0, 0.9, 0.2)
 
 func _handle_server_room_click() -> bool:
 	if hovered_server_button == "":
 		return false
 		
-	match hovered_server_button:
-		"POWER_BUTTON_UPS1":
-			_toggle_ups("UPS1", 1)
-			return true
-		"POWER_BUTTON_UPS2":
-			_toggle_ups("UPS2", 2)
-			return true
-		"PC_1_POWER_BUTTON":
-			_toggle_pc("pc_1", 1)
-			return true
-		"PC_2_POWER_BUTTON":
-			_toggle_pc("pc_2", 2)
-			return true
-		"PC_1_SCREEN":
-			if pc1_power_on:
+	if hovered_server_button.begins_with("POWER_BUTTON_UPS"):
+		var ups_num = int(hovered_server_button.replace("POWER_BUTTON_UPS", ""))
+		_toggle_ups("UPS" + str(ups_num), ups_num)
+		return true
+	elif hovered_server_button.begins_with("PC_") and hovered_server_button.ends_with("_POWER_BUTTON"):
+		var pc_num = int(hovered_server_button.split("_")[1])
+		_toggle_pc("pc_" + str(pc_num), pc_num)
+		return true
+	elif hovered_server_button.begins_with("PC_") and hovered_server_button.ends_with("_SCREEN"):
+		var pc_num = int(hovered_server_button.split("_")[1])
+		if _get_pc_power(pc_num):
+			if pc_num == 1:
 				_start_pc1_screen_sequence()
-				return true
-			else:
-				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
-				if status_label:
-					status_label.text = "PC 1 must be turned on first!"
-					status_label.modulate = Color(1.0, 0.4, 0.4)
-				return true
-		"PC_2_SCREEN":
-			if pc2_power_on:
+			elif pc_num == 2:
 				_start_pc2_screen_sequence()
-				return true
 			else:
 				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 				if status_label:
-					status_label.text = "PC 2 must be turned on first!"
-					status_label.modulate = Color(1.0, 0.4, 0.4)
-				return true
-		"SERVER_POWER_BUTTON":
-			_toggle_server_switch()
+					status_label.text = "PC " + str(pc_num) + " is online."
+					status_label.modulate = Color(0.4, 1.0, 0.4)
 			return true
-		"LANCABLE_INSERT_TO_PC1":
-			return _interact_lan_port(1, "switch")
-		"LANCABLE_INSERT_TO_PC2":
-			return _interact_lan_port(2, "switch")
-		"PC1_LAN_CABLE_INSERT":
-			return _interact_lan_port(1, "pc")
-		"PC2_LAN_CABLE_INSERT":
-			return _interact_lan_port(2, "pc")
+		else:
+			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+			if status_label:
+				status_label.text = "PC " + str(pc_num) + " must be turned on first!"
+				status_label.modulate = Color(1.0, 0.4, 0.4)
+			return true
+	else:
+		match hovered_server_button:
+			"SERVER_POWER_BUTTON":
+				_toggle_server_switch()
+				return true
+			"LANCABLE_INSERT_TO_PC1":
+				return _interact_lan_port(1, "switch")
+			"LANCABLE_INSERT_TO_PC2":
+				return _interact_lan_port(2, "switch")
+			"PC1_LAN_CABLE_INSERT":
+				return _interact_lan_port(1, "pc")
+			"PC2_LAN_CABLE_INSERT":
+				return _interact_lan_port(2, "pc")
 	return false
 
 # Track individual port insertion states independently of order
@@ -3287,7 +3376,7 @@ func _toggle_ups(ups_name: String, ups_index: int) -> void:
 	if not ups_parent:
 		return
 		
-	var is_on = ups1_power_on if ups_index == 1 else ups2_power_on
+	var is_on = _get_ups_power(ups_index)
 	var yellow_node = _find_node_recursive(ups_parent, "LIGHT_YELLOW_UPS" + str(ups_index))
 	var green_node = _find_node_recursive(ups_parent, "LIGHT_GREEN_UPS" + str(ups_index))
 	var pc_name = "pc_" + str(ups_index)
@@ -3295,10 +3384,7 @@ func _toggle_ups(ups_name: String, ups_index: int) -> void:
 	
 	if not is_on:
 		# Power ON UPS
-		if ups_index == 1:
-			ups1_power_on = true
-		else:
-			ups2_power_on = true
+		_set_ups_power(ups_index, true)
 			
 		if yellow_node:
 			yellow_node.visible = false
@@ -3315,14 +3401,9 @@ func _toggle_ups(ups_name: String, ups_index: int) -> void:
 		print("[Server Room] " + ups_name + " powered ON.")
 	else:
 		# Power OFF UPS (and shut down connected PC)
-		if ups_index == 1:
-			ups1_power_on = false
-			if pc1_power_on:
-				_shutdown_pc_visuals("pc_1", 1)
-		else:
-			ups2_power_on = false
-			if pc2_power_on:
-				_shutdown_pc_visuals("pc_2", 2)
+		_set_ups_power(ups_index, false)
+		if _get_pc_power(ups_index):
+			_shutdown_pc_visuals("pc_" + str(ups_index), ups_index)
 				
 		if green_node:
 			green_node.visible = false
@@ -3338,20 +3419,17 @@ func _toggle_ups(ups_name: String, ups_index: int) -> void:
 		print("[Server Room] " + ups_name + " powered OFF.")
 
 func _toggle_pc(pc_name: String, pc_index: int) -> void:
-	var is_ups_on = ups1_power_on if pc_index == 1 else ups2_power_on
+	var is_ups_on = _get_ups_power(pc_index)
 	if not is_ups_on:
 		print("[Server Room] Cannot turn on " + pc_name + " — UPS" + str(pc_index) + " is OFF.")
 		return
 		
-	var is_pc_on = pc1_power_on if pc_index == 1 else pc2_power_on
+	var is_pc_on = _get_pc_power(pc_index)
 	var pc_parent = get_node_or_null(pc_name)
 	
 	if not is_pc_on:
 		# Power ON PC
-		if pc_index == 1:
-			pc1_power_on = true
-		else:
-			pc2_power_on = true
+		_set_pc_power(pc_index, true)
 			
 		if pc_parent:
 			# Change indicator light from RED to GREEN
@@ -3372,19 +3450,18 @@ func _toggle_pc(pc_name: String, pc_index: int) -> void:
 		print("[Server Room] " + pc_name + " powered OFF.")
 
 func _shutdown_pc_visuals(pc_name: String, pc_index: int) -> void:
+	_set_pc_power(pc_index, false)
 	if pc_index == 1:
-		pc1_power_on = false
 		pc1_has_booted = false
 		_close_pc1_monitor_overlay()
-	else:
-		pc2_power_on = false
+	elif pc_index == 2:
 		pc2_has_booted = false
 		_close_pc2_monitor_overlay()
 		
 	var pc_parent = get_node_or_null(pc_name)
 	if pc_parent:
 		# Change indicator light back to RED (if UPS is still on)
-		var is_ups_on = ups1_power_on if pc_index == 1 else ups2_power_on
+		var is_ups_on = _get_ups_power(pc_index)
 		var indicator = _find_node_recursive(pc_parent, "PC_" + str(pc_index) + "_LIGHT_INDECATOR")
 		if indicator:
 			if is_ups_on:

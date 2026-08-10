@@ -828,6 +828,7 @@ func _find_node_recursive(start_node: Node, target_name: String) -> Node3D:
 		if found:
 			_cached_nodes[key] = found
 			return found
+	_cached_nodes[key] = null
 	return null
 
 func _find_child_node_by_name(parent_node: Node, target_name: String) -> Node3D:
