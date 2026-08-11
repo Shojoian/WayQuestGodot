@@ -1663,38 +1663,72 @@ func _physics_process(delta: float) -> void:
 	var cm = get_node_or_null("CableManager")
 	if cm and player_body:
 		var cm_state = cm.get("current_state")
+		var router = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main")
+		if not router: router = get_node_or_null("Router/RJ45 SOCKET ROUTER")
+		if not router: router = get_node_or_null("Router")
+		
+		var pc_port = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main_PC_Socket")
+		if not pc_port: pc_port = get_node_or_null("Router/RJ45_TO_PC_Main_PC_Socket")
+		if not pc_port: pc_port = get_node_or_null("SnapZone_EthernetPort")
+
 		if cm_state == 1: # CableState.CABLE_HELD
-			var router = get_node_or_null("Router")
 			if router:
 				var dist = player_body.global_position.distance_to(router.global_position)
-				is_near_router = (dist < 2.5)
+				is_near_router = (dist < 3.0)
 				if is_near_router and player_camera:
 					var cam_forward = -player_camera.global_transform.basis.z.normalized()
 					var to_target = (router.global_position - player_camera.global_position).normalized()
-					is_looking_at_router = (cam_forward.dot(to_target) > 0.45)
+					is_looking_at_router = (cam_forward.dot(to_target) > 0.3)
 				else:
 					is_looking_at_router = false
 			else:
 				is_near_router = false
 				is_looking_at_router = false
-			is_near_pc_port = false
-			is_looking_at_pc_port = false
-		elif cm_state == 2: # CableState.CONNECTED_ROUTER
-			var pc_port = get_node_or_null("SnapZone_EthernetPort")
+
 			if pc_port:
 				var dist = player_body.global_position.distance_to(pc_port.global_position)
-				is_near_pc_port = (dist < 2.5)
+				is_near_pc_port = (dist < 3.0)
 				if is_near_pc_port and player_camera:
 					var cam_forward = -player_camera.global_transform.basis.z.normalized()
 					var to_target = (pc_port.global_position - player_camera.global_position).normalized()
-					is_looking_at_pc_port = (cam_forward.dot(to_target) > 0.45)
+					is_looking_at_pc_port = (cam_forward.dot(to_target) > 0.3)
 				else:
 					is_looking_at_pc_port = false
 			else:
 				is_near_pc_port = false
 				is_looking_at_pc_port = false
+
+		elif cm_state == 2: # CableState.CONNECTED_ROUTER
 			is_near_router = false
 			is_looking_at_router = false
+			if pc_port:
+				var dist = player_body.global_position.distance_to(pc_port.global_position)
+				is_near_pc_port = (dist < 3.0)
+				if is_near_pc_port and player_camera:
+					var cam_forward = -player_camera.global_transform.basis.z.normalized()
+					var to_target = (pc_port.global_position - player_camera.global_position).normalized()
+					is_looking_at_pc_port = (cam_forward.dot(to_target) > 0.3)
+				else:
+					is_looking_at_pc_port = false
+			else:
+				is_near_pc_port = false
+				is_looking_at_pc_port = false
+
+		elif cm_state == 3: # CableState.CONNECTED_PC
+			is_near_pc_port = false
+			is_looking_at_pc_port = false
+			if router:
+				var dist = player_body.global_position.distance_to(router.global_position)
+				is_near_router = (dist < 3.0)
+				if is_near_router and player_camera:
+					var cam_forward = -player_camera.global_transform.basis.z.normalized()
+					var to_target = (router.global_position - player_camera.global_position).normalized()
+					is_looking_at_router = (cam_forward.dot(to_target) > 0.3)
+				else:
+					is_looking_at_router = false
+			else:
+				is_near_router = false
+				is_looking_at_router = false
 		else:
 			is_near_router = false
 			is_near_pc_port = false
@@ -2019,21 +2053,24 @@ func _handle_interact() -> void:
 	elif is_chairs3_mode:
 		exit_chairs3_mode()
 	else:
-		# Check if CableManager has any active interaction prompts and trigger them
+		if _handle_server_room_click():
+			return
+				
 		var cm = get_node_or_null("CableManager")
 		if cm and cm.has_method("interact_cable"):
 			if cm.call("interact_cable"):
 				return
 				
-		if _handle_server_room_click():
-			pass
-		elif is_near_power_button and _power_button_is_hovered:
+		if is_near_power_button and _power_button_is_hovered:
 			_press_power_button()
+			return
 			
-		elif is_near_chair:
+		if is_near_chair:
 			enter_assembly_mode()
+			return
 		elif is_near_chairs3:
 			enter_chairs3_mode()
+			return
 		elif is_near_rj45 and is_looking_at_rj45:
 			if Global.active_simulator_quest == 1 or Global.active_simulator_quest == 2:
 				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
@@ -2170,27 +2207,28 @@ func _press_power_button() -> void:
 			)
 		return
 
-	var sm = get_state_manager()
-	if sm:
-		# Robust component check: verify all 9 core internal parts are fully snapped/installed
-		var core_parts = ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD", "CasePanel"]
-		var all_installed = true
-		for part_name in core_parts:
-			if not sm.is_part_installed(part_name):
-				all_installed = false
-				break
-				
-		if not all_installed:
-			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
-			if status_label:
-				status_label.text = "You need to put all the components."
-				status_label.modulate = Color.RED
-				
-				# Reset status label color after 2.5 seconds
-				get_tree().create_timer(2.5).timeout.connect(func():
-					if status_label: status_label.modulate = Color.WHITE
-				)
-			return
+	if not Global.is_tutorial_mode:
+		var sm = get_state_manager()
+		if sm:
+			# Robust component check: verify all 9 core internal parts are fully snapped/installed
+			var core_parts = ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD", "CasePanel"]
+			var all_installed = true
+			for part_name in core_parts:
+				if not sm.is_part_installed(part_name):
+					all_installed = false
+					break
+					
+			if not all_installed:
+				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+				if status_label:
+					status_label.text = "You need to put all the components."
+					status_label.modulate = Color.RED
+					
+					# Reset status label color after 2.5 seconds
+					get_tree().create_timer(2.5).timeout.connect(func():
+						if status_label: status_label.modulate = Color.WHITE
+					)
+				return
 		
 	# If complete, toggle power!
 	Global.is_pc_power_on = not Global.is_pc_power_on
@@ -2803,6 +2841,7 @@ func _setup_server_inventory_ui() -> void:
 			inv_btn.icon = icon_tex
 			inv_btn.expand_icon = true
 			
+		inv_btn.visible = not Global.is_tutorial_mode
 		inv_btn.pressed.connect(toggle_server_inventory)
 		ui_node.add_child(inv_btn)
 		inventory_button = inv_btn
@@ -2875,6 +2914,10 @@ func _setup_server_inventory_ui() -> void:
 		inventory_modal = modal
 
 func toggle_server_inventory() -> void:
+	if Global.is_tutorial_mode:
+		if inventory_button: inventory_button.visible = false
+		if inventory_modal: inventory_modal.visible = false
+		return
 	if inventory_modal:
 		inventory_modal.visible = not inventory_modal.visible
 		if inventory_modal.visible:
@@ -3054,6 +3097,12 @@ func _update_server_room_hover() -> void:
 	
 	for c in candidates:
 		var node = get_node_or_null(c["path"])
+		if not node and c["id"] == "ROUTER_RJ45_SOCKET":
+			node = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main")
+			if not node: node = get_node_or_null("Router/RJ45_TO_PC_Main")
+		if not node and c["id"] == "PC_MAIN_RJ45_SOCKET":
+			node = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main_PC_Socket")
+			if not node: node = get_node_or_null("Router/RJ45_TO_PC_Main_PC_Socket")
 		if not node:
 			node = _find_node_recursive(self, c["id"])
 		if node and player_body:
@@ -3216,16 +3265,19 @@ func _setup_ups_main_default_visuals() -> void:
 	if usb_pc: usb_pc.visible = false
 	if usb_node: usb_node.visible = false
 
-	var rj45_socket_router = get_node_or_null("Router/RJ45 SOCKET ROUTER")
+	var rj45_socket_router = get_node_or_null("AssemblyArea/Router/RJ45 SOCKET ROUTER")
+	if not rj45_socket_router: rj45_socket_router = get_node_or_null("Router/RJ45 SOCKET ROUTER")
 	if rj45_socket_router: rj45_socket_router.visible = false
 	
-	var rj45_cable = get_node_or_null("Router/RJ45_TO_PC_Main")
+	var rj45_cable = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main")
+	if not rj45_cable: rj45_cable = get_node_or_null("Router/RJ45_TO_PC_Main")
 	if rj45_cable:
 		rj45_cable.visible = false
 		for child in rj45_cable.get_children():
 			child.visible = false
 			
-	var rj45_pc_socket = get_node_or_null("Router/RJ45_TO_PC_Main_PC_Socket")
+	var rj45_pc_socket = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main_PC_Socket")
+	if not rj45_pc_socket: rj45_pc_socket = get_node_or_null("Router/RJ45_TO_PC_Main_PC_Socket")
 	if rj45_pc_socket:
 		rj45_pc_socket.visible = false
 		for child in rj45_pc_socket.get_children():
@@ -3349,10 +3401,12 @@ func _interact_rj45_socket(side: String) -> void:
 		rj45_connected_step = 1
 		if side == "router":
 			rj45_main_router_plugged = true
-			var rj45_socket_router = get_node_or_null("Router/RJ45 SOCKET ROUTER")
+			var rj45_socket_router = get_node_or_null("AssemblyArea/Router/RJ45 SOCKET ROUTER")
+			if not rj45_socket_router: rj45_socket_router = get_node_or_null("Router/RJ45 SOCKET ROUTER")
 			if rj45_socket_router: rj45_socket_router.visible = true
 			
-			var rj45_main = get_node_or_null("Router/RJ45_TO_PC_Main")
+			var rj45_main = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main")
+			if not rj45_main: rj45_main = get_node_or_null("Router/RJ45_TO_PC_Main")
 			if rj45_main:
 				rj45_main.visible = true
 				for child in rj45_main.get_children():
@@ -3374,7 +3428,8 @@ func _interact_rj45_socket(side: String) -> void:
 				
 		elif side == "pc":
 			rj45_main_pc_plugged = true
-			var rj45_pc_socket = get_node_or_null("Router/RJ45_TO_PC_Main_PC_Socket")
+			var rj45_pc_socket = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main_PC_Socket")
+			if not rj45_pc_socket: rj45_pc_socket = get_node_or_null("Router/RJ45_TO_PC_Main_PC_Socket")
 			if rj45_pc_socket:
 				rj45_pc_socket.visible = true
 				for child in rj45_pc_socket.get_children():
@@ -3399,16 +3454,19 @@ func _interact_rj45_socket(side: String) -> void:
 		rj45_main_router_plugged = true
 		rj45_main_pc_plugged = true
 		
-		var rj45_socket_router = get_node_or_null("Router/RJ45 SOCKET ROUTER")
+		var rj45_socket_router = get_node_or_null("AssemblyArea/Router/RJ45 SOCKET ROUTER")
+		if not rj45_socket_router: rj45_socket_router = get_node_or_null("Router/RJ45 SOCKET ROUTER")
 		if rj45_socket_router: rj45_socket_router.visible = true
 		
-		var rj45_pc_socket = get_node_or_null("Router/RJ45_TO_PC_Main_PC_Socket")
+		var rj45_pc_socket = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main_PC_Socket")
+		if not rj45_pc_socket: rj45_pc_socket = get_node_or_null("Router/RJ45_TO_PC_Main_PC_Socket")
 		if rj45_pc_socket:
 			rj45_pc_socket.visible = true
 			for child in rj45_pc_socket.get_children():
 				child.visible = true
 				
-		var rj45_main = get_node_or_null("Router/RJ45_TO_PC_Main")
+		var rj45_main = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main")
+		if not rj45_main: rj45_main = get_node_or_null("Router/RJ45_TO_PC_Main")
 		if rj45_main:
 			rj45_main.visible = true
 			for child in rj45_main.get_children():

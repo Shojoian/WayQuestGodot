@@ -128,10 +128,15 @@ func _ready() -> void:
 	# Connect tutorial selection menu choice signal
 	cable_type_chosen_in_tutorial.connect(_on_cable_type_chosen_in_tutorial)
 	
-	# Hide default StatusPanel to prevent overlap with Dialogue Box
+	# Hide default StatusPanel and inventory UI buttons to keep tutorial HUD clean
 	var status_panel = get_node_or_null("UI/StatusPanel")
 	if status_panel:
 		status_panel.visible = false
+		
+	var inv_btn = get_node_or_null("UI/InventoryButton")
+	if not inv_btn: inv_btn = get_node_or_null("UI/InventoryBtn")
+	if inv_btn:
+		inv_btn.visible = false
 	
 	# 4. Instantiate the Teacher UI overlay
 	var ui_scene = load("res://scenes/tutorial_teacher_ui.tscn")
@@ -339,12 +344,27 @@ func _input(event: InputEvent) -> void:
 		   (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) or \
 		   (event is InputEventKey and event.pressed and event.keycode == KEY_E):
 			
-			# If they press E near the chair during intro dialogues or walk to chair step, transition and sit down!
+			# If they press E near Chair 3, Assembly Chair, RJ45 desk, or looking at interactive server room target:
 			if event is InputEventKey and event.pressed and event.keycode == KEY_E:
-				if is_near_chairs3 and (current_step == Step.INTRO_WELCOME or current_step == Step.INTRO_GOALS or current_step == Step.WALK_TO_CHAIR3):
-					if current_step != Step.WALK_TO_CHAIR3:
+				if hovered_server_button != "":
+					if _handle_server_room_click():
+						var vp = get_viewport()
+						if vp: vp.set_input_as_handled()
+						return
+				if is_near_chairs3:
+					if current_step == Step.INTRO_WELCOME or current_step == Step.INTRO_GOALS:
 						_start_step(Step.WALK_TO_CHAIR3)
 					enter_chairs3_mode()
+					var vp = get_viewport()
+					if vp: vp.set_input_as_handled()
+					return
+				elif is_near_chair:
+					enter_assembly_mode()
+					var vp = get_viewport()
+					if vp: vp.set_input_as_handled()
+					return
+				elif is_near_rj45 and is_looking_at_rj45 and not Global.is_rj45_crimped:
+					enter_crimping_mode()
 					var vp = get_viewport()
 					if vp: vp.set_input_as_handled()
 					return
@@ -673,7 +693,7 @@ func _start_step(step: Step) -> void:
 			)
 		Step.EXPLAIN_OUTRO:
 			_teacher_ui.display_message(
-				"Now that I have explained all the computer components, let's start building the computer.",
+				"Now that I have explained all the computer components, let's head over to the PC assembly chair ([color=cyan]hay cher[/color]) and assemble our PC!",
 				"happy"
 			)
 		Step.INTRO_WALK_CRIMP:
@@ -871,23 +891,21 @@ func _start_step(step: Step) -> void:
 			
 		Step.CONNECT_ETHERNET_ROUTER:
 			_teacher_ui.display_message(
-				"Let's wire our network. We are holding one end of our blue RJ45 cable. Walk to the [color=cyan]Router[/color] on the table shelf and press [color=yellow][E][/color] to plug it in.",
+				"Now let's wire our network! We are holding our crimped RJ45 cable. Walk to the [color=cyan]Router[/color] or [color=cyan]PC Ethernet Socket[/color] and press [color=yellow][E][/color] to plug in either side first.",
 				"thats_it"
 			)
-			_set_status_label("Objective: Walk to the Router and press E to plug in the cable.")
-			var router_node = get_node_or_null("Router")
+			_set_status_label("Objective: Point crosshair at the Router or PC socket and press E.")
+			var router_node = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main")
+			if not router_node: router_node = get_node_or_null("Router")
 			if router_node:
 				_draw_path_to(router_node.global_position)
 			
 		Step.CONNECT_ETHERNET_PC:
 			_teacher_ui.display_message(
-				"Awesome. Now, walk to the [color=cyan]back of our PC tower[/color] and press [color=yellow][E][/color] to plug in the other end of the cable to complete the connection.",
-				"default_body"
+				"Great job! The Ethernet cable connection between PC and Router is complete. Next, **Open the UPS.**",
+				"happy"
 			)
-			_set_status_label("Objective: Walk to the PC back port and press E to plug in the cable.")
-			var pc_port = get_node_or_null("SnapZone_EthernetPort")
-			if pc_port:
-				_draw_path_to(pc_port.global_position)
+			_set_status_label("Objective: Press Space or click to continue.")
 			
 		Step.PICKUP_USB:
 			_teacher_ui.display_message(
@@ -993,6 +1011,7 @@ func _on_dialogue_advanced() -> void:
 		Step.CRIMPING_EXPLAIN_TYPE,
 		Step.CRIMPING_FAIL,
 		Step.CRIMPING_SUCCESS,
+		Step.CONNECT_ETHERNET_PC,
 		Step.ASSEMBLY_WELCOME,
 		Step.ASSEMBLY_COMPLETE,
 		Step.OS_COMPLETED,
@@ -1081,6 +1100,8 @@ func _on_dialogue_advanced() -> void:
 			if _teacher_ui:
 				_teacher_ui.show_ui(false)
 			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		Step.CONNECT_ETHERNET_PC:
+			_start_step(Step.PICKUP_USB)
 		Step.ASSEMBLY_WELCOME:
 			_start_step(Step.ASSEMBLY_MOTHERBOARD)
 		Step.ASSEMBLY_COMPLETE:
@@ -1206,15 +1227,14 @@ func _check_passive_step_triggers() -> void:
 				_start_step(Step.INTRO_WALK_CRIMP)
 				
 		Step.CONNECT_ETHERNET_ROUTER:
-			# Check if Router is connected
 			var cm = get_node_or_null("CableManager")
-			if cm and cm.get("current_state") >= 2: # CONNECTED_ROUTER or CONNECTED_BOTH
+			if cm and cm.get("current_state") >= 2:
+				_set_status_label("Objective: Plug the other end of the RJ45 cable into the remaining socket.")
+			if Global.pc_ethernet_connected:
 				_start_step(Step.CONNECT_ETHERNET_PC)
 				
 		Step.CONNECT_ETHERNET_PC:
-			# Check if both are connected
-			if Global.pc_ethernet_connected:
-				_start_step(Step.PICKUP_USB)
+			pass
 				
 		Step.PICKUP_USB:
 			if Global.usb_quest_state >= 1: # HAS_USB
@@ -1225,8 +1245,7 @@ func _check_passive_step_triggers() -> void:
 				_start_step(Step.TURN_ON_UPS)
 
 		Step.TURN_ON_UPS:
-			var ups_main = get_node_or_null("UPS_Main")
-			if ups_main and ups_main.get("power_on") == true:
+			if ups_main_power_on:
 				_start_step(Step.PRESS_POWER)
 				
 		Step.PRESS_POWER:
@@ -1461,29 +1480,34 @@ func _handle_interact() -> void:
 				if cm:
 					cm.transition_to_state(1) # CableState.CABLE_HELD
 		Step.CONNECT_ETHERNET_ROUTER:
-			if is_near_router or is_looking_at_router:
+			if is_near_router or is_looking_at_router or is_near_pc_port or is_looking_at_pc_port:
+				if _handle_server_room_click():
+					return
 				var cm = get_node_or_null("CableManager")
 				if cm and cm.has_method("interact_cable"):
 					cm.call("interact_cable")
 		Step.CONNECT_ETHERNET_PC:
-			if is_near_pc_port or is_looking_at_pc_port:
-				var cm = get_node_or_null("CableManager")
-				if cm and cm.has_method("interact_cable"):
-					cm.call("interact_cable")
+			pass
 		Step.WALK_TO_ASSEMBLY:
 			if is_near_chair:
 				enter_assembly_mode()
 		Step.PICKUP_USB:
+			if _handle_server_room_click():
+				return
 			if is_near_usb and Global.usb_quest_state == 0:
-				super()
+				_pickup_usb_desk()
 		Step.INSERT_USB:
+			if _handle_server_room_click():
+				return
 			if is_near_usb_insert and Global.usb_quest_state == 1:
-				super()
+				_insert_usb()
 		Step.TURN_ON_UPS:
-			if not ups_main_power_on:
-				_handle_server_room_click()
+			if _handle_server_room_click():
+				return
 		Step.PRESS_POWER:
-			if is_near_power_button and _power_button_is_hovered:
+			if _handle_server_room_click():
+				return
+			if (is_near_power_button or _power_button_is_hovered):
 				_press_power_button()
 		Step.GO_TO_MONITOR:
 			if is_near_monitor and Global.is_pc_power_on:
@@ -1943,17 +1967,18 @@ func _update_tutorial_blinking_highlights() -> void:
 			for child in usb_insert_node.get_children():
 				child.queue_free()
 
-	# Router: cyan glow when current_step == Step.CONNECT_ETHERNET_ROUTER
-	var router_active = (current_step == Step.CONNECT_ETHERNET_ROUTER)
-	var router_node = get_node_or_null("Router")
+	# Router & PC Port glow when current_step == Step.CONNECT_ETHERNET_ROUTER and respective end is not plugged
+	var router_active = (current_step == Step.CONNECT_ETHERNET_ROUTER and not rj45_main_router_plugged)
+	var router_node = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main")
+	if not router_node: router_node = get_node_or_null("Router")
 	if router_node:
 		set_node_blink_glow(router_node, router_active, Color(0.0, 0.85, 1.0))
 
-	# PC Port: amber glow when current_step == Step.CONNECT_ETHERNET_PC
-	var pc_active = (current_step == Step.CONNECT_ETHERNET_PC)
-	var pc_port = get_node_or_null("SnapZone_EthernetPort")
+	var pc_active = (current_step == Step.CONNECT_ETHERNET_ROUTER and not rj45_main_pc_plugged)
+	var pc_port = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main_PC_Socket")
+	if not pc_port: pc_port = get_node_or_null("SnapZone_EthernetPort")
 	if pc_port:
-		set_node_blink_glow(pc_port, pc_active, Color(1.0, 0.8, 0.0))
+		set_node_blink_glow(pc_port, pc_active, Color(0.0, 0.85, 1.0))
 
 	# RJ45 Cable Model: cyan glow when current_step == Step.CRIMPING_PICKUP_CABLE and not yet picked up
 	var rj45_pickup_active = (current_step == Step.CRIMPING_PICKUP_CABLE and not Global.rj45_cable_built)
