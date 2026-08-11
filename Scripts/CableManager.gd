@@ -137,11 +137,19 @@ func transition_to_state(new_state: CableState) -> void:
 			_spawn_anchored_connector_router()
 			_spawn_held_connector() # Holds second end
 			_set_prompt("Plug the other end into the PC Ethernet Socket")
+			if parent_scene:
+				var rj45_cable = parent_scene.get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main")
+				if not rj45_cable: rj45_cable = parent_scene.get_node_or_null("Router/RJ45_TO_PC_Main")
+				if rj45_cable: rj45_cable.visible = true
 			
 		CableState.CONNECTED_PC:
 			_spawn_anchored_connector_pc()
 			_spawn_held_connector() # Holds second end
 			_set_prompt("Plug the other end into the Router Socket")
+			if parent_scene:
+				var rj45_pc_socket = parent_scene.get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main_PC_Socket")
+				if not rj45_pc_socket: rj45_pc_socket = parent_scene.get_node_or_null("Router/RJ45_TO_PC_Main_PC_Socket")
+				if rj45_pc_socket: rj45_pc_socket.visible = true
 			
 		CableState.CONNECTED_BOTH:
 			Global.pc_ethernet_connected = true
@@ -162,10 +170,12 @@ func transition_to_state(new_state: CableState) -> void:
 			
 			# Unhide dedicated RJ45 cable model if present in parent scene
 			if parent_scene:
-				var rj45_cable = parent_scene.get_node_or_null("Router/RJ45_TO_PC_Main")
+				var rj45_cable = parent_scene.get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main")
+				if not rj45_cable: rj45_cable = parent_scene.get_node_or_null("Router/RJ45_TO_PC_Main")
 				if rj45_cable:
 					rj45_cable.visible = true
-				var rj45_pc_socket = parent_scene.get_node_or_null("Router/RJ45_TO_PC_Main_PC_Socket")
+				var rj45_pc_socket = parent_scene.get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main_PC_Socket")
+				if not rj45_pc_socket: rj45_pc_socket = parent_scene.get_node_or_null("Router/RJ45_TO_PC_Main_PC_Socket")
 				if rj45_pc_socket:
 					rj45_pc_socket.visible = true
 			
@@ -191,8 +201,7 @@ func _spawn_held_connector() -> void:
 		held_connector.position = Vector3(0.2, -0.2, -0.4)
 		held_connector.rotation_degrees = Vector3(15.0, -135.0, 10.0)
 		held_connector.scale = Vector3(0.025, 0.025, 0.025)
-		# Hide visual mesh so no extra blue cable/model appears on screen
-		held_connector.visible = false
+		held_connector.visible = true
 
 func _clear_held_connector() -> void:
 	if is_instance_valid(held_connector):

@@ -890,7 +890,9 @@ func generate_cables() -> void:
 			mesh_rj45_to_pc_main_cable = _update_or_create_mesh_instance(mesh_rj45_to_pc_main_cable, "RJ45_TO_PC_Main_Cable_Mesh")
 			_build_cable_mesh(mesh_rj45_to_pc_main_cable, points_pc_main, _blue_material)
 			if mesh_rj45_to_pc_main_cable:
-				mesh_rj45_to_pc_main_cable.visible = Global.is_network_wired or Global.pc_ethernet_connected
+				var is_wired = ("is_network_wired" in Global) and Global.get("is_network_wired") == true
+				var is_conn = ("pc_ethernet_connected" in Global) and Global.get("pc_ethernet_connected") == true
+				mesh_rj45_to_pc_main_cable.visible = is_wired or is_conn
 
 	# After rebuilding all cables, refresh the list of tracked control nodes
 	# so _fast_hash() watches exactly these nodes every frame

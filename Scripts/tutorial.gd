@@ -32,6 +32,7 @@ enum Step {
 	EXPLAIN_SSD,
 	EXPLAIN_HDD,
 	EXPLAIN_PANEL,
+	EXPLAIN_UPS,
 	EXPLAIN_OUTRO,
 	WALK_TO_ASSEMBLY,
 	ASSEMBLY_WELCOME,
@@ -59,6 +60,7 @@ enum Step {
 	CONNECT_ETHERNET_PC,
 	PICKUP_USB,
 	INSERT_USB,
+	TURN_ON_UPS,
 	PRESS_POWER,
 	GO_TO_MONITOR,
 	OS_INSTALLING, # Handled when they go to monitor
@@ -205,6 +207,7 @@ func _reset_tutorial_state() -> void:
 	Global.pc_ethernet_connected = false
 	Global.is_network_wired = false
 	Global.is_pc_power_on = false
+	ups_main_power_on = false
 	Global.usb_quest_state = 0
 	Global.is_os_installed = false
 	Global.os_installed_disk = ""
@@ -660,8 +663,13 @@ func _start_step(step: Step) -> void:
 		Step.EXPLAIN_PANEL:
 			_cleanup_floating_part()
 			_teacher_ui.display_message(
-				"Lastly, this is the [color=cyan]Case Panel[/color]. It seals the computer chassis, protecting the internal components from dust and damage while ensuring the cooling fans direct airflow efficiently.",
+				"This is the [color=cyan]Case Panel[/color]. It seals the computer chassis, protecting the internal components from dust and damage while ensuring the cooling fans direct airflow efficiently.",
 				"good_job"
+			)
+		Step.EXPLAIN_UPS:
+			_teacher_ui.display_message(
+				"Also, here is the [color=cyan]UPS[/color] (Uninterruptible Power Supply). It provides battery backup power to the computer during blackouts and protects components from electrical surges.",
+				"thats_it"
 			)
 		Step.EXPLAIN_OUTRO:
 			_teacher_ui.display_message(
@@ -887,7 +895,8 @@ func _start_step(step: Step) -> void:
 				"thats_it"
 			)
 			_set_status_label("Objective: Walk to the USB drive and press E to pick it up.")
-			var usb = get_node_or_null("AssemblyArea/USB")
+			var usb = get_node_or_null("AssemblyArea/USB_Desk")
+			if not usb: usb = get_node_or_null("AssemblyArea/USB")
 			if usb:
 				_draw_path_to(usb.global_position)
 			
@@ -897,17 +906,29 @@ func _start_step(step: Step) -> void:
 				"default"
 			)
 			_set_status_label("Objective: Walk to the PC USB slot and press E to plug in the USB drive.")
-			var usb_insert = get_node_or_null("AssemblyArea/USB/USB INSERT")
+			var usb_insert = get_node_or_null("AssemblyArea/USB_PC")
+			if not usb_insert: usb_insert = get_node_or_null("AssemblyArea/USB/USB INSERT")
 			if usb_insert:
 				_draw_path_to(usb_insert.global_position)
-			
+
+		Step.TURN_ON_UPS:
+			_teacher_ui.display_message(
+				"Before turning on the computer, turn on the [color=cyan]UPS_Main[/color]. Walk to the UPS unit on the shelf and press [color=yellow][E][/color] to turn it on.",
+				"thats_it"
+			)
+			_set_status_label("Objective: Walk to UPS_Main and press E to turn it on.")
+			var ups_node = get_node_or_null("UPS_Main")
+			if ups_node:
+				_draw_path_to(ups_node.global_position)
+
 		Step.PRESS_POWER:
 			_teacher_ui.display_message(
 				"All set! Let's power it up. Approach the glowing red [color=cyan]Power Button[/color] on the PC case and press [color=yellow][E][/color] to turn the computer on.",
 				"thats_it"
 			)
 			_set_status_label("Objective: Press E on the PC Power Button.")
-			var power_btn = get_node_or_null("AssemblyArea/POWER BUTTON")
+			var power_btn = get_node_or_null("AssemblyArea/Power_Button_Main_PC")
+			if not power_btn: power_btn = get_node_or_null("AssemblyArea/POWER BUTTON")
 			if power_btn:
 				_draw_path_to(power_btn.global_position)
 			
@@ -967,6 +988,7 @@ func _on_dialogue_advanced() -> void:
 		Step.EXPLAIN_SSD,
 		Step.EXPLAIN_HDD,
 		Step.EXPLAIN_PANEL,
+		Step.EXPLAIN_UPS,
 		Step.EXPLAIN_OUTRO,
 		Step.CRIMPING_EXPLAIN_TYPE,
 		Step.CRIMPING_FAIL,
@@ -1034,6 +1056,8 @@ func _on_dialogue_advanced() -> void:
 		Step.EXPLAIN_HDD:
 			_start_step(Step.EXPLAIN_PANEL)
 		Step.EXPLAIN_PANEL:
+			_start_step(Step.EXPLAIN_UPS)
+		Step.EXPLAIN_UPS:
 			_cleanup_floating_part()
 			_start_step(Step.EXPLAIN_OUTRO)
 		Step.EXPLAIN_OUTRO:
@@ -1088,6 +1112,7 @@ func _check_passive_step_triggers() -> void:
 		Step.EXPLAIN_SSD,
 		Step.EXPLAIN_HDD,
 		Step.EXPLAIN_PANEL,
+		Step.EXPLAIN_UPS,
 		Step.EXPLAIN_OUTRO
 	]
 	if current_step in active_explain_steps and not is_chairs3_mode:
@@ -1197,6 +1222,11 @@ func _check_passive_step_triggers() -> void:
 				
 		Step.INSERT_USB:
 			if Global.usb_quest_state >= 3: # INSERTED
+				_start_step(Step.TURN_ON_UPS)
+
+		Step.TURN_ON_UPS:
+			var ups_main = get_node_or_null("UPS_Main")
+			if ups_main and ups_main.get("power_on") == true:
 				_start_step(Step.PRESS_POWER)
 				
 		Step.PRESS_POWER:
@@ -1406,7 +1436,6 @@ func _handle_interact() -> void:
 				_teacher_ui.advance()
 			return
 		else:
-			# Proximity reminder for current walkthrough objective
 			is_dialogue_active = true
 			if _teacher_ui:
 				_teacher_ui.set_can_advance(false)
@@ -1416,73 +1445,53 @@ func _handle_interact() -> void:
 	if current_step == Step.INTRO_APPROACH_TEACHER or is_dialogue_active:
 		# Block all interactions during intro walk or active dialogue
 		return
-		
-	# Enforce step order for desk and chair seating
-	if not is_crimping_mode and is_near_rj45 and not Global.is_rj45_crimped:
-		var allowed_crimping_steps = [
-			Step.INTRO_WALK_CRIMP,
-			Step.CRIMPING_CHOOSE_TYPE,
-			Step.CRIMPING_EXPLAIN_TYPE,
-			Step.CRIMPING_T568A_ORDER,
-			Step.CRIMPING_T568B_ORDER,
-			Step.CRIMPING_FAIL,
-			Step.CRIMPING_USE_TESTER,
-			Step.CRIMPING_PLUG_TESTER,
-			Step.CRIMPING_TESTER_TURN_ON
-		]
-		if not current_step in allowed_crimping_steps:
-			return
-	if not is_assembly_mode and is_near_chair:
-		var allowed_assembly_steps = [
-			Step.WALK_TO_ASSEMBLY,
-			Step.ASSEMBLY_WELCOME,
-			Step.ASSEMBLY_MOTHERBOARD,
-			Step.ASSEMBLY_CPU,
-			Step.ASSEMBLY_COOLER,
-			Step.ASSEMBLY_RAM,
-			Step.ASSEMBLY_PSU,
-			Step.ASSEMBLY_STORAGE,
-			Step.ASSEMBLY_PANEL,
-			Step.ASSEMBLY_COMPLETE
-		]
-		if not current_step in allowed_assembly_steps:
-			return
-			
-	# Enforce step order for manual RJ45 cable pickup
-	if current_step == Step.CRIMPING_PICKUP_CABLE:
-		if is_near_rj45:
-			# Pick up the cable manually!
-			pick_up_rj45_cable()
-			var cm = get_node_or_null("CableManager")
-			if cm:
-				cm.transition_to_state(1) # CableState.CABLE_HELD
-			return
-		else:
-			return
-	elif is_near_rj45 and Global.is_rj45_crimped and current_step < Step.CRIMPING_PICKUP_CABLE:
-		# Block picking up cable early
-		return
 
-	# Enforce step order for USB, power button, and monitor, checking which interaction would be triggered
-	var would_interact_usb_pickup = (Global.usb_quest_state == 0 and is_near_usb)
-	var would_interact_usb_insert = (Global.usb_quest_state == 1 and is_near_usb_insert)
-	var would_interact_monitor = (is_near_monitor and Global.is_pc_power_on)
-	var would_interact_power = (is_near_power_button and not would_interact_usb_pickup and not would_interact_usb_insert and not would_interact_monitor)
-	
-	if would_interact_usb_pickup and current_step != Step.PICKUP_USB:
-		return
-	if would_interact_usb_insert and current_step != Step.INSERT_USB:
-		return
-	if would_interact_power and current_step != Step.PRESS_POWER:
-		return
-	if would_interact_monitor and current_step != Step.GO_TO_MONITOR:
-		return
-		
-	if would_interact_monitor and current_step == Step.GO_TO_MONITOR:
-		Global.tutorial_step = Step.OS_INSTALLING
-		TTSManager.stop()
-			
-	super()
+	# Only allow interaction matching Ms. Sophie's current instructed step
+	match current_step:
+		Step.WALK_TO_CHAIR3:
+			if is_near_chairs3:
+				enter_chairs3_mode()
+		Step.INTRO_WALK_CRIMP:
+			if is_near_rj45 and is_looking_at_rj45:
+				enter_crimping_mode()
+		Step.CRIMPING_PICKUP_CABLE:
+			if is_near_rj45 and is_looking_at_rj45 and not Global.rj45_cable_built:
+				pick_up_rj45_cable()
+				var cm = get_node_or_null("CableManager")
+				if cm:
+					cm.transition_to_state(1) # CableState.CABLE_HELD
+		Step.CONNECT_ETHERNET_ROUTER:
+			if is_near_router or is_looking_at_router:
+				var cm = get_node_or_null("CableManager")
+				if cm and cm.has_method("interact_cable"):
+					cm.call("interact_cable")
+		Step.CONNECT_ETHERNET_PC:
+			if is_near_pc_port or is_looking_at_pc_port:
+				var cm = get_node_or_null("CableManager")
+				if cm and cm.has_method("interact_cable"):
+					cm.call("interact_cable")
+		Step.WALK_TO_ASSEMBLY:
+			if is_near_chair:
+				enter_assembly_mode()
+		Step.PICKUP_USB:
+			if is_near_usb and Global.usb_quest_state == 0:
+				super()
+		Step.INSERT_USB:
+			if is_near_usb_insert and Global.usb_quest_state == 1:
+				super()
+		Step.TURN_ON_UPS:
+			if not ups_main_power_on:
+				_handle_server_room_click()
+		Step.PRESS_POWER:
+			if is_near_power_button and _power_button_is_hovered:
+				_press_power_button()
+		Step.GO_TO_MONITOR:
+			if is_near_monitor and Global.is_pc_power_on:
+				Global.tutorial_step = Step.OS_INSTALLING
+				TTSManager.stop()
+				super()
+		_:
+			pass
 
 func enter_assembly_mode() -> void:
 	var allowed_steps = [

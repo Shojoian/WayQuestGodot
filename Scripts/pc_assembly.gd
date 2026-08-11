@@ -76,7 +76,9 @@ var is_near_chair: bool = false
 var is_near_rj45: bool = false
 var is_looking_at_rj45: bool = false
 var is_near_router: bool = false
+var is_looking_at_router: bool = false
 var is_near_pc_port: bool = false
+var is_looking_at_pc_port: bool = false
 var is_crimping_mode: bool = false
 var active_crimping_game: Node = null
 @onready var rj45_area: Area3D = $rj45
@@ -1666,23 +1668,43 @@ func _physics_process(delta: float) -> void:
 			if router:
 				var dist = player_body.global_position.distance_to(router.global_position)
 				is_near_router = (dist < 2.5)
+				if is_near_router and player_camera:
+					var cam_forward = -player_camera.global_transform.basis.z.normalized()
+					var to_target = (router.global_position - player_camera.global_position).normalized()
+					is_looking_at_router = (cam_forward.dot(to_target) > 0.45)
+				else:
+					is_looking_at_router = false
 			else:
 				is_near_router = false
+				is_looking_at_router = false
 			is_near_pc_port = false
+			is_looking_at_pc_port = false
 		elif cm_state == 2: # CableState.CONNECTED_ROUTER
 			var pc_port = get_node_or_null("SnapZone_EthernetPort")
 			if pc_port:
 				var dist = player_body.global_position.distance_to(pc_port.global_position)
 				is_near_pc_port = (dist < 2.5)
+				if is_near_pc_port and player_camera:
+					var cam_forward = -player_camera.global_transform.basis.z.normalized()
+					var to_target = (pc_port.global_position - player_camera.global_position).normalized()
+					is_looking_at_pc_port = (cam_forward.dot(to_target) > 0.45)
+				else:
+					is_looking_at_pc_port = false
 			else:
 				is_near_pc_port = false
+				is_looking_at_pc_port = false
 			is_near_router = false
+			is_looking_at_router = false
 		else:
 			is_near_router = false
 			is_near_pc_port = false
+			is_looking_at_router = false
+			is_looking_at_pc_port = false
 	else:
 		is_near_router = false
 		is_near_pc_port = false
+		is_looking_at_router = false
+		is_looking_at_pc_port = false
 
 	# Update looking at RJ45 state
 	if is_near_rj45 and rj45_area and player_camera:
