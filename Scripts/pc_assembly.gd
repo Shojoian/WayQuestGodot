@@ -3357,36 +3357,6 @@ func _toggle_ups_main() -> void:
 		ap.play()
 		ap.finished.connect(ap.queue_free)
 
-func _pickup_usb_desk() -> void:
-	if usb_quest_state != USBQuestState.NOT_STARTED:
-		return
-	usb_quest_state = USBQuestState.HAS_USB
-	Global.usb_quest_state = 1
-	var usb_desk = get_node_or_null("AssemblyArea/USB_Desk")
-	if not usb_desk: usb_desk = get_node_or_null("AssemblyArea/USB")
-	if usb_desk:
-		usb_desk.visible = false
-	var usb_pc = get_node_or_null("AssemblyArea/USB_PC")
-	if usb_pc:
-		usb_pc.visible = false
-		
-	_setup_held_usb_model()
-	if _held_usb_mesh:
-		_held_usb_mesh.visible = true
-		
-	var pickup_sfx = load("res://Sounds/pickupitem.mp3")
-	if pickup_sfx:
-		var ap = AudioStreamPlayer.new()
-		ap.stream = pickup_sfx
-		add_child(ap)
-		ap.play()
-		ap.finished.connect(ap.queue_free)
-		
-	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
-	if status_label:
-		status_label.text = "USB picked up! Go to the USB port on the PC to insert it."
-		status_label.modulate = Color(0.3, 0.8, 1.0)
-
 func _interact_rj45_socket(side: String) -> void:
 	if not Global.is_rj45_crimped:
 		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
@@ -7613,32 +7583,6 @@ func _find_rear_ports_node(node: Node) -> Node3D:
 			return res
 	return null
 
-func pick_up_rj45_cable() -> void:
-	Global.rj45_cable_built = true
-	if has_node("rj46"):
-		$rj46.visible = false
-	
-	# Play pickup sound
-	var pickup_sfx = load("res://Sounds/pickupitem.mp3")
-	if pickup_sfx:
-		var ap = AudioStreamPlayer.new()
-		ap.stream = pickup_sfx
-		add_child(ap)
-		ap.play()
-		ap.finished.connect(ap.queue_free)
-		
-	var sm = get_state_manager()
-	if sm:
-		var data = PCComponentData.new()
-		data.part_name = "RJ45 Cable"
-		data.part_type = "Cable"
-		var deps: Array[String] = ["CasePanel"]
-		data.required_dependencies = deps
-		sm.add_to_inventory(data)
-		print("[Cabling] RJ45 Cable added to player inventory.")
-		
-	update_hud()
-
 func _spawn_second_end_draggable() -> void:
 	var data = PCComponentData.new()
 	data.part_name = "RJ45 Cable (Second End)"
@@ -8494,17 +8438,6 @@ var pc_parts_info = {
 	}
 }
 
-func _setup_chairs3_interaction(chairs3_node: Node3D) -> void:
-	# Find the first MeshInstance3D descendant to get the actual visual center
-	var mesh_pos = _get_mesh_global_position(chairs3_node)
-	if mesh_pos != Vector3.ZERO:
-		chairs3_global_pos = mesh_pos
-		print("[PC Assembly] Using MeshInstance3D visual center for CHAIRS_3 at: ", chairs3_global_pos)
-	else:
-		chairs3_global_pos = chairs3_node.global_position
-		print("[PC Assembly] Setting up interaction for CHAIRS_3 at: ", chairs3_global_pos)
-	_disable_collisions_recursive(chairs3_node)
-
 func _get_mesh_global_position(node: Node) -> Vector3:
 	if node is MeshInstance3D:
 		return node.global_position
@@ -8513,55 +8446,6 @@ func _get_mesh_global_position(node: Node) -> Vector3:
 		if pos != Vector3.ZERO:
 			return pos
 	return Vector3.ZERO
-
-func _disable_collisions_recursive(node: Node) -> void:
-	if node is CollisionShape3D:
-		node.disabled = true
-	for child in node.get_children():
-		_disable_collisions_recursive(child)
-
-func enter_chairs3_mode() -> void:
-	is_chairs3_mode = true
-	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-	
-	original_camera_transform = player_camera.transform
-	original_player_transform = player_body.global_transform
-	
-	# Disable player velocity during sit down
-	player_body.velocity = Vector3.ZERO
-	
-	# Disable player collision shape so they don't get stuck in surrounding geometry
-	var col = player_body.get_node_or_null("CollisionShape3D")
-	if col:
-		col.disabled = true
-	
-	# Sit position slightly above the chair's origin
-	var sit_pos = chairs3_global_pos + Vector3(0, 1.2, 0)
-	
-	var tween = create_tween().set_parallel(true)
-	tween.tween_property(player_body, "global_position", sit_pos, 0.5)\
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	tween.tween_property(player_camera, "rotation:x", -0.2, 0.5)\
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-		
-	await tween.finished
-	
-	_show_pc_parts_popup()
-
-func exit_chairs3_mode() -> void:
-	is_chairs3_mode = false
-	Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-	
-	# Restore transforms
-	player_body.global_transform = original_player_transform
-	player_camera.transform = original_camera_transform
-	
-	# Re-enable player collision shape
-	var col = player_body.get_node_or_null("CollisionShape3D")
-	if col:
-		col.disabled = false
-	
-	_close_pc_parts_popup()
 
 func _show_pc_parts_popup() -> void:
 	if pc_parts_popup != null:
@@ -8852,36 +8736,6 @@ func _close_pc_parts_popup() -> void:
 	await tween.finished
 	layer.queue_free()
 
-func _log_activity_to_server(activity_type: String, elapsed_time: float) -> void:
-	if not Global.is_logged_in():
-		return
-	if not tracking_http:
-		return
-		
-	var body = (
-		"token=" + Global.auth_token.uri_encode() +
-		"&quest_type=" + activity_type.uri_encode() +
-		"&time_seconds=" + str(elapsed_time).uri_encode()
-	)
-	var headers = ["Content-Type: application/x-www-form-urlencoded"]
-	tracking_http.request(
-		Global.api_base + "/exp_log.php",
-		headers,
-		HTTPClient.METHOD_POST,
-		body
-	)
-	print("[Tracking] Logging activity: ", activity_type, " duration: ", elapsed_time)
-
-func _on_tracking_request_completed(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray) -> void:
-	print("[Tracking] Server response code: ", response_code)
-	if result == HTTPRequest.RESULT_SUCCESS and response_code == 200:
-		var json = JSON.parse_string(body.get_string_from_utf8())
-		if json is Dictionary and json.get("success", false):
-			var new_xp = int(json.get("new_total_xp", Global.logged_in_xp))
-			Global.logged_in_xp = new_xp
-			print("[Tracking] Activity logging succeeded. New XP: ", Global.logged_in_xp)
-
-# --- PC_2 Screen Sequence & Monitor Functions ---
 func _start_pc2_screen_sequence() -> void:
 	if pc2_monitor_overlay:
 		pc2_monitor_overlay.queue_free()
@@ -10900,3 +10754,141 @@ func _show_final_assessment_complete_dialog() -> void:
 	
 	modal.add_child(vbox)
 	root.add_child(modal)
+
+# --- Restored Base System Functions ---
+
+func _pickup_usb_desk() -> void:
+	if usb_quest_state != USBQuestState.NOT_STARTED:
+		return
+	usb_quest_state = USBQuestState.HAS_USB
+	Global.usb_quest_state = 1
+	var usb_desk = get_node_or_null("AssemblyArea/USB_Desk")
+	if not usb_desk: usb_desk = get_node_or_null("AssemblyArea/USB")
+	if usb_desk:
+		usb_desk.visible = false
+	var usb_pc = get_node_or_null("AssemblyArea/USB_PC")
+	if usb_pc:
+		usb_pc.visible = false
+		
+	_setup_held_usb_model()
+	if _held_usb_mesh:
+		_held_usb_mesh.visible = true
+		
+	var pickup_sfx = load("res://Sounds/pickupitem.mp3")
+	if pickup_sfx:
+		var ap = AudioStreamPlayer.new()
+		ap.stream = pickup_sfx
+		add_child(ap)
+		ap.play()
+		ap.finished.connect(ap.queue_free)
+		
+	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+	if status_label:
+		status_label.text = "USB picked up! Go to the USB port on the PC to insert it."
+		status_label.modulate = Color(0.3, 0.8, 1.0)
+
+func pick_up_rj45_cable() -> void:
+	Global.rj45_cable_built = true
+	if has_node("rj46"):
+		$rj46.visible = false
+	
+	var pickup_sfx = load("res://Sounds/pickupitem.mp3")
+	if pickup_sfx:
+		var ap = AudioStreamPlayer.new()
+		ap.stream = pickup_sfx
+		add_child(ap)
+		ap.play()
+		ap.finished.connect(ap.queue_free)
+		
+	var sm = get_state_manager()
+	if sm:
+		var data = PCComponentData.new()
+		data.part_name = "RJ45 Cable"
+		data.part_type = "Cable"
+		var deps: Array[String] = ["CasePanel"]
+		data.required_dependencies = deps
+		sm.add_to_inventory(data)
+		print("[Cabling] RJ45 Cable added to player inventory.")
+		
+	update_hud()
+
+func _setup_chairs3_interaction(chairs3_node: Node3D) -> void:
+	var mesh_pos = _get_mesh_global_position(chairs3_node)
+	if mesh_pos != Vector3.ZERO:
+		chairs3_global_pos = mesh_pos
+		print("[PC Assembly] Using MeshInstance3D visual center for CHAIRS_3 at: ", chairs3_global_pos)
+	else:
+		chairs3_global_pos = chairs3_node.global_position
+		print("[PC Assembly] Setting up interaction for CHAIRS_3 at: ", chairs3_global_pos)
+	_disable_collisions_recursive(chairs3_node)
+
+func _disable_collisions_recursive(node: Node) -> void:
+	if node is CollisionShape3D:
+		node.disabled = true
+	for child in node.get_children():
+		_disable_collisions_recursive(child)
+
+func enter_chairs3_mode() -> void:
+	is_chairs3_mode = true
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	
+	original_camera_transform = player_camera.transform
+	original_player_transform = player_body.global_transform
+	player_body.velocity = Vector3.ZERO
+	
+	var col = player_body.get_node_or_null("CollisionShape3D")
+	if col:
+		col.disabled = true
+	
+	var sit_pos = chairs3_global_pos + Vector3(0, 1.2, 0)
+	
+	var tween = create_tween().set_parallel(true)
+	tween.tween_property(player_body, "global_position", sit_pos, 0.5)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tween.tween_property(player_camera, "rotation:x", -0.2, 0.5)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		
+	await tween.finished
+	_show_pc_parts_popup()
+
+func exit_chairs3_mode() -> void:
+	is_chairs3_mode = false
+	Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	
+	player_body.global_transform = original_player_transform
+	player_camera.transform = original_camera_transform
+	
+	var col = player_body.get_node_or_null("CollisionShape3D")
+	if col:
+		col.disabled = false
+	
+	_close_pc_parts_popup()
+
+func _log_activity_to_server(activity_type: String, elapsed_time: float) -> void:
+	if not Global.is_logged_in():
+		return
+	if not tracking_http:
+		return
+		
+	var body = (
+		"token=" + Global.auth_token.uri_encode() +
+		"&quest_type=" + activity_type.uri_encode() +
+		"&time_seconds=" + str(elapsed_time).uri_encode()
+	)
+	var headers = ["Content-Type: application/x-www-form-urlencoded"]
+	tracking_http.request(
+		Global.api_base + "/exp_log.php",
+		headers,
+		HTTPClient.METHOD_POST,
+		body
+	)
+	print("[Tracking] Logging activity: ", activity_type, " duration: ", elapsed_time)
+
+func _on_tracking_request_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	print("[Tracking] Server response code: ", response_code)
+	if result == HTTPRequest.RESULT_SUCCESS and response_code == 200:
+		var json = JSON.parse_string(body.get_string_from_utf8())
+		if json is Dictionary and json.get("success", false):
+			var new_xp = int(json.get("new_total_xp", Global.logged_in_xp))
+			Global.logged_in_xp = new_xp
+			print("[Tracking] Activity logging succeeded. New XP: ", Global.logged_in_xp)

@@ -182,11 +182,12 @@ func _on_login_btn_pressed() -> void:
 	login_btn.disabled = true
 	
 	# Render free instances go to sleep after 15m; add wake notice after 4s
-	var wake_timer = get_tree().create_timer(4.0)
-	wake_timer.timeout.connect(func():
-		if _is_requesting:
-			_set_login_status("Signing in… (Waking up server, please wait…)", false)
-	)
+	if is_inside_tree() and get_tree():
+		var wake_timer = get_tree().create_timer(4.0)
+		wake_timer.timeout.connect(func():
+			if _is_requesting:
+				_set_login_status("Signing in… (Waking up server, please wait…)", false)
+		)
 	
 	var body: String = "login=" + login_str.uri_encode() + "&password=" + pw_str.uri_encode()
 	var headers: PackedStringArray = ["Content-Type: application/x-www-form-urlencoded"]
@@ -219,7 +220,8 @@ func _on_login_response(result: int, response_code: int, _headers: PackedStringA
 	if json.get("success", false):
 		Global.set_auth_from_json(json)
 		_set_login_status("Welcome, " + Global.logged_in_full_name + "!", false)
-		await get_tree().create_timer(0.5).timeout
+		if is_inside_tree() and get_tree():
+			await get_tree().create_timer(0.5).timeout
 		_go_to_game()
 	else:
 		_set_login_status(json.get("message", "Login failed."), true)

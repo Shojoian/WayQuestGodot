@@ -19,7 +19,7 @@ extends Node3D
 		cable_radius = val
 		_init_shared_material()
 		generate_cables()
-@export var plug1_2_ups_main_radius: float = 0.12:
+@export var plug1_2_ups_main_radius: float = 0.008:
 	set(val):
 		plug1_2_ups_main_radius = val
 		generate_cables()
@@ -125,6 +125,7 @@ func _collect_control_node3ds(start: Node, out_list: Array[Node3D]) -> void:
 
 func generate_cables() -> void:
 	_cached_nodes.clear()
+	_tracked_control_points.clear()
 	var container = get_parent() if get_parent() else self
 	
 	# --- 1. Set Cable 1 ---
@@ -960,7 +961,7 @@ func _find_anywhere(container: Node, target_name: String) -> Node3D:
 		found = _find_node_recursive(container.get_parent(), target_name)
 		if found:
 			return found
-	if get_tree() and get_tree().current_scene:
+	if is_inside_tree() and get_tree() and get_tree().current_scene:
 		found = _find_node_recursive(get_tree().current_scene, target_name)
 		if found:
 			return found

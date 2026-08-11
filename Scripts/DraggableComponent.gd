@@ -108,6 +108,8 @@ func try_placement_snap(custom_screen_pos = null) -> void:
 		var ray_dir := camera.project_ray_normal(target_pos)
 		
 		# Log active snap zones state
+		if not is_inside_tree() or not get_tree():
+			return
 		var snap_zones = get_tree().get_nodes_in_group("snap_zones")
 		print("[SNAP DEBUG] --- Click Snap Check ---")
 		print("[SNAP DEBUG] Target Screen Pos: ", target_pos)

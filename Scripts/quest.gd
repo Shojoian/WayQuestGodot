@@ -537,18 +537,15 @@ func _spawn_3d_boards() -> void:
 		)
 
 func hide_quest_elements() -> void:
-	$AssemblyArea.visible = false
-	$"hay cher".visible = false
-	$rj45.visible = false
-	$cables.visible = false
-	$rj46.visible = false
-	$Router.visible = false
-	if has_node("CRIMPING_TOOL"):
-		get_node("CRIMPING_TOOL").visible = false
-	if has_node("rj45 socket"):
-		get_node("rj45 socket").visible = false
-	if has_node("WIRES"):
-		get_node("WIRES").visible = false
+	if has_node("AssemblyArea"): $AssemblyArea.visible = false
+	if has_node("hay cher"): $"hay cher".visible = false
+	if has_node("rj45"): $rj45.visible = false
+	if has_node("cables"): $cables.visible = false
+	if has_node("rj46"): $rj46.visible = false
+	if has_node("Router"): $Router.visible = false
+	if has_node("CRIMPING_TOOL"): get_node("CRIMPING_TOOL").visible = false
+	if has_node("rj45 socket"): get_node("rj45 socket").visible = false
+	if has_node("WIRES"): get_node("WIRES").visible = false
 
 func _add_inventory_hud_button() -> void:
 	var ui = get_node_or_null("UI")

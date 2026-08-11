@@ -130,6 +130,8 @@ func try_snap_component(body: Node3D) -> bool:
 
 func _handle_snapped_completion(tween: Tween, body: Node3D) -> void:
 	await tween.finished
+	if not is_inside_tree() or not get_tree():
+		return
 	if is_instance_valid(body):
 		if not target_node:
 			target_node = get_parent().get_node_or_null(part_name)
