@@ -91,9 +91,21 @@ var _selected_filter: String = "All Quests"
 
 var _available_quests: Array = [
 	{
+		"id": 11,
+		"name": "COC 1.1 — Disassemble & Assemble Desktop Hardware",
+		"desc": "Sit at the workstation, disassemble the PC components following hardware dependencies, then reassemble the PC.",
+		"categories": ["All Quests", "COC 1", "Mission"]
+	},
+	{
 		"id": 1,
 		"name": "Quest 1: Power Diagnostics",
 		"desc": "A classroom workstation is refusing to boot. Go to the classroom, open the case, diagnose and replace the faulty RAM.",
+		"categories": ["All Quests", "COC 1", "Mission"]
+	},
+	{
+		"id": 12,
+		"name": "COC 1.2 — Operating System Setup",
+		"desc": "Prepare a portable bootable USB drive using Bootable Maker and WaysOS ISO image for OS deployment.",
 		"categories": ["All Quests", "COC 1", "Mission"]
 	},
 	{
@@ -413,11 +425,15 @@ func _rebuild_quest_list_items() -> void:
 		enter_btn.pressed.connect(func():
 			Global.play_click()
 			if _quest_list_overlay: _quest_list_overlay.queue_free()
+			Global.reset_mode_states()
 			Global.approached_quest_model = false
 			Global.active_simulator_quest = q_id
 			Global.is_pc_quest_mode = true
 			Global.stop_music()
-			get_tree().change_scene_to_file("res://scenes/quest.tscn")
+			if q_id == 11 or q_id == 12:
+				get_tree().change_scene_to_file("res://scenes/COC_1/COC_Base.tscn")
+			else:
+				get_tree().change_scene_to_file("res://scenes/quest.tscn")
 		)
 
 	if count == 0:

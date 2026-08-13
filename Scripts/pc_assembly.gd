@@ -266,7 +266,8 @@ func _ready() -> void:
 	# Auto-populate the inventory with all parts if it is empty so the player already has them
 	var sm = get_state_manager()
 	if sm and sm.inventory.is_empty():
-		_prepopulate_inventory_for_testing()
+		if not scene_file_path.ends_with("COC_Base.tscn"):
+			_prepopulate_inventory_for_testing()
 			
 	# In headless mode (testing), spawn all draggables right away
 	if DisplayServer.get_name() == "headless":
@@ -295,10 +296,10 @@ func _ready() -> void:
 	if has_node("cables"):
 		$cables.visible = false
 
-	# Hide Editor-only reference PC model in AssemblyArea during gameplay
+	# Keep reference PC model in AssemblyArea visible during gameplay
 	var editor_pc_model = get_node_or_null("AssemblyArea/Sketchfab_Model")
 	if editor_pc_model:
-		editor_pc_model.visible = false
+		editor_pc_model.visible = true
 			
 	# Instantiate and attach our modular CableManager
 	var cm_script = load("res://Scripts/CableManager.gd")
@@ -627,21 +628,21 @@ func open_pause_menu() -> void:
 	add_child(menu)
 
 func _initialize_pc_case() -> void:
-	var glb_path := "res://assets/computer-parts/source/Sketchfab_2016_09_29_11_20_37.glb"
-	var pc_scene = load(glb_path)
-	if not pc_scene:
-		print("ERROR: Failed to load PC GLB model at: ", glb_path)
-		return
-		
-	var pc_model = pc_scene.instantiate()
-	
-	# Apply scale to make it fit realistically on the table
-	pc_model.scale = Vector3(0.5, 0.5, 0.5)
-	
-	# Apply missing textures programmatically
-	_apply_textures(pc_model)
-	
-	$AssemblyArea.add_child(pc_model)
+	var pc_model = $AssemblyArea.get_node_or_null("Sketchfab_Model")
+	if not pc_model:
+		var glb_path := "res://assets/computer-parts/source/Sketchfab_2016_09_29_11_20_37.glb"
+		var pc_scene = load(glb_path)
+		if not pc_scene:
+			print("ERROR: Failed to load PC GLB model at: ", glb_path)
+			return
+			
+		pc_model = pc_scene.instantiate()
+		pc_model.name = "Sketchfab_Model"
+		pc_model.scale = Vector3(0.5, 0.5, 0.5)
+		_apply_textures(pc_model)
+		$AssemblyArea.add_child(pc_model)
+	else:
+		_apply_textures(pc_model)
 	
 	# Map English part names to Spanish GLB node names
 	var part_glb_mappings: Dictionary = {
@@ -720,7 +721,9 @@ func _initialize_pc_case() -> void:
 		col_shape.global_position = part_node.global_transform * center
 		
 		# Set initial visibility of target mesh
-		if sm:
+		if scene_file_path.ends_with("COC_Base.tscn"):
+			part_node.visible = true
+		elif sm:
 			part_node.visible = sm.is_part_installed(pname)
 
 func _apply_textures(node: Node) -> void:

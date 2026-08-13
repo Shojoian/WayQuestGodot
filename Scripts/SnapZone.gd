@@ -44,7 +44,10 @@ func _ready() -> void:
 	if target_node:
 		var sm = get_state_manager()
 		if sm:
-			target_node.visible = sm.is_part_installed(part_name)
+			if sm.is_part_installed(part_name):
+				target_node.visible = true
+			else:
+				target_node.visible = false
 			
 	# Initially disable collision shapes until the part is held
 	var col_shape = get_node_or_null("CollisionShape3D")
