@@ -109,6 +109,18 @@ var _available_quests: Array = [
 		"categories": ["All Quests", "COC 1", "Mission"]
 	},
 	{
+		"id": 13,
+		"name": "COC 1.3 — Configure BIOS Settings",
+		"desc": "Power on the PC, press F2/DEL during POST to enter Aptio BIOS Setup Utility, configure Legacy boot mode, set 1st boot to USB, disable Secure Boot, and save changes.",
+		"categories": ["All Quests", "COC 1", "Mission"]
+	},
+	{
+		"id": 14,
+		"name": "COC 1.4 — Install Operating System",
+		"desc": "Deploy WaysOS 10 Pro (64-bit) using a bootable USB drive, configure custom partitioning, complete file installation, and perform initial OOBE account setup.",
+		"categories": ["All Quests", "COC 1", "Mission"]
+	},
+	{
 		"id": 2,
 		"name": "Quest 2: BSOD Recovery",
 		"desc": "A workstation is stuck on the BSOD screen. Reinstall the OS using a bootable USB drive.",
@@ -430,7 +442,7 @@ func _rebuild_quest_list_items() -> void:
 			Global.active_simulator_quest = q_id
 			Global.is_pc_quest_mode = true
 			Global.stop_music()
-			if q_id == 11 or q_id == 12:
+			if q_id == 11 or q_id == 12 or q_id == 13 or q_id == 14:
 				get_tree().change_scene_to_file("res://scenes/COC_1/COC_Base.tscn")
 			else:
 				get_tree().change_scene_to_file("res://scenes/quest.tscn")

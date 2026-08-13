@@ -74,13 +74,71 @@ var _iso_browser_window: PanelContainer = null
 var _warning_dialog_window: PanelContainer = null
 var _flashing_window: PanelContainer = null
 var _quest_completed_window: PanelContainer = null
+var _uac_dialog_window: PanelContainer = null
 var _iso_selected_name: String = ""
+var _has_opened_this_pc_first: bool = false
+var _usb_is_bootable: bool = false
+var _selected_partition_scheme: String = "MBR"
+var _selected_target_system: String = "BIOS (or UEFI-CSM)"
+var _selected_file_system: String = "NTFS"
+var _selected_device_name: String = "USB Drive (E:) [16 GB]"
+var _main_pc_has_booted: bool = false
+var _usb_is_corrupted: bool = false
+var _usb_verification_completed: bool = false
+var _is_flashing_in_progress: bool = false
+var _flashing_progress_pct: float = 0.0
+var _flashing_tween: Tween = null
+var _cancel_confirm_window: PanelContainer = null
+var _error_dialog_window: PanelContainer = null
+
+# COC 1.3 State Variables (Saved vs Draft)
+var is_coc1_3: bool = false
+var _coc1_3_step: int = 0
+var _is_post_listening: bool = false
+var _post_timer: float = 0.0
+var _bios_overlay: Control = null
+var _bios_active_tab: int = 0
+var _bios_selected_index: int = 0
+
+# Saved BIOS Settings (Persisted on F10 Save & Exit -> Yes)
+var _saved_bios_boot_mode: String = "UEFI"
+var _saved_bios_boot_1st: String = "Hard Drive: SSD 120GB"
+var _saved_bios_boot_2nd: String = "USB: WaysOS_BOOT (16GB)"
+var _saved_bios_boot_3rd: String = "CD/DVD-ROM Drive"
+var _saved_bios_secure_boot: String = "Enabled"
+
+# Working Draft BIOS Settings (Uncommitted while inside BIOS)
+var _bios_boot_mode: String = "UEFI"
+var _bios_boot_1st: String = "Hard Drive: SSD 120GB"
+var _bios_boot_2nd: String = "USB: WaysOS_BOOT (16GB)"
+var _bios_boot_3rd: String = "CD/DVD-ROM Drive"
+var _bios_secure_boot: String = "Enabled"
+var _bios_dialog_open: bool = false
+var _bios_save_confirm_dialog: PanelContainer = null
+var _bios_picker_window: PanelContainer = null
+
+# COC 1.4 State Variables
+var is_coc1_4: bool = false
+var _coc1_4_step: int = 0
+var _coc1_4_wizard_window: Control = null
+var _coc1_4_selected_edition: String = ""
+var _coc1_4_license_accepted: bool = false
+var _coc1_4_partition_state: int = 0 # 0: Unallocated 240GB, 1: Partitioned (Reserved 500MB + Primary 239.5GB)
+var _coc1_4_selected_partition: int = -1
+var _coc1_4_oobe_username: String = ""
+var _coc1_4_oobe_password: String = ""
+var _coc1_4_is_installing: bool = false
+var _coc1_4_install_tween: Tween = null
 
 func _ready() -> void:
 	# Determine active quest
 	if Global.active_simulator_quest == 11:
 		is_coc1_1 = true
-	elif Global.active_simulator_quest == 12:
+	elif Global.active_simulator_quest == 13:
+		is_coc1_3 = true
+	elif Global.active_simulator_quest == 14:
+		is_coc1_4 = true
+	else:
 		is_coc1_2 = true
 
 	# Always pre-register all 9 parts as installed for COC_Base.tscn by default!
@@ -89,14 +147,46 @@ func _ready() -> void:
 
 	super._ready()
 
+	# Remove Inventory UI elements from COC_Base
+	_remove_inventory_ui()
+
 	if is_coc1_1:
 		_setup_coc1_1_environment()
 		_create_task_tracker_ui_coc1_1()
 		_update_task_tracker_coc1_1()
+	elif is_coc1_3:
+		_setup_coc1_3_environment()
+		_create_task_tracker_ui_coc1_3()
+		_update_task_tracker_coc1_3()
+	elif is_coc1_4:
+		_setup_coc1_4_environment()
+		_create_task_tracker_ui_coc1_4()
+		_update_task_tracker_coc1_4()
+		get_tree().create_timer(0.1).timeout.connect(func():
+			_launch_phase2_monitor_ui()
+		)
 	else:
 		_setup_coc1_2_environment()
 		_create_task_tracker_ui_coc1_2()
 		_update_task_tracker_coc1_2()
+
+func _remove_inventory_ui() -> void:
+	var ui_node = get_node_or_null("UI")
+	if ui_node:
+		var inv_btn = ui_node.get_node_or_null("InventoryButton")
+		if not inv_btn: inv_btn = ui_node.get_node_or_null("InventoryBtn")
+		if inv_btn:
+			inv_btn.visible = false
+			inv_btn.queue_free()
+		var inv_modal = ui_node.get_node_or_null("ServerInventoryModal")
+		if inv_modal:
+			inv_modal.visible = false
+			inv_modal.queue_free()
+	inventory_button = null
+
+func toggle_server_inventory() -> void:
+	# Inventory is completely disabled/removed in COC_Base
+	return
 
 func _pre_register_all_parts() -> void:
 	var sm = get_state_manager()
@@ -344,12 +434,15 @@ func _update_task_tracker_coc1_1() -> void:
 		else:
 			lbl.add_theme_color_override("font_color", Color(0.6, 0.65, 0.75))
 
-func _create_task_tracker_ui_coc1_2() -> void:
-	var ui_node = get_node_or_null("UI")
-	if not ui_node: return
+func _create_task_tracker_ui_coc1_2(parent: Node = null) -> void:
+	var target_parent: Node = parent
+	if not target_parent:
+		target_parent = get_node_or_null("UI")
+	if not target_parent:
+		return
 
-	if ui_node.has_node("TaskProgressTracker"):
-		ui_node.get_node("TaskProgressTracker").queue_free()
+	if target_parent.has_node("TaskProgressTracker"):
+		target_parent.get_node("TaskProgressTracker").queue_free()
 
 	_task_tracker_panel = PanelContainer.new()
 	_task_tracker_panel.name = "TaskProgressTracker"
@@ -357,18 +450,18 @@ func _create_task_tracker_ui_coc1_2() -> void:
 	_task_tracker_panel.anchor_right = 1.0
 	_task_tracker_panel.anchor_top = 0.0
 	_task_tracker_panel.anchor_bottom = 0.0
-	_task_tracker_panel.offset_left = -340.0
+	_task_tracker_panel.offset_left = -350.0
 	_task_tracker_panel.offset_right = -15.0
-	_task_tracker_panel.offset_top = 15.0
-	_task_tracker_panel.offset_bottom = 220.0
+	_task_tracker_panel.offset_top = 55.0 if parent != null else 15.0
+	_task_tracker_panel.offset_bottom = 275.0 if parent != null else 235.0
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.08, 0.16, 0.88)
+	style.bg_color = Color(0.05, 0.08, 0.16, 0.92)
 	style.border_width_left = 2
 	style.border_width_top = 2
 	style.border_width_right = 2
 	style.border_width_bottom = 2
-	style.border_color = Color(0.2, 0.5, 0.85, 0.8)
+	style.border_color = Color(0.2, 0.5, 0.85, 0.85)
 	style.corner_radius_top_left = 10
 	style.corner_radius_top_right = 10
 	style.corner_radius_bottom_left = 10
@@ -376,7 +469,7 @@ func _create_task_tracker_ui_coc1_2() -> void:
 	style.shadow_color = Color(0, 0, 0, 0.5)
 	style.shadow_size = 8
 	_task_tracker_panel.add_theme_stylebox_override("panel", style)
-	ui_node.add_child(_task_tracker_panel)
+	target_parent.add_child(_task_tracker_panel)
 
 	var margin = MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 12)
@@ -386,12 +479,12 @@ func _create_task_tracker_ui_coc1_2() -> void:
 	_task_tracker_panel.add_child(margin)
 
 	_task_tracker_vbox = VBoxContainer.new()
-	_task_tracker_vbox.add_theme_constant_override("separation", 6)
+	_task_tracker_vbox.add_theme_constant_override("separation", 5)
 	margin.add_child(_task_tracker_vbox)
 
 	var header = Label.new()
 	header.text = "TASK PROGRESS — COC 1.2"
-	header.add_theme_font_size_override("font_size", 14)
+	header.add_theme_font_size_override("font_size", 13)
 	header.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
 	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_task_tracker_vbox.add_child(header)
@@ -399,30 +492,36 @@ func _create_task_tracker_ui_coc1_2() -> void:
 	_task_tracker_vbox.add_child(HSeparator.new())
 
 	var steps_text = [
-		"1. Insert usb_desk into usb_pc",
-		"2. Open/turn on UPS_Main",
-		"3. Turn on AssemblyArea/Power_Button_Main_PC",
-		"4. Interact with Monitor Screen"
+		"1. Insert USB Drive into PC",
+		"2. Turn ON UPS_Main Power",
+		"3. Turn ON Main PC Power Button",
+		"4. Open 'This PC' to Verify USB (E:)",
+		"5. Launch Rufus & Select ISO / MBR / NTFS",
+		"6. Create & Verify Bootable USB Device"
 	]
 
 	_task_step_labels.clear()
 	for t in steps_text:
 		var lbl = Label.new()
 		lbl.text = "[ ] " + t
-		lbl.add_theme_font_size_override("font_size", 12)
+		lbl.add_theme_font_size_override("font_size", 11)
 		lbl.add_theme_color_override("font_color", Color(0.7, 0.75, 0.85))
 		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_task_tracker_vbox.add_child(lbl)
 		_task_step_labels.append(lbl)
 
+	_update_task_tracker_coc1_2()
+
 func _update_task_tracker_coc1_2() -> void:
 	for i in range(_task_step_labels.size()):
 		var lbl = _task_step_labels[i]
+		if not is_instance_valid(lbl):
+			continue
 		if i < _coc1_2_step:
 			lbl.text = lbl.text.replace("[ ] ", "[✓] ").replace("[►] ", "[✓] ")
 			lbl.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
 		elif i == _coc1_2_step:
-			lbl.text = lbl.text.replace("[ ] ", "[►] ")
+			lbl.text = lbl.text.replace("[ ] ", "[►] ").replace("[✓] ", "[►] ")
 			lbl.add_theme_color_override("font_color", Color(1.0, 0.9, 0.3))
 		else:
 			lbl.add_theme_color_override("font_color", Color(0.6, 0.65, 0.75))
@@ -443,12 +542,46 @@ func enter_assembly_mode() -> void:
 func _process(delta: float) -> void:
 	super._process(delta)
 
+	# Handle POST 3-second timer for COC 1.3
+	if _is_post_listening:
+		_post_timer -= delta
+		if _post_timer <= 0.0:
+			_is_post_listening = false
+			_on_post_timer_expired()
+
+	# Ensure mouse cursor remains visible whenever monitor overlay is open
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
+			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
 	# Block RJ45 interaction in both quests
 	if hovered_server_button in ["ROUTER_RJ45_SOCKET", "PC_MAIN_RJ45_SOCKET"]:
 		hovered_server_button = ""
 
 	if is_coc1_1:
 		_process_coc1_1_disassembly_raycast()
+	else:
+		# Ensure monitor interaction is always responsive in COC 1.2 / 1.3
+		if not is_assembly_mode and player_camera:
+			var monitor_node = get_node_or_null("AssemblyArea/Monitor_Screen_Main_PC")
+			if not monitor_node: monitor_node = get_node_or_null("Monitor_Screen_Main_PC")
+			if monitor_node:
+				var cam_pos = player_camera.global_position
+				var cam_forward = -player_camera.global_transform.basis.z.normalized()
+				var dist = cam_pos.distance_to(monitor_node.global_position)
+				if dist < 6.0:
+					var to_target = (monitor_node.global_position - cam_pos).normalized()
+					var dot = cam_forward.dot(to_target)
+					if dot > 0.75 and hovered_server_button == "":
+						hovered_server_button = "MAIN_PC_MONITOR"
+						var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+						if status_label:
+							if Global.is_pc_power_on:
+								status_label.text = "Press [E] to Interact with Monitor Screen"
+								status_label.modulate = Color.GREEN
+							else:
+								status_label.text = "Turn on the PC power button first!"
+								status_label.modulate = Color.RED
 
 func _process_coc1_1_disassembly_raycast() -> void:
 	if _coc1_1_phase != 1 or not is_assembly_mode or not player_camera:
@@ -536,8 +669,34 @@ func _handle_interact() -> void:
 	super._handle_interact()
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not event:
+		return
+
+	if is_coc1_4 and _monitor_overlay and is_instance_valid(_monitor_overlay):
+		if event is InputEventKey:
+			var key_evt = event as InputEventKey
+			if key_evt and key_evt.pressed and key_evt.keycode == KEY_ESCAPE:
+				get_viewport().set_input_as_handled()
+				return
+
+	if _is_post_listening and event is InputEventKey:
+		var key_evt = event as InputEventKey
+		if key_evt and key_evt.pressed:
+			if key_evt.keycode == KEY_F12 or key_evt.keycode == KEY_DELETE or key_evt.keycode == KEY_F2:
+				_is_post_listening = false
+				get_viewport().set_input_as_handled()
+				_on_post_bios_key_pressed()
+				return
+
+	if _bios_overlay and is_instance_valid(_bios_overlay) and event is InputEventKey:
+		var key_evt = event as InputEventKey
+		if key_evt and key_evt.pressed:
+			get_viewport().set_input_as_handled()
+			_handle_bios_keyboard_input(key_evt.keycode)
+			return
+
 	if is_coc1_1 and is_assembly_mode:
-		if (event is InputEventKey and event.pressed and event.keycode == KEY_E) or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+		if (event is InputEventKey and (event as InputEventKey).pressed and (event as InputEventKey).keycode == KEY_E) or (event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT):
 			if _coc1_1_phase == 1 and _targeted_disassembly_part != "":
 				_try_remove_component(_targeted_disassembly_part)
 				get_viewport().set_input_as_handled()
@@ -549,6 +708,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					install_selected_part()
 					get_viewport().set_input_as_handled()
 					return
+
 	super._unhandled_input(event)
 
 # ------------------------------------------------------------------------------
@@ -821,23 +981,34 @@ func _show_coc1_1_completion_popup() -> void:
 func _pickup_usb_desk() -> void:
 	super._pickup_usb_desk()
 
+func _pickup_usb_pc() -> void:
+	super._pickup_usb_pc()
+	if is_coc1_4 and _coc1_4_is_installing:
+		_fail_coc1_4_installation_usb_removed()
+
 func _insert_usb() -> void:
 	super._insert_usb()
 	if is_coc1_2 and usb_quest_state == USBQuestState.INSERTED and _coc1_2_step == 0:
 		_coc1_2_step = 1
 		_update_task_tracker_coc1_2()
+	elif is_coc1_3 and usb_quest_state == USBQuestState.INSERTED and _coc1_3_step == 0:
+		_coc1_3_step = 1
+		_update_task_tracker_coc1_3()
 
 func _toggle_ups_main() -> void:
 	super._toggle_ups_main()
 	if is_coc1_2 and ups_main_power_on and _coc1_2_step == 1:
 		_coc1_2_step = 2
 		_update_task_tracker_coc1_2()
+	elif is_coc1_3 and ups_main_power_on and _coc1_3_step == 1:
+		_coc1_3_step = 2
+		_update_task_tracker_coc1_3()
 
 func _press_power_button() -> void:
 	if not ups_main_power_on:
 		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 		if status_label:
-			status_label.text = "Turn on the UPS_Main first!"
+			status_label.text = "⚠️ No Power! Turn ON the UPS Main Power switch first."
 			status_label.modulate = Color.RED
 		return
 
@@ -848,6 +1019,9 @@ func _press_power_button() -> void:
 	if is_coc1_2 and Global.is_pc_power_on and _coc1_2_step == 2:
 		_coc1_2_step = 3
 		_update_task_tracker_coc1_2()
+	elif is_coc1_3 and Global.is_pc_power_on and _coc1_3_step == 2:
+		_coc1_3_step = 3
+		_update_task_tracker_coc1_3()
 
 func _interact_main_pc_monitor() -> void:
 	if not Global.is_pc_power_on:
@@ -857,13 +1031,18 @@ func _interact_main_pc_monitor() -> void:
 			status_label.modulate = Color.RED
 		return
 
-	if is_coc1_2:
+	if is_coc1_3:
+		if usb_quest_state != USBQuestState.INSERTED:
+			_show_no_bootable_device_overlay()
+		else:
+			_launch_phase2_monitor_ui()
+	elif is_coc1_2:
 		if usb_quest_state != USBQuestState.INSERTED:
 			_show_no_bootable_device_overlay()
 		else:
 			_launch_phase2_monitor_ui()
 
-# --- PHASE 2 — Monitor UI Flow: Creating the Bootable USB ---
+# --- PHASE 2 — Monitor UI Flow: ServerScene PC_2 Reference Monitor UI ---
 func _launch_phase2_monitor_ui() -> void:
 	if _monitor_overlay and is_instance_valid(_monitor_overlay):
 		_monitor_overlay.queue_free()
@@ -872,101 +1051,545 @@ func _launch_phase2_monitor_ui() -> void:
 
 	_monitor_overlay = CanvasLayer.new()
 	_monitor_overlay.name = "Phase2MonitorOverlay"
+	_monitor_overlay.layer = 100
+	pc2_monitor_overlay = _monitor_overlay
+
+	var root = Control.new()
+	root.name = "PC2MonitorRoot"
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_monitor_overlay.add_child(root)
+
 	add_child(_monitor_overlay)
+	_start_pc2_style_screen_sequence(root)
 
-	var bg = TextureRect.new()
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	bg.stretch_mode = TextureRect.STRETCH_SCALE
-	var wp_tex = load("res://assets/monitor_bg.jpg") as Texture2D
-	if wp_tex:
-		bg.texture = wp_tex
+func _start_pc2_style_screen_sequence(root: Control) -> void:
+	var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
+
+	var screen_tex_rect = TextureRect.new()
+	screen_tex_rect.name = "ScreenTexture"
+	screen_tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	screen_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	screen_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	if boot_tex:
+		screen_tex_rect.texture = boot_tex
+		_apply_screen_texture_to_main_pc_3d(boot_tex)
+	root.add_child(screen_tex_rect)
+
+	# Welcome Box (matching ServerScene PC_2)
+	var welcome_box = VBoxContainer.new()
+	welcome_box.name = "WelcomeBox"
+	welcome_box.anchor_left = 0.5
+	welcome_box.anchor_top = 0.5
+	welcome_box.anchor_right = 0.5
+	welcome_box.anchor_bottom = 0.5
+	welcome_box.offset_left = -200.0
+	welcome_box.offset_top = 35.0
+	welcome_box.offset_right = 200.0
+	welcome_box.offset_bottom = 150.0
+	welcome_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	welcome_box.visible = false
+
+	var user_lbl = Label.new()
+	user_lbl.text = "Assembly PC"
+	user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	user_lbl.add_theme_font_size_override("font_size", 28)
+	user_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	welcome_box.add_child(user_lbl)
+
+	var enter_btn = Button.new()
+	enter_btn.text = "Enter"
+	enter_btn.custom_minimum_size = Vector2(120, 36)
+	enter_btn.add_theme_font_size_override("font_size", 16)
+	enter_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	welcome_box.add_child(enter_btn)
+
+	root.add_child(welcome_box)
+
+	# Exit Monitor Button top-right (matching ServerScene PC_2)
+	var exit_btn = Button.new()
+	exit_btn.name = "ExitMonitorBtn"
+	exit_btn.text = " Exit Monitor [ESC] "
+	exit_btn.anchor_left = 1.0
+	exit_btn.anchor_top = 0.0
+	exit_btn.anchor_right = 1.0
+	exit_btn.anchor_bottom = 0.0
+	exit_btn.offset_left = -160.0
+	exit_btn.offset_top = 10.0
+	exit_btn.offset_right = -10.0
+	exit_btn.offset_bottom = 40.0
+	if is_coc1_4:
+		exit_btn.visible = false
+	exit_btn.pressed.connect(func():
+		_is_post_listening = false
+		if _monitor_overlay and is_instance_valid(_monitor_overlay):
+			_monitor_overlay.queue_free()
+		_monitor_overlay = null
+		pc2_monitor_overlay = null
+		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	)
+	root.add_child(exit_btn)
+
+	# Loading Spinner at bottom-center (matching ServerScene PC_2 position: anchor 0.92)
+	var spinner_label = Label.new()
+	spinner_label.name = "LoadingSpinner"
+	spinner_label.text = "|"
+	spinner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	spinner_label.anchor_left = 0.5
+	spinner_label.anchor_top = 0.92
+	spinner_label.anchor_right = 0.5
+	spinner_label.anchor_bottom = 0.92
+	spinner_label.offset_left = -50.0
+	spinner_label.offset_top = -20.0
+	spinner_label.offset_right = 50.0
+	spinner_label.offset_bottom = 20.0
+	spinner_label.add_theme_font_size_override("font_size", 28)
+	spinner_label.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	spinner_label.visible = false
+	root.add_child(spinner_label)
+
+	# If already booted once, jump straight to MAIN SCREEN
+	if _main_pc_has_booted:
+		var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+		if main_tex:
+			if is_instance_valid(screen_tex_rect): screen_tex_rect.texture = main_tex
+			_apply_screen_texture_to_main_pc_3d(main_tex)
+		_setup_pc2_style_desktop_ui(root)
+		return
+
+	if is_coc1_4:
+		# Step 1: USB Boot Loading Phase (LOADING SCREEN.png)
+		var loading_tex = load("res://assets/Screens/LOADING SCREEN.png") as Texture2D
+		if not loading_tex:
+			loading_tex = load("res://assets/Screens/Server_Loading_Screen.png") as Texture2D
+		if loading_tex:
+			if is_instance_valid(screen_tex_rect): screen_tex_rect.texture = loading_tex
+			_apply_screen_texture_to_main_pc_3d(loading_tex)
+
+		spinner_label.visible = true
+		var spin_chars = ["|", "/", "-", "\\"]
+		var spin_idx = 0
+		var spin_tween = create_tween().set_loops(30)
+		spin_tween.tween_callback(func():
+			if is_instance_valid(spinner_label):
+				spin_idx = (spin_idx + 1) % spin_chars.size()
+				spinner_label.text = spin_chars[spin_idx]
+		)
+		spin_tween.tween_interval(0.1)
+
+		var load_status_lbl = Label.new()
+		load_status_lbl.name = "Coc14LoadStatusLabel"
+		load_status_lbl.text = "Loading WaysOS Setup Files..."
+		load_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		load_status_lbl.anchor_left = 0.5
+		load_status_lbl.anchor_right = 0.5
+		load_status_lbl.anchor_top = 0.82
+		load_status_lbl.anchor_bottom = 0.82
+		load_status_lbl.offset_left = -200
+		load_status_lbl.offset_right = 200
+		load_status_lbl.offset_top = -15
+		load_status_lbl.offset_bottom = 15
+		load_status_lbl.add_theme_font_size_override("font_size", 16)
+		load_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.9, 0.3))
+		root.add_child(load_status_lbl)
+
+		var timer_load = get_tree().create_timer(2.5)
+		timer_load.timeout.connect(func():
+			if not is_instance_valid(root): return
+			if is_instance_valid(spin_tween): spin_tween.kill()
+			if is_instance_valid(spinner_label): spinner_label.visible = false
+			if is_instance_valid(load_status_lbl): load_status_lbl.queue_free()
+
+			_coc1_4_step = 1
+			_update_task_tracker_coc1_4()
+
+			_start_coc1_4_wizard_step2(root)
+		)
+		return
+
+	# Step 1: BOOT SCREEN for 5 seconds (COC 1.3) or 3 seconds (COC 1.2)
+	spinner_label.visible = true
+	var spin_chars = ["|", "/", "-", "\\"]
+	var spin_idx = 0
+	var spin_tween = create_tween().set_loops(50)
+	spin_tween.tween_callback(func():
+		if is_instance_valid(spinner_label):
+			spin_idx = (spin_idx + 1) % spin_chars.size()
+			spinner_label.text = spin_chars[spin_idx]
+	)
+	spin_tween.tween_interval(0.1)
+
+	boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
+	if boot_tex:
+		if is_instance_valid(screen_tex_rect): screen_tex_rect.texture = boot_tex
+		_apply_screen_texture_to_main_pc_3d(boot_tex)
+
+	# BIOS Prompt Label at bottom of Boot Screen
+	var bios_prompt_lbl = Label.new()
+	bios_prompt_lbl.name = "BIOSPromptLabel"
+	bios_prompt_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bios_prompt_lbl.anchor_left = 0.5
+	bios_prompt_lbl.anchor_right = 0.5
+	bios_prompt_lbl.anchor_top = 0.86
+	bios_prompt_lbl.anchor_bottom = 0.86
+	bios_prompt_lbl.offset_left = -260.0
+	bios_prompt_lbl.offset_top = -20.0
+	bios_prompt_lbl.offset_right = 260.0
+	bios_prompt_lbl.offset_bottom = 20.0
+	bios_prompt_lbl.add_theme_font_size_override("font_size", 16)
+	bios_prompt_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	bios_prompt_lbl.add_theme_color_override("font_outline_color", Color.BLACK)
+	bios_prompt_lbl.add_theme_constant_override("outline_size", 4)
+
+	if is_coc1_3:
+		bios_prompt_lbl.text = "Press [F12] or [DEL] to enter BIOS Setup..."
+		bios_prompt_lbl.visible = true
+		_is_post_listening = true
+		_post_timer = 5.0 # 5-second BIOS-key window!
 	else:
-		var color_bg = ColorRect.new()
-		color_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		color_bg.color = Color(0.08, 0.15, 0.25)
-		_monitor_overlay.add_child(color_bg)
-	_monitor_overlay.add_child(bg)
+		bios_prompt_lbl.visible = false
+		_is_post_listening = false
 
-	_show_desktop_phase_1()
+	root.add_child(bios_prompt_lbl)
 
-# Step 1: File Explorer — Checking USB Health
-func _show_desktop_phase_1() -> void:
-	var desktop_panel = Control.new()
-	desktop_panel.name = "DesktopPanel"
-	desktop_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_monitor_overlay.add_child(desktop_panel)
+	var boot_delay = 5.0 if is_coc1_3 else 3.0
+	var timer1 = get_tree().create_timer(boot_delay)
+	timer1.timeout.connect(func():
+		if not is_instance_valid(root):
+			return
 
-	# Taskbar
-	var taskbar = Panel.new()
-	taskbar.anchor_top = 1.0
-	taskbar.anchor_bottom = 1.0
-	taskbar.anchor_right = 1.0
-	taskbar.offset_top = -40
-	var tb_style = StyleBoxFlat.new()
-	tb_style.bg_color = Color(0.05, 0.07, 0.12, 0.95)
-	taskbar.add_theme_stylebox_override("panel", tb_style)
-	desktop_panel.add_child(taskbar)
+		_is_post_listening = false
+		if is_instance_valid(bios_prompt_lbl): bios_prompt_lbl.visible = false
 
-	# This PC Desktop Icon
-	var this_pc_btn = Button.new()
-	this_pc_btn.name = "ThisPCIcon"
-	this_pc_btn.offset_left = 30
-	this_pc_btn.offset_top = 30
-	this_pc_btn.custom_minimum_size = Vector2(90, 95)
-	
-	var icon_vbox = VBoxContainer.new()
-	icon_vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	icon_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+		# If player pressed F12/DEL within 5s, BIOS screen is already open!
+		if _bios_overlay and is_instance_valid(_bios_overlay):
+			return
 
-	var icon_tex = TextureRect.new()
-	icon_tex.custom_minimum_size = Vector2(48, 48)
-	icon_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	var pc_img = load("res://assets/server_icon.png") as Texture2D
-	if pc_img: icon_tex.texture = pc_img
-	icon_vbox.add_child(icon_tex)
+		# Step 2: LOADING SCREEN for 2 seconds
+		var loading_tex = load("res://assets/Screens/LOADING SCREEN.png") as Texture2D
+		if not loading_tex:
+			loading_tex = load("res://assets/Screens/Server_Loading_Screen.png") as Texture2D
+		if loading_tex:
+			if is_instance_valid(screen_tex_rect): screen_tex_rect.texture = loading_tex
+			_apply_screen_texture_to_main_pc_3d(loading_tex)
 
-	var icon_lbl = Label.new()
-	icon_lbl.text = "This PC"
-	icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	icon_lbl.add_theme_font_size_override("font_size", 12)
-	icon_vbox.add_child(icon_lbl)
-	this_pc_btn.add_child(icon_vbox)
+		var timer2 = get_tree().create_timer(3.0) # Loading Screen for exactly 3 seconds!
+		timer2.timeout.connect(func():
+			if not is_instance_valid(root):
+				return
+			if _bios_overlay and is_instance_valid(_bios_overlay):
+				return
 
-	var transparent_sb = StyleBoxEmpty.new()
-	this_pc_btn.add_theme_stylebox_override("normal", transparent_sb)
-	desktop_panel.add_child(this_pc_btn)
+			# Step 3: WELCOME SCREEN with centered Assembly PC text and Enter button
+			if is_instance_valid(spin_tween): spin_tween.kill()
+			if is_instance_valid(spinner_label): spinner_label.visible = false
+			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
-	var double_click_timer: float = 0.0
-	this_pc_btn.pressed.connect(func():
-		var now = Time.get_ticks_msec() / 1000.0
-		if now - double_click_timer < 0.4:
-			_open_this_pc_window(desktop_panel)
-		double_click_timer = now
+			var welcome_tex = load("res://assets/Screens/WELCOME SCREEN.png") as Texture2D
+			if welcome_tex:
+				if is_instance_valid(screen_tex_rect): screen_tex_rect.texture = welcome_tex
+				_apply_screen_texture_to_main_pc_3d(welcome_tex)
+			if is_instance_valid(welcome_box): welcome_box.visible = true
+
+			enter_btn.pressed.connect(func():
+				if is_instance_valid(welcome_box): welcome_box.visible = false
+				_main_pc_has_booted = true
+				var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+				if main_tex:
+					if is_instance_valid(screen_tex_rect): screen_tex_rect.texture = main_tex
+					_apply_screen_texture_to_main_pc_3d(main_tex)
+				_setup_pc2_style_desktop_ui(root)
+			)
+		)
 	)
 
-func _open_this_pc_window(parent: Control) -> void:
-	if parent.has_node("ThisPCWindow"): return
+func _apply_screen_texture_to_main_pc_3d(tex: Texture2D) -> void:
+	if not tex:
+		return
+	var monitor_node = get_node_or_null("AssemblyArea/Monitor_Screen_Main_PC")
+	if not monitor_node:
+		monitor_node = get_node_or_null("Monitor_Screen_Main_PC")
+	if monitor_node:
+		var mat = StandardMaterial3D.new()
+		mat.albedo_color = Color(1, 1, 1, 1)
+		mat.albedo_texture = tex
+		mat.emission_enabled = true
+		mat.emission = Color(1, 1, 1, 1)
+		mat.emission_texture = tex
+		_apply_material_to_screen_submeshes(monitor_node, mat)
+		if monitor_node is MeshInstance3D:
+			(monitor_node as MeshInstance3D).material_override = mat
+
+# ------------------------------------------------------------------------------
+# SCREEN 1: WINDOWS DESKTOP — IDLE (ServerScene PC_2 Layout & Appearance)
+# ------------------------------------------------------------------------------
+func _setup_pc2_style_desktop_ui(root: Control) -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	if is_coc1_2:
+		_create_task_tracker_ui_coc1_2(root)
+	elif is_coc1_3:
+		_create_task_tracker_ui_coc1_3(root)
+
+	# Bottom-right user logged in label (matching ServerScene PC_2)
+	var user_status_lbl = Label.new()
+	user_status_lbl.text = "Logged in: Assembly PC"
+	user_status_lbl.anchor_left = 1.0
+	user_status_lbl.anchor_top = 1.0
+	user_status_lbl.anchor_right = 1.0
+	user_status_lbl.anchor_bottom = 1.0
+
+	if is_coc1_3:
+		user_status_lbl.offset_left = -250.0
+		user_status_lbl.offset_top = -65.0
+		user_status_lbl.offset_right = -10.0
+		user_status_lbl.offset_bottom = -45.0
+	else:
+		user_status_lbl.offset_left = -250.0
+		user_status_lbl.offset_top = -30.0
+		user_status_lbl.offset_right = -10.0
+		user_status_lbl.offset_bottom = -10.0
+
+	user_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	user_status_lbl.add_theme_font_size_override("font_size", 12)
+	user_status_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	root.add_child(user_status_lbl)
+
+	# Desktop Icons container on left column (matching PC_2 reference & reference screenshot)
+	var icons_container = VBoxContainer.new()
+	icons_container.name = "DesktopIconsContainer"
+	icons_container.offset_left = 30
+	icons_container.offset_top = 60
+	icons_container.add_theme_constant_override("separation", 24)
+	root.add_child(icons_container)
+
+	# 1. This PC Icon
+	var this_pc_icon = _create_pc2_desktop_icon("This PC", "res://assets/server_icon.png")
+	icons_container.add_child(this_pc_icon)
+	this_pc_icon.pressed.connect(func():
+		_open_this_pc_window(root)
+	)
+
+	# 2. Browser / Downloads Icon
+	var downloads_icon = _create_pc2_desktop_icon("Browser / Downloads", "res://assets/network_icon.png")
+	icons_container.add_child(downloads_icon)
+	downloads_icon.pressed.connect(func():
+		_open_downloads_browser_window(root)
+	)
+
+	# 3. Rufus / USB Tool Icon
+	var rufus_icon = _create_pc2_desktop_icon("Rufus / USB Tool", "res://assets/installer_icon.png")
+	icons_container.add_child(rufus_icon)
+	rufus_icon.pressed.connect(func():
+		_open_uac_prompt(root)
+	)
+
+	# Windows Taskbar at bottom (Isolated to COC 1.3)
+	if is_coc1_3:
+		var taskbar = PanelContainer.new()
+		taskbar.name = "TaskbarPanel"
+		taskbar.anchor_left = 0.0
+		taskbar.anchor_right = 1.0
+		taskbar.anchor_top = 1.0
+		taskbar.anchor_bottom = 1.0
+		taskbar.offset_left = 0
+		taskbar.offset_top = -42
+		taskbar.offset_right = 0
+		taskbar.offset_bottom = 0
+
+		var tb_sb = StyleBoxFlat.new()
+		tb_sb.bg_color = Color(0.08, 0.1, 0.16, 0.95)
+		tb_sb.border_width_top = 1
+		tb_sb.border_color = Color(0.25, 0.4, 0.6, 0.8)
+		taskbar.add_theme_stylebox_override("panel", tb_sb)
+		root.add_child(taskbar)
+
+		var tb_margin = MarginContainer.new()
+		tb_margin.add_theme_constant_override("margin_left", 8)
+		tb_margin.add_theme_constant_override("margin_right", 12)
+		taskbar.add_child(tb_margin)
+
+		var tb_hbox = HBoxContainer.new()
+		tb_hbox.add_theme_constant_override("separation", 10)
+		tb_margin.add_child(tb_hbox)
+
+		# Windows Logo Start Button (Bottom-Left)
+		var start_btn = Button.new()
+		start_btn.text = "  🪟 Start  "
+		start_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		start_btn.custom_minimum_size = Vector2(90, 30)
+		start_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+		var sb_start = StyleBoxFlat.new()
+		sb_start.bg_color = Color(0.15, 0.28, 0.5)
+		sb_start.corner_radius_top_left = 4
+		sb_start.corner_radius_top_right = 4
+		sb_start.corner_radius_bottom_left = 4
+		sb_start.corner_radius_bottom_right = 4
+		start_btn.add_theme_stylebox_override("normal", sb_start)
+		tb_hbox.add_child(start_btn)
+
+		start_btn.pressed.connect(func():
+			_toggle_start_menu_popup(root)
+		)
+
+func _toggle_start_menu_popup(root: Control) -> void:
+	var existing = root.get_node_or_null("StartMenuPopup")
+	if existing:
+		existing.queue_free()
+		return
+
+	var start_menu = PanelContainer.new()
+	start_menu.name = "StartMenuPopup"
+	start_menu.anchor_left = 0.0
+	start_menu.anchor_right = 0.0
+	start_menu.anchor_top = 1.0
+	start_menu.anchor_bottom = 1.0
+	start_menu.offset_left = 10
+	start_menu.offset_top = -210
+	start_menu.offset_right = 210
+	start_menu.offset_bottom = -46
+
+	var sm_sb = StyleBoxFlat.new()
+	sm_sb.bg_color = Color(0.1, 0.14, 0.22, 0.98)
+	sm_sb.border_width_left = 2
+	sm_sb.border_width_top = 2
+	sm_sb.border_width_right = 2
+	sm_sb.border_width_bottom = 2
+	sm_sb.border_color = Color(0.3, 0.5, 0.85, 0.9)
+	sm_sb.corner_radius_top_left = 8
+	sm_sb.corner_radius_top_right = 8
+	sm_sb.corner_radius_bottom_left = 8
+	sm_sb.corner_radius_bottom_right = 8
+	start_menu.add_theme_stylebox_override("panel", sm_sb)
+	root.add_child(start_menu)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 10)
+	start_menu.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	margin.add_child(vbox)
+
+	var user_lbl = Label.new()
+	user_lbl.text = "👤 Assembly PC"
+	user_lbl.add_theme_font_size_override("font_size", 13)
+	user_lbl.add_theme_color_override("font_color", Color.WHITE)
+	vbox.add_child(user_lbl)
+
+	vbox.add_child(HSeparator.new())
+
+	var restart_btn = Button.new()
+	restart_btn.text = " 🔄 Restart "
+	restart_btn.custom_minimum_size = Vector2(0, 34)
+	restart_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	vbox.add_child(restart_btn)
+
+	var shutdown_btn = Button.new()
+	shutdown_btn.text = " 🔌 Shut Down "
+	shutdown_btn.custom_minimum_size = Vector2(0, 34)
+	shutdown_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	vbox.add_child(shutdown_btn)
+
+	restart_btn.pressed.connect(func():
+		start_menu.queue_free()
+		_restart_simulated_pc(root)
+	)
+
+	shutdown_btn.pressed.connect(func():
+		start_menu.queue_free()
+		if _monitor_overlay and is_instance_valid(_monitor_overlay):
+			_monitor_overlay.queue_free()
+		_monitor_overlay = null
+		pc2_monitor_overlay = null
+		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	)
+
+func _restart_simulated_pc(root: Control) -> void:
+	_main_pc_has_booted = false
+	if _bios_overlay and is_instance_valid(_bios_overlay):
+		_bios_overlay.queue_free()
+
+	for child in root.get_children():
+		if child.name not in ["StatusPanel", "TaskProgressTracker", "ExitMonitorBtn"]:
+			child.queue_free()
+
+	_start_pc2_style_screen_sequence(root)
+
+func _create_pc2_desktop_icon(label_text: String, icon_path: String) -> Button:
+	var btn = Button.new()
+	btn.custom_minimum_size = Vector2(90, 85)
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+	var vbox = VBoxContainer.new()
+	vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 4)
+
+	var tex = TextureRect.new()
+	tex.custom_minimum_size = Vector2(42, 42)
+	tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	var img = load(icon_path) as Texture2D
+	if img:
+		tex.texture = img
+	vbox.add_child(tex)
+
+	var lbl = Label.new()
+	lbl.text = label_text
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_color_override("font_color", Color.WHITE)
+	lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	lbl.add_theme_constant_override("outline_size", 4)
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(lbl)
+
+	btn.add_child(vbox)
+
+	var sb_normal = StyleBoxEmpty.new()
+	btn.add_theme_stylebox_override("normal", sb_normal)
+
+	var sb_hover = StyleBoxFlat.new()
+	sb_hover.bg_color = Color(0.1, 0.35, 0.6, 0.35)
+	sb_hover.border_color = Color(0.3, 0.65, 0.95, 0.6)
+	sb_hover.border_width_left = 1
+	sb_hover.border_width_top = 1
+	sb_hover.border_width_right = 1
+	sb_hover.border_width_bottom = 1
+	sb_hover.corner_radius_top_left = 6
+	sb_hover.corner_radius_top_right = 6
+	sb_hover.corner_radius_bottom_left = 6
+	sb_hover.corner_radius_bottom_right = 6
+	btn.add_theme_stylebox_override("hover", sb_hover)
+
+	return btn
+
+func _open_downloads_browser_window(parent: Control) -> void:
+	if parent.has_node("DownloadsWindow"):
+		return
 
 	var win = PanelContainer.new()
-	win.name = "ThisPCWindow"
+	win.name = "DownloadsWindow"
 	win.anchor_left = 0.5
 	win.anchor_right = 0.5
 	win.anchor_top = 0.5
 	win.anchor_bottom = 0.5
-	win.offset_left = -300
-	win.offset_right = 300
-	win.offset_top = -200
-	win.offset_bottom = 180
+	win.offset_left = -220
+	win.offset_right = 220
+	win.offset_top = -140
+	win.offset_bottom = 140
 
 	var ws = StyleBoxFlat.new()
-	ws.bg_color = Color(0.12, 0.15, 0.22, 0.98)
+	ws.bg_color = Color(0.1, 0.12, 0.18, 0.98)
 	ws.border_width_left = 1
-	ws.border_width_right = 1
 	ws.border_width_top = 1
+	ws.border_width_right = 1
 	ws.border_width_bottom = 1
-	ws.border_color = Color(0.3, 0.5, 0.8, 0.8)
+	ws.border_color = Color(0.3, 0.5, 0.85, 0.8)
 	ws.corner_radius_top_left = 8
 	ws.corner_radius_top_right = 8
 	ws.corner_radius_bottom_left = 8
@@ -977,7 +1600,6 @@ func _open_this_pc_window(parent: Control) -> void:
 	var vbox = VBoxContainer.new()
 	win.add_child(vbox)
 
-	# Title Bar
 	var title_bar = PanelContainer.new()
 	var t_sb = StyleBoxFlat.new()
 	t_sb.bg_color = Color(0.08, 0.1, 0.16)
@@ -987,7 +1609,7 @@ func _open_this_pc_window(parent: Control) -> void:
 	var t_hbox = HBoxContainer.new()
 	title_bar.add_child(t_hbox)
 	var t_lbl = Label.new()
-	t_lbl.text = "  This PC — Devices and drives"
+	t_lbl.text = "  Downloads / ISO Storage"
 	t_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	t_lbl.add_theme_font_size_override("font_size", 13)
 	t_hbox.add_child(t_lbl)
@@ -997,132 +1619,489 @@ func _open_this_pc_window(parent: Control) -> void:
 	close_btn.pressed.connect(func(): win.queue_free())
 	t_hbox.add_child(close_btn)
 
-	var content_margin = MarginContainer.new()
-	content_margin.add_theme_constant_override("margin_left", 20)
-	content_margin.add_theme_constant_override("margin_right", 20)
-	content_margin.add_theme_constant_override("margin_top", 20)
-	content_margin.add_theme_constant_override("margin_bottom", 20)
-	vbox.add_child(content_margin)
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	vbox.add_child(margin)
+
+	var content_vbox = VBoxContainer.new()
+	content_vbox.add_theme_constant_override("separation", 8)
+	margin.add_child(content_vbox)
+
+	var path_lbl = Label.new()
+	path_lbl.text = "Folder: Downloads/ISO/"
+	path_lbl.add_theme_font_size_override("font_size", 12)
+	path_lbl.add_theme_color_override("font_color", Color(0.7, 0.85, 1.0))
+	content_vbox.add_child(path_lbl)
+
+	var item_list = ItemList.new()
+	item_list.custom_minimum_size.y = 120
+	item_list.add_item("WaysOS_Installer.iso (4.2 GB)")
+	item_list.add_item("Windows10.iso (4.5 GB)")
+	content_vbox.add_child(item_list)
+
+func _open_uac_prompt(parent: Control) -> void:
+	if _uac_dialog_window and is_instance_valid(_uac_dialog_window):
+		return
+
+	_uac_dialog_window = PanelContainer.new()
+	_uac_dialog_window.name = "UACDialogWindow"
+	_uac_dialog_window.anchor_left = 0.5
+	_uac_dialog_window.anchor_right = 0.5
+	_uac_dialog_window.anchor_top = 0.5
+	_uac_dialog_window.anchor_bottom = 0.5
+	_uac_dialog_window.offset_left = -210
+	_uac_dialog_window.offset_right = 210
+	_uac_dialog_window.offset_top = -120
+	_uac_dialog_window.offset_bottom = 120
+
+	var ws = StyleBoxFlat.new()
+	ws.bg_color = Color(0.12, 0.14, 0.2, 0.98)
+	ws.border_width_left = 2
+	ws.border_width_top = 2
+	ws.border_width_right = 2
+	ws.border_width_bottom = 2
+	ws.border_color = Color(0.95, 0.75, 0.2, 0.9)
+	ws.corner_radius_top_left = 8
+	ws.corner_radius_top_right = 8
+	ws.corner_radius_bottom_left = 8
+	ws.corner_radius_bottom_right = 8
+	_uac_dialog_window.add_theme_stylebox_override("panel", ws)
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		_monitor_overlay.add_child(_uac_dialog_window)
+	else:
+		parent.add_child(_uac_dialog_window)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	_uac_dialog_window.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	var header_hbox = HBoxContainer.new()
+	header_hbox.add_theme_constant_override("separation", 8)
+	vbox.add_child(header_hbox)
+
+	var uac_lbl = Label.new()
+	uac_lbl.text = "🛡 User Account Control"
+	uac_lbl.add_theme_font_size_override("font_size", 15)
+	uac_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	header_hbox.add_child(uac_lbl)
+
+	vbox.add_child(HSeparator.new())
+
+	var prompt_msg = Label.new()
+	prompt_msg.text = "Do you want to allow this app to make changes to your device?"
+	prompt_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	prompt_msg.add_theme_font_size_override("font_size", 13)
+	prompt_msg.add_theme_color_override("font_color", Color.WHITE)
+	vbox.add_child(prompt_msg)
+
+	var app_info = Label.new()
+	app_info.text = "App: Rufus / Bootable Media Creator v3.20\nPublisher: Akeo Consulting"
+	app_info.add_theme_font_size_override("font_size", 11)
+	app_info.add_theme_color_override("font_color", Color(0.7, 0.8, 0.9))
+	vbox.add_child(app_info)
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_hbox.add_theme_constant_override("separation", 24)
+	vbox.add_child(btn_hbox)
+
+	var yes_btn = Button.new()
+	yes_btn.text = "   [ Yes ]   "
+	btn_hbox.add_child(yes_btn)
+
+	var no_btn = Button.new()
+	no_btn.text = "   [ No ]   "
+	no_btn.pressed.connect(func(): _uac_dialog_window.queue_free())
+	btn_hbox.add_child(no_btn)
+
+	yes_btn.pressed.connect(func():
+		_uac_dialog_window.queue_free()
+		_open_rufus_window(parent)
+	)
+func _open_this_pc_window(parent: Control) -> void:
+	if parent.has_node("ThisPCWindow"):
+		return
+
+	_has_opened_this_pc_first = true
+
+	if is_coc1_2 and _coc1_2_step == 3:
+		_coc1_2_step = 4
+		_update_task_tracker_coc1_2()
+
+	var win = PanelContainer.new()
+	win.name = "ThisPCWindow"
+	win.anchor_left = 0.5
+	win.anchor_right = 0.5
+	win.anchor_top = 0.5
+	win.anchor_bottom = 0.5
+	win.offset_left = -320
+	win.offset_right = 320
+	win.offset_top = -210
+	win.offset_bottom = 210
+
+	var ws = StyleBoxFlat.new()
+	ws.bg_color = Color(0.1, 0.12, 0.18, 0.98)
+	ws.border_width_left = 1
+	ws.border_width_top = 1
+	ws.border_width_right = 1
+	ws.border_width_bottom = 1
+	ws.border_color = Color(0.3, 0.5, 0.85, 0.8)
+	ws.corner_radius_top_left = 8
+	ws.corner_radius_top_right = 8
+	ws.corner_radius_bottom_left = 8
+	ws.corner_radius_bottom_right = 8
+	win.add_theme_stylebox_override("panel", ws)
+	parent.add_child(win)
+
+	var vbox = VBoxContainer.new()
+	win.add_child(vbox)
+
+	var title_bar = PanelContainer.new()
+	var t_sb = StyleBoxFlat.new()
+	t_sb.bg_color = Color(0.08, 0.1, 0.16)
+	title_bar.add_theme_stylebox_override("panel", t_sb)
+	vbox.add_child(title_bar)
+
+	var t_hbox = HBoxContainer.new()
+	title_bar.add_child(t_hbox)
+
+	var t_lbl = Label.new()
+	t_lbl.text = "  This PC — Devices and drives"
+	t_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t_lbl.add_theme_font_size_override("font_size", 13)
+	t_lbl.add_theme_color_override("font_color", Color.WHITE)
+	t_hbox.add_child(t_lbl)
+
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.pressed.connect(func():
+		win.queue_free()
+	)
+	t_hbox.add_child(close_btn)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 20)
+	margin.add_theme_constant_override("margin_right", 20)
+	margin.add_theme_constant_override("margin_top", 16)
+	margin.add_theme_constant_override("margin_bottom", 16)
+	vbox.add_child(margin)
 
 	var drive_vbox = VBoxContainer.new()
 	drive_vbox.add_theme_constant_override("separation", 14)
-	content_margin.add_child(drive_vbox)
+	margin.add_child(drive_vbox)
 
-	var drive_card = PanelContainer.new()
-	var dc_sb = StyleBoxFlat.new()
-	dc_sb.bg_color = Color(0.18, 0.22, 0.32, 0.9)
-	dc_sb.border_width_left = 1
-	dc_sb.border_width_right = 1
-	dc_sb.border_width_top = 1
-	dc_sb.border_width_bottom = 1
-	dc_sb.border_color = Color(0.4, 0.6, 0.9, 0.6)
-	dc_sb.corner_radius_top_left = 6
-	dc_sb.corner_radius_top_right = 6
-	dc_sb.corner_radius_bottom_left = 6
-	dc_sb.corner_radius_bottom_right = 6
-	drive_card.add_theme_stylebox_override("panel", dc_sb)
-	drive_vbox.add_child(drive_card)
+	drive_vbox.add_child(_create_drive_card("Local Disk (C:)", "102 GB free of 120 GB", 0.15, "res://assets/server_icon.png"))
 
-	var dc_margin = MarginContainer.new()
-	dc_margin.add_theme_constant_override("margin_left", 14)
-	dc_margin.add_theme_constant_override("margin_right", 14)
-	dc_margin.add_theme_constant_override("margin_top", 12)
-	dc_margin.add_theme_constant_override("margin_bottom", 12)
-	drive_card.add_child(dc_margin)
+	var usb_label_text = "USB Drive (E:) - 16 GB"
+	var usb_sub_text = "USB Storage (E:) - 15.9 GB free of 16.0 GB"
+	var usb_icon_path = "res://assets/IMAGE IN INVENTORY/USB.png"
 
-	var dc_hbox = HBoxContainer.new()
-	dc_hbox.add_theme_constant_override("separation", 14)
-	dc_margin.add_child(dc_hbox)
+	if _usb_is_bootable:
+		usb_label_text = "WaysOS_BOOT (E:)"
+		usb_sub_text = "Bootable Windows Installer USB (16 GB) — Click to Verify"
+		usb_icon_path = "res://assets/installer_icon.png"
+	elif _usb_is_corrupted:
+		usb_label_text = "Corrupted USB Drive (E:)"
+		usb_sub_text = "Corrupted Storage — Re-format required in Rufus"
+		usb_icon_path = "res://assets/IMAGE IN INVENTORY/USB.png"
 
-	var usb_icon = TextureRect.new()
-	usb_icon.custom_minimum_size = Vector2(40, 40)
-	usb_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	var icon_res = load("res://assets/IMAGE IN INVENTORY/USB.png") as Texture2D
-	if icon_res: usb_icon.texture = icon_res
-	dc_hbox.add_child(usb_icon)
+	var usb_card = _create_drive_card(usb_label_text, usb_sub_text, 0.05 if not _usb_is_bootable else 0.45, usb_icon_path)
+	drive_vbox.add_child(usb_card)
 
-	var info_vbox = VBoxContainer.new()
-	info_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	dc_hbox.add_child(info_vbox)
+	var note_lbl = Label.new()
+	if _usb_is_bootable and not _usb_verification_completed:
+		note_lbl.text = "Status: Bootable USB Created! Click 'WaysOS_BOOT (E:)' or button below to verify drive."
+		note_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	elif _usb_is_bootable and _usb_verification_completed:
+		note_lbl.text = "Status: Bootable USB Verified! (WaysOS_BOOT E:)"
+		note_lbl.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+	elif _usb_is_corrupted:
+		note_lbl.text = "Status: Drive E: Corrupted. Open Rufus / USB Tool to re-format and re-create bootable media."
+		note_lbl.add_theme_color_override("font_color", Color(1.0, 0.35, 0.35))
+	else:
+		note_lbl.text = "Status: USB Storage Connected (Drive E: 16 GB). Open Rufus / USB Tool to create bootable media."
+		note_lbl.add_theme_color_override("font_color", Color(0.4, 0.9, 0.5))
+	note_lbl.add_theme_font_size_override("font_size", 12)
+	note_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	drive_vbox.add_child(note_lbl)
 
-	var drive_name = Label.new()
-	drive_name.text = "USB Drive (E:)"
-	drive_name.add_theme_font_size_override("font_size", 14)
-	drive_name.add_theme_color_override("font_color", Color(1, 1, 1))
-	info_vbox.add_child(drive_name)
+	# Click handler for USB drive verification
+	var verify_action = func():
+		if _usb_is_bootable and not _usb_verification_completed:
+			_usb_verification_completed = true
+			_coc1_2_step = 6
+			_update_task_tracker_coc1_2()
+			win.queue_free()
+			_show_quest_1_2_completion_popup()
 
-	var pbar = ProgressBar.new()
-	pbar.custom_minimum_size.y = 12
-	pbar.max_value = 15.0
-	pbar.value = 0.1
-	pbar.show_percentage = false
-	info_vbox.add_child(pbar)
+	usb_card.pressed.connect(verify_action)
 
-	var cap_lbl = Label.new()
-	cap_lbl.text = "USB Drive (E:) - 14.9 GB free of 15.0 GB"
-	cap_lbl.add_theme_font_size_override("font_size", 12)
-	cap_lbl.add_theme_color_override("font_color", Color(0.7, 0.85, 1.0))
-	info_vbox.add_child(cap_lbl)
+	if _usb_is_bootable and not _usb_verification_completed:
+		var verify_btn = Button.new()
+		verify_btn.text = " Verify WaysOS_BOOT (E:) Drive "
+		verify_btn.custom_minimum_size = Vector2(210, 36)
+		verify_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+		drive_vbox.add_child(verify_btn)
+		verify_btn.pressed.connect(verify_action)
 
-	# Verify button
-	var check_btn = Button.new()
-	check_btn.text = "Verify Capacity & Continue"
-	check_btn.custom_minimum_size = Vector2(180, 36)
-	check_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
-	drive_vbox.add_child(check_btn)
+func _create_drive_card(title: String, subtitle: String, fill_ratio: float, icon_path: String) -> Button:
+	var btn = Button.new()
+	btn.custom_minimum_size = Vector2(0, 70)
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
-	check_btn.pressed.connect(func():
-		win.queue_free()
-		parent.queue_free()
-		_show_desktop_phase_2()
-	)
-
-# Step 2: Return to Desktop & Launch Bootable Maker
-func _show_desktop_phase_2() -> void:
-	var desktop_panel = Control.new()
-	desktop_panel.name = "DesktopPanelPhase2"
-	desktop_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_monitor_overlay.add_child(desktop_panel)
-
-	# Bootable Maker Desktop Icon
-	var bm_btn = Button.new()
-	bm_btn.name = "BootableMakerIcon"
-	bm_btn.offset_left = 30
-	bm_btn.offset_top = 30
-	bm_btn.custom_minimum_size = Vector2(95, 100)
-
-	var icon_vbox = VBoxContainer.new()
-	icon_vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	icon_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	var hbox = HBoxContainer.new()
+	hbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hbox.add_theme_constant_override("separation", 14)
 
 	var icon_tex = TextureRect.new()
 	icon_tex.custom_minimum_size = Vector2(48, 48)
 	icon_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	var bm_img = load("res://assets/installer_icon.png") as Texture2D
-	if bm_img: icon_tex.texture = bm_img
-	icon_vbox.add_child(icon_tex)
+	icon_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	var img = load(icon_path) as Texture2D
+	if img:
+		icon_tex.texture = img
+	hbox.add_child(icon_tex)
 
-	var icon_lbl = Label.new()
-	icon_lbl.text = "Bootable Maker"
-	icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	icon_lbl.add_theme_font_size_override("font_size", 12)
-	icon_vbox.add_child(icon_lbl)
-	bm_btn.add_child(icon_vbox)
+	var vbox = VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 4)
+	hbox.add_child(vbox)
 
-	var transparent_sb = StyleBoxEmpty.new()
-	bm_btn.add_theme_stylebox_override("normal", transparent_sb)
-	desktop_panel.add_child(bm_btn)
+	var t_lbl = Label.new()
+	t_lbl.text = title
+	t_lbl.add_theme_font_size_override("font_size", 13)
+	t_lbl.add_theme_color_override("font_color", Color.WHITE)
+	vbox.add_child(t_lbl)
 
-	var double_click_timer: float = 0.0
-	bm_btn.pressed.connect(func():
-		var now = Time.get_ticks_msec() / 1000.0
-		if now - double_click_timer < 0.4:
-			_open_bootable_maker_window(desktop_panel)
-		double_click_timer = now
+	var pbar = ProgressBar.new()
+	pbar.custom_minimum_size.y = 12
+	pbar.max_value = 100.0
+	pbar.value = fill_ratio * 100.0
+	pbar.show_percentage = false
+	vbox.add_child(pbar)
+
+	var sub_lbl = Label.new()
+	sub_lbl.text = subtitle
+	sub_lbl.add_theme_font_size_override("font_size", 10)
+	sub_lbl.add_theme_color_override("font_color", Color(0.7, 0.8, 0.9))
+	vbox.add_child(sub_lbl)
+
+	btn.add_child(hbox)
+	var sb = StyleBoxFlat.new()
+	sb.bg_color = Color(0.12, 0.15, 0.22, 0.8)
+	sb.border_width_left = 1
+	sb.border_width_top = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 1
+	sb.border_color = Color(0.25, 0.35, 0.5, 0.6)
+	sb.corner_radius_top_left = 6
+	sb.corner_radius_top_right = 6
+	sb.corner_radius_bottom_left = 6
+	sb.corner_radius_bottom_right = 6
+	btn.add_theme_stylebox_override("normal", sb)
+
+	var sb_h = StyleBoxFlat.new()
+	sb_h.bg_color = Color(0.18, 0.25, 0.4, 0.9)
+	sb_h.border_color = Color(0.4, 0.65, 0.95, 0.9)
+	sb_h.border_width_left = 1
+	sb_h.border_width_top = 1
+	sb_h.border_width_right = 1
+	sb_h.border_width_bottom = 1
+	sb_h.set_corner_radius_all(6)
+	btn.add_theme_stylebox_override("hover", sb_h)
+
+	return btn
+
+# ------------------------------------------------------------------------------
+# ASSESSMENT ERROR DIALOGS & RUFUS ABORT CONFIRMATION
+# ------------------------------------------------------------------------------
+func _show_assessment_error_popup(title_text: String, msg_text: String) -> void:
+	if _error_dialog_window and is_instance_valid(_error_dialog_window):
+		_error_dialog_window.queue_free()
+
+	_error_dialog_window = PanelContainer.new()
+	_error_dialog_window.name = "AssessmentErrorDialog"
+	_error_dialog_window.anchor_left = 0.5
+	_error_dialog_window.anchor_right = 0.5
+	_error_dialog_window.anchor_top = 0.5
+	_error_dialog_window.anchor_bottom = 0.5
+	_error_dialog_window.offset_left = -230
+	_error_dialog_window.offset_right = 230
+	_error_dialog_window.offset_top = -110
+	_error_dialog_window.offset_bottom = 110
+
+	var ws = StyleBoxFlat.new()
+	ws.bg_color = Color(0.18, 0.08, 0.08, 0.98)
+	ws.border_width_left = 2
+	ws.border_width_top = 2
+	ws.border_width_right = 2
+	ws.border_width_bottom = 2
+	ws.border_color = Color(0.9, 0.3, 0.3, 0.9)
+	ws.corner_radius_top_left = 8
+	ws.corner_radius_top_right = 8
+	ws.corner_radius_bottom_left = 8
+	ws.corner_radius_bottom_right = 8
+	_error_dialog_window.add_theme_stylebox_override("panel", ws)
+
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		_monitor_overlay.add_child(_error_dialog_window)
+	else:
+		add_child(_error_dialog_window)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	_error_dialog_window.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	var title_lbl = Label.new()
+	title_lbl.text = title_text
+	title_lbl.add_theme_font_size_override("font_size", 14)
+	title_lbl.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
+	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(title_lbl)
+
+	vbox.add_child(HSeparator.new())
+
+	var msg_lbl = Label.new()
+	msg_lbl.text = msg_text
+	msg_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	msg_lbl.add_theme_font_size_override("font_size", 12)
+	msg_lbl.add_theme_color_override("font_color", Color(1.0, 0.95, 0.95))
+	msg_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(msg_lbl)
+
+	var ok_btn = Button.new()
+	ok_btn.text = "   [ OK ]   "
+	ok_btn.custom_minimum_size = Vector2(100, 32)
+	ok_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ok_btn.pressed.connect(func():
+		_error_dialog_window.queue_free()
+	)
+	vbox.add_child(ok_btn)
+
+func _try_close_rufus_window() -> void:
+	if _is_flashing_in_progress and _flashing_progress_pct >= 30.0 and _flashing_progress_pct <= 80.0:
+		_open_cancel_flashing_confirmation()
+	else:
+		if _flashing_tween and is_instance_valid(_flashing_tween):
+			_flashing_tween.kill()
+		_is_flashing_in_progress = false
+		if _bootable_maker_window and is_instance_valid(_bootable_maker_window):
+			_bootable_maker_window.queue_free()
+
+func _open_cancel_flashing_confirmation() -> void:
+	if _cancel_confirm_window and is_instance_valid(_cancel_confirm_window):
+		return
+
+	if _flashing_tween and is_instance_valid(_flashing_tween):
+		_flashing_tween.pause()
+
+	_cancel_confirm_window = PanelContainer.new()
+	_cancel_confirm_window.name = "CancelConfirmDialog"
+	_cancel_confirm_window.anchor_left = 0.5
+	_cancel_confirm_window.anchor_right = 0.5
+	_cancel_confirm_window.anchor_top = 0.5
+	_cancel_confirm_window.anchor_bottom = 0.5
+	_cancel_confirm_window.offset_left = -210
+	_cancel_confirm_window.offset_right = 210
+	_cancel_confirm_window.offset_top = -100
+	_cancel_confirm_window.offset_bottom = 100
+
+	var ws = StyleBoxFlat.new()
+	ws.bg_color = Color(0.18, 0.1, 0.05, 0.98)
+	ws.border_width_left = 2
+	ws.border_width_top = 2
+	ws.border_width_right = 2
+	ws.border_width_bottom = 2
+	ws.border_color = Color(0.95, 0.6, 0.15, 0.9)
+	ws.corner_radius_top_left = 8
+	ws.corner_radius_top_right = 8
+	ws.corner_radius_bottom_left = 8
+	ws.corner_radius_bottom_right = 8
+	_cancel_confirm_window.add_theme_stylebox_override("panel", ws)
+	_monitor_overlay.add_child(_cancel_confirm_window)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	_cancel_confirm_window.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	var title_lbl = Label.new()
+	title_lbl.text = "⚠️ CANCEL OPERATION?"
+	title_lbl.add_theme_font_size_override("font_size", 14)
+	title_lbl.add_theme_color_override("font_color", Color(1.0, 0.75, 0.2))
+	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(title_lbl)
+
+	vbox.add_child(HSeparator.new())
+
+	var msg_lbl = Label.new()
+	msg_lbl.text = "Interrupting the creation process will corrupt the USB drive."
+	msg_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	msg_lbl.add_theme_font_size_override("font_size", 12)
+	msg_lbl.add_theme_color_override("font_color", Color(1.0, 0.95, 0.9))
+	msg_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(msg_lbl)
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_hbox.add_theme_constant_override("separation", 18)
+	vbox.add_child(btn_hbox)
+
+	var abort_btn = Button.new()
+	abort_btn.text = " Abort Process "
+	btn_hbox.add_child(abort_btn)
+
+	var continue_btn = Button.new()
+	continue_btn.text = " Continue "
+	btn_hbox.add_child(continue_btn)
+
+	continue_btn.pressed.connect(func():
+		_cancel_confirm_window.queue_free()
+		if _flashing_tween and is_instance_valid(_flashing_tween):
+			_flashing_tween.play()
 	)
 
-func _open_bootable_maker_window(parent: Control) -> void:
-	if parent.has_node("BootableMakerWindow"): return
+	abort_btn.pressed.connect(func():
+		_cancel_confirm_window.queue_free()
+		if _flashing_tween and is_instance_valid(_flashing_tween):
+			_flashing_tween.kill()
+		_is_flashing_in_progress = false
+		_usb_is_corrupted = true
+		_usb_is_bootable = false
+		if _bootable_maker_window and is_instance_valid(_bootable_maker_window):
+			_bootable_maker_window.queue_free()
+	)
+
+# ------------------------------------------------------------------------------
+# SCREEN 3: RUFUS / BOOTABLE MEDIA CREATOR CONFIGURATION
+# ------------------------------------------------------------------------------
+func _open_rufus_window(parent: Control) -> void:
+	if _bootable_maker_window and is_instance_valid(_bootable_maker_window):
+		return
 
 	_bootable_maker_window = PanelContainer.new()
 	_bootable_maker_window.name = "BootableMakerWindow"
@@ -1130,16 +2109,16 @@ func _open_bootable_maker_window(parent: Control) -> void:
 	_bootable_maker_window.anchor_right = 0.5
 	_bootable_maker_window.anchor_top = 0.5
 	_bootable_maker_window.anchor_bottom = 0.5
-	_bootable_maker_window.offset_left = -220
-	_bootable_maker_window.offset_right = 220
-	_bootable_maker_window.offset_top = -240
-	_bootable_maker_window.offset_bottom = 240
+	_bootable_maker_window.offset_left = -230
+	_bootable_maker_window.offset_right = 230
+	_bootable_maker_window.offset_top = -250
+	_bootable_maker_window.offset_bottom = 250
 
 	var ws = StyleBoxFlat.new()
-	ws.bg_color = Color(0.14, 0.16, 0.22, 0.98)
+	ws.bg_color = Color(0.12, 0.14, 0.2, 0.98)
 	ws.border_width_left = 2
-	ws.border_width_right = 2
 	ws.border_width_top = 2
+	ws.border_width_right = 2
 	ws.border_width_bottom = 2
 	ws.border_color = Color(0.3, 0.55, 0.9, 0.9)
 	ws.corner_radius_top_left = 8
@@ -1152,7 +2131,6 @@ func _open_bootable_maker_window(parent: Control) -> void:
 	var vbox = VBoxContainer.new()
 	_bootable_maker_window.add_child(vbox)
 
-	# Title Bar
 	var title_bar = PanelContainer.new()
 	var t_sb = StyleBoxFlat.new()
 	t_sb.bg_color = Color(0.1, 0.25, 0.5)
@@ -1161,15 +2139,16 @@ func _open_bootable_maker_window(parent: Control) -> void:
 
 	var t_hbox = HBoxContainer.new()
 	title_bar.add_child(t_hbox)
+
 	var t_lbl = Label.new()
-	t_lbl.text = " Rufus-style Bootable Maker v3.20"
+	t_lbl.text = " Rufus / Bootable Media Creator v3.20"
 	t_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	t_lbl.add_theme_font_size_override("font_size", 13)
 	t_hbox.add_child(t_lbl)
 
 	var close_btn = Button.new()
 	close_btn.text = " ✕ "
-	close_btn.pressed.connect(func(): _bootable_maker_window.queue_free())
+	close_btn.pressed.connect(func(): _try_close_rufus_window())
 	t_hbox.add_child(close_btn)
 
 	var margin = MarginContainer.new()
@@ -1180,60 +2159,111 @@ func _open_bootable_maker_window(parent: Control) -> void:
 	vbox.add_child(margin)
 
 	var fields_vbox = VBoxContainer.new()
-	fields_vbox.add_theme_constant_override("separation", 10)
+	fields_vbox.add_theme_constant_override("separation", 8)
 	margin.add_child(fields_vbox)
 
-	# Device
-	fields_vbox.add_child(_create_field_label("Device"))
-	var dev_edit = LineEdit.new()
-	dev_edit.text = "USB Drive (E:) 16GB"
-	dev_edit.editable = false
-	fields_vbox.add_child(dev_edit)
+	# 1. Device
+	fields_vbox.add_child(_create_field_label("1. Device:"))
+	var dev_opt = OptionButton.new()
+	dev_opt.name = "DeviceOption"
 
-	# Boot Selection & Select Button
-	fields_vbox.add_child(_create_field_label("Boot Selection"))
+	if usb_quest_state != USBQuestState.INSERTED:
+		dev_opt.add_item("[ No USB Device Detected ]")
+	elif _usb_is_corrupted:
+		dev_opt.add_item("Corrupted USB Drive (E:) [16 GB]")
+	else:
+		dev_opt.add_item("USB Drive (E:) [16 GB]")
+
+	dev_opt.select(0)
+	fields_vbox.add_child(dev_opt)
+
+	# 2. Boot selection
+	fields_vbox.add_child(_create_field_label("2. Boot selection:"))
 	var boot_hbox = HBoxContainer.new()
+	boot_hbox.add_theme_constant_override("separation", 6)
 	fields_vbox.add_child(boot_hbox)
 
 	var boot_edit = LineEdit.new()
 	boot_edit.name = "BootSelectionEdit"
-	boot_edit.text = _iso_selected_name if not _iso_selected_name.is_empty() else "Select ISO Image"
+	boot_edit.text = _iso_selected_name if not _iso_selected_name.is_empty() else "Disk or ISO image (Please select)"
 	boot_edit.editable = false
 	boot_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	boot_hbox.add_child(boot_edit)
 
 	var select_btn = Button.new()
-	select_btn.text = " SELECT "
+	select_btn.text = " [ SELECT ] "
 	select_btn.pressed.connect(func(): _open_iso_selection_modal())
 	boot_hbox.add_child(select_btn)
 
-	# Partition Scheme
-	fields_vbox.add_child(_create_field_label("Partition Scheme"))
-	var part_edit = LineEdit.new()
-	part_edit.text = "MBR"
-	part_edit.editable = false
-	fields_vbox.add_child(part_edit)
+	# 3. Image option
+	fields_vbox.add_child(_create_field_label("3. Image option:"))
+	var img_opt = OptionButton.new()
+	img_opt.add_item("Standard Windows installation")
+	img_opt.select(0)
+	fields_vbox.add_child(img_opt)
 
-	# Target System
-	fields_vbox.add_child(_create_field_label("Target System"))
-	var target_edit = LineEdit.new()
-	target_edit.text = "BIOS or UEFI-CSM"
-	target_edit.editable = false
-	fields_vbox.add_child(target_edit)
+	# 4. Partition scheme & 5. Target system
+	var scheme_hbox = HBoxContainer.new()
+	scheme_hbox.add_theme_constant_override("separation", 10)
+	fields_vbox.add_child(scheme_hbox)
 
-	# File System
-	fields_vbox.add_child(_create_field_label("File System"))
-	var fs_edit = LineEdit.new()
-	fs_edit.text = "NTFS"
-	fs_edit.editable = false
-	fields_vbox.add_child(fs_edit)
+	var part_vbox = VBoxContainer.new()
+	part_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	part_vbox.add_child(_create_field_label("4. Partition scheme:"))
+	var part_opt = OptionButton.new()
+	part_opt.add_item("MBR")
+	part_opt.add_item("GPT")
+	part_opt.select(0 if _selected_partition_scheme == "MBR" else 1)
+	part_opt.item_selected.connect(func(idx): _selected_partition_scheme = part_opt.get_item_text(idx))
+	part_vbox.add_child(part_opt)
+	scheme_hbox.add_child(part_vbox)
 
+	var target_vbox = VBoxContainer.new()
+	target_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	target_vbox.add_child(_create_field_label("5. Target system:"))
+	var target_opt = OptionButton.new()
+	target_opt.add_item("BIOS (or UEFI-CSM)")
+	target_opt.add_item("UEFI (non CSM)")
+	target_opt.select(0 if _selected_target_system == "BIOS (or UEFI-CSM)" else 1)
+	target_opt.item_selected.connect(func(idx): _selected_target_system = target_opt.get_item_text(idx))
+	target_vbox.add_child(target_opt)
+	scheme_hbox.add_child(target_vbox)
+
+	# 6. File system
+	fields_vbox.add_child(_create_field_label("6. File system:"))
+	var fs_opt = OptionButton.new()
+	fs_opt.add_item("NTFS")
+	fs_opt.add_item("FAT32")
+	fs_opt.select(0 if _selected_file_system == "NTFS" else 1)
+	fs_opt.item_selected.connect(func(idx): _selected_file_system = fs_opt.get_item_text(idx))
+	fields_vbox.add_child(fs_opt)
+
+	# Status message label
+	var status_lbl = Label.new()
+	status_lbl.name = "StatusLabel"
+	status_lbl.add_theme_font_size_override("font_size", 11)
+	status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+	if usb_quest_state != USBQuestState.INSERTED:
+		status_lbl.text = "Error: Connect USB drive to PC tower first!"
+		status_lbl.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
+	elif _usb_is_corrupted:
+		status_lbl.text = "Drive E: Corrupted. Re-format required."
+		status_lbl.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
+	else:
+		status_lbl.text = "Ready to configure."
+		status_lbl.add_theme_color_override("font_color", Color(0.7, 0.8, 0.95))
+
+	fields_vbox.add_child(status_lbl)
 	fields_vbox.add_child(HSeparator.new())
 
 	# START Button
 	var start_btn = Button.new()
-	start_btn.text = "START"
+	start_btn.name = "StartButton"
+	start_btn.text = " [ START ] "
 	start_btn.custom_minimum_size = Vector2(0, 36)
+	if usb_quest_state != USBQuestState.INSERTED:
+		start_btn.disabled = true
 	var sb_start = StyleBoxFlat.new()
 	sb_start.bg_color = Color(0.15, 0.5, 0.25)
 	sb_start.corner_radius_top_left = 6
@@ -1244,11 +2274,24 @@ func _open_bootable_maker_window(parent: Control) -> void:
 	fields_vbox.add_child(start_btn)
 
 	start_btn.pressed.connect(func():
-		if _iso_selected_name.is_empty():
-			var status_lbl = _bootable_maker_window.find_child("StatusLabel", true, false) as Label
-			if status_lbl: status_lbl.text = "Please select WaysOS_Installer.iso first!"
+		if usb_quest_state != USBQuestState.INSERTED:
+			status_lbl.text = "Error: Connect USB drive to PC tower first!"
+			status_lbl.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
 			return
-		_open_warning_popup()
+
+		if _iso_selected_name != "WaysOS_Installer.iso":
+			status_lbl.text = "Error: Wrong ISO File Selected"
+			status_lbl.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
+			_show_assessment_error_popup("❌ INCORRECT OS IMAGE", "Assessment Rule: You must select WaysOS_Installer.iso as required by the assessment guidelines.")
+			return
+
+		if _selected_partition_scheme != "MBR":
+			status_lbl.text = "Error: Partition scheme mismatch (Use MBR for Legacy BIOS)"
+			status_lbl.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
+			_show_assessment_error_popup("⚠️ PARTITION SCHEME MISMATCH", "Warning: Target system is using Legacy BIOS. Selecting GPT will cause boot failure! Please set Partition Scheme to MBR.")
+			return
+
+		_open_format_warning_popup()
 	)
 
 func _create_field_label(text: String) -> Label:
@@ -1258,9 +2301,9 @@ func _create_field_label(text: String) -> Label:
 	lbl.add_theme_color_override("font_color", Color(0.75, 0.82, 0.95))
 	return lbl
 
-# Step 3: ISO Selection Modal
 func _open_iso_selection_modal() -> void:
-	if _iso_browser_window and is_instance_valid(_iso_browser_window): return
+	if _iso_browser_window and is_instance_valid(_iso_browser_window):
+		return
 
 	_iso_browser_window = PanelContainer.new()
 	_iso_browser_window.name = "ISOBrowserWindow"
@@ -1268,10 +2311,10 @@ func _open_iso_selection_modal() -> void:
 	_iso_browser_window.anchor_right = 0.5
 	_iso_browser_window.anchor_top = 0.5
 	_iso_browser_window.anchor_bottom = 0.5
-	_iso_browser_window.offset_left = -200
-	_iso_browser_window.offset_right = 200
-	_iso_browser_window.offset_top = -140
-	_iso_browser_window.offset_bottom = 140
+	_iso_browser_window.offset_left = -210
+	_iso_browser_window.offset_right = 210
+	_iso_browser_window.offset_top = -150
+	_iso_browser_window.offset_bottom = 150
 
 	var ws = StyleBoxFlat.new()
 	ws.bg_color = Color(0.1, 0.12, 0.18, 0.98)
@@ -1299,14 +2342,22 @@ func _open_iso_selection_modal() -> void:
 	margin.add_child(vbox)
 
 	var title = Label.new()
-	title.text = "File Browser — Open ISO Image"
+	title.text = "File Explorer — Open ISO Image"
 	title.add_theme_font_size_override("font_size", 14)
-	title.add_theme_color_override("font_color", Color(1, 1, 1))
+	title.add_theme_color_override("font_color", Color.WHITE)
 	vbox.add_child(title)
+
+	var path_lbl = Label.new()
+	path_lbl.text = "Folder: Downloads/ISO/"
+	path_lbl.add_theme_font_size_override("font_size", 11)
+	path_lbl.add_theme_color_override("font_color", Color(0.7, 0.85, 1.0))
+	vbox.add_child(path_lbl)
 
 	var item_list = ItemList.new()
 	item_list.custom_minimum_size.y = 120
 	item_list.add_item("WaysOS_Installer.iso")
+	item_list.add_item("Windows10.iso")
+	item_list.select(0)
 	vbox.add_child(item_list)
 
 	var btn_hbox = HBoxContainer.new()
@@ -1323,17 +2374,36 @@ func _open_iso_selection_modal() -> void:
 	open_btn.text = "Open"
 	btn_hbox.add_child(open_btn)
 
-	open_btn.pressed.connect(func():
-		_iso_selected_name = "WaysOS_Installer.iso"
+	var select_action = func():
+		var sel = item_list.get_selected_items()
+		var chosen_iso = "WaysOS_Installer.iso"
+		if sel.size() > 0:
+			chosen_iso = item_list.get_item_text(sel[0])
+
+		if chosen_iso != "WaysOS_Installer.iso":
+			_show_assessment_error_popup("⚠️ MANDATORY ISO FILE", "Required OS image for this assessment is WaysOS_Installer.iso.")
+			return
+
+		_iso_selected_name = chosen_iso
 		if _bootable_maker_window and is_instance_valid(_bootable_maker_window):
 			var boot_edit = _bootable_maker_window.find_child("BootSelectionEdit", true, false) as LineEdit
-			if boot_edit: boot_edit.text = _iso_selected_name
+			if boot_edit:
+				boot_edit.text = _iso_selected_name
+			var status_lbl = _bootable_maker_window.find_child("StatusLabel", true, false) as Label
+			if status_lbl:
+				status_lbl.text = "ISO selected: " + _iso_selected_name
+				status_lbl.add_theme_color_override("font_color", Color(0.4, 0.95, 0.5))
 		_iso_browser_window.queue_free()
-	)
 
-# Step 4: Formatting Warning Pop-up
-func _open_warning_popup() -> void:
-	if _warning_dialog_window and is_instance_valid(_warning_dialog_window): return
+	open_btn.pressed.connect(select_action)
+	item_list.item_activated.connect(func(_idx): select_action.call())
+
+# ------------------------------------------------------------------------------
+# SCREEN 4: FORMAT WARNING PROMPT
+# ------------------------------------------------------------------------------
+func _open_format_warning_popup() -> void:
+	if _warning_dialog_window and is_instance_valid(_warning_dialog_window):
+		return
 
 	_warning_dialog_window = PanelContainer.new()
 	_warning_dialog_window.name = "WarningDialogWindow"
@@ -1341,13 +2411,13 @@ func _open_warning_popup() -> void:
 	_warning_dialog_window.anchor_right = 0.5
 	_warning_dialog_window.anchor_top = 0.5
 	_warning_dialog_window.anchor_bottom = 0.5
-	_warning_dialog_window.offset_left = -220
-	_warning_dialog_window.offset_right = 220
-	_warning_dialog_window.offset_top = -90
-	_warning_dialog_window.offset_bottom = 90
+	_warning_dialog_window.offset_left = -230
+	_warning_dialog_window.offset_right = 230
+	_warning_dialog_window.offset_top = -100
+	_warning_dialog_window.offset_bottom = 100
 
 	var ws = StyleBoxFlat.new()
-	ws.bg_color = Color(0.2, 0.08, 0.08, 0.98)
+	ws.bg_color = Color(0.18, 0.08, 0.08, 0.98)
 	ws.border_width_left = 2
 	ws.border_width_top = 2
 	ws.border_width_right = 2
@@ -1371,121 +2441,148 @@ func _open_warning_popup() -> void:
 	vbox.add_theme_constant_override("separation", 10)
 	margin.add_child(vbox)
 
+	var title = Label.new()
+	title.text = "WARNING"
+	title.add_theme_font_size_override("font_size", 14)
+	title.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(title)
+
+	vbox.add_child(HSeparator.new())
+
 	var warn_lbl = Label.new()
-	warn_lbl.text = "⚠️ WARNING: ALL DATA ON DRIVE (E:) WILL BE ERASED!\nDo you want to continue?"
+	warn_lbl.text = "ALL DATA ON DRIVE 'USB Drive (E:)' WILL BE DESTROYED!\nTo continue with this operation, click OK. To quit, click CANCEL."
 	warn_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	warn_lbl.add_theme_font_size_override("font_size", 13)
-	warn_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.85))
+	warn_lbl.add_theme_font_size_override("font_size", 12)
+	warn_lbl.add_theme_color_override("font_color", Color(1.0, 0.9, 0.9))
 	warn_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(warn_lbl)
 
 	var btn_hbox = HBoxContainer.new()
 	btn_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	btn_hbox.add_theme_constant_override("separation", 20)
+	btn_hbox.add_theme_constant_override("separation", 24)
 	vbox.add_child(btn_hbox)
 
 	var ok_btn = Button.new()
-	ok_btn.text = "  OK  "
+	ok_btn.text = "   [ OK ]   "
 	btn_hbox.add_child(ok_btn)
 
 	var cancel_btn = Button.new()
-	cancel_btn.text = " Cancel "
+	cancel_btn.text = "   [ Cancel ]   "
 	cancel_btn.pressed.connect(func(): _warning_dialog_window.queue_free())
 	btn_hbox.add_child(cancel_btn)
 
 	ok_btn.pressed.connect(func():
 		_warning_dialog_window.queue_free()
+		if is_coc1_2 and _coc1_2_step < 5:
+			_coc1_2_step = 5
+			_update_task_tracker_coc1_2()
 		_start_flashing_progress_flow()
 	)
 
-# Step 5: Flashing Progress & Completion
+# ------------------------------------------------------------------------------
+# SCREEN 5: REAL-TIME PROGRESS & STATUS LOG
+# ------------------------------------------------------------------------------
 func _start_flashing_progress_flow() -> void:
-	if _bootable_maker_window and is_instance_valid(_bootable_maker_window):
-		_bootable_maker_window.queue_free()
+	if not _bootable_maker_window or not is_instance_valid(_bootable_maker_window):
+		return
 
-	_flashing_window = PanelContainer.new()
-	_flashing_window.name = "FlashingWindow"
-	_flashing_window.anchor_left = 0.5
-	_flashing_window.anchor_right = 0.5
-	_flashing_window.anchor_top = 0.5
-	_flashing_window.anchor_bottom = 0.5
-	_flashing_window.offset_left = -220
-	_flashing_window.offset_right = 220
-	_flashing_window.offset_top = -80
-	_flashing_window.offset_bottom = 80
+	_is_flashing_in_progress = true
+	_flashing_progress_pct = 0.0
 
-	var ws = StyleBoxFlat.new()
-	ws.bg_color = Color(0.1, 0.14, 0.22, 0.98)
-	ws.border_width_left = 2
-	ws.border_width_top = 2
-	ws.border_width_right = 2
-	ws.border_width_bottom = 2
-	ws.border_color = Color(0.3, 0.6, 0.9, 0.9)
-	ws.corner_radius_top_left = 8
-	ws.corner_radius_top_right = 8
-	ws.corner_radius_bottom_left = 8
-	ws.corner_radius_bottom_right = 8
-	_flashing_window.add_theme_stylebox_override("panel", ws)
-	_monitor_overlay.add_child(_flashing_window)
+	var vbox_root = _bootable_maker_window.get_child(0) as VBoxContainer
+	var margin = vbox_root.get_child(1) as MarginContainer
+	var fields_vbox = margin.get_child(0) as VBoxContainer
 
-	var margin = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 14)
-	margin.add_theme_constant_override("margin_right", 14)
-	margin.add_theme_constant_override("margin_top", 12)
-	margin.add_theme_constant_override("margin_bottom", 12)
-	_flashing_window.add_child(margin)
+	var start_btn = fields_vbox.find_child("StartButton", true, false) as Button
+	if start_btn:
+		start_btn.disabled = true
 
-	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
-	margin.add_child(vbox)
+	var status_hdr = fields_vbox.get_node_or_null("StatusHeader") as Label
+	if not status_hdr:
+		status_hdr = Label.new()
+		status_hdr.name = "StatusHeader"
+		status_hdr.text = "STATUS"
+		status_hdr.add_theme_font_size_override("font_size", 12)
+		status_hdr.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+		fields_vbox.add_child(status_hdr)
 
-	var status_msg = Label.new()
-	status_msg.text = "Creating NTFS File System..."
-	status_msg.add_theme_font_size_override("font_size", 12)
-	status_msg.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
-	vbox.add_child(status_msg)
+	var pbar = fields_vbox.get_node_or_null("FlashingProgressBar") as ProgressBar
+	if not pbar:
+		pbar = ProgressBar.new()
+		pbar.name = "FlashingProgressBar"
+		pbar.custom_minimum_size.y = 22
+		pbar.max_value = 100.0
+		pbar.value = 0.0
+		fields_vbox.add_child(pbar)
 
-	var pbar = ProgressBar.new()
-	pbar.custom_minimum_size.y = 20
-	pbar.max_value = 100.0
-	pbar.value = 0.0
-	vbox.add_child(pbar)
+	var status_msg = fields_vbox.find_child("StatusLabel", true, false) as Label
+	if status_msg:
+		status_msg.text = "Formatting drive (NTFS)..."
+		status_msg.add_theme_color_override("font_color", Color(0.85, 0.95, 1.0))
 
-	var pct_lbl = Label.new()
-	pct_lbl.text = "0%"
-	pct_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	pct_lbl.add_theme_font_size_override("font_size", 11)
-	vbox.add_child(pct_lbl)
-
-	# Animate Progress 0% -> 100%
-	var tween = create_tween()
-	tween.tween_property(pbar, "value", 33.0, 1.2)
-	tween.tween_callback(func():
-		status_msg.text = "Copying WaysOS ISO Files..."
-		pct_lbl.text = "33%"
+	_flashing_tween = create_tween()
+	_flashing_tween.tween_property(pbar, "value", 25.0, 1.2)
+	_flashing_tween.tween_callback(func():
+		_flashing_progress_pct = 25.0
+		if status_msg: status_msg.text = "Writing MBR boot code..."
 	)
-	tween.tween_property(pbar, "value", 75.0, 1.5)
-	tween.tween_callback(func():
-		status_msg.text = "Writing Boot Sector Code..."
-		pct_lbl.text = "75%"
+	_flashing_tween.tween_property(pbar, "value", 55.0, 1.4)
+	_flashing_tween.tween_callback(func():
+		_flashing_progress_pct = 55.0
+		if status_msg: status_msg.text = "Copying ISO Files: sources/install.wim..."
 	)
-	tween.tween_property(pbar, "value", 100.0, 1.2)
-	tween.tween_callback(func():
-		status_msg.text = "Status: READY!"
-		pct_lbl.text = "100%"
-		
-		# Green completed bar style
+
+	# FAT32 Error 3 Trigger at ~80%
+	if _selected_file_system == "FAT32":
+		_flashing_tween.tween_property(pbar, "value", 80.0, 1.8)
+		_flashing_tween.tween_callback(func():
+			_flashing_progress_pct = 80.0
+			_is_flashing_in_progress = false
+			if status_msg:
+				status_msg.text = "FAILED: FAT32 limit exceeded (install.wim > 4GB)"
+				status_msg.add_theme_color_override("font_color", Color(1.0, 0.35, 0.35))
+			var red_fill = StyleBoxFlat.new()
+			red_fill.bg_color = Color(0.85, 0.25, 0.25)
+			pbar.add_theme_stylebox_override("fill", red_fill)
+			if start_btn:
+				start_btn.disabled = false
+				start_btn.text = "  [ START ]  "
+			_show_assessment_error_popup("❌ FILE SYSTEM LIMIT EXCEEDED", "Error: FAT32 cannot store files larger than 4GB (install.wim). Please format the drive using NTFS File System.")
+		)
+		return
+
+	# NTFS Valid Flow (0% -> 100%)
+	_flashing_tween.tween_property(pbar, "value", 99.0, 1.8)
+	_flashing_tween.tween_property(pbar, "value", 100.0, 0.5)
+	_flashing_tween.tween_callback(func():
+		_flashing_progress_pct = 100.0
+		_is_flashing_in_progress = false
+		_usb_is_bootable = true
+		_usb_is_corrupted = false
+		if status_msg:
+			status_msg.text = "Status: READY"
+			status_msg.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+
 		var green_fill = StyleBoxFlat.new()
 		green_fill.bg_color = Color(0.2, 0.85, 0.35)
 		pbar.add_theme_stylebox_override("fill", green_fill)
-		
-		get_tree().create_timer(1.0).timeout.connect(func():
-			_show_quest_1_2_completion_popup()
-		)
+
+		if start_btn:
+			start_btn.text = " [ Close ] "
+			start_btn.disabled = false
+			start_btn.pressed.disconnect(start_btn.pressed.get_connections()[0].callable)
+			start_btn.pressed.connect(func():
+				_bootable_maker_window.queue_free()
+			)
 	)
 
+# ------------------------------------------------------------------------------
+# COC 1.2 QUEST COMPLETION BANNER
+# ------------------------------------------------------------------------------
 func _show_quest_1_2_completion_popup() -> void:
-	if _quest_completed_window and is_instance_valid(_quest_completed_window): return
+	if _quest_completed_window and is_instance_valid(_quest_completed_window):
+		return
 
 	_quest_completed_window = PanelContainer.new()
 	_quest_completed_window.name = "QuestCompletedWindow"
@@ -1493,10 +2590,10 @@ func _show_quest_1_2_completion_popup() -> void:
 	_quest_completed_window.anchor_right = 0.5
 	_quest_completed_window.anchor_top = 0.5
 	_quest_completed_window.anchor_bottom = 0.5
-	_quest_completed_window.offset_left = -220
-	_quest_completed_window.offset_right = 220
-	_quest_completed_window.offset_top = -100
-	_quest_completed_window.offset_bottom = 100
+	_quest_completed_window.offset_left = -230
+	_quest_completed_window.offset_right = 230
+	_quest_completed_window.offset_top = -140
+	_quest_completed_window.offset_bottom = 140
 
 	var ws = StyleBoxFlat.new()
 	ws.bg_color = Color(0.06, 0.16, 0.1, 0.98)
@@ -1522,26 +2619,57 @@ func _show_quest_1_2_completion_popup() -> void:
 	_quest_completed_window.add_child(margin)
 
 	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
+	vbox.add_theme_constant_override("separation", 8)
 	margin.add_child(vbox)
 
 	var title = Label.new()
-	title.text = "🎉 QUEST 1.2 COMPLETED!"
+	title.text = "===================================================="
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 16)
-	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	title.add_theme_font_size_override("font_size", 10)
+	title.add_theme_color_override("font_color", Color(0.4, 0.8, 0.5))
 	vbox.add_child(title)
 
+	var header_lbl = Label.new()
+	header_lbl.text = "QUEST 1.2 COMPLETED!"
+	header_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header_lbl.add_theme_font_size_override("font_size", 16)
+	header_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	vbox.add_child(header_lbl)
+
+	var sep = Label.new()
+	sep.text = "===================================================="
+	sep.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sep.add_theme_font_size_override("font_size", 10)
+	sep.add_theme_color_override("font_color", Color(0.4, 0.8, 0.5))
+	vbox.add_child(sep)
+
 	var desc = Label.new()
-	desc.text = "Portable Bootable USB Device Created Successfully!"
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.text = "Task: Prepare Portable Bootable USB Device\nStatus: SUCCESS!"
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	desc.add_theme_font_size_override("font_size", 13)
 	desc.add_theme_color_override("font_color", Color(0.85, 0.95, 0.88))
 	vbox.add_child(desc)
 
+	var check1 = Label.new()
+	check1.text = "[✓] Verified USB Storage (Drive E:)"
+	check1.add_theme_font_size_override("font_size", 12)
+	check1.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+	vbox.add_child(check1)
+
+	var check2 = Label.new()
+	check2.text = "[✓] ISO Flashed via MBR / NTFS Scheme"
+	check2.add_theme_font_size_override("font_size", 12)
+	check2.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+	vbox.add_child(check2)
+
+	var check3 = Label.new()
+	check3.text = "[✓] Boot Sector Written Successfully"
+	check3.add_theme_font_size_override("font_size", 12)
+	check3.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+	vbox.add_child(check3)
+
 	var finish_btn = Button.new()
-	finish_btn.text = "Finish & Return"
+	finish_btn.text = " Finish & Return "
 	finish_btn.custom_minimum_size = Vector2(140, 36)
 	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	vbox.add_child(finish_btn)
@@ -1549,7 +2677,1800 @@ func _show_quest_1_2_completion_popup() -> void:
 	Global.update_quest_progress(12, 100.0)
 
 	finish_btn.pressed.connect(func():
-		if _monitor_overlay: _monitor_overlay.queue_free()
+		if _monitor_overlay:
+			_monitor_overlay.queue_free()
+		Global.reset_mode_states()
+		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+	)
+
+# ------------------------------------------------------------------------------
+# COC 1.3 IMPLEMENTATION: TASK TRACKER, POST, APTIO BIOS UTILITY
+# ------------------------------------------------------------------------------
+func _setup_coc1_3_environment() -> void:
+	pass
+
+func _create_task_tracker_ui_coc1_3(parent: Control = null) -> void:
+	var root = parent if parent else get_node_or_null("UI")
+	if not root:
+		return
+
+	var old = root.get_node_or_null("TaskProgressTracker")
+	if old:
+		old.queue_free()
+
+	_task_tracker_panel = PanelContainer.new()
+	_task_tracker_panel.name = "TaskProgressTracker"
+
+	if parent:
+		_task_tracker_panel.anchor_left = 1.0
+		_task_tracker_panel.anchor_right = 1.0
+		_task_tracker_panel.anchor_top = 0.0
+		_task_tracker_panel.anchor_bottom = 0.0
+		_task_tracker_panel.offset_left = -360
+		_task_tracker_panel.offset_top = 55
+		_task_tracker_panel.offset_right = -15
+		_task_tracker_panel.offset_bottom = 295
+	else:
+		_task_tracker_panel.anchor_left = 1.0
+		_task_tracker_panel.anchor_right = 1.0
+		_task_tracker_panel.anchor_top = 0.0
+		_task_tracker_panel.anchor_bottom = 0.0
+		_task_tracker_panel.offset_left = -360
+		_task_tracker_panel.offset_top = 80
+		_task_tracker_panel.offset_right = -15
+		_task_tracker_panel.offset_bottom = 320
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.08, 0.1, 0.16, 0.92)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.2, 0.6, 0.9, 0.8)
+	style.corner_radius_top_left = 8
+	style.corner_radius_top_right = 8
+	style.corner_radius_bottom_left = 8
+	style.corner_radius_bottom_right = 8
+	_task_tracker_panel.add_theme_stylebox_override("panel", style)
+
+	root.add_child(_task_tracker_panel)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 10)
+	_task_tracker_panel.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+	margin.add_child(vbox)
+
+	var header_lbl = Label.new()
+	header_lbl.text = "TASK PROGRESS (COC 1.3)"
+	header_lbl.add_theme_font_size_override("font_size", 13)
+	header_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	vbox.add_child(header_lbl)
+
+	vbox.add_child(HSeparator.new())
+
+	var steps_text = [
+		"[ ] Insert USB Drive into PC tower",
+		"[ ] Turn ON UPS Main Power switch",
+		"[ ] Turn ON Main PC Power button",
+		"[ ] Press [F2] / [DEL] during POST to enter BIOS",
+		"[ ] Boot Tab: Set Boot Mode (Legacy) & 1st Boot (USB)",
+		"[ ] Security Tab: Set Secure Boot (Disabled)",
+		"[ ] Press [F10] to Save Changes & Reset PC"
+	]
+
+	_task_step_labels.clear()
+	for s_text in steps_text:
+		var lbl = Label.new()
+		lbl.text = s_text
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_color_override("font_color", Color(0.6, 0.65, 0.75))
+		vbox.add_child(lbl)
+		_task_step_labels.append(lbl)
+
+	_update_task_tracker_coc1_3()
+
+func _update_task_tracker_coc1_3() -> void:
+	for i in range(_task_step_labels.size()):
+		var lbl = _task_step_labels[i]
+		if not is_instance_valid(lbl):
+			continue
+		if i < _coc1_3_step:
+			lbl.text = lbl.text.replace("[ ] ", "[✓] ").replace("[►] ", "[✓] ")
+			lbl.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+		elif i == _coc1_3_step:
+			lbl.text = lbl.text.replace("[ ] ", "[►] ").replace("[✓] ", "[►] ")
+			lbl.add_theme_color_override("font_color", Color(1.0, 0.9, 0.3))
+		else:
+			lbl.add_theme_color_override("font_color", Color(0.6, 0.65, 0.75))
+
+func _start_post_sequence() -> void:
+	_launch_phase2_monitor_ui()
+
+func _on_post_bios_key_pressed() -> void:
+	_is_post_listening = false
+	if is_coc1_3 and _coc1_3_step < 4:
+		_coc1_3_step = 4
+		_update_task_tracker_coc1_3()
+	_open_bios_interface()
+
+func _on_post_timer_expired() -> void:
+	_is_post_listening = false
+
+func _open_bios_interface() -> void:
+	if _bios_overlay and is_instance_valid(_bios_overlay):
+		return
+
+	if not _monitor_overlay or not is_instance_valid(_monitor_overlay):
+		_launch_phase2_monitor_ui()
+
+	var root = _monitor_overlay.get_node_or_null("PC2MonitorRoot") as Control
+	if not root: return
+
+	# Load saved state into draft variables upon entering BIOS
+	_bios_boot_mode = _saved_bios_boot_mode
+	_bios_boot_1st = _saved_bios_boot_1st
+	_bios_boot_2nd = _saved_bios_boot_2nd
+	_bios_boot_3rd = _saved_bios_boot_3rd
+	_bios_secure_boot = _saved_bios_secure_boot
+
+	# Apply BIOS SCREEN background texture to 2D screen texture rect and 3D monitor mesh
+	var bios_tex = load("res://assets/Screens/BIOS SCREEN.png") as Texture2D
+	if bios_tex:
+		var screen_tex_rect = root.get_node_or_null("ScreenTexture") as TextureRect
+		if screen_tex_rect and is_instance_valid(screen_tex_rect):
+			screen_tex_rect.texture = bios_tex
+		_apply_screen_texture_to_main_pc_3d(bios_tex)
+
+	for child in root.get_children():
+		if child.name not in ["ScreenTexture", "StatusPanel", "TaskProgressTracker", "ExitMonitorBtn"]:
+			child.queue_free()
+
+	_bios_overlay = PanelContainer.new()
+	_bios_overlay.name = "BIOSOverlay"
+	_bios_overlay.anchor_left = 0.05
+	_bios_overlay.anchor_right = 0.95
+	_bios_overlay.anchor_top = 0.16 # Lowered so "PC BUILDING" text on BIOS SCREEN background is visible!
+	_bios_overlay.anchor_bottom = 0.96
+
+	var ws = StyleBoxFlat.new()
+	ws.bg_color = Color(0.04, 0.08, 0.22, 0.88)
+	ws.border_width_left = 3
+	ws.border_width_top = 3
+	ws.border_width_right = 3
+	ws.border_width_bottom = 3
+	ws.border_color = Color(0.5, 0.65, 0.85, 0.9)
+	_bios_overlay.add_theme_stylebox_override("panel", ws)
+	root.add_child(_bios_overlay)
+
+	# Ensure Task Progress tracker is active and rendered at top z-index below Exit Monitor button
+	_create_task_tracker_ui_coc1_3(root)
+	var tracker = root.get_node_or_null("TaskProgressTracker") as Control
+	if tracker:
+		tracker.visible = true
+		root.move_child(tracker, -1)
+
+	_refresh_bios_ui()
+
+func _discard_bios_changes_and_exit() -> void:
+	# Revert uncommitted working draft variables back to last saved state
+	_bios_boot_mode = _saved_bios_boot_mode
+	_bios_boot_1st = _saved_bios_boot_1st
+	_bios_boot_2nd = _saved_bios_boot_2nd
+	_bios_boot_3rd = _saved_bios_boot_3rd
+	_bios_secure_boot = _saved_bios_secure_boot
+
+	if _bios_overlay and is_instance_valid(_bios_overlay):
+		_bios_overlay.queue_free()
+	_bios_overlay = null
+
+	_show_assessment_error_popup(
+		"⚠️ CHANGES DISCARDED",
+		"You exited BIOS without saving. Press [F10] or select Save Changes and Reset to apply your settings."
+	)
+
+func _refresh_bios_ui() -> void:
+	if not _bios_overlay or not is_instance_valid(_bios_overlay):
+		return
+
+	for child in _bios_overlay.get_children():
+		child.queue_free()
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 26)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	_bios_overlay.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	margin.add_child(vbox)
+
+	var title = Label.new()
+	title.text = "Aptio Setup Utility - Copyright (C) 2026 American Megatrends, Inc."
+	title.add_theme_font_size_override("font_size", 13)
+	title.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(title)
+
+	vbox.add_child(HSeparator.new())
+
+	var tab_names = ["  Main  ", "  Advanced  ", "  Boot  ", "  Security  ", "  Save & Exit  "]
+	var tab_hbox = HBoxContainer.new()
+	tab_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	tab_hbox.add_theme_constant_override("separation", 12)
+	vbox.add_child(tab_hbox)
+
+	for idx in range(tab_names.size()):
+		var t_btn = Button.new()
+		t_btn.text = tab_names[idx]
+		t_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		t_btn.add_theme_font_size_override("font_size", 12)
+
+		var t_sb = StyleBoxFlat.new()
+		if idx == _bios_active_tab:
+			t_sb.bg_color = Color(0.85, 0.7, 0.15)
+			t_btn.add_theme_color_override("font_color", Color.BLACK)
+		else:
+			t_sb.bg_color = Color(0.1, 0.2, 0.4)
+			t_btn.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
+		t_sb.corner_radius_top_left = 4
+		t_sb.corner_radius_top_right = 4
+		t_btn.add_theme_stylebox_override("normal", t_sb)
+
+		var tab_i = idx
+		t_btn.pressed.connect(func():
+			_bios_active_tab = tab_i
+			_bios_selected_index = 0
+			_refresh_bios_ui()
+		)
+		tab_hbox.add_child(t_btn)
+
+	vbox.add_child(HSeparator.new())
+
+	var content_margin = MarginContainer.new()
+	content_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(content_margin)
+
+	var item_vbox = VBoxContainer.new()
+	item_vbox.add_theme_constant_override("separation", 6)
+	content_margin.add_child(item_vbox)
+
+	match _bios_active_tab:
+		0: _render_bios_main_tab(item_vbox)
+		1: _render_bios_advanced_tab(item_vbox)
+		2: _render_bios_boot_tab(item_vbox)
+		3: _render_bios_security_tab(item_vbox)
+		4: _render_bios_save_exit_tab(item_vbox)
+
+	vbox.add_child(HSeparator.new())
+
+	var legend_lbl = Label.new()
+	legend_lbl.text = "[←/→] Navigate Tabs   [↑/↓] Select Item   [Enter/+/-] Change Option   [F10] Save & Exit   [ESC] Exit"
+	legend_lbl.add_theme_font_size_override("font_size", 11)
+	legend_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	legend_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(legend_lbl)
+
+func _render_bios_main_tab(parent: VBoxContainer) -> void:
+	var items = [
+		["System Date", "[ Fri 08/14/2026 ]"],
+		["System Time", "[ 10:15:30 ]"],
+		["BIOS Version", "Aptio 2.20.1270"],
+		["Processor", "Intel Core i7-12700K @ 3.60GHz"],
+		["Total Memory", "16384 MB (DDR4 3200MHz)"],
+		["System Language", "[ English ]"]
+	]
+	_render_bios_item_list(parent, items)
+
+	var note = Label.new()
+	note.text = "\n* Press [RIGHT ARROW] to navigate from Main tab to Boot tab."
+	note.add_theme_font_size_override("font_size", 11)
+	note.add_theme_color_override("font_color", Color(0.4, 0.85, 1.0))
+	parent.add_child(note)
+
+func _render_bios_advanced_tab(parent: VBoxContainer) -> void:
+	var items = [
+		["CPU Configuration", "> Submenu"],
+		["SATA Configuration", "[ AHCI ]"],
+		["USB Configuration", "[ Enabled ]"],
+		["Onboard Devices Configuration", "> Submenu"]
+	]
+	_render_bios_item_list(parent, items)
+
+func _render_bios_boot_tab(parent: VBoxContainer) -> void:
+	var hdr = Label.new()
+	hdr.text = "Boot Configuration & Device Priority\n"
+	hdr.add_theme_font_size_override("font_size", 12)
+	hdr.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	parent.add_child(hdr)
+
+	var items = [
+		["Boot Mode Select", "[ " + _bios_boot_mode + " ]"],
+		["BOOT OPTION PRIORITIES", ""],
+		["1st Boot Device", "[ " + _bios_boot_1st + " ]"],
+		["2nd Boot Device", "[ " + _bios_boot_2nd + " ]"],
+		["3rd Boot Device", "[ " + _bios_boot_3rd + " ]"]
+	]
+	_render_bios_item_list(parent, items)
+
+func _render_bios_security_tab(parent: VBoxContainer) -> void:
+	var items = [
+		["Administrator Password", "Not Installed"],
+		["User Password", "Not Installed"],
+		["Secure Boot", "[ " + _bios_secure_boot + " ]"]
+	]
+	_render_bios_item_list(parent, items)
+
+func _render_bios_save_exit_tab(parent: VBoxContainer) -> void:
+	var items = [
+		["Save Changes and Reset", "[ Enter ]"],
+		["Discard Changes and Exit", "[ ESC ]"],
+		["Restore Defaults", "[ F9 ]"]
+	]
+	_render_bios_item_list(parent, items)
+
+func _render_bios_item_list(parent: VBoxContainer, items: Array) -> void:
+	for idx in range(items.size()):
+		var pair = items[idx]
+		var label_text = pair[0]
+		var val_text = pair[1]
+
+		var btn = Button.new()
+		btn.custom_minimum_size = Vector2(0, 32)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+		var margin = MarginContainer.new()
+		margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		margin.add_theme_constant_override("margin_left", 12)
+		margin.add_theme_constant_override("margin_right", 12)
+		margin.add_theme_constant_override("margin_top", 4)
+		margin.add_theme_constant_override("margin_bottom", 4)
+		margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+		var inner_hb = HBoxContainer.new()
+		inner_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+		var l_lbl = Label.new()
+		l_lbl.text = label_text
+		l_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l_lbl.add_theme_font_size_override("font_size", 13)
+
+		var r_lbl = Label.new()
+		r_lbl.text = val_text
+		r_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		r_lbl.add_theme_font_size_override("font_size", 13)
+
+		var sb = StyleBoxFlat.new()
+		if idx == _bios_selected_index:
+			sb.bg_color = Color(0.2, 0.45, 0.85, 0.95)
+			sb.border_width_left = 2
+			sb.border_width_right = 2
+			sb.border_width_top = 2
+			sb.border_width_bottom = 2
+			sb.border_color = Color(0.6, 0.85, 1.0, 1.0)
+			l_lbl.add_theme_color_override("font_color", Color.WHITE)
+			r_lbl.add_theme_color_override("font_color", Color(1.0, 0.9, 0.3))
+		else:
+			sb.bg_color = Color(0.08, 0.12, 0.22, 0.6)
+			sb.border_width_left = 1
+			sb.border_width_right = 1
+			sb.border_width_top = 1
+			sb.border_width_bottom = 1
+			sb.border_color = Color(0.2, 0.3, 0.5, 0.4)
+			l_lbl.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
+			r_lbl.add_theme_color_override("font_color", Color(0.7, 0.85, 1.0))
+
+		sb.corner_radius_top_left = 4
+		sb.corner_radius_top_right = 4
+		sb.corner_radius_bottom_left = 4
+		sb.corner_radius_bottom_right = 4
+		btn.add_theme_stylebox_override("normal", sb)
+		btn.add_theme_stylebox_override("hover", sb)
+		btn.add_theme_stylebox_override("pressed", sb)
+
+		inner_hb.add_child(l_lbl)
+		inner_hb.add_child(r_lbl)
+		margin.add_child(inner_hb)
+		btn.add_child(margin)
+		parent.add_child(btn)
+
+		var item_i = idx
+		btn.pressed.connect(func():
+			_bios_selected_index = item_i
+			_refresh_bios_ui()
+			_activate_current_bios_item()
+		)
+
+func _handle_bios_keyboard_input(keycode: int) -> void:
+	if _bios_save_confirm_dialog and is_instance_valid(_bios_save_confirm_dialog):
+		return
+	if _bios_picker_window and is_instance_valid(_bios_picker_window):
+		return
+
+	match keycode:
+		KEY_LEFT:
+			_bios_active_tab = posmod(_bios_active_tab - 1, 5)
+			_bios_selected_index = 0
+			_refresh_bios_ui()
+		KEY_RIGHT:
+			_bios_active_tab = posmod(_bios_active_tab + 1, 5)
+			_bios_selected_index = 0
+			_refresh_bios_ui()
+		KEY_UP:
+			_bios_selected_index = max(0, _bios_selected_index - 1)
+			_refresh_bios_ui()
+		KEY_DOWN:
+			var max_idx = _get_max_index_for_active_tab()
+			_bios_selected_index = min(max_idx, _bios_selected_index + 1)
+			_refresh_bios_ui()
+		KEY_ENTER, KEY_KP_ENTER, KEY_EQUAL, KEY_MINUS:
+			_activate_current_bios_item()
+		KEY_F10:
+			_open_bios_save_confirm_dialog()
+		KEY_ESCAPE:
+			_discard_bios_changes_and_exit()
+
+func _get_max_index_for_active_tab() -> int:
+	match _bios_active_tab:
+		0: return 5
+		1: return 3
+		2: return 4
+		3: return 2
+		4: return 2
+		_: return 0
+
+func _activate_current_bios_item() -> void:
+	match _bios_active_tab:
+		2: # Boot Tab
+			if _bios_selected_index == 0:
+				_open_bios_option_picker("Boot Mode Select", ["Legacy", "UEFI", "UEFI-CSM"], _bios_boot_mode, func(val):
+					_bios_boot_mode = val
+					_check_bios_step_progression()
+					_refresh_bios_ui()
+				)
+			elif _bios_selected_index == 2:
+				_open_bios_option_picker("1st Boot Device", ["USB: WaysOS_BOOT (16GB)", "Hard Drive: SSD 120GB", "CD/DVD-ROM Drive"], _bios_boot_1st, func(val):
+					if val != _bios_boot_1st:
+						_bios_boot_2nd = _bios_boot_1st
+						_bios_boot_1st = val
+					_check_bios_step_progression()
+					_refresh_bios_ui()
+				)
+		3: # Security Tab
+			if _bios_selected_index == 2:
+				_open_bios_option_picker("Secure Boot", ["Disabled", "Enabled"], _bios_secure_boot, func(val):
+					_bios_secure_boot = val
+					_check_bios_step_progression()
+					_refresh_bios_ui()
+				)
+		4: # Save & Exit Tab
+			if _bios_selected_index == 0:
+				_open_bios_save_confirm_dialog()
+			elif _bios_selected_index == 1:
+				_discard_bios_changes_and_exit()
+			elif _bios_selected_index == 2:
+				_bios_boot_mode = "UEFI"
+				_bios_boot_1st = "Hard Drive: SSD 120GB"
+				_bios_boot_2nd = "USB: WaysOS_BOOT (16GB)"
+				_bios_boot_3rd = "CD/DVD-ROM Drive"
+				_bios_secure_boot = "Enabled"
+				_refresh_bios_ui()
+
+func _check_bios_step_progression() -> void:
+	if is_coc1_3:
+		if (_bios_boot_mode == "Legacy" or _bios_boot_mode == "UEFI-CSM") and _bios_boot_1st == "USB: WaysOS_BOOT (16GB)":
+			if _coc1_3_step < 5:
+				_coc1_3_step = 5
+				_update_task_tracker_coc1_3()
+
+		if _bios_secure_boot == "Disabled":
+			if _coc1_3_step < 6:
+				_coc1_3_step = 6
+				_update_task_tracker_coc1_3()
+
+func _open_bios_option_picker(item_name: String, options: Array, current_val: String, on_select: Callable) -> void:
+	if _bios_picker_window and is_instance_valid(_bios_picker_window):
+		_bios_picker_window.queue_free()
+
+	_bios_picker_window = PanelContainer.new()
+	_bios_picker_window.name = "BIOSPickerWindow"
+	_bios_picker_window.anchor_left = 0.5
+	_bios_picker_window.anchor_right = 0.5
+	_bios_picker_window.anchor_top = 0.5
+	_bios_picker_window.anchor_bottom = 0.5
+	_bios_picker_window.offset_left = -180
+	_bios_picker_window.offset_right = 180
+	_bios_picker_window.offset_top = -90
+	_bios_picker_window.offset_bottom = 90
+
+	var ws = StyleBoxFlat.new()
+	ws.bg_color = Color(0.1, 0.14, 0.25, 0.98)
+	ws.border_width_left = 2
+	ws.border_width_top = 2
+	ws.border_width_right = 2
+	ws.border_width_bottom = 2
+	ws.border_color = Color(0.85, 0.7, 0.15)
+	ws.corner_radius_top_left = 6
+	ws.corner_radius_top_right = 6
+	ws.corner_radius_bottom_left = 6
+	ws.corner_radius_bottom_right = 6
+	_bios_picker_window.add_theme_stylebox_override("panel", ws)
+	_monitor_overlay.add_child(_bios_picker_window)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 10)
+	_bios_picker_window.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	margin.add_child(vbox)
+
+	var title = Label.new()
+	title.text = item_name
+	title.add_theme_font_size_override("font_size", 13)
+	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(title)
+
+	vbox.add_child(HSeparator.new())
+
+	for opt in options:
+		var btn = Button.new()
+		btn.text = "  " + String(opt) + "  "
+		btn.custom_minimum_size.y = 28
+		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+		var sb = StyleBoxFlat.new()
+		if String(opt) == current_val:
+			sb.bg_color = Color(0.2, 0.5, 0.9)
+			btn.add_theme_color_override("font_color", Color.WHITE)
+		else:
+			sb.bg_color = Color(0.12, 0.18, 0.3)
+			btn.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
+
+		btn.add_theme_stylebox_override("normal", sb)
+
+		var opt_val = String(opt)
+		btn.pressed.connect(func():
+			_bios_picker_window.queue_free()
+			on_select.call(opt_val)
+		)
+		vbox.add_child(btn)
+
+func _open_bios_save_confirm_dialog() -> void:
+	if _bios_save_confirm_dialog and is_instance_valid(_bios_save_confirm_dialog):
+		return
+
+	_bios_save_confirm_dialog = PanelContainer.new()
+	_bios_save_confirm_dialog.name = "BIOSSaveConfirmDialog"
+	_bios_save_confirm_dialog.anchor_left = 0.5
+	_bios_save_confirm_dialog.anchor_right = 0.5
+	_bios_save_confirm_dialog.anchor_top = 0.5
+	_bios_save_confirm_dialog.anchor_bottom = 0.5
+	_bios_save_confirm_dialog.offset_left = -210
+	_bios_save_confirm_dialog.offset_right = 210
+	_bios_save_confirm_dialog.offset_top = -90
+	_bios_save_confirm_dialog.offset_bottom = 90
+
+	var ws = StyleBoxFlat.new()
+	ws.bg_color = Color(0.08, 0.12, 0.25, 0.98)
+	ws.border_width_left = 2
+	ws.border_width_top = 2
+	ws.border_width_right = 2
+	ws.border_width_bottom = 2
+	ws.border_color = Color(0.85, 0.7, 0.15)
+	ws.corner_radius_top_left = 6
+	ws.corner_radius_top_right = 6
+	ws.corner_radius_bottom_left = 6
+	ws.corner_radius_bottom_right = 6
+	_bios_save_confirm_dialog.add_theme_stylebox_override("panel", ws)
+	_monitor_overlay.add_child(_bios_save_confirm_dialog)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	_bios_save_confirm_dialog.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	var msg_lbl = Label.new()
+	msg_lbl.text = "Save configuration changes and exit now?"
+	msg_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	msg_lbl.add_theme_font_size_override("font_size", 13)
+	msg_lbl.add_theme_color_override("font_color", Color.WHITE)
+	msg_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(msg_lbl)
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_hbox.add_theme_constant_override("separation", 24)
+	vbox.add_child(btn_hbox)
+
+	var yes_btn = Button.new()
+	yes_btn.text = "       [ Yes ]       "
+	yes_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_hbox.add_child(yes_btn)
+
+	var no_btn = Button.new()
+	no_btn.text = "       [ No ]       "
+	no_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	no_btn.pressed.connect(func(): _bios_save_confirm_dialog.queue_free())
+	btn_hbox.add_child(no_btn)
+
+	yes_btn.pressed.connect(func():
+		_bios_save_confirm_dialog.queue_free()
+		_on_bios_save_confirmed()
+	)
+
+func _on_bios_save_confirmed() -> void:
+	# Commit working draft variables to saved state
+	_saved_bios_boot_mode = _bios_boot_mode
+	_saved_bios_boot_1st = _bios_boot_1st
+	_saved_bios_boot_2nd = _bios_boot_2nd
+	_saved_bios_boot_3rd = _bios_boot_3rd
+	_saved_bios_secure_boot = _bios_secure_boot
+
+	if _bios_overlay and is_instance_valid(_bios_overlay):
+		_bios_overlay.queue_free()
+	_bios_overlay = null
+
+	var is_boot_1st_ok = (_saved_bios_boot_1st == "USB: WaysOS_BOOT (16GB)")
+	var is_boot_mode_ok = (_saved_bios_boot_mode == "Legacy" or _saved_bios_boot_mode == "UEFI-CSM")
+	var is_secure_boot_ok = (_saved_bios_secure_boot == "Disabled")
+
+	if not is_boot_1st_ok:
+		_show_assessment_error_popup(
+			"❌ BOOT ORDER ERROR",
+			"System booted from Hard Drive (SSD). You must set USB: WaysOS_BOOT as the 1st Boot Priority to start installation."
+		)
+	elif not is_boot_mode_ok:
+		_show_assessment_error_popup(
+			"❌ BOOT MODE MISMATCH",
+			"The USB installer was created using MBR scheme. Please set Boot Mode to Legacy or UEFI-CSM."
+		)
+	elif not is_secure_boot_ok:
+		_show_assessment_error_popup(
+			"⚠️ SECURE BOOT VIOLATION",
+			"Invalid signature detected. Please disable Secure Boot in the Security Tab to allow booting from unverified USB media."
+		)
+	else:
+		_coc1_3_step = 7
+		_update_task_tracker_coc1_3()
+		_show_quest_1_3_completion_popup()
+
+# ------------------------------------------------------------------------------
+# COC 1.3 QUEST COMPLETION BANNER
+# ------------------------------------------------------------------------------
+func _show_quest_1_3_completion_popup() -> void:
+	if _quest_completed_window and is_instance_valid(_quest_completed_window):
+		return
+
+	_quest_completed_window = PanelContainer.new()
+	_quest_completed_window.name = "QuestCompletedWindow"
+	_quest_completed_window.anchor_left = 0.5
+	_quest_completed_window.anchor_right = 0.5
+	_quest_completed_window.anchor_top = 0.5
+	_quest_completed_window.anchor_bottom = 0.5
+	_quest_completed_window.offset_left = -230
+	_quest_completed_window.offset_right = 230
+	_quest_completed_window.offset_top = -140
+	_quest_completed_window.offset_bottom = 140
+
+	var ws = StyleBoxFlat.new()
+	ws.bg_color = Color(0.06, 0.16, 0.1, 0.98)
+	ws.border_width_left = 2
+	ws.border_width_top = 2
+	ws.border_width_right = 2
+	ws.border_width_bottom = 2
+	ws.border_color = Color(0.3, 0.9, 0.4, 0.9)
+	ws.corner_radius_top_left = 12
+	ws.corner_radius_top_right = 12
+	ws.corner_radius_bottom_left = 12
+	ws.corner_radius_bottom_right = 12
+	ws.shadow_color = Color(0, 0, 0, 0.6)
+	ws.shadow_size = 12
+	_quest_completed_window.add_theme_stylebox_override("panel", ws)
+	_monitor_overlay.add_child(_quest_completed_window)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	_quest_completed_window.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	margin.add_child(vbox)
+
+	var title = Label.new()
+	title.text = "===================================================="
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 10)
+	title.add_theme_color_override("font_color", Color(0.4, 0.8, 0.5))
+	vbox.add_child(title)
+
+	var header_lbl = Label.new()
+	header_lbl.text = "QUEST 1.3 COMPLETED!"
+	header_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header_lbl.add_theme_font_size_override("font_size", 16)
+	header_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	vbox.add_child(header_lbl)
+
+	var sep = Label.new()
+	sep.text = "===================================================="
+	sep.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sep.add_theme_font_size_override("font_size", 10)
+	sep.add_theme_color_override("font_color", Color(0.4, 0.8, 0.5))
+	vbox.add_child(sep)
+
+	var desc = Label.new()
+	desc.text = "Task: Configure BIOS Settings\nStatus: SUCCESS!"
+	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	desc.add_theme_font_size_override("font_size", 13)
+	desc.add_theme_color_override("font_color", Color(0.85, 0.95, 0.88))
+	vbox.add_child(desc)
+
+	var check1 = Label.new()
+	check1.text = "[✓] Boot Mode Set to Legacy / UEFI-CSM"
+	check1.add_theme_font_size_override("font_size", 12)
+	check1.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+	vbox.add_child(check1)
+
+	var check2 = Label.new()
+	check2.text = "[✓] 1st Boot Device Set to USB: WaysOS_BOOT (16GB)"
+	check2.add_theme_font_size_override("font_size", 12)
+	check2.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+	vbox.add_child(check2)
+
+	var check3 = Label.new()
+	check3.text = "[✓] Secure Boot Disabled & Configuration Saved"
+	check3.add_theme_font_size_override("font_size", 12)
+	check3.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+	vbox.add_child(check3)
+
+	var finish_btn = Button.new()
+	finish_btn.text = " Finish & Return "
+	finish_btn.custom_minimum_size = Vector2(140, 36)
+	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	vbox.add_child(finish_btn)
+
+	Global.update_quest_progress(13, 100.0)
+
+	finish_btn.pressed.connect(func():
+		if _monitor_overlay:
+			_monitor_overlay.queue_free()
+		Global.reset_mode_states()
+		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+	)
+
+# ==============================================================================
+# COC 1.4 — INSTALL OPERATING SYSTEM WIZARD & LOGIC
+# ==============================================================================
+func _setup_coc1_4_environment() -> void:
+	usb_quest_state = USBQuestState.INSERTED
+	ups_main_power_on = true
+	Global.is_pc_power_on = true
+	_set_pc_power_visuals(true)
+	_set_light_indicator_color(Color.GREEN)
+
+func _create_task_tracker_ui_coc1_4(parent: Control = null) -> void:
+	var root = parent if parent else get_node_or_null("UI")
+	if not root: return
+
+	var old = root.get_node_or_null("TaskProgressTracker")
+	if old: old.queue_free()
+
+	_task_tracker_panel = PanelContainer.new()
+	_task_tracker_panel.name = "TaskProgressTracker"
+
+	if parent:
+		_task_tracker_panel.anchor_left = 1.0
+		_task_tracker_panel.anchor_right = 1.0
+		_task_tracker_panel.anchor_top = 0.0
+		_task_tracker_panel.anchor_bottom = 0.0
+		_task_tracker_panel.offset_left = -360
+		_task_tracker_panel.offset_top = 55
+		_task_tracker_panel.offset_right = -15
+		_task_tracker_panel.offset_bottom = 330
+	else:
+		_task_tracker_panel.anchor_left = 1.0
+		_task_tracker_panel.anchor_right = 1.0
+		_task_tracker_panel.anchor_top = 0.0
+		_task_tracker_panel.anchor_bottom = 0.0
+		_task_tracker_panel.offset_left = -360
+		_task_tracker_panel.offset_top = 80
+		_task_tracker_panel.offset_right = -15
+		_task_tracker_panel.offset_bottom = 355
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.08, 0.1, 0.16, 0.92)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.2, 0.6, 0.9, 0.8)
+	style.corner_radius_top_left = 8
+	style.corner_radius_top_right = 8
+	style.corner_radius_bottom_left = 8
+	style.corner_radius_bottom_right = 8
+	_task_tracker_panel.add_theme_stylebox_override("panel", style)
+	root.add_child(_task_tracker_panel)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 10)
+	_task_tracker_panel.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+	margin.add_child(vbox)
+
+	var header = Label.new()
+	header.text = "TASK PROGRESS — COC 1.4"
+	header.add_theme_font_size_override("font_size", 13)
+	header.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	vbox.add_child(header)
+
+	vbox.add_child(HSeparator.new())
+
+	var steps = [
+		"USB Boot & Loading Setup Files",
+		"Language & Regional Preferences",
+		"Select OS Edition (WaysOS 10 Pro 64-bit)",
+		"Accept License & Custom Installation",
+		"Partition Drive 0 & Select Primary Partition",
+		"Install WaysOS Files (0% ... 100%)",
+		"Second Boot & System Initialization",
+		"OOBE Account Setup & Privacy Settings"
+	]
+
+	for i in range(steps.size()):
+		var lbl = Label.new()
+		lbl.name = "StepLabel_%d" % i
+		lbl.text = "[ ] " + steps[i]
+		lbl.add_theme_font_size_override("font_size", 11)
+		vbox.add_child(lbl)
+
+	_update_task_tracker_coc1_4()
+
+func _update_task_tracker_coc1_4() -> void:
+	if not _task_tracker_panel or not is_instance_valid(_task_tracker_panel):
+		return
+
+	var margin = _task_tracker_panel.get_child(0) as MarginContainer
+	if not margin: return
+	var vbox = margin.get_child(0) as VBoxContainer
+	if not vbox: return
+
+	for i in range(8):
+		var lbl = vbox.get_node_or_null("StepLabel_%d" % i) as Label
+		if not lbl: continue
+
+		var clean_text = lbl.text.replace("[✓] ", "").replace("[►] ", "").replace("[ ] ", "")
+		if i < _coc1_4_step:
+			lbl.text = "[✓] " + clean_text
+			lbl.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+		elif i == _coc1_4_step:
+			lbl.text = "[►] " + clean_text
+			lbl.add_theme_color_override("font_color", Color(1.0, 0.9, 0.3))
+		else:
+			lbl.text = "[ ] " + clean_text
+			lbl.add_theme_color_override("font_color", Color(0.6, 0.65, 0.75))
+
+func _create_coc1_4_wizard_window(root: Control, title_text: String) -> void:
+	if _coc1_4_wizard_window and is_instance_valid(_coc1_4_wizard_window):
+		_coc1_4_wizard_window.queue_free()
+
+	_coc1_4_wizard_window = PanelContainer.new()
+	_coc1_4_wizard_window.name = "Coc14WizardWindow"
+	_coc1_4_wizard_window.anchor_left = 0.5
+	_coc1_4_wizard_window.anchor_right = 0.5
+	_coc1_4_wizard_window.anchor_top = 0.5
+	_coc1_4_wizard_window.anchor_bottom = 0.5
+	_coc1_4_wizard_window.offset_left = -260
+	_coc1_4_wizard_window.offset_right = 260
+	_coc1_4_wizard_window.offset_top = -170
+	_coc1_4_wizard_window.offset_bottom = 170
+
+	var ws = StyleBoxFlat.new()
+	ws.bg_color = Color(0.06, 0.1, 0.18, 0.98)
+	ws.border_width_left = 2
+	ws.border_width_top = 2
+	ws.border_width_right = 2
+	ws.border_width_bottom = 2
+	ws.border_color = Color(0.2, 0.55, 0.85, 0.9)
+	ws.corner_radius_top_left = 10
+	ws.corner_radius_top_right = 10
+	ws.corner_radius_bottom_left = 10
+	ws.corner_radius_bottom_right = 10
+	ws.shadow_color = Color(0, 0, 0, 0.5)
+	ws.shadow_size = 10
+	_coc1_4_wizard_window.add_theme_stylebox_override("panel", ws)
+	root.add_child(_coc1_4_wizard_window)
+	root.move_child(_coc1_4_wizard_window, -1)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	_coc1_4_wizard_window.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.name = "WizardVBox"
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	var title_lbl = Label.new()
+	title_lbl.text = "💿  " + title_text
+	title_lbl.add_theme_font_size_override("font_size", 14)
+	title_lbl.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
+	vbox.add_child(title_lbl)
+
+	vbox.add_child(HSeparator.new())
+
+func _get_coc1_4_wizard_vbox() -> VBoxContainer:
+	if not _coc1_4_wizard_window or not is_instance_valid(_coc1_4_wizard_window):
+		return null
+	var margin = _coc1_4_wizard_window.get_child(0) as MarginContainer
+	if not margin: return null
+	return margin.get_node_or_null("WizardVBox") as VBoxContainer
+
+func _create_wizard_label(text: String) -> Label:
+	var l = Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 13)
+	l.add_theme_color_override("font_color", Color(0.8, 0.88, 1.0))
+	return l
+
+func _create_wizard_field(text: String) -> Label:
+	var l = Label.new()
+	l.text = " [ " + text + " ] "
+	l.add_theme_font_size_override("font_size", 13)
+	l.add_theme_color_override("font_color", Color(1.0, 0.9, 0.3))
+	return l
+
+# STEP 2: Language & Preferences
+func _start_coc1_4_wizard_step2(root: Control) -> void:
+	_create_coc1_4_wizard_window(root, "WaysOS 10 Setup")
+
+	var vbox = _get_coc1_4_wizard_vbox()
+	if not vbox: return
+
+	var hdr = Label.new()
+	hdr.text = "Language and regional preferences"
+	hdr.add_theme_font_size_override("font_size", 15)
+	hdr.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	vbox.add_child(hdr)
+
+	var grid = GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 10)
+	vbox.add_child(grid)
+
+	grid.add_child(_create_wizard_label("Language to install:"))
+	grid.add_child(_create_wizard_field("WaysOS English (Philippines)"))
+
+	grid.add_child(_create_wizard_label("Time and currency format:"))
+	grid.add_child(_create_wizard_field("English (Philippines)"))
+
+	grid.add_child(_create_wizard_label("Keyboard or input method:"))
+	grid.add_child(_create_wizard_field("US"))
+
+	vbox.add_child(HSeparator.new())
+
+	var btn_hb = HBoxContainer.new()
+	btn_hb.alignment = BoxContainer.ALIGNMENT_END
+	vbox.add_child(btn_hb)
+
+	var next_btn = Button.new()
+	next_btn.text = " Next > "
+	next_btn.custom_minimum_size = Vector2(90, 32)
+	next_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_hb.add_child(next_btn)
+
+	next_btn.pressed.connect(func():
+		_start_coc1_4_wizard_install_now(root)
+	)
+
+func _start_coc1_4_wizard_install_now(root: Control) -> void:
+	_create_coc1_4_wizard_window(root, "WaysOS 10 Setup")
+
+	var vbox = _get_coc1_4_wizard_vbox()
+	if not vbox: return
+
+	var center_box = VBoxContainer.new()
+	center_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	center_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	center_box.add_theme_constant_override("separation", 24)
+	vbox.add_child(center_box)
+
+	var logo_lbl = Label.new()
+	logo_lbl.text = "💿 WaysOS 10"
+	logo_lbl.add_theme_font_size_override("font_size", 28)
+	logo_lbl.add_theme_color_override("font_color", Color(0.3, 0.75, 1.0))
+	logo_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	center_box.add_child(logo_lbl)
+
+	var install_btn = Button.new()
+	install_btn.text = "  Install Now  "
+	install_btn.custom_minimum_size = Vector2(140, 42)
+	install_btn.add_theme_font_size_override("font_size", 16)
+	install_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	install_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	center_box.add_child(install_btn)
+
+	install_btn.pressed.connect(func():
+		_coc1_4_step = 2
+		_update_task_tracker_coc1_4()
+		_start_coc1_4_wizard_step3(root)
+	)
+
+# STEP 3: Operating System Edition
+func _start_coc1_4_wizard_step3(root: Control) -> void:
+	_create_coc1_4_wizard_window(root, "WaysOS 10 Setup")
+
+	var vbox = _get_coc1_4_wizard_vbox()
+	if not vbox: return
+
+	var hdr = Label.new()
+	hdr.text = "Select the operating system you want to install"
+	hdr.add_theme_font_size_override("font_size", 14)
+	hdr.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	vbox.add_child(hdr)
+
+	var item_list = ItemList.new()
+	item_list.custom_minimum_size.y = 120
+	item_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	item_list.add_item("WaysOS 10 Home (64-bit)")
+	item_list.add_item("WaysOS 10 Pro (64-bit)")
+	item_list.add_item("WaysOS Server 2016 DataCenter")
+	vbox.add_child(item_list)
+
+	if _coc1_4_selected_edition == "WaysOS 10 Pro (64-bit)":
+		item_list.select(1)
+
+	var btn_hb = HBoxContainer.new()
+	btn_hb.alignment = BoxContainer.ALIGNMENT_END
+	btn_hb.add_theme_constant_override("separation", 12)
+	vbox.add_child(btn_hb)
+
+	var next_btn = Button.new()
+	next_btn.text = " Next > "
+	next_btn.custom_minimum_size = Vector2(90, 32)
+	next_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_hb.add_child(next_btn)
+
+	next_btn.pressed.connect(func():
+		var sel = item_list.get_selected_items()
+		if sel.size() == 0:
+			_show_assessment_error_popup("⚠️ SELECT EDITION", "Please select an operating system edition to continue.")
+			return
+
+		var idx = sel[0]
+		if idx == 1:
+			_coc1_4_selected_edition = "WaysOS 10 Pro (64-bit)"
+			_coc1_4_step = 3
+			_update_task_tracker_coc1_4()
+			_start_coc1_4_wizard_step4a(root)
+		else:
+			_show_assessment_error_popup(
+				"⚠️ WRONG EDITION SELECTED",
+				"Please select WaysOS 10 Pro (64-bit) as required by assessment guidelines."
+			)
+	)
+
+# STEP 4: License Agreement (4A) & Custom Installation (4B)
+func _start_coc1_4_wizard_step4a(root: Control) -> void:
+	_create_coc1_4_wizard_window(root, "WaysOS 10 Setup")
+
+	var vbox = _get_coc1_4_wizard_vbox()
+	if not vbox: return
+
+	var hdr = Label.new()
+	hdr.text = "Applicable notices and license terms"
+	hdr.add_theme_font_size_override("font_size", 14)
+	hdr.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	vbox.add_child(hdr)
+
+	var license_txt = TextEdit.new()
+	license_txt.editable = false
+	license_txt.custom_minimum_size.y = 110
+	license_txt.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	license_txt.text = "MICROSOFT SOFTWARE LICENSE TERMS\nWaysOS 10 PRO OPERATING SYSTEM\n\nBy using this software, you accept these terms. If you do not accept them, do not use the software.\n1. Installation and Use Rights.\n2. Scope of License.\n3. Documentation and Support Services."
+	vbox.add_child(license_txt)
+
+	var accept_chk = CheckBox.new()
+	accept_chk.text = " I accept the license terms"
+	accept_chk.button_pressed = _coc1_4_license_accepted
+	vbox.add_child(accept_chk)
+
+	var btn_hb = HBoxContainer.new()
+	btn_hb.alignment = BoxContainer.ALIGNMENT_END
+	vbox.add_child(btn_hb)
+
+	var next_btn = Button.new()
+	next_btn.text = " Next > "
+	next_btn.custom_minimum_size = Vector2(90, 32)
+	next_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_hb.add_child(next_btn)
+
+	next_btn.pressed.connect(func():
+		if not accept_chk.button_pressed:
+			_show_assessment_error_popup("⚠️ LICENSE TERMS", "You must accept the license terms before proceeding with the installation.")
+			return
+		_coc1_4_license_accepted = true
+		_start_coc1_4_wizard_step4b(root)
+	)
+
+func _start_coc1_4_wizard_step4b(root: Control) -> void:
+	_create_coc1_4_wizard_window(root, "WaysOS 10 Setup")
+
+	var vbox = _get_coc1_4_wizard_vbox()
+	if not vbox: return
+
+	var hdr = Label.new()
+	hdr.text = "Which type of installation do you want?"
+	hdr.add_theme_font_size_override("font_size", 14)
+	hdr.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	vbox.add_child(hdr)
+
+	var upgrade_btn = Button.new()
+	upgrade_btn.text = " 🔄 Upgrade: Keep files, settings, and apps\n     Files, settings, and applications are moved to WaysOS."
+	upgrade_btn.custom_minimum_size.y = 54
+	upgrade_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	upgrade_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	vbox.add_child(upgrade_btn)
+
+	var custom_btn = Button.new()
+	custom_btn.text = " ⚙️ Custom: Install WaysOS only (advanced)\n     The files, settings, and apps aren't moved to WaysOS."
+	custom_btn.custom_minimum_size.y = 54
+	custom_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	custom_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	vbox.add_child(custom_btn)
+
+	upgrade_btn.pressed.connect(func():
+		_show_assessment_error_popup(
+			"❌ Compatibility Report",
+			"Upgrade option unavailable via bootable media. Choose Custom instead."
+		)
+	)
+
+	custom_btn.pressed.connect(func():
+		_coc1_4_step = 4
+		_update_task_tracker_coc1_4()
+		_start_coc1_4_wizard_step5(root)
+	)
+
+# STEP 5: Drive Partitioning
+func _start_coc1_4_wizard_step5(root: Control) -> void:
+	_create_coc1_4_wizard_window(root, "WaysOS 10 Setup")
+
+	var vbox = _get_coc1_4_wizard_vbox()
+	if not vbox: return
+
+	var hdr = Label.new()
+	hdr.text = "Where do you want to install WaysOS?"
+	hdr.add_theme_font_size_override("font_size", 14)
+	hdr.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	vbox.add_child(hdr)
+
+	var item_list = ItemList.new()
+	item_list.custom_minimum_size.y = 110
+	item_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	if _coc1_4_partition_state == 0:
+		item_list.add_item("Drive 0 Unallocated Space                    Total: 240.0 GB   Free: 240.0 GB")
+	else:
+		item_list.add_item("Drive 0 Partition 1: System Reserved      Total: 500 MB     Free: 450 MB")
+		item_list.add_item("Drive 0 Partition 2: Primary              Total: 239.5 GB   Free: 239.5 GB")
+		if _coc1_4_selected_partition >= 0 and _coc1_4_selected_partition < item_list.get_item_count():
+			item_list.select(_coc1_4_selected_partition)
+
+	vbox.add_child(item_list)
+
+	var tool_hb = HBoxContainer.new()
+	tool_hb.add_theme_constant_override("separation", 10)
+	vbox.add_child(tool_hb)
+
+	var new_btn = Button.new()
+	new_btn.text = " ➕ New "
+	new_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	new_btn.disabled = (_coc1_4_partition_state == 1)
+	tool_hb.add_child(new_btn)
+
+	var del_btn = Button.new()
+	del_btn.text = " ✖ Delete "
+	del_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	del_btn.disabled = (_coc1_4_partition_state == 0)
+	tool_hb.add_child(del_btn)
+
+	var format_btn = Button.new()
+	format_btn.text = " 🧹 Format "
+	format_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	format_btn.disabled = (_coc1_4_partition_state == 0)
+	tool_hb.add_child(format_btn)
+
+	var btn_hb = HBoxContainer.new()
+	btn_hb.alignment = BoxContainer.ALIGNMENT_END
+	vbox.add_child(btn_hb)
+
+	var next_btn = Button.new()
+	next_btn.text = " Next > "
+	next_btn.custom_minimum_size = Vector2(90, 32)
+	next_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_hb.add_child(next_btn)
+
+	new_btn.pressed.connect(func():
+		_open_partition_new_dialog(root)
+	)
+
+	del_btn.pressed.connect(func():
+		_coc1_4_partition_state = 0
+		_coc1_4_selected_partition = -1
+		_start_coc1_4_wizard_step5(root)
+	)
+
+	format_btn.pressed.connect(func():
+		_show_assessment_error_popup("STATUS", "Partition formatted successfully.")
+	)
+
+	next_btn.pressed.connect(func():
+		if _coc1_4_partition_state == 0:
+			_show_assessment_error_popup(
+				"⚠️ CREATE PARTITION",
+				"Please create a partition table first using the New button."
+			)
+			return
+
+		var sel = item_list.get_selected_items()
+		if sel.size() == 0:
+			_show_assessment_error_popup("⚠️ SELECT PARTITION", "Please select a partition to install WaysOS.")
+			return
+
+		var p_idx = sel[0]
+		if p_idx == 0:
+			_show_assessment_error_popup(
+				"❌ INSUFFICIENT DISK SPACE",
+				"WaysOS requires at least 20 GB of disk space. The selected partition is too small."
+			)
+		elif p_idx == 1:
+			_coc1_4_selected_partition = 1
+			_coc1_4_step = 5
+			_update_task_tracker_coc1_4()
+			_start_coc1_4_wizard_step6(root)
+	)
+
+func _open_partition_new_dialog(root: Control) -> void:
+	var dlg = PanelContainer.new()
+	dlg.name = "NewPartitionDialog"
+	dlg.anchor_left = 0.5
+	dlg.anchor_right = 0.5
+	dlg.anchor_top = 0.5
+	dlg.anchor_bottom = 0.5
+	dlg.offset_left = -180
+	dlg.offset_right = 180
+	dlg.offset_top = -80
+	dlg.offset_bottom = 80
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.08, 0.12, 0.22, 0.98)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.3, 0.6, 0.9, 0.9)
+	style.corner_radius_top_left = 8
+	style.corner_radius_top_right = 8
+	style.corner_radius_bottom_left = 8
+	style.corner_radius_bottom_right = 8
+	dlg.add_theme_stylebox_override("panel", style)
+	root.add_child(dlg)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 10)
+	dlg.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	var lbl = Label.new()
+	lbl.text = "Create Partition Size (MB):"
+	lbl.add_theme_font_size_override("font_size", 13)
+	lbl.add_theme_color_override("font_color", Color.WHITE)
+	vbox.add_child(lbl)
+
+	var line_edit = LineEdit.new()
+	line_edit.text = "245760"
+	vbox.add_child(line_edit)
+
+	var btn_hb = HBoxContainer.new()
+	btn_hb.alignment = BoxContainer.ALIGNMENT_END
+	btn_hb.add_theme_constant_override("separation", 10)
+	vbox.add_child(btn_hb)
+
+	var apply_btn = Button.new()
+	apply_btn.text = " Apply "
+	apply_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_hb.add_child(apply_btn)
+
+	var cancel_btn = Button.new()
+	cancel_btn.text = " Cancel "
+	cancel_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_hb.add_child(cancel_btn)
+
+	cancel_btn.pressed.connect(func(): dlg.queue_free())
+
+	apply_btn.pressed.connect(func():
+		dlg.queue_free()
+		_open_partition_system_confirm_dialog(root)
+	)
+
+func _open_partition_system_confirm_dialog(root: Control) -> void:
+	var dlg = PanelContainer.new()
+	dlg.name = "SystemPartitionConfirmDialog"
+	dlg.anchor_left = 0.5
+	dlg.anchor_right = 0.5
+	dlg.anchor_top = 0.5
+	dlg.anchor_bottom = 0.5
+	dlg.offset_left = -220
+	dlg.offset_right = 220
+	dlg.offset_top = -90
+	dlg.offset_bottom = 90
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.08, 0.12, 0.22, 0.98)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.3, 0.6, 0.9, 0.9)
+	style.corner_radius_top_left = 8
+	style.corner_radius_top_right = 8
+	style.corner_radius_bottom_left = 8
+	style.corner_radius_bottom_right = 8
+	dlg.add_theme_stylebox_override("panel", style)
+	root.add_child(dlg)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	dlg.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	margin.add_child(vbox)
+
+	var msg = Label.new()
+	msg.text = "To ensure that all WaysOS features work correctly, WaysOS might create additional partitions for system files."
+	msg.add_theme_font_size_override("font_size", 12)
+	msg.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(msg)
+
+	var btn_hb = HBoxContainer.new()
+	btn_hb.alignment = BoxContainer.ALIGNMENT_END
+	btn_hb.add_theme_constant_override("separation", 12)
+	vbox.add_child(btn_hb)
+
+	var ok_btn = Button.new()
+	ok_btn.text = "       [ OK ]       "
+	ok_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_hb.add_child(ok_btn)
+
+	var cancel_btn = Button.new()
+	cancel_btn.text = "   [ Cancel ]   "
+	cancel_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_hb.add_child(cancel_btn)
+
+	cancel_btn.pressed.connect(func(): dlg.queue_free())
+
+	ok_btn.pressed.connect(func():
+		dlg.queue_free()
+		_coc1_4_partition_state = 1
+		_coc1_4_selected_partition = 1
+		_start_coc1_4_wizard_step5(root)
+	)
+
+# STEP 6: Installing WaysOS (0% ... 100%)
+func _fail_coc1_4_installation_usb_removed() -> void:
+	if not _coc1_4_is_installing: return
+	_coc1_4_is_installing = false
+	if _coc1_4_install_tween and is_instance_valid(_coc1_4_install_tween):
+		_coc1_4_install_tween.kill()
+
+	if _coc1_4_wizard_window and is_instance_valid(_coc1_4_wizard_window):
+		_coc1_4_wizard_window.queue_free()
+
+	_show_assessment_error_popup(
+		"❌ WINDOWS INSTALLATION CANNOT CONTINUE",
+		"WaysOS cannot install required files. The installation source file is missing or corrupted. Error code: 0x80070017."
+	)
+
+func _start_coc1_4_wizard_step6(root: Control) -> void:
+	_create_coc1_4_wizard_window(root, "WaysOS 10 Setup")
+
+	var vbox = _get_coc1_4_wizard_vbox()
+	if not vbox: return
+
+	var hdr = Label.new()
+	hdr.text = "Installing WaysOS..."
+	hdr.add_theme_font_size_override("font_size", 16)
+	hdr.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	vbox.add_child(hdr)
+
+	vbox.add_child(HSeparator.new())
+
+	var steps_vbox = VBoxContainer.new()
+	steps_vbox.add_theme_constant_override("separation", 10)
+	vbox.add_child(steps_vbox)
+
+	var lbl1 = Label.new()
+	lbl1.text = "[✓] Copying WaysOS files"
+	lbl1.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+	steps_vbox.add_child(lbl1)
+
+	var lbl2 = Label.new()
+	lbl2.text = "[⏳] Getting files ready for installation (0%)"
+	lbl2.add_theme_color_override("font_color", Color(1.0, 0.9, 0.3))
+	steps_vbox.add_child(lbl2)
+
+	var lbl3 = Label.new()
+	lbl3.text = "[  ] Installing features"
+	lbl3.add_theme_color_override("font_color", Color(0.6, 0.65, 0.75))
+	steps_vbox.add_child(lbl3)
+
+	var lbl4 = Label.new()
+	lbl4.text = "[  ] Finishing up"
+	lbl4.add_theme_color_override("font_color", Color(0.6, 0.65, 0.75))
+	steps_vbox.add_child(lbl4)
+
+	var pbar = ProgressBar.new()
+	pbar.custom_minimum_size.y = 22
+	pbar.max_value = 100.0
+	pbar.value = 0.0
+	vbox.add_child(pbar)
+
+	_coc1_4_is_installing = true
+	_coc1_4_install_tween = create_tween()
+	_coc1_4_install_tween.tween_property(pbar, "value", 100.0, 5.0)
+	_coc1_4_install_tween.parallel().tween_method(func(val: float):
+		if usb_quest_state != USBQuestState.INSERTED or not Global.is_pc_power_on:
+			_fail_coc1_4_installation_usb_removed()
+			return
+		if is_instance_valid(lbl2):
+			lbl2.text = "[⏳] Getting files ready for installation (%d%%)" % int(val)
+			if val >= 85.0:
+				lbl2.text = "[✓] Getting files ready for installation (100%)"
+				lbl2.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+				if is_instance_valid(lbl3):
+					lbl3.text = "[✓] Installing features"
+					lbl3.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+				if is_instance_valid(lbl4):
+					lbl4.text = "[⏳] Finishing up"
+					lbl4.add_theme_color_override("font_color", Color(1.0, 0.9, 0.3))
+	, 0.0, 100.0, 5.0)
+
+	_coc1_4_install_tween.tween_callback(func():
+		_coc1_4_is_installing = false
+		if usb_quest_state != USBQuestState.INSERTED or not Global.is_pc_power_on:
+			_fail_coc1_4_installation_usb_removed()
+			return
+		if not is_instance_valid(root): return
+		if is_instance_valid(lbl4):
+			lbl4.text = "[✓] Finishing up"
+			lbl4.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+
+		_coc1_4_step = 6
+		_update_task_tracker_coc1_4()
+
+		_start_coc1_4_second_boot_step7(root)
+	)
+
+# STEP 7: Second Boot Loading Phase (3 seconds)
+func _start_coc1_4_second_boot_step7(root: Control) -> void:
+	if _coc1_4_wizard_window and is_instance_valid(_coc1_4_wizard_window):
+		_coc1_4_wizard_window.queue_free()
+
+	var loading_tex = load("res://assets/Screens/LOADING SCREEN.png") as Texture2D
+	if not loading_tex:
+		loading_tex = load("res://assets/Screens/Server_Loading_Screen.png") as Texture2D
+	if loading_tex:
+		var screen_tex_rect = root.get_node_or_null("ScreenTexture") as TextureRect
+		if screen_tex_rect and is_instance_valid(screen_tex_rect):
+			screen_tex_rect.texture = loading_tex
+		_apply_screen_texture_to_main_pc_3d(loading_tex)
+
+	var spinner_label = root.get_node_or_null("LoadingSpinner") as Label
+	if not spinner_label:
+		spinner_label = Label.new()
+		spinner_label.name = "LoadingSpinner"
+		spinner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		spinner_label.anchor_left = 0.5
+		spinner_label.anchor_top = 0.92
+		spinner_label.anchor_right = 0.5
+		spinner_label.anchor_bottom = 0.92
+		spinner_label.offset_left = -50.0
+		spinner_label.offset_top = -20.0
+		spinner_label.offset_right = 50.0
+		spinner_label.offset_bottom = 20.0
+		spinner_label.add_theme_font_size_override("font_size", 28)
+		spinner_label.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+		root.add_child(spinner_label)
+
+	spinner_label.visible = true
+	var spin_chars = ["|", "/", "-", "\\"]
+	var spin_idx = 0
+	var spin_tween = create_tween().set_loops(30)
+	spin_tween.tween_callback(func():
+		if is_instance_valid(spinner_label):
+			spin_idx = (spin_idx + 1) % spin_chars.size()
+			spinner_label.text = spin_chars[spin_idx]
+	)
+	spin_tween.tween_interval(0.1)
+
+	var load_status_lbl = Label.new()
+	load_status_lbl.name = "SecondBootStatusLabel"
+	load_status_lbl.text = "Getting ready... Applying system and registry settings..."
+	load_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	load_status_lbl.anchor_left = 0.5
+	load_status_lbl.anchor_right = 0.5
+	load_status_lbl.anchor_top = 0.82
+	load_status_lbl.anchor_bottom = 0.82
+	load_status_lbl.offset_left = -250
+	load_status_lbl.offset_right = 250
+	load_status_lbl.offset_top = -15
+	load_status_lbl.offset_bottom = 15
+	load_status_lbl.add_theme_font_size_override("font_size", 15)
+	load_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.9, 0.3))
+	root.add_child(load_status_lbl)
+
+	var timer = get_tree().create_timer(3.0)
+	timer.timeout.connect(func():
+		if not is_instance_valid(root): return
+		if is_instance_valid(spin_tween): spin_tween.kill()
+		if is_instance_valid(spinner_label): spinner_label.visible = false
+		if is_instance_valid(load_status_lbl): load_status_lbl.queue_free()
+
+		_coc1_4_step = 7
+		_update_task_tracker_coc1_4()
+
+		_start_coc1_4_oobe_step8a(root)
+	)
+
+# STEP 8: OOBE Account Setup & Privacy Settings
+func _start_coc1_4_oobe_step8a(root: Control) -> void:
+	_create_coc1_4_wizard_window(root, "WaysOS Setup — Account Creation")
+
+	var vbox = _get_coc1_4_wizard_vbox()
+	if not vbox: return
+
+	var hdr = Label.new()
+	hdr.text = "Who's going to use this PC?"
+	hdr.add_theme_font_size_override("font_size", 15)
+	hdr.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	vbox.add_child(hdr)
+
+	var sub = Label.new()
+	sub.text = "Enter a user account name and password for this device."
+	sub.add_theme_font_size_override("font_size", 12)
+	sub.add_theme_color_override("font_color", Color(0.8, 0.85, 0.95))
+	vbox.add_child(sub)
+
+	vbox.add_child(HSeparator.new())
+
+	var grid = GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 10)
+	vbox.add_child(grid)
+
+	grid.add_child(_create_wizard_label("User name:"))
+	var user_input = LineEdit.new()
+	user_input.text = _coc1_4_oobe_username
+	grid.add_child(user_input)
+
+	grid.add_child(_create_wizard_label("Password:"))
+	var pass_input = LineEdit.new()
+	pass_input.secret = true
+	pass_input.text = _coc1_4_oobe_password
+	grid.add_child(pass_input)
+
+	var btn_hb = HBoxContainer.new()
+	btn_hb.alignment = BoxContainer.ALIGNMENT_END
+	vbox.add_child(btn_hb)
+
+	var next_btn = Button.new()
+	next_btn.text = " Next > "
+	next_btn.custom_minimum_size = Vector2(90, 32)
+	next_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_hb.add_child(next_btn)
+
+	next_btn.pressed.connect(func():
+		var u_text = user_input.text.strip_edges()
+		var p_text = pass_input.text.strip_edges()
+		if u_text == "":
+			_show_assessment_error_popup("⚠️ USERNAME REQUIRED", "Please enter a valid user account name.")
+			return
+		if p_text == "":
+			_show_assessment_error_popup("⚠️ PASSWORD REQUIRED", "Please enter a password for the account.")
+			return
+
+		_coc1_4_oobe_username = u_text
+		_coc1_4_oobe_password = p_text
+		_start_coc1_4_oobe_step8b(root)
+	)
+
+func _start_coc1_4_oobe_step8b(root: Control) -> void:
+	_create_coc1_4_wizard_window(root, "WaysOS Setup — Privacy Settings")
+
+	var vbox = _get_coc1_4_wizard_vbox()
+	if not vbox: return
+
+	var hdr = Label.new()
+	hdr.text = "Choose privacy settings for your device"
+	hdr.add_theme_font_size_override("font_size", 15)
+	hdr.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	vbox.add_child(hdr)
+
+	var priv_box = VBoxContainer.new()
+	priv_box.add_theme_constant_override("separation", 8)
+	vbox.add_child(priv_box)
+
+	priv_box.add_child(_create_privacy_check("Location Services", true))
+	priv_box.add_child(_create_privacy_check("Diagnostic Data & Error Reporting", true))
+	priv_box.add_child(_create_privacy_check("Inking & Typing Recognition", true))
+	priv_box.add_child(_create_privacy_check("Tailored Experiences", true))
+
+	var btn_hb = HBoxContainer.new()
+	btn_hb.alignment = BoxContainer.ALIGNMENT_END
+	vbox.add_child(btn_hb)
+
+	var accept_btn = Button.new()
+	accept_btn.text = "       [ Accept ]       "
+	accept_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_hb.add_child(accept_btn)
+
+	accept_btn.pressed.connect(func():
+		if _coc1_4_wizard_window and is_instance_valid(_coc1_4_wizard_window):
+			_coc1_4_wizard_window.queue_free()
+
+		_main_pc_has_booted = true
+		var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+		if main_tex:
+			var screen_tex_rect = root.get_node_or_null("ScreenTexture") as TextureRect
+			if screen_tex_rect and is_instance_valid(screen_tex_rect):
+				screen_tex_rect.texture = main_tex
+			_apply_screen_texture_to_main_pc_3d(main_tex)
+
+		_setup_pc2_style_desktop_ui(root)
+
+		_coc1_4_step = 8
+		_update_task_tracker_coc1_4()
+
+		_show_quest_1_4_completion_popup()
+	)
+
+func _create_privacy_check(text_lbl: String, is_on: bool) -> CheckBox:
+	var chk = CheckBox.new()
+	chk.text = "  " + text_lbl
+	chk.button_pressed = is_on
+	chk.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	return chk
+
+# QUEST 1.4 COMPLETION POPUP
+func _show_quest_1_4_completion_popup() -> void:
+	if _quest_completed_window and is_instance_valid(_quest_completed_window):
+		return
+
+	_quest_completed_window = PanelContainer.new()
+	_quest_completed_window.name = "QuestCompletedWindow"
+	_quest_completed_window.anchor_left = 0.5
+	_quest_completed_window.anchor_right = 0.5
+	_quest_completed_window.anchor_top = 0.5
+	_quest_completed_window.anchor_bottom = 0.5
+	_quest_completed_window.offset_left = -250
+	_quest_completed_window.offset_right = 250
+	_quest_completed_window.offset_top = -140
+	_quest_completed_window.offset_bottom = 140
+
+	var ws = StyleBoxFlat.new()
+	ws.bg_color = Color(0.06, 0.16, 0.1, 0.98)
+	ws.border_width_left = 2
+	ws.border_width_top = 2
+	ws.border_width_right = 2
+	ws.border_width_bottom = 2
+	ws.border_color = Color(0.3, 0.9, 0.4, 0.9)
+	ws.corner_radius_top_left = 12
+	ws.corner_radius_top_right = 12
+	ws.corner_radius_bottom_left = 12
+	ws.corner_radius_bottom_right = 12
+	ws.shadow_color = Color(0, 0, 0, 0.6)
+	ws.shadow_size = 12
+	_quest_completed_window.add_theme_stylebox_override("panel", ws)
+
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		_monitor_overlay.add_child(_quest_completed_window)
+	else:
+		add_child(_quest_completed_window)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	_quest_completed_window.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	margin.add_child(vbox)
+
+	var header_lbl = Label.new()
+	header_lbl.text = "===================================================="
+	header_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header_lbl.add_theme_font_size_override("font_size", 10)
+	header_lbl.add_theme_color_override("font_color", Color(0.4, 0.8, 0.5))
+	vbox.add_child(header_lbl)
+
+	var title = Label.new()
+	title.text = "QUEST 1.4 COMPLETED!"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+	vbox.add_child(title)
+
+	var sep = Label.new()
+	sep.text = "===================================================="
+	sep.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sep.add_theme_font_size_override("font_size", 10)
+	sep.add_theme_color_override("font_color", Color(0.4, 0.8, 0.5))
+	vbox.add_child(sep)
+
+	var desc = Label.new()
+	desc.text = "Task: Install Operating System\nStatus: SUCCESS!\n\nWaysOS 10 Pro (64-bit) has been successfully deployed and configured on Assembly PC."
+	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	desc.add_theme_font_size_override("font_size", 13)
+	desc.add_theme_color_override("font_color", Color(0.85, 0.95, 0.88))
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(desc)
+
+	var finish_btn = Button.new()
+	finish_btn.text = " Finish & Return "
+	finish_btn.custom_minimum_size = Vector2(140, 36)
+	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	finish_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	vbox.add_child(finish_btn)
+
+	Global.update_quest_progress(14, 100.0)
+
+	finish_btn.pressed.connect(func():
+		if _monitor_overlay:
+			_monitor_overlay.queue_free()
 		Global.reset_mode_states()
 		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 	)
