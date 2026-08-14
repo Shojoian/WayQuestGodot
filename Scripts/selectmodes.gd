@@ -121,6 +121,12 @@ var _available_quests: Array = [
 		"categories": ["All Quests", "COC 1", "Mission"]
 	},
 	{
+		"id": 15,
+		"name": "COC 1.5 — Install Utility Software & Drivers",
+		"desc": "Install GPU and LAN drivers, deploy WaysOffice suite and WinArchiver utility, and verify hardware health in Device Manager.",
+		"categories": ["All Quests", "COC 1", "Mission"]
+	},
+	{
 		"id": 2,
 		"name": "Quest 2: BSOD Recovery",
 		"desc": "A workstation is stuck on the BSOD screen. Reinstall the OS using a bootable USB drive.",
@@ -442,7 +448,7 @@ func _rebuild_quest_list_items() -> void:
 			Global.active_simulator_quest = q_id
 			Global.is_pc_quest_mode = true
 			Global.stop_music()
-			if q_id == 11 or q_id == 12 or q_id == 13 or q_id == 14:
+			if q_id == 11 or q_id == 12 or q_id == 13 or q_id == 14 or q_id == 15:
 				get_tree().change_scene_to_file("res://scenes/COC_1/COC_Base.tscn")
 			else:
 				get_tree().change_scene_to_file("res://scenes/quest.tscn")

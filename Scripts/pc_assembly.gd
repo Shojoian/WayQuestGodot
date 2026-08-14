@@ -3180,6 +3180,9 @@ func _handle_server_room_click() -> bool:
 			if usb_quest_state == USBQuestState.HAS_USB:
 				_insert_usb()
 				return true
+			elif usb_quest_state == USBQuestState.INSERTED:
+				_pickup_usb_pc()
+				return true
 			else:
 				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 				if status_label:
@@ -10788,6 +10791,33 @@ func _pickup_usb_desk() -> void:
 	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if status_label:
 		status_label.text = "USB picked up! Go to the USB port on the PC to insert it."
+		status_label.modulate = Color(0.3, 0.8, 1.0)
+
+func _pickup_usb_pc() -> void:
+	if usb_quest_state != USBQuestState.INSERTED:
+		return
+	usb_quest_state = USBQuestState.HAS_USB
+	Global.usb_quest_state = 1
+	var usb_pc = get_node_or_null("AssemblyArea/USB_PC")
+	if not usb_pc: usb_pc = get_node_or_null("AssemblyArea/USB")
+	if usb_pc:
+		usb_pc.visible = false
+		
+	_setup_held_usb_model()
+	if _held_usb_mesh:
+		_held_usb_mesh.visible = true
+		
+	var pickup_sfx = load("res://Sounds/pickupitem.mp3")
+	if pickup_sfx:
+		var ap = AudioStreamPlayer.new()
+		ap.stream = pickup_sfx
+		add_child(ap)
+		ap.play()
+		ap.finished.connect(ap.queue_free)
+		
+	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+	if status_label:
+		status_label.text = "USB picked up from PC."
 		status_label.modulate = Color(0.3, 0.8, 1.0)
 
 func pick_up_rj45_cable() -> void:

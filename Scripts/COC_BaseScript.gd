@@ -130,6 +130,21 @@ var _coc1_4_oobe_password: String = ""
 var _coc1_4_is_installing: bool = false
 var _coc1_4_install_tween: Tween = null
 
+# --- COC 1.5 State Variables ---
+var is_coc1_5: bool = false
+var _coc1_5_task1_drivers_opened: bool = false
+var _coc1_5_task2_gpu_installed: bool = false
+var _coc1_5_task3_lan_installed: bool = false
+var _coc1_5_task4_office_installed: bool = false
+var _coc1_5_task5_archive_installed: bool = false
+var _coc1_5_task6_device_manager_verified: bool = false
+var _coc1_5_device_manager_opened: bool = false
+var _coc1_5_quest_finished: bool = false
+
+var _coc1_5_office_word: bool = true
+var _coc1_5_office_excel: bool = true
+var _coc1_5_office_ppt: bool = true
+
 func _ready() -> void:
 	# Determine active quest
 	if Global.active_simulator_quest == 11:
@@ -138,6 +153,8 @@ func _ready() -> void:
 		is_coc1_3 = true
 	elif Global.active_simulator_quest == 14:
 		is_coc1_4 = true
+	elif Global.active_simulator_quest == 15:
+		is_coc1_5 = true
 	else:
 		is_coc1_2 = true
 
@@ -164,6 +181,13 @@ func _ready() -> void:
 		_update_task_tracker_coc1_4()
 		get_tree().create_timer(0.1).timeout.connect(func():
 			_launch_phase2_monitor_ui()
+		)
+	elif is_coc1_5:
+		_setup_coc1_5_environment()
+		_create_task_tracker_ui_coc1_5()
+		_update_task_tracker_coc1_5()
+		get_tree().create_timer(0.1).timeout.connect(func():
+			_launch_coc1_5_monitor_ui()
 		)
 	else:
 		_setup_coc1_2_environment()
@@ -4467,6 +4491,1245 @@ func _show_quest_1_4_completion_popup() -> void:
 	vbox.add_child(finish_btn)
 
 	Global.update_quest_progress(14, 100.0)
+
+	finish_btn.pressed.connect(func():
+		if _monitor_overlay:
+			_monitor_overlay.queue_free()
+		Global.reset_mode_states()
+		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+	)
+
+# ------------------------------------------------------------------------------
+# COC 1.5 — INSTALL UTILITY SOFTWARE & DRIVERS WIZARD & LOGIC
+# ------------------------------------------------------------------------------
+
+func _setup_coc1_5_environment() -> void:
+	usb_quest_state = USBQuestState.INSERTED
+	ups_main_power_on = true
+	Global.is_pc_power_on = true
+	_set_pc_power_visuals(true)
+	_set_light_indicator_color(Color.GREEN)
+
+func _create_task_tracker_ui_coc1_5(parent: Control = null) -> void:
+	var root = parent if parent else get_node_or_null("UI")
+	if not root: return
+
+	var old = root.get_node_or_null("TaskProgressTracker")
+	if old: old.queue_free()
+
+	_task_tracker_panel = PanelContainer.new()
+	_task_tracker_panel.name = "TaskProgressTracker"
+
+	if parent:
+		_task_tracker_panel.anchor_left = 1.0
+		_task_tracker_panel.anchor_right = 1.0
+		_task_tracker_panel.anchor_top = 0.0
+		_task_tracker_panel.anchor_bottom = 0.0
+		_task_tracker_panel.offset_left = -370
+		_task_tracker_panel.offset_top = 55
+		_task_tracker_panel.offset_right = -15
+		_task_tracker_panel.offset_bottom = 270
+	else:
+		_task_tracker_panel.anchor_left = 1.0
+		_task_tracker_panel.anchor_right = 1.0
+		_task_tracker_panel.anchor_top = 0.0
+		_task_tracker_panel.anchor_bottom = 0.0
+		_task_tracker_panel.offset_left = -370
+		_task_tracker_panel.offset_top = 80
+		_task_tracker_panel.offset_right = -15
+		_task_tracker_panel.offset_bottom = 295
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.08, 0.1, 0.16, 0.92)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.2, 0.6, 0.9, 0.8)
+	style.corner_radius_top_left = 8
+	style.corner_radius_top_right = 8
+	style.corner_radius_bottom_left = 8
+	style.corner_radius_bottom_right = 8
+	_task_tracker_panel.add_theme_stylebox_override("panel", style)
+	root.add_child(_task_tracker_panel)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 10)
+	_task_tracker_panel.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+	margin.add_child(vbox)
+
+	var header = Label.new()
+	header.text = "TASK PROGRESS — COC 1.5"
+	header.add_theme_font_size_override("font_size", 13)
+	header.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	vbox.add_child(header)
+
+	vbox.add_child(HSeparator.new())
+
+	var steps = [
+		"Open Drivers Folder from Storage Media",
+		"Install Display / GPU Graphics Driver",
+		"Install Network / LAN Adapter Driver",
+		"Install WaysOffice Suite (Word / Excel Tools)",
+		"Install Archive / Compression Utility",
+		"Open Device Manager & Verify Driver Health"
+	]
+
+	_task_step_labels.clear()
+	for i in range(steps.size()):
+		var lbl = Label.new()
+		lbl.name = "StepLabel_%d" % i
+		lbl.text = "[ ] " + steps[i]
+		lbl.add_theme_font_size_override("font_size", 11)
+		vbox.add_child(lbl)
+		_task_step_labels.append(lbl)
+
+func _update_task_tracker_coc1_5() -> void:
+	if _task_step_labels.size() < 6: return
+
+	if _coc1_5_device_manager_opened and _coc1_5_task2_gpu_installed and _coc1_5_task3_lan_installed:
+		_coc1_5_task6_device_manager_verified = true
+
+	var completed_states = [
+		_coc1_5_task1_drivers_opened,
+		_coc1_5_task2_gpu_installed,
+		_coc1_5_task3_lan_installed,
+		_coc1_5_task4_office_installed,
+		_coc1_5_task5_archive_installed,
+		_coc1_5_task6_device_manager_verified
+	]
+
+	var steps_text = [
+		"Open Drivers Folder from Storage Media",
+		"Install Display / GPU Graphics Driver",
+		"Install Network / LAN Adapter Driver",
+		"Install WaysOffice Suite (Word / Excel Tools)",
+		"Install Archive / Compression Utility",
+		"Open Device Manager & Verify Driver Health"
+	]
+
+	for i in range(6):
+		if completed_states[i]:
+			_task_step_labels[i].text = "[✓] " + steps_text[i]
+			_task_step_labels[i].add_theme_color_override("font_color", Color(0.4, 0.9, 0.4))
+		else:
+			_task_step_labels[i].text = "[ ] " + steps_text[i]
+			_task_step_labels[i].add_theme_color_override("font_color", Color(0.8, 0.8, 0.8))
+
+func _launch_coc1_5_monitor_ui() -> void:
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		_monitor_overlay.queue_free()
+
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	_monitor_overlay = CanvasLayer.new()
+	_monitor_overlay.name = "Phase2MonitorOverlay"
+	_monitor_overlay.layer = 100
+	pc2_monitor_overlay = _monitor_overlay
+
+	var root = Control.new()
+	root.name = "PC2MonitorRoot"
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+
+	# Main Screen Wallpaper Background (exact texture & scaling as COC 1.4 Main Screen)
+	var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+	var screen_tex_rect = TextureRect.new()
+	screen_tex_rect.name = "ScreenTexture"
+	screen_tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	screen_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	screen_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	if main_tex:
+		screen_tex_rect.texture = main_tex
+		_apply_screen_texture_to_main_pc_3d(main_tex)
+	root.add_child(screen_tex_rect)
+
+	_monitor_overlay.add_child(root)
+	add_child(_monitor_overlay)
+
+	_create_task_tracker_ui_coc1_5(root)
+	_update_task_tracker_coc1_5()
+
+	# Resolution Status Banner at Top
+	var res_banner = Label.new()
+	res_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	res_banner.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	res_banner.offset_top = 8
+	res_banner.add_theme_font_size_override("font_size", 12)
+
+	var update_res_banner_text = func():
+		if _coc1_5_task2_gpu_installed:
+			res_banner.text = "🖥️ Resolution: 1920x1080 Native HD | WaysOS Virtual HD Graphics Adapter Active"
+			res_banner.add_theme_color_override("font_color", Color(0.3, 0.95, 0.5))
+		else:
+			res_banner.text = "⚠️ Resolution: 800x600 Low Display Resolution Mode | Standard VGA Adapter (Driver Missing)"
+			res_banner.add_theme_color_override("font_color", Color(1.0, 0.75, 0.2))
+
+	update_res_banner_text.call()
+	root.add_child(res_banner)
+
+	# Bottom-Right Logged In User Label (matching COC 1.4 Main Screen)
+	var user_status_lbl = Label.new()
+	user_status_lbl.text = "Logged in: Assembly PC"
+	user_status_lbl.anchor_left = 1.0
+	user_status_lbl.anchor_top = 1.0
+	user_status_lbl.anchor_right = 1.0
+	user_status_lbl.anchor_bottom = 1.0
+	user_status_lbl.offset_left = -250.0
+	user_status_lbl.offset_top = -65.0
+	user_status_lbl.offset_right = -10.0
+	user_status_lbl.offset_bottom = -45.0
+	user_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	user_status_lbl.add_theme_font_size_override("font_size", 12)
+	user_status_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	root.add_child(user_status_lbl)
+
+	# Desktop Icons Layout Container — 2 Column Grid Layout (prevents taskbar overlap)
+	var desktop_icons_hbox = HBoxContainer.new()
+	desktop_icons_hbox.name = "DesktopIconsContainer"
+	desktop_icons_hbox.offset_left = 30
+	desktop_icons_hbox.offset_top = 60
+	desktop_icons_hbox.add_theme_constant_override("separation", 35)
+	root.add_child(desktop_icons_hbox)
+
+	var col1_vbox = VBoxContainer.new()
+	col1_vbox.add_theme_constant_override("separation", 20)
+	desktop_icons_hbox.add_child(col1_vbox)
+
+	var shortcuts_vbox = VBoxContainer.new()
+	shortcuts_vbox.name = "OfficeShortcutsVBox"
+	shortcuts_vbox.add_theme_constant_override("separation", 20)
+	desktop_icons_hbox.add_child(shortcuts_vbox)
+
+	# 1. Driver Folder Icon
+	var btn_drivers = _create_pc2_desktop_icon("Drivers Folder", "res://assets/installer_icon.png")
+	col1_vbox.add_child(btn_drivers)
+
+	# 2. Software Suite Icon
+	var btn_utility = _create_pc2_desktop_icon("Software Suite", "res://assets/server_icon.png")
+	col1_vbox.add_child(btn_utility)
+
+	# 3. Device Manager Icon
+	var btn_devmgr = _create_pc2_desktop_icon("Device Manager", "res://assets/network_icon.png")
+	col1_vbox.add_child(btn_devmgr)
+
+	# 4. Complete Assessment Icon
+	var btn_complete = _create_pc2_desktop_icon("Complete Assessment", "res://assets/terminal_icon.png")
+	col1_vbox.add_child(btn_complete)
+
+	var update_desktop_shortcuts = func():
+		for child in shortcuts_vbox.get_children():
+			child.queue_free()
+		if _coc1_5_task4_office_installed:
+			var word_btn = _create_pc2_desktop_icon("WaysWord", "res://assets/installer_icon.png")
+			shortcuts_vbox.add_child(word_btn)
+
+			var excel_btn = _create_pc2_desktop_icon("WaysExcel", "res://assets/installer_icon.png")
+			shortcuts_vbox.add_child(excel_btn)
+
+			var ppt_btn = _create_pc2_desktop_icon("WaysPowerPoint", "res://assets/installer_icon.png")
+			shortcuts_vbox.add_child(ppt_btn)
+
+	update_desktop_shortcuts.call()
+
+	# Screen Flicker Overlay Layer
+	var flicker_overlay = ColorRect.new()
+	flicker_overlay.color = Color(0, 0, 0, 1.0)
+	flicker_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	flicker_overlay.visible = false
+	root.add_child(flicker_overlay)
+
+	# Taskbar Panel at Bottom (matching COC 1.4 / PC_2 Taskbar styling)
+	var taskbar = PanelContainer.new()
+	taskbar.name = "TaskbarPanel"
+	taskbar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	taskbar.custom_minimum_size.y = 42
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.08, 0.12, 0.2, 0.95)
+	tb_style.border_width_top = 1
+	tb_style.border_color = Color(0.25, 0.4, 0.6, 0.8)
+	taskbar.add_theme_stylebox_override("panel", tb_style)
+	root.add_child(taskbar)
+
+	var tb_margin = MarginContainer.new()
+	tb_margin.add_theme_constant_override("margin_left", 8)
+	tb_margin.add_theme_constant_override("margin_right", 12)
+	taskbar.add_child(tb_margin)
+
+	var tb_hbox = HBoxContainer.new()
+	tb_hbox.add_theme_constant_override("separation", 15)
+	tb_margin.add_child(tb_hbox)
+
+	var btn_start = Button.new()
+	btn_start.text = "  🪟 Start  "
+	btn_start.custom_minimum_size = Vector2(90, 30)
+	btn_start.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_start.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+	var sb_start = StyleBoxFlat.new()
+	sb_start.bg_color = Color(0.15, 0.28, 0.5)
+	sb_start.corner_radius_top_left = 4
+	sb_start.corner_radius_top_right = 4
+	sb_start.corner_radius_bottom_left = 4
+	sb_start.corner_radius_bottom_right = 4
+	btn_start.add_theme_stylebox_override("normal", sb_start)
+	tb_hbox.add_child(btn_start)
+
+	var tb_title = Label.new()
+	tb_title.text = "WaysOS 10 Workstation — COC 1.5"
+	tb_title.add_theme_font_size_override("font_size", 12)
+	tb_title.add_theme_color_override("font_color", Color(0.7, 0.8, 0.95))
+	tb_hbox.add_child(tb_title)
+
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+
+	# Network Status Icon in System Tray
+	var net_status_lbl = Label.new()
+	net_status_lbl.add_theme_font_size_override("font_size", 12)
+
+	var update_net_status_tray = func():
+		if _coc1_5_task3_lan_installed:
+			net_status_lbl.text = " 🌐 Connected (1 Gbps) "
+			net_status_lbl.add_theme_color_override("font_color", Color(0.3, 0.95, 0.5))
+		else:
+			net_status_lbl.text = " ❌ Network Disconnected "
+			net_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
+
+	update_net_status_tray.call()
+	tb_hbox.add_child(net_status_lbl)
+
+	# Start Menu Button Connection
+	btn_start.pressed.connect(func():
+		_toggle_start_menu_popup(root)
+	)
+
+	# Desktop Button Connections
+	btn_drivers.pressed.connect(func():
+		_open_coc1_5_drivers_folder(root, res_banner, update_res_banner_text, net_status_lbl, update_net_status_tray, flicker_overlay)
+	)
+
+	btn_utility.pressed.connect(func():
+		_open_coc1_5_utility_folder(root, shortcuts_vbox, update_desktop_shortcuts)
+	)
+
+	btn_devmgr.pressed.connect(func():
+		_open_coc1_5_device_manager(root)
+	)
+
+	btn_complete.pressed.connect(func():
+		_trigger_coc1_5_assessment_completion()
+	)
+
+func _show_coc1_5_alert(title_text: String, msg_text: String, is_error: bool = false) -> void:
+	if not _monitor_overlay or not is_instance_valid(_monitor_overlay): return
+
+	var dialog = PanelContainer.new()
+	dialog.name = "COC15AlertDialog"
+	dialog.anchor_left = 0.5
+	dialog.anchor_right = 0.5
+	dialog.anchor_top = 0.5
+	dialog.anchor_bottom = 0.5
+	dialog.offset_left = -220
+	dialog.offset_right = 220
+	dialog.offset_top = -100
+	dialog.offset_bottom = 100
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.12, 0.14, 0.2, 0.98)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.9, 0.3, 0.3) if is_error else Color(1.0, 0.7, 0.2)
+	style.corner_radius_top_left = 8
+	style.corner_radius_top_right = 8
+	style.corner_radius_bottom_left = 8
+	style.corner_radius_bottom_right = 8
+	style.shadow_size = 10
+	dialog.add_theme_stylebox_override("panel", style)
+	_monitor_overlay.add_child(dialog)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	dialog.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	var title_lbl = Label.new()
+	title_lbl.text = title_text
+	title_lbl.add_theme_font_size_override("font_size", 14)
+	title_lbl.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4) if is_error else Color(1.0, 0.8, 0.2))
+	vbox.add_child(title_lbl)
+
+	vbox.add_child(HSeparator.new())
+
+	var body_lbl = Label.new()
+	body_lbl.text = msg_text
+	body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body_lbl.add_theme_font_size_override("font_size", 12)
+	body_lbl.add_theme_color_override("font_color", Color(0.9, 0.92, 0.95))
+	vbox.add_child(body_lbl)
+
+	var ok_btn = Button.new()
+	ok_btn.text = " OK "
+	ok_btn.custom_minimum_size = Vector2(80, 32)
+	ok_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ok_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	vbox.add_child(ok_btn)
+
+	ok_btn.pressed.connect(func():
+		dialog.queue_free()
+	)
+
+func _open_coc1_5_drivers_folder(root: Control, res_banner: Label, update_res: Callable, net_lbl: Label, update_net: Callable, flicker_overlay: ColorRect) -> void:
+	_coc1_5_task1_drivers_opened = true
+	_update_task_tracker_coc1_5()
+
+	var existing = root.get_node_or_null("DriversFolderWindow")
+	if existing: existing.queue_free()
+
+	var win = PanelContainer.new()
+	win.name = "DriversFolderWindow"
+	win.anchor_left = 0.5
+	win.anchor_right = 0.5
+	win.anchor_top = 0.5
+	win.anchor_bottom = 0.5
+	win.offset_left = -240
+	win.offset_right = 240
+	win.offset_top = -140
+	win.offset_bottom = 140
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.09, 0.12, 0.2, 0.98)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.25, 0.5, 0.85)
+	style.corner_radius_top_left = 8
+	style.corner_radius_top_right = 8
+	style.corner_radius_bottom_left = 8
+	style.corner_radius_bottom_right = 8
+	win.add_theme_stylebox_override("panel", style)
+	root.add_child(win)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	win.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	var title_hbox = HBoxContainer.new()
+	var title = Label.new()
+	title.text = "📁 Storage Media — Drivers Folder"
+	title.add_theme_font_size_override("font_size", 13)
+	title.add_theme_color_override("font_color", Color(0.4, 0.8, 1.0))
+	title_hbox.add_child(title)
+
+	var sp = Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_hbox.add_child(sp)
+
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.custom_minimum_size = Vector2(28, 28)
+	title_hbox.add_child(close_btn)
+	vbox.add_child(title_hbox)
+
+	vbox.add_child(HSeparator.new())
+
+	var files_vbox = VBoxContainer.new()
+	files_vbox.add_theme_constant_override("separation", 8)
+	vbox.add_child(files_vbox)
+
+	var btn_gpu_setup = Button.new()
+	btn_gpu_setup.text = " 🖥️ Display Driver Setup.exe (Graphics Installer) "
+	btn_gpu_setup.custom_minimum_size = Vector2(360, 36)
+	btn_gpu_setup.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	files_vbox.add_child(btn_gpu_setup)
+
+	var btn_lan_setup = Button.new()
+	btn_lan_setup.text = " 🌐 Network_LAN_Driver.exe (Ethernet Controller) "
+	btn_lan_setup.custom_minimum_size = Vector2(360, 36)
+	btn_lan_setup.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	files_vbox.add_child(btn_lan_setup)
+
+	close_btn.pressed.connect(func(): win.queue_free())
+
+	btn_gpu_setup.pressed.connect(func():
+		_open_coc1_5_gpu_installer(root, update_res, flicker_overlay)
+	)
+
+	btn_lan_setup.pressed.connect(func():
+		_open_coc1_5_lan_installer(root, update_net)
+	)
+
+func _open_coc1_5_gpu_installer(root: Control, update_res: Callable, flicker_overlay: ColorRect) -> void:
+	if _coc1_5_task2_gpu_installed:
+		_show_coc1_5_alert("ℹ️ ALREADY INSTALLED", "Display driver is already installed on this workstation.")
+		return
+
+	var existing = root.get_node_or_null("GPUInstallerWindow")
+	if existing: existing.queue_free()
+
+	var win = PanelContainer.new()
+	win.name = "GPUInstallerWindow"
+	win.anchor_left = 0.5
+	win.anchor_right = 0.5
+	win.anchor_top = 0.5
+	win.anchor_bottom = 0.5
+	win.offset_left = -230
+	win.offset_right = 230
+	win.offset_top = -120
+	win.offset_bottom = 120
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.1, 0.12, 0.18, 0.98)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.3, 0.7, 0.9)
+	style.corner_radius_top_left = 8
+	style.corner_radius_top_right = 8
+	style.corner_radius_bottom_left = 8
+	style.corner_radius_bottom_right = 8
+	win.add_theme_stylebox_override("panel", style)
+	root.add_child(win)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	win.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	var title = Label.new()
+	title.text = "Display Driver Setup — WaysOS Virtual HD Graphics"
+	title.add_theme_font_size_override("font_size", 13)
+	title.add_theme_color_override("font_color", Color(0.3, 0.8, 1.0))
+	vbox.add_child(title)
+
+	vbox.add_child(HSeparator.new())
+
+	var status_lbl = Label.new()
+	status_lbl.text = "Welcome to Display Driver Setup Wizard.\nClick 'Next' to begin installation."
+	status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status_lbl.add_theme_font_size_override("font_size", 12)
+	vbox.add_child(status_lbl)
+
+	var pbar = ProgressBar.new()
+	pbar.custom_minimum_size = Vector2(300, 24)
+	pbar.visible = false
+	vbox.add_child(pbar)
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	vbox.add_child(btn_hbox)
+
+	var action_btn = Button.new()
+	action_btn.text = " Next > "
+	action_btn.custom_minimum_size = Vector2(90, 32)
+	action_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_hbox.add_child(action_btn)
+
+	var step_box = [0]
+
+	action_btn.pressed.connect(func():
+		if step_box[0] == 0:
+			step_box[0] = 1
+			status_lbl.text = "Ready to install WaysOS Virtual HD Graphics Driver.\nClick 'Install' to continue."
+			action_btn.text = " Install "
+		elif step_box[0] == 1:
+			step_box[0] = 2
+			status_lbl.text = "Installing display driver files..."
+			action_btn.disabled = true
+			pbar.visible = true
+			pbar.value = 0.0
+
+			var tw = create_tween()
+			tw.tween_property(pbar, "value", 100.0, 1.8)
+			tw.finished.connect(func():
+				_coc1_5_task2_gpu_installed = true
+				_update_task_tracker_coc1_5()
+
+				# Trigger 1.2s screen flicker blackout animation (real GPU mode switch)
+				flicker_overlay.visible = true
+				get_tree().create_timer(1.2).timeout.connect(func():
+					flicker_overlay.visible = false
+					update_res.call()
+					status_lbl.text = "✅ Display Driver Installed Successfully!\nHigh Definition 1080p mode active."
+					action_btn.disabled = false
+					action_btn.text = " Finish "
+					step_box[0] = 3
+				)
+			)
+		elif step_box[0] == 3:
+			action_btn.disabled = true
+			win.queue_free()
+	)
+
+func _open_coc1_5_lan_installer(root: Control, update_net: Callable) -> void:
+	if _coc1_5_task3_lan_installed:
+		_show_coc1_5_alert("ℹ️ ALREADY INSTALLED", "Network LAN driver is already installed on this workstation.")
+		return
+
+	var existing = root.get_node_or_null("LANInstallerWindow")
+	if existing: existing.queue_free()
+
+	var win = PanelContainer.new()
+	win.name = "LANInstallerWindow"
+	win.anchor_left = 0.5
+	win.anchor_right = 0.5
+	win.anchor_top = 0.5
+	win.anchor_bottom = 0.5
+	win.offset_left = -230
+	win.offset_right = 230
+	win.offset_top = -120
+	win.offset_bottom = 120
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.1, 0.12, 0.18, 0.98)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.3, 0.7, 0.9)
+	style.corner_radius_top_left = 8
+	style.corner_radius_top_right = 8
+	style.corner_radius_bottom_left = 8
+	style.corner_radius_bottom_right = 8
+	win.add_theme_stylebox_override("panel", style)
+	root.add_child(win)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	win.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	var title = Label.new()
+	title.text = "Network LAN Driver Setup — Realtek Gigabit"
+	title.add_theme_font_size_override("font_size", 13)
+	title.add_theme_color_override("font_color", Color(0.3, 0.8, 1.0))
+	vbox.add_child(title)
+
+	vbox.add_child(HSeparator.new())
+
+	var status_lbl = Label.new()
+	status_lbl.text = "Welcome to Realtek Gigabit Network Controller Setup.\nClick 'Next' to install network drivers."
+	status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status_lbl.add_theme_font_size_override("font_size", 12)
+	vbox.add_child(status_lbl)
+
+	var pbar = ProgressBar.new()
+	pbar.custom_minimum_size = Vector2(300, 24)
+	pbar.visible = false
+	vbox.add_child(pbar)
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	vbox.add_child(btn_hbox)
+
+	var action_btn = Button.new()
+	action_btn.text = " Next > "
+	action_btn.custom_minimum_size = Vector2(90, 32)
+	action_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_hbox.add_child(action_btn)
+
+	var step_box = [0]
+
+	action_btn.pressed.connect(func():
+		if step_box[0] == 0:
+			step_box[0] = 1
+			status_lbl.text = "Installing Realtek Gigabit Ethernet Controller..."
+			action_btn.disabled = true
+			pbar.visible = true
+			pbar.value = 0.0
+
+			var tw = create_tween()
+			tw.tween_property(pbar, "value", 100.0, 1.5)
+			tw.finished.connect(func():
+				_coc1_5_task3_lan_installed = true
+				_update_task_tracker_coc1_5()
+				update_net.call()
+				status_lbl.text = "✅ Network Driver Installed Successfully!\nNetwork connection established."
+				action_btn.disabled = false
+				action_btn.text = " Finish "
+				step_box[0] = 2
+			)
+		elif step_box[0] == 2:
+			action_btn.disabled = true
+			win.queue_free()
+	)
+
+func _open_coc1_5_utility_folder(root: Control, shortcuts_vbox: Container, update_shortcuts: Callable) -> void:
+	var existing = root.get_node_or_null("UtilityFolderWindow")
+	if existing: existing.queue_free()
+
+	var win = PanelContainer.new()
+	win.name = "UtilityFolderWindow"
+	win.anchor_left = 0.5
+	win.anchor_right = 0.5
+	win.anchor_top = 0.5
+	win.anchor_bottom = 0.5
+	win.offset_left = -240
+	win.offset_right = 240
+	win.offset_top = -140
+	win.offset_bottom = 140
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.09, 0.12, 0.2, 0.98)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.25, 0.5, 0.85)
+	style.corner_radius_top_left = 8
+	style.corner_radius_top_right = 8
+	style.corner_radius_bottom_left = 8
+	style.corner_radius_bottom_right = 8
+	win.add_theme_stylebox_override("panel", style)
+	root.add_child(win)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	win.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	var title_hbox = HBoxContainer.new()
+	var title = Label.new()
+	title.text = "📁 Software Suite & Utilities"
+	title.add_theme_font_size_override("font_size", 13)
+	title.add_theme_color_override("font_color", Color(0.4, 0.8, 1.0))
+	title_hbox.add_child(title)
+
+	var sp = Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_hbox.add_child(sp)
+
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.custom_minimum_size = Vector2(28, 28)
+	close_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	title_hbox.add_child(close_btn)
+	vbox.add_child(title_hbox)
+
+	vbox.add_child(HSeparator.new())
+
+	var files_vbox = VBoxContainer.new()
+	files_vbox.add_theme_constant_override("separation", 8)
+	vbox.add_child(files_vbox)
+
+	var btn_office_setup = Button.new()
+	btn_office_setup.text = " 📊 WaysOffice_Setup.exe (Office Suite) "
+	btn_office_setup.custom_minimum_size = Vector2(360, 36)
+	btn_office_setup.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	files_vbox.add_child(btn_office_setup)
+
+	var btn_archive_setup = Button.new()
+	btn_archive_setup.text = " 📦 WinArchiver_Setup.exe (Archive Utility) "
+	btn_archive_setup.custom_minimum_size = Vector2(360, 36)
+	btn_archive_setup.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	files_vbox.add_child(btn_archive_setup)
+
+	close_btn.pressed.connect(func(): win.queue_free())
+
+	btn_office_setup.pressed.connect(func():
+		_open_coc1_5_office_installer(root, shortcuts_vbox, update_shortcuts)
+	)
+
+	btn_archive_setup.pressed.connect(func():
+		_open_coc1_5_archive_installer(root)
+	)
+
+func _open_coc1_5_office_installer(root: Control, shortcuts_vbox: Container, update_shortcuts: Callable) -> void:
+	if _coc1_5_task4_office_installed:
+		_show_coc1_5_alert("ℹ️ ALREADY INSTALLED", "WaysOffice suite is already installed on this workstation.")
+		return
+
+	# Error 1 — Driver Prerequisite Check
+	if not _coc1_5_task2_gpu_installed or not _coc1_5_task3_lan_installed:
+		_show_coc1_5_alert(
+			"⚠️ DRIVER PREREQUISITE",
+			"Graphics and Network drivers must be installed prior to application suite deployment.",
+			true
+		)
+		return
+
+	var existing = root.get_node_or_null("OfficeInstallerWindow")
+	if existing: existing.queue_free()
+
+	var win = PanelContainer.new()
+	win.name = "OfficeInstallerWindow"
+	win.anchor_left = 0.5
+	win.anchor_right = 0.5
+	win.anchor_top = 0.5
+	win.anchor_bottom = 0.5
+	win.offset_left = -240
+	win.offset_right = 240
+	win.offset_top = -140
+	win.offset_bottom = 140
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.1, 0.12, 0.18, 0.98)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.3, 0.7, 0.9)
+	style.corner_radius_top_left = 8
+	style.corner_radius_top_right = 8
+	style.corner_radius_bottom_left = 8
+	style.corner_radius_bottom_right = 8
+	win.add_theme_stylebox_override("panel", style)
+	root.add_child(win)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	win.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	var title = Label.new()
+	title.text = "WaysOffice Suite Setup — Custom Component Selection"
+	title.add_theme_font_size_override("font_size", 13)
+	title.add_theme_color_override("font_color", Color(0.3, 0.8, 1.0))
+	vbox.add_child(title)
+
+	vbox.add_child(HSeparator.new())
+
+	var chk_word = CheckBox.new()
+	chk_word.text = " Word Processor (WaysWord)"
+	chk_word.button_pressed = _coc1_5_office_word
+	vbox.add_child(chk_word)
+
+	var chk_excel = CheckBox.new()
+	chk_excel.text = " Spreadsheet (WaysExcel)"
+	chk_excel.button_pressed = _coc1_5_office_excel
+	vbox.add_child(chk_excel)
+
+	var chk_ppt = CheckBox.new()
+	chk_ppt.text = " Presentation (WaysPowerPoint)"
+	chk_ppt.button_pressed = _coc1_5_office_ppt
+	vbox.add_child(chk_ppt)
+
+	chk_word.toggled.connect(func(b): _coc1_5_office_word = b)
+	chk_excel.toggled.connect(func(b): _coc1_5_office_excel = b)
+	chk_ppt.toggled.connect(func(b): _coc1_5_office_ppt = b)
+
+	var pbar = ProgressBar.new()
+	pbar.custom_minimum_size = Vector2(300, 22)
+	pbar.visible = false
+	vbox.add_child(pbar)
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	vbox.add_child(btn_hbox)
+
+	var install_btn = Button.new()
+	install_btn.text = " Install Now "
+	install_btn.custom_minimum_size = Vector2(110, 32)
+	install_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_hbox.add_child(install_btn)
+
+	install_btn.pressed.connect(func():
+		# Error 2 — Missing Office Components
+		if not chk_word.button_pressed or not chk_excel.button_pressed or not chk_ppt.button_pressed:
+			_show_coc1_5_alert(
+				"❌ INCOMPLETE SUITE",
+				"Full office package selection is required for compliance.",
+				true
+			)
+			return
+
+		install_btn.disabled = true
+		chk_word.disabled = true
+		chk_excel.disabled = true
+		chk_ppt.disabled = true
+		pbar.visible = true
+		pbar.value = 0.0
+
+		var tw = create_tween()
+		tw.tween_property(pbar, "value", 100.0, 2.0)
+		tw.finished.connect(func():
+			_coc1_5_task4_office_installed = true
+			_update_task_tracker_coc1_5()
+			update_shortcuts.call()
+			win.queue_free()
+		)
+	)
+
+func _open_coc1_5_archive_installer(root: Control) -> void:
+	if _coc1_5_task5_archive_installed:
+		_show_coc1_5_alert("ℹ️ ALREADY INSTALLED", "WinArchiver utility is already installed on this workstation.")
+		return
+
+	# Error 1 — Driver Prerequisite Check
+	if not _coc1_5_task2_gpu_installed or not _coc1_5_task3_lan_installed:
+		_show_coc1_5_alert(
+			"⚠️ DRIVER PREREQUISITE",
+			"Graphics and Network drivers must be installed prior to application suite deployment.",
+			true
+		)
+		return
+
+	var existing = root.get_node_or_null("ArchiveInstallerWindow")
+	if existing: existing.queue_free()
+
+	var win = PanelContainer.new()
+	win.name = "ArchiveInstallerWindow"
+	win.anchor_left = 0.5
+	win.anchor_right = 0.5
+	win.anchor_top = 0.5
+	win.anchor_bottom = 0.5
+	win.offset_left = -230
+	win.offset_right = 230
+	win.offset_top = -120
+	win.offset_bottom = 120
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.1, 0.12, 0.18, 0.98)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.3, 0.7, 0.9)
+	style.corner_radius_top_left = 8
+	style.corner_radius_top_right = 8
+	style.corner_radius_bottom_left = 8
+	style.corner_radius_bottom_right = 8
+	win.add_theme_stylebox_override("panel", style)
+	root.add_child(win)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	win.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	var title = Label.new()
+	title.text = "WinArchiver 6.5 Utility Setup"
+	title.add_theme_font_size_override("font_size", 13)
+	title.add_theme_color_override("font_color", Color(0.3, 0.8, 1.0))
+	vbox.add_child(title)
+
+	vbox.add_child(HSeparator.new())
+
+	var status_lbl = Label.new()
+	status_lbl.text = "Ready to install WinArchiver compression utility.\nClick 'Install' to begin."
+	status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status_lbl.add_theme_font_size_override("font_size", 12)
+	vbox.add_child(status_lbl)
+
+	var pbar = ProgressBar.new()
+	pbar.custom_minimum_size = Vector2(300, 24)
+	pbar.visible = false
+	vbox.add_child(pbar)
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	vbox.add_child(btn_hbox)
+
+	var action_btn = Button.new()
+	action_btn.text = " Install "
+	action_btn.custom_minimum_size = Vector2(90, 32)
+	action_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_hbox.add_child(action_btn)
+
+	var step_box = [0]
+
+	action_btn.pressed.connect(func():
+		if step_box[0] == 0:
+			step_box[0] = 1
+			status_lbl.text = "Extracting and installing WinArchiver files..."
+			action_btn.disabled = true
+			pbar.visible = true
+			pbar.value = 0.0
+
+			var tw = create_tween()
+			tw.tween_property(pbar, "value", 100.0, 1.4)
+			tw.finished.connect(func():
+				_coc1_5_task5_archive_installed = true
+				_update_task_tracker_coc1_5()
+				status_lbl.text = "✅ WinArchiver Utility Installed Successfully!"
+				action_btn.disabled = false
+				action_btn.text = " Done "
+				step_box[0] = 2
+			)
+		elif step_box[0] == 2:
+			action_btn.disabled = true
+			win.queue_free()
+	)
+
+func _open_coc1_5_device_manager(root: Control) -> void:
+	_coc1_5_device_manager_opened = true
+
+	# Task 6 is ONLY marked [✓] if Device Manager is opened AFTER both GPU & LAN drivers are installed
+	var clean_status: bool = _coc1_5_task2_gpu_installed and _coc1_5_task3_lan_installed
+	if clean_status:
+		_coc1_5_task6_device_manager_verified = true
+
+	_update_task_tracker_coc1_5()
+
+	var existing = root.get_node_or_null("DeviceManagerWindow")
+	if existing: existing.queue_free()
+
+	var win = PanelContainer.new()
+	win.name = "DeviceManagerWindow"
+	win.anchor_left = 0.5
+	win.anchor_right = 0.5
+	win.anchor_top = 0.5
+	win.anchor_bottom = 0.5
+	win.offset_left = -250
+	win.offset_right = 250
+	win.offset_top = -170
+	win.offset_bottom = 170
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.08, 0.1, 0.16, 0.98)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.border_color = Color(0.3, 0.6, 0.9)
+	style.corner_radius_top_left = 8
+	style.corner_radius_top_right = 8
+	style.corner_radius_bottom_left = 8
+	style.corner_radius_bottom_right = 8
+	win.add_theme_stylebox_override("panel", style)
+	root.add_child(win)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	win.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	margin.add_child(vbox)
+
+	var title_hbox = HBoxContainer.new()
+	var title = Label.new()
+	title.text = "🛠️ Device Manager — Hardware Health & Drivers"
+	title.add_theme_font_size_override("font_size", 13)
+	title.add_theme_color_override("font_color", Color(0.4, 0.8, 1.0))
+	title_hbox.add_child(title)
+
+	var sp = Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_hbox.add_child(sp)
+
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.custom_minimum_size = Vector2(28, 28)
+	close_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	title_hbox.add_child(close_btn)
+	vbox.add_child(title_hbox)
+
+	vbox.add_child(HSeparator.new())
+
+	var tree_vbox = VBoxContainer.new()
+	tree_vbox.add_theme_constant_override("separation", 6)
+	vbox.add_child(tree_vbox)
+
+	# Computer Host Node
+	var host_lbl = Label.new()
+	host_lbl.text = "💻 WAYS-WORKSTATION-PC"
+	host_lbl.add_theme_font_size_override("font_size", 12)
+	tree_vbox.add_child(host_lbl)
+
+	# Display Adapters
+	var disp_hdr = Label.new()
+	disp_hdr.text = "  🔽 Display adapters"
+	disp_hdr.add_theme_font_size_override("font_size", 11)
+	tree_vbox.add_child(disp_hdr)
+
+	var disp_item = Label.new()
+	if _coc1_5_task2_gpu_installed:
+		disp_item.text = "      └─ 💻 WaysOS Virtual HD Graphics"
+		disp_item.add_theme_color_override("font_color", Color(0.4, 0.9, 0.5))
+	else:
+		disp_item.text = "      └─ ⚠️ Standard VGA Graphics Adapter (Driver Missing)"
+		disp_item.add_theme_color_override("font_color", Color(1.0, 0.7, 0.2))
+	disp_item.add_theme_font_size_override("font_size", 11)
+	tree_vbox.add_child(disp_item)
+
+	# Network Adapters
+	var net_hdr = Label.new()
+	net_hdr.text = "  🔽 Network adapters"
+	net_hdr.add_theme_font_size_override("font_size", 11)
+	tree_vbox.add_child(net_hdr)
+
+	var net_item = Label.new()
+	if _coc1_5_task3_lan_installed:
+		net_item.text = "      └─ 🌐 Realtek Gigabit Network Controller"
+		net_item.add_theme_color_override("font_color", Color(0.4, 0.9, 0.5))
+	else:
+		net_item.text = "      └─ ⚠️ Ethernet Controller (Driver Missing)"
+		net_item.add_theme_color_override("font_color", Color(1.0, 0.7, 0.2))
+	net_item.add_theme_font_size_override("font_size", 11)
+	tree_vbox.add_child(net_item)
+
+	# Other Devices
+	var other_hdr = Label.new()
+	other_hdr.text = "  🔽 Other Devices"
+	other_hdr.add_theme_font_size_override("font_size", 11)
+	tree_vbox.add_child(other_hdr)
+
+	var other_item = Label.new()
+	if _coc1_5_task2_gpu_installed and _coc1_5_task3_lan_installed:
+		other_item.text = "      └─ ✅ No uninstalled or unrecognized devices"
+		other_item.add_theme_color_override("font_color", Color(0.4, 0.9, 0.5))
+	else:
+		other_item.text = "      └─ ⚠️ Unknown PCI Device (Drivers Required)"
+		other_item.add_theme_color_override("font_color", Color(1.0, 0.7, 0.2))
+	other_item.add_theme_font_size_override("font_size", 11)
+	tree_vbox.add_child(other_item)
+
+	close_btn.pressed.connect(func():
+		win.queue_free()
+		# If Device Manager was inspected with clean status and all 6 tasks are complete, trigger completion banner on close
+		if _coc1_5_task1_drivers_opened and _coc1_5_task2_gpu_installed and _coc1_5_task3_lan_installed and _coc1_5_task4_office_installed and _coc1_5_task5_archive_installed and _coc1_5_task6_device_manager_verified:
+			_show_coc1_5_quest_completed_window()
+	)
+
+func _trigger_coc1_5_assessment_completion() -> void:
+	# Error 3 — Skipping Verification (Device Manager Verified Check)
+	if not _coc1_5_task6_device_manager_verified:
+		_show_coc1_5_alert(
+			"⚠️ VERIFICATION REQUIRED",
+			"Hardware status must be inspected via Device Manager first.",
+			true
+		)
+		return
+
+	# Error 4 — Premature Assessment Complete
+	if not _coc1_5_task1_drivers_opened or not _coc1_5_task2_gpu_installed or not _coc1_5_task3_lan_installed or not _coc1_5_task4_office_installed or not _coc1_5_task5_archive_installed:
+		_show_coc1_5_alert(
+			"⚠️ INCOMPLETE ASSESSMENT",
+			"All required drivers, office tools, utilities, and Device Manager verification must be completed.",
+			true
+		)
+		return
+
+	_show_coc1_5_quest_completed_window()
+
+func _show_coc1_5_quest_completed_window() -> void:
+	if _quest_completed_window and is_instance_valid(_quest_completed_window):
+		return
+
+	_quest_completed_window = PanelContainer.new()
+	_quest_completed_window.name = "QuestCompletedWindow"
+	_quest_completed_window.anchor_left = 0.5
+	_quest_completed_window.anchor_right = 0.5
+	_quest_completed_window.anchor_top = 0.5
+	_quest_completed_window.anchor_bottom = 0.5
+	_quest_completed_window.offset_left = -240
+	_quest_completed_window.offset_right = 240
+	_quest_completed_window.offset_top = -150
+	_quest_completed_window.offset_bottom = 150
+
+	var ws = StyleBoxFlat.new()
+	ws.bg_color = Color(0.06, 0.16, 0.1, 0.98)
+	ws.border_width_left = 2
+	ws.border_width_top = 2
+	ws.border_width_right = 2
+	ws.border_width_bottom = 2
+	ws.border_color = Color(0.3, 0.9, 0.4, 0.9)
+	ws.corner_radius_top_left = 12
+	ws.corner_radius_top_right = 12
+	ws.corner_radius_bottom_left = 12
+	ws.corner_radius_bottom_right = 12
+	ws.shadow_color = Color(0, 0, 0, 0.6)
+	ws.shadow_size = 12
+	_quest_completed_window.add_theme_stylebox_override("panel", ws)
+
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		_monitor_overlay.add_child(_quest_completed_window)
+	else:
+		add_child(_quest_completed_window)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	_quest_completed_window.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	margin.add_child(vbox)
+
+	var title = Label.new()
+	title.text = "QUEST 1.5 COMPLETED!"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+	vbox.add_child(title)
+
+	vbox.add_child(HSeparator.new())
+
+	var desc = Label.new()
+	desc.text = "Task: Install Utility Software & Drivers\nStatus: SUCCESS!\n\nAll graphics/LAN drivers deployed, full WaysOffice suite & WinArchiver installed, and hardware health verified in Device Manager."
+	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	desc.add_theme_font_size_override("font_size", 12)
+	desc.add_theme_color_override("font_color", Color(0.85, 0.95, 0.88))
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(desc)
+
+	var finish_btn = Button.new()
+	finish_btn.text = " Finish & Return "
+	finish_btn.custom_minimum_size = Vector2(140, 36)
+	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	finish_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	vbox.add_child(finish_btn)
+
+	Global.update_quest_progress(15, 100.0)
 
 	finish_btn.pressed.connect(func():
 		if _monitor_overlay:
