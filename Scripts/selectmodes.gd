@@ -131,6 +131,18 @@ var _available_quests: Array = [
 		"name": "Quest 2: BSOD Recovery",
 		"desc": "A workstation is stuck on the BSOD screen. Reinstall the OS using a bootable USB drive.",
 		"categories": ["All Quests", "COC 2", "Mission"]
+	},
+	{
+		"id": 21,
+		"name": "COC 2.1 — Network Cable Assembly & Testing",
+		"desc": "Assemble and create an RJ45 network cable.",
+		"categories": ["All Quests", "COC 2", "Mission"]
+	},
+	{
+		"id": 22,
+		"name": "COC 2.2 — Configure Router / Wireless Access Point GUI",
+		"desc": "Configure router IP, admin authentication, WPA2-PSK WLAN security, and LAN DHCP pool settings via WaysBrowser.",
+		"categories": ["All Quests", "COC 2", "Mission"]
 	}
 ]
 
@@ -448,7 +460,7 @@ func _rebuild_quest_list_items() -> void:
 			Global.active_simulator_quest = q_id
 			Global.is_pc_quest_mode = true
 			Global.stop_music()
-			if q_id == 11 or q_id == 12 or q_id == 13 or q_id == 14 or q_id == 15:
+			if q_id == 11 or q_id == 12 or q_id == 13 or q_id == 14 or q_id == 15 or q_id == 21 or q_id == 22:
 				get_tree().change_scene_to_file("res://scenes/COC_1/COC_Base.tscn")
 			else:
 				get_tree().change_scene_to_file("res://scenes/quest.tscn")

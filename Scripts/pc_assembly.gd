@@ -1527,9 +1527,8 @@ func _on_cable_type_selected(is_straight: bool) -> void:
 		await tween.finished
 		layer.queue_free()
 
-	if Global.is_tutorial_mode:
-		cable_type_chosen_in_tutorial.emit()
-	else:
+	cable_type_chosen_in_tutorial.emit()
+	if not Global.is_tutorial_mode:
 		_ensure_crimping_game_instantiated()
 
 func exit_crimping_mode() -> void:
