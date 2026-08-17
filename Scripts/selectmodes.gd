@@ -143,6 +143,18 @@ var _available_quests: Array = [
 		"name": "COC 2.2 — Configure Router / Wireless Access Point GUI",
 		"desc": "Configure router IP, admin authentication, WPA2-PSK WLAN security, and LAN DHCP pool settings via WaysBrowser.",
 		"categories": ["All Quests", "COC 2", "Mission"]
+	},
+	{
+		"id": 23,
+		"name": "COC 2.3 — Set Up Wireless Security",
+		"desc": "Power on UPS2 & PC_2, access desktop, connect to Ways_Assessment_AP Wi-Fi network with WPA2 security, and verify IP configuration and connectivity via CMD.",
+		"categories": ["All Quests", "COC 2", "Mission"]
+	},
+	{
+		"id": 24,
+		"name": "COC 2.4 — Test Network Connectivity",
+		"desc": "Perform end-to-end network diagnostics from both wired (PC_Main) and wireless (PC_2) workstations using CMD ipconfig and ping.",
+		"categories": ["All Quests", "COC 2", "Mission"]
 	}
 ]
 
@@ -460,7 +472,7 @@ func _rebuild_quest_list_items() -> void:
 			Global.active_simulator_quest = q_id
 			Global.is_pc_quest_mode = true
 			Global.stop_music()
-			if q_id == 11 or q_id == 12 or q_id == 13 or q_id == 14 or q_id == 15 or q_id == 21 or q_id == 22:
+			if q_id in [11, 12, 13, 14, 15, 21, 22, 23, 24]:
 				get_tree().change_scene_to_file("res://scenes/COC_1/COC_Base.tscn")
 			else:
 				get_tree().change_scene_to_file("res://scenes/quest.tscn")
