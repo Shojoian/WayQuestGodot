@@ -8394,6 +8394,26 @@ func _setup_coc2_4_environment() -> void:
 	Global.pc_ethernet_connected = true
 	Global.is_network_wired = true
 
+func _ensure_main_pc_cables_visible() -> void:
+	var rj45_cable = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main")
+	if not rj45_cable: rj45_cable = get_node_or_null("Router/RJ45_TO_PC_Main")
+	if rj45_cable:
+		rj45_cable.visible = true
+		for child in rj45_cable.get_children(): child.visible = true
+
+	var rj45_socket = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main_PC_Socket")
+	if not rj45_socket: rj45_socket = get_node_or_null("Router/RJ45_TO_PC_Main_PC_Socket")
+	if rj45_socket:
+		rj45_socket.visible = true
+		for child in rj45_socket.get_children(): child.visible = true
+
+	var set_node = get_node_or_null("Set")
+	if not set_node: set_node = self
+	var server_cables = set_node.get_node_or_null("ServerCables")
+	if server_cables:
+		var mesh_node = server_cables.get_node_or_null("RJ45_TO_PC_Main_Cable_Mesh")
+		if mesh_node: mesh_node.visible = true
+
 func _launch_coc2_4_main_pc_monitor_ui() -> void:
 	_launch_phase2_monitor_ui()
 
