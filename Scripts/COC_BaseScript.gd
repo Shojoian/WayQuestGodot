@@ -9127,7 +9127,10 @@ func _setup_coc3_5_environment() -> void:
 	# Auto-equip RJ45 cable in player hand for PC 2
 	selected_lan_cable_type = "straight"
 	is_holding_lan_cable = true
+	_setup_held_lan_cable_model()
 	get_tree().create_timer(0.1).timeout.connect(func():
+		if not _held_lan_cable_mesh:
+			_setup_held_lan_cable_model()
 		if _held_lan_cable_mesh:
 			_held_lan_cable_mesh.visible = true
 	)

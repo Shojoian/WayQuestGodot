@@ -1781,7 +1781,6 @@ func _physics_process(delta: float) -> void:
 				status_label.text = "Press E to go to monitor."
 			elif is_near_power_button and not _power_button_is_hovered:
 				# Near the button but not looking directly at it — show a soft hint
-				var btn_dir_text = "Power Button" if not Global.is_pc_power_on else "Power Button (PC On)"
 				status_label.text = "Look at the %s to interact" % btn_dir_text
 				status_label.modulate = Color(0.8, 0.8, 0.8)
 			elif is_near_power_button and _power_button_is_hovered:
@@ -3140,17 +3139,25 @@ func _update_server_room_hover() -> void:
 				status_label.text = ("Press [E] to Power OFF UPS" + str(ups_num)) if _get_ups_power(ups_num) else ("Press [E] to Power ON UPS" + str(ups_num))
 			elif hovered_server_button.begins_with("PC_") and hovered_server_button.ends_with("_POWER_BUTTON"):
 				var pc_num = int(hovered_server_button.split("_")[1])
-				status_label.text = ("Press [E] to Power OFF PC " + str(pc_num)) if _get_pc_power(pc_num) else (("Press [E] to Power ON PC " + str(pc_num)) if _get_ups_power(pc_num) else ("PC " + str(pc_num) + " Needs Power from UPS" + str(pc_num)))
+				if Global.active_simulator_quest == 35 and pc_num == 1:
+					status_label.text = "PC 1 Server is ON (Domain Controller)"
+				else:
+					status_label.text = ("Press [E] to Power OFF PC " + str(pc_num)) if _get_pc_power(pc_num) else (("Press [E] to Power ON PC " + str(pc_num)) if _get_ups_power(pc_num) else ("PC " + str(pc_num) + " Needs Power from UPS" + str(pc_num)))
 			elif hovered_server_button.begins_with("PC_") and hovered_server_button.ends_with("_SCREEN"):
 				var pc_num = int(hovered_server_button.split("_")[1])
-				if _get_pc_power(pc_num):
+				if Global.active_simulator_quest == 35 and pc_num == 1:
+					status_label.text = "PC 1 Domain Controller Server"
+				elif _get_pc_power(pc_num):
 					status_label.text = "Press [E] to interact with PC " + str(pc_num) + " Monitor"
 				else:
 					status_label.text = "PC " + str(pc_num) + " must be turned on first"
 			else:
 				match hovered_server_button:
 					"POWER_BUTTON_UPS_Main":
-						status_label.text = "Press [E] to Power OFF UPS_Main" if ups_main_power_on else "Press [E] to Power ON UPS_Main"
+						if Global.active_simulator_quest == 35:
+							status_label.text = "UPS 1 Power is ON"
+						else:
+							status_label.text = "Press [E] to Power OFF UPS_Main" if ups_main_power_on else "Press [E] to Power ON UPS_Main"
 					"POWER_BUTTON_MAIN_PC":
 						status_label.text = ("Press [E] to Power OFF Main PC" if Global.is_pc_power_on else "Press [E] to Power ON Main PC") if ups_main_power_on else "Turn on the UPS_Main first!"
 					"USB_DESK":
@@ -3164,7 +3171,10 @@ func _update_server_room_hover() -> void:
 					"MAIN_PC_MONITOR":
 						status_label.text = "Press [E] to Interact with Monitor Screen" if Global.is_pc_power_on else "PC must be powered on first"
 					"SERVER_POWER_BUTTON":
-						status_label.text = "Press [E] to Power OFF Server Switch" if server_switch_power_on else "Press [E] to Power ON Server Switch"
+						if Global.active_simulator_quest == 35:
+							status_label.text = "Server Switch is ON"
+						else:
+							status_label.text = "Press [E] to Power OFF Server Switch" if server_switch_power_on else "Press [E] to Power ON Server Switch"
 					"LANCABLE_INSERT_TO_PC1":
 						status_label.text = "Press [E] to Connect LAN Cable to Server Switch (PC1 Port)" if is_holding_lan_cable and not inserted_switch_pc1 else ("Server Switch Port PC1 Plugged" if inserted_switch_pc1 else "Select LAN Cable from Inventory [I]")
 					"LANCABLE_INSERT_TO_PC2":
@@ -3181,6 +3191,8 @@ func _handle_server_room_click() -> bool:
 		
 	match hovered_server_button:
 		"POWER_BUTTON_UPS_Main":
+			if Global.active_simulator_quest == 35:
+				return true
 			_toggle_ups_main()
 			return true
 		"POWER_BUTTON_MAIN_PC":
@@ -3218,10 +3230,14 @@ func _handle_server_room_click() -> bool:
 		return true
 	elif hovered_server_button.begins_with("PC_") and hovered_server_button.ends_with("_POWER_BUTTON"):
 		var pc_num = int(hovered_server_button.split("_")[1])
+		if Global.active_simulator_quest == 35 and pc_num == 1:
+			return true
 		_toggle_pc("pc_" + str(pc_num), pc_num)
 		return true
 	elif hovered_server_button.begins_with("PC_") and hovered_server_button.ends_with("_SCREEN"):
 		var pc_num = int(hovered_server_button.split("_")[1])
+		if Global.active_simulator_quest == 35 and pc_num == 1:
+			return true
 		if _get_pc_power(pc_num):
 			if pc_num == 1:
 				_start_pc1_screen_sequence()
@@ -3242,6 +3258,8 @@ func _handle_server_room_click() -> bool:
 	else:
 		match hovered_server_button:
 			"SERVER_POWER_BUTTON":
+				if Global.active_simulator_quest == 35:
+					return true
 				_toggle_server_switch()
 				return true
 			"LANCABLE_INSERT_TO_PC1":
@@ -3614,23 +3632,20 @@ func _interact_lan_port(pc_index: int, target_side: String) -> bool:
 			if _held_lan_cable_mesh: _held_lan_cable_mesh.visible = true
 			
 	elif pc_index == 2:
-		if target_side == "switch":
+		if target_side == "switch" and not inserted_switch_pc2:
 			inserted_switch_pc2 = true
 			_set_node_hierarchy_visible("SERVER_SWITCH/RJ45_TO_PC2", true)
 			active_cable_pair_index = 2
 			play_sfx = true
-		elif target_side == "pc":
+		elif target_side == "pc" and not connected_pc2_side:
 			connected_pc2_side = true
 			_set_node_hierarchy_visible("pc_2/RJ45_TO_PC2", true)
 			active_cable_pair_index = 2
 			play_sfx = true
 
-		if inserted_switch_pc2 or connected_pc2_side:
-			inserted_switch_pc2 = true
-			connected_pc2_side = true
+		# If both ends of PC2 cable are connected -> Complete connection & show full blue cable
+		if inserted_switch_pc2 and connected_pc2_side:
 			connected_cable_pc2 = true
-			_set_node_hierarchy_visible("SERVER_SWITCH/RJ45_TO_PC2", true)
-			_set_node_hierarchy_visible("pc_2/RJ45_TO_PC2", true)
 			_show_full_blue_cable("RJ45_TO_PC2_Cable_Mesh")
 			_remove_stub_wire("SERVER_SWITCH/RJ45_TO_PC2", "SwitchPC2_StubWire")
 			_remove_stub_wire("pc_2/RJ45_TO_PC2", "PC2_StubWire")
@@ -3638,8 +3653,10 @@ func _interact_lan_port(pc_index: int, target_side: String) -> bool:
 			if _active_intermediate_cable_mesh: _active_intermediate_cable_mesh.visible = false
 			is_holding_lan_cable = false
 			active_cable_pair_index = 0
-			play_sfx = true
-			print("[Server Room] Cable 2 fully connected for PC 2!")
+			print("[Server Room] Cable 2 fully connected between Server Switch and PC2!")
+		else:
+			# Point A plugged: Keep held RJ45 model visible in player hand for Point B
+			if _held_lan_cable_mesh: _held_lan_cable_mesh.visible = true
 			
 	if play_sfx:
 		var plug_sfx = load("res://Sounds/pickupitem.mp3")
@@ -9901,20 +9918,19 @@ func _open_pc2_sec_auth_dialog() -> void:
 	ok_btn.pressed.connect(func():
 		var username = u_edit.text.strip_edges()
 		var password = p_edit.text
+		var un = username.to_lower()
 		var valid_user = false
 		
-		for u in Global.pc1_ad_users:
-			var u_logon = u.get("logon", "").to_lower()
-			var u_name = u.get("name", "").to_lower()
-			var u_pass = u.get("password", "")
-			if (username.to_lower() == u_logon or username.to_lower() == u_name):
-				if u_pass == "" or password == u_pass or password == "P@ssword123":
+		if (un == "administrator" or un == "circuit\\administrator" or un == "admin") and (password == "Password123" or password == "P@ssword123"):
+			valid_user = true
+		elif Global.active_simulator_quest != 35:
+			for u in Global.pc1_ad_users:
+				var u_logon = u.get("logon", "").to_lower()
+				var u_name = u.get("name", "").to_lower()
+				var u_pass = u.get("password", "")
+				if (un == u_logon or un == u_name) and (u_pass == "" or password == u_pass):
 					valid_user = true
 					break
-					
-		if not valid_user:
-			if (username.to_lower() == "student1" or username.to_lower() == "administrator" or username.to_lower() == "admin") and (password == "P@ssword123" or password != ""):
-				valid_user = true
 				
 		if valid_user:
 			dialog.queue_free()
@@ -9922,7 +9938,7 @@ func _open_pc2_sec_auth_dialog() -> void:
 				call("_check_coc3_5_task4_hook", username, password)
 			_show_pc2_welcome_and_restart_prompt()
 		else:
-			_show_pc1_toast("Access denied: Invalid credentials.")
+			_show_pc1_toast("Access denied: Domain Administrator credentials required (Administrator / Password123).")
 	)
 	btn_hbox.add_child(ok_btn)
 	
@@ -10209,29 +10225,41 @@ func _open_pc2_domain_login_screen() -> void:
 	var submit_login = func():
 		var un = un_edit.text.strip_edges()
 		var pw = pw_edit.text
-		var valid_user = false
-		
-		for u in Global.pc1_ad_users:
-			var u_logon = u.get("logon", "").to_lower()
-			var u_name = u.get("name", "").to_lower()
-			var u_pass = u.get("password", "")
-			if (un.to_lower() == u_logon or un.to_lower() == u_name):
-				if u_pass == "" or pw == u_pass or pw == "P@ssword123":
-					valid_user = true
-					break
-					
-		if not valid_user:
-			if (un.to_lower() == "student1" or un.to_lower() == "administrator" or un.to_lower() == "admin") and (pw == "P@ssword123" or pw != ""):
-				valid_user = true
-				
-		if valid_user:
-			Global.pc2_logged_in_user = un
-			login_panel.queue_free()
-			_advance_pc2_screen_to_main()
-			if has_method("_check_coc3_5_task5_hook"):
-				call("_check_coc3_5_task5_hook", un, pw)
+		var clean_un = un.to_lower()
+
+		if Global.active_simulator_quest == 35:
+			if clean_un == "administrator" or clean_un == "circuit\\administrator" or clean_un == "admin":
+				_show_pc1_toast("Please log in as domain user: student1")
+				return
+			if (clean_un == "student1" or clean_un == "circuit\\student1" or clean_un == "student") and (pw == "Password123" or pw == "P@ssword123"):
+				Global.pc2_logged_in_user = un
+				login_panel.queue_free()
+				_advance_pc2_screen_to_main()
+				if has_method("_check_coc3_5_task5_hook"):
+					call("_check_coc3_5_task5_hook", un, pw)
+			else:
+				_show_pc1_toast("Access denied: Enter student1 and Password123.")
 		else:
-			_show_pc1_toast("Invalid credentials.")
+			var valid_user = false
+			for u in Global.pc1_ad_users:
+				var u_logon = u.get("logon", "").to_lower()
+				var u_name = u.get("name", "").to_lower()
+				var u_pass = u.get("password", "")
+				if (clean_un == u_logon or clean_un == u_name):
+					if u_pass == "" or pw == u_pass or pw == "P@ssword123":
+						valid_user = true
+						break
+			if not valid_user and (clean_un == "student1" or clean_un == "administrator" or clean_un == "admin") and (pw == "P@ssword123" or pw != ""):
+				valid_user = true
+
+			if valid_user:
+				Global.pc2_logged_in_user = un
+				login_panel.queue_free()
+				_advance_pc2_screen_to_main()
+				if has_method("_check_coc3_5_task5_hook"):
+					call("_check_coc3_5_task5_hook", un, pw)
+			else:
+				_show_pc1_toast("Invalid credentials.")
 			
 	un_edit.text_submitted.connect(func(_t): submit_login.call())
 	pw_edit.text_submitted.connect(func(_t): submit_login.call())
