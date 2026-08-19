@@ -155,6 +155,36 @@ var _available_quests: Array = [
 		"name": "COC 2.4 — Test Network Connectivity",
 		"desc": "Perform end-to-end network diagnostics from both wired (PC_Main) and wireless (PC_2) workstations using CMD ipconfig and ping.",
 		"categories": ["All Quests", "COC 2", "Mission"]
+	},
+	{
+		"id": 31,
+		"name": "COC 3.1 — Set Static IP Address on PC 1",
+		"desc": "Connect PC 1 LAN cable, power on server hardware, open Network Connections (ncpa.cpl) to set static IP 192.168.2.2, and verify with CMD ipconfig and ping.",
+		"categories": ["All Quests", "COC 3", "Mission"]
+	},
+	{
+		"id": 32,
+		"name": "COC 3.2 — Promote Domain Controller",
+		"desc": "Install Active Directory Domain Services (AD-DS), configure new forest root domain (circuit.local), set DSRM password, complete promotion, restart server, and log in as Domain Administrator.",
+		"categories": ["All Quests", "COC 3", "Mission"]
+	},
+	{
+		"id": 33,
+		"name": "COC 3.3 — Create Domain User Account (student1) in ADUC",
+		"desc": "Open Active Directory Users and Computers (ADUC), navigate to Users container in circuit.local, create new domain user account student1@circuit.local, set password Password123 to never expire, and verify in ADUC.",
+		"categories": ["All Quests", "COC 3", "Mission"]
+	},
+	{
+		"id": 34,
+		"name": "COC 3.4 — Configure & Activate DHCP Scope (192.168.2.10 - .50) (ACTIVE)",
+		"desc": "Open DHCP Manager, launch New Scope Wizard under IPv4 for Scope1, define IP range 192.168.2.10 to 192.168.2.50, configure Gateway 192.168.2.1 and DNS 192.168.2.2, activate scope, and verify active status.",
+		"categories": ["All Quests", "COC 3", "Mission"]
+	},
+	{
+		"id": 35,
+		"name": "COC 3.5 — Join PC 2 Client to Domain & Perform Login Verification",
+		"desc": "Connect PC 2 LAN cable, power ON UPS 2 & PC 2, verify DHCP lease (192.168.2.10), join domain (circuit.local) with Admin credentials, and log in as student1.",
+		"categories": ["All Quests", "COC 3", "Mission"]
 	}
 ]
 
@@ -472,7 +502,9 @@ func _rebuild_quest_list_items() -> void:
 			Global.active_simulator_quest = q_id
 			Global.is_pc_quest_mode = true
 			Global.stop_music()
-			if q_id in [11, 12, 13, 14, 15, 21, 22, 23, 24]:
+			if q_id in [31, 32, 33, 34, 35]:
+				get_tree().change_scene_to_file("res://scenes/ServerScene.tscn")
+			elif q_id in [11, 12, 13, 14, 15, 21, 22, 23, 24]:
 				get_tree().change_scene_to_file("res://scenes/COC_1/COC_Base.tscn")
 			else:
 				get_tree().change_scene_to_file("res://scenes/quest.tscn")

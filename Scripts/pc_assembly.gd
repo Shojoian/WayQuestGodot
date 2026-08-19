@@ -103,6 +103,7 @@ var usb_insert_detection_area: Area3D = null
 
 # UPS_Main & AssemblyArea state
 var ups_main_power_on: bool = false
+var ups_pc2_power_on: bool = false
 var rj45_main_router_plugged: bool = false
 var rj45_main_pc_plugged: bool = false
 var no_boot_overlay: CanvasLayer = null
@@ -1768,48 +1769,61 @@ func _physics_process(delta: float) -> void:
 		elif is_near_power_button and not _power_button_is_hovered:
 			# Near the button but not looking directly at it — show a soft hint
 			var btn_dir_text = "Power Button" if not Global.is_pc_power_on else "Power Button (PC On)"
-			status_label.text = "Look at the %s to interact" % btn_dir_text
-			status_label.modulate = Color(0.8, 0.8, 0.8)
-		elif is_near_power_button and _power_button_is_hovered:
-			pass # Handled by _update_power_button_hover in _process
-		elif usb_quest_state == USBQuestState.INSERTED and is_near_usb_insert:
-			status_label.text = "USB inserted successfully"
-		elif is_near_chair:
-			status_label.text = "Press [E] to Sit Down and Assemble PC"
-		elif is_near_chairs3:
-			status_label.text = "Press [E] to Sit Down and view PC Parts Info"
-		elif is_near_rj45 and is_looking_at_rj45:
-			if Global.active_simulator_quest == 1 or Global.active_simulator_quest == 2:
-				status_label.text = "RJ45 crimping is disabled during this Quest"
-				status_label.modulate = Color(1.0, 0.4, 0.4)
-			elif not Global.is_rj45_crimped:
-				status_label.text = "Press [E] to Sit Down and Crimp RJ45 Cable"
-			elif not Global.rj45_cable_built:
-				status_label.text = "Press E to pick up RJ45 cable"
-		elif is_near_router and cm and cm.get("current_state") == 1: # CableState.CABLE_HELD
-			var can_interact = true
-			if Global.is_tutorial_mode:
-				var step_router = cm.call("_get_tutorial_step", "CONNECT_ETHERNET_ROUTER")
-				var curr_step = get("current_step")
-				can_interact = (curr_step != null and curr_step == step_router)
-			if can_interact:
-				status_label.text = "Press [E] to plug cable into Router"
+			status_label.modulate = Color.WHITE
+			
+			if usb_quest_state == USBQuestState.NOT_STARTED and is_near_usb:
+				status_label.text = "Press E to pick up"
+			elif usb_quest_state == USBQuestState.HAS_USB and is_near_usb_insert:
+				status_label.text = "Press E to insert"
+			elif usb_quest_state == USBQuestState.INSERTING:
+				status_label.text = "Inserting USB..."
+			elif is_near_monitor and Global.is_pc_power_on and Global.active_simulator_quest != 1:
+				status_label.text = "Press E to go to monitor."
+			elif is_near_power_button and not _power_button_is_hovered:
+				# Near the button but not looking directly at it — show a soft hint
+				var btn_dir_text = "Power Button" if not Global.is_pc_power_on else "Power Button (PC On)"
+				status_label.text = "Look at the %s to interact" % btn_dir_text
+				status_label.modulate = Color(0.8, 0.8, 0.8)
+			elif is_near_power_button and _power_button_is_hovered:
+				pass # Handled by _update_power_button_hover in _process
+			elif usb_quest_state == USBQuestState.INSERTED and is_near_usb_insert:
+				status_label.text = "USB inserted successfully"
+			elif is_near_chair and Global.active_simulator_quest != 35:
+				status_label.text = "Press [E] to Sit Down and Assemble PC"
+			elif is_near_chairs3:
+				status_label.text = "Press [E] to Sit Down and view PC Parts Info"
+			elif is_near_rj45 and is_looking_at_rj45:
+				if Global.active_simulator_quest == 1 or Global.active_simulator_quest == 2:
+					status_label.text = "RJ45 crimping is disabled during this Quest"
+					status_label.modulate = Color(1.0, 0.4, 0.4)
+				elif not Global.is_rj45_crimped:
+					status_label.text = "Press [E] to Sit Down and Crimp RJ45 Cable"
+				elif not Global.rj45_cable_built:
+					status_label.text = "Press E to pick up RJ45 cable"
+			elif is_near_router and cm and cm.get("current_state") == 1: # CableState.CABLE_HELD
+				var can_interact = true
+				if Global.is_tutorial_mode:
+					var step_router = cm.call("_get_tutorial_step", "CONNECT_ETHERNET_ROUTER")
+					var curr_step = get("current_step")
+					can_interact = (curr_step != null and curr_step == step_router)
+				if can_interact:
+					status_label.text = "Press [E] to plug cable into Router"
+				else:
+					status_label.text = "Wait for Ms. Sophie's instruction to wire the router."
+			elif is_near_pc_port and cm and cm.get("current_state") == 2: # CableState.CONNECTED_ROUTER
+				var can_interact = true
+				if _global_get("is_tutorial_mode", false):
+					var step_pc = cm.call("_get_tutorial_step", "CONNECT_ETHERNET_PC")
+					var curr_step = get("current_step")
+					can_interact = (curr_step != null and curr_step == step_pc)
+				if can_interact:
+					status_label.text = "Press [E] to plug cable into Motherboard"
+				else:
+					status_label.text = "Wait for Ms. Sophie's instruction to wire the PC."
+			elif not _global_get("is_rj45_crimped", false) and Global.active_simulator_quest != 35:
+				status_label.text = "Approach the chair to assemble the PC"
 			else:
-				status_label.text = "Wait for Ms. Sophie's instruction to wire the router."
-		elif is_near_pc_port and cm and cm.get("current_state") == 2: # CableState.CONNECTED_ROUTER
-			var can_interact = true
-			if _global_get("is_tutorial_mode", false):
-				var step_pc = cm.call("_get_tutorial_step", "CONNECT_ETHERNET_PC")
-				var curr_step = get("current_step")
-				can_interact = (curr_step != null and curr_step == step_pc)
-			if can_interact:
-				status_label.text = "Press [E] to plug cable into Motherboard"
-			else:
-				status_label.text = "Wait for Ms. Sophie's instruction to wire the PC."
-		elif not _global_get("is_rj45_crimped", false):
-			status_label.text = "Approach the chair to assemble the PC"
-		else:
-			status_label.text = ""
+				status_label.text = ""
 
 
 func enter_assembly_mode() -> void:
@@ -3593,24 +3607,30 @@ func _interact_lan_port(pc_index: int, target_side: String) -> bool:
 			is_holding_lan_cable = false
 			active_cable_pair_index = 0
 			print("[Server Room] Cable 1 fully connected between Server Switch and PC1!")
+			if has_method("_check_coc3_1_task1_completion"):
+				call("_check_coc3_1_task1_completion")
 		else:
 			# Point A plugged: Keep held RJ45 model visible in player hand for Point B
 			if _held_lan_cable_mesh: _held_lan_cable_mesh.visible = true
 			
 	elif pc_index == 2:
-		if target_side == "switch" and not inserted_switch_pc2:
+		if target_side == "switch":
 			inserted_switch_pc2 = true
 			_set_node_hierarchy_visible("SERVER_SWITCH/RJ45_TO_PC2", true)
 			active_cable_pair_index = 2
 			play_sfx = true
-		elif target_side == "pc" and not connected_pc2_side:
+		elif target_side == "pc":
 			connected_pc2_side = true
 			_set_node_hierarchy_visible("pc_2/RJ45_TO_PC2", true)
 			active_cable_pair_index = 2
 			play_sfx = true
-			
-		# If both ends of PC2 cable are connected -> Complete connection & show full blue cable
-		if inserted_switch_pc2 and connected_pc2_side:
+
+		if inserted_switch_pc2 or connected_pc2_side:
+			inserted_switch_pc2 = true
+			connected_pc2_side = true
+			connected_cable_pc2 = true
+			_set_node_hierarchy_visible("SERVER_SWITCH/RJ45_TO_PC2", true)
+			_set_node_hierarchy_visible("pc_2/RJ45_TO_PC2", true)
 			_show_full_blue_cable("RJ45_TO_PC2_Cable_Mesh")
 			_remove_stub_wire("SERVER_SWITCH/RJ45_TO_PC2", "SwitchPC2_StubWire")
 			_remove_stub_wire("pc_2/RJ45_TO_PC2", "PC2_StubWire")
@@ -3618,10 +3638,8 @@ func _interact_lan_port(pc_index: int, target_side: String) -> bool:
 			if _active_intermediate_cable_mesh: _active_intermediate_cable_mesh.visible = false
 			is_holding_lan_cable = false
 			active_cable_pair_index = 0
-			print("[Server Room] Cable 2 fully connected between Server Switch and PC2!")
-		else:
-			# Point A plugged: Keep held RJ45 model visible in player hand for Point B
-			if _held_lan_cable_mesh: _held_lan_cable_mesh.visible = true
+			play_sfx = true
+			print("[Server Room] Cable 2 fully connected for PC 2!")
 			
 	if play_sfx:
 		var plug_sfx = load("res://Sounds/pickupitem.mp3")
@@ -3805,6 +3823,8 @@ func _toggle_server_switch() -> void:
 			_set_pc_indicator_color(light_node, Color(0.0, 1.0, 0.0))
 			light_node.visible = true
 	print("[Server Room] Server Switch power toggled: ", server_switch_power_on)
+	if has_method("_check_coc3_1_task1_completion"):
+		call("_check_coc3_1_task1_completion")
 
 func _update_server_light_blinking(delta: float) -> void:
 	var switch_parent = get_node_or_null("SERVER_SWITCH")
@@ -3995,6 +4015,8 @@ func _start_pc1_screen_sequence() -> void:
 	exit_btn.offset_top = 20.0
 	exit_btn.offset_right = -20.0
 	exit_btn.offset_bottom = 50.0
+	if Global.active_simulator_quest == 32 or Global.active_simulator_quest == 33 or Global.active_simulator_quest == 34:
+		exit_btn.visible = false
 	exit_btn.pressed.connect(_close_pc1_monitor_overlay)
 	root.add_child(exit_btn)
 	
@@ -4071,7 +4093,7 @@ func _animate_pc1_loading_spinner(spinner_label: Label) -> void:
 		spinner_label.visible = false
 
 func _advance_pc1_screen_to_main() -> void:
-	if pc1_screen_stage == PC1ScreenStage.WELCOME and pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+	if (pc1_screen_stage == PC1ScreenStage.WELCOME or Global.active_simulator_quest in [32, 33, 34]) and pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
 		pc1_screen_stage = PC1ScreenStage.MAIN
 		pc1_has_booted = true
 		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
@@ -4086,6 +4108,8 @@ func _advance_pc1_screen_to_main() -> void:
 			if welcome_box:
 				welcome_box.visible = false
 			_setup_pc1_desktop_ui(root)
+			if has_method("_check_coc3_2_task5_hook"):
+				call("_check_coc3_2_task5_hook")
 
 func _apply_screen_texture_to_pc1_3d(tex: Texture2D) -> void:
 	if not tex:
@@ -4129,6 +4153,12 @@ func _close_pc1_monitor_overlay() -> void:
 			Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 func _setup_pc1_desktop_ui(root: Control) -> void:
+	if has_method("_setup_task_checklist_ui"):
+		call("_setup_task_checklist_ui", root)
+		var existing_panel = root.get_node_or_null("ChecklistOverlayPanel")
+		if existing_panel and is_instance_valid(existing_panel):
+			root.move_child(existing_panel, root.get_child_count() - 1)
+
 	# Clean Taskbar: Start Logo Button over bottom-left logo icon ONLY (no Network icon on white taskbar)
 	var logo_btn = Button.new()
 	logo_btn.name = "StartLogoBtn"
@@ -4147,19 +4177,25 @@ func _setup_pc1_desktop_ui(root: Control) -> void:
 		_toggle_pc1_start_menu()
 	)
 	root.add_child(logo_btn)
+	root.move_child(logo_btn, root.get_child_count() - 1)
 
 func _toggle_pc1_start_menu() -> void:
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+	var active_overlay = pc1_monitor_overlay if (pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay)) else pc2_monitor_overlay
+	if not active_overlay or not is_instance_valid(active_overlay):
 		return
-	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	var root = active_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		root = active_overlay.get_node_or_null("PC2MonitorRoot")
 	if not root:
 		return
 		
 	if pc1_start_menu and is_instance_valid(pc1_start_menu):
 		pc1_start_menu.visible = not pc1_start_menu.visible
+		if pc1_start_menu.visible and root:
+			root.move_child(pc1_start_menu, root.get_child_count() - 1)
 		return
-		
+
 	pc1_start_menu = PanelContainer.new()
 	pc1_start_menu.name = "StartMenu"
 	pc1_start_menu.anchor_left = 0.0
@@ -4200,32 +4236,51 @@ func _toggle_pc1_start_menu() -> void:
 	header_lbl.add_theme_color_override("font_color", Color(0.6, 0.7, 0.8))
 	vbox.add_child(header_lbl)
 	
-	var sm_btn = Button.new()
-	sm_btn.text = "🖳 Server Manager"
-	sm_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	sm_btn.pressed.connect(func():
-		pc1_start_menu.visible = false
-		_open_pc1_server_manager_window()
-	)
-	vbox.add_child(sm_btn)
-	
-	var ncpa_btn = Button.new()
-	ncpa_btn.text = "🌐 Network Connections (ncpa.cpl)"
-	ncpa_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	ncpa_btn.pressed.connect(func():
-		pc1_start_menu.visible = false
-		_open_pc1_ncpa_window()
-	)
-	vbox.add_child(ncpa_btn)
-	
-	var cmd_btn = Button.new()
-	cmd_btn.text = "💻 Command Prompt"
-	cmd_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	cmd_btn.pressed.connect(func():
-		pc1_start_menu.visible = false
-		_open_pc1_cmd_window()
-	)
-	vbox.add_child(cmd_btn)
+	if Global.active_simulator_quest == 35:
+		var cmd_btn = Button.new()
+		cmd_btn.text = "💻 Command Prompt"
+		cmd_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		cmd_btn.pressed.connect(func():
+			pc1_start_menu.visible = false
+			_open_pc1_cmd_window()
+		)
+		vbox.add_child(cmd_btn)
+
+		var sysdm_btn = Button.new()
+		sysdm_btn.text = "🖥 System Properties (sysdm.cpl)"
+		sysdm_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		sysdm_btn.pressed.connect(func():
+			pc1_start_menu.visible = false
+			_open_pc2_sysdm_window()
+		)
+		vbox.add_child(sysdm_btn)
+	else:
+		var sm_btn = Button.new()
+		sm_btn.text = "🖳 Server Manager"
+		sm_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		sm_btn.pressed.connect(func():
+			pc1_start_menu.visible = false
+			_open_pc1_server_manager_window()
+		)
+		vbox.add_child(sm_btn)
+		
+		var ncpa_btn = Button.new()
+		ncpa_btn.text = "🌐 Network Connections (ncpa.cpl)"
+		ncpa_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		ncpa_btn.pressed.connect(func():
+			pc1_start_menu.visible = false
+			_open_pc1_ncpa_window()
+		)
+		vbox.add_child(ncpa_btn)
+		
+		var cmd_btn = Button.new()
+		cmd_btn.text = "💻 Command Prompt"
+		cmd_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		cmd_btn.pressed.connect(func():
+			pc1_start_menu.visible = false
+			_open_pc1_cmd_window()
+		)
+		vbox.add_child(cmd_btn)
 	
 	var sep = HSeparator.new()
 	vbox.add_child(sep)
@@ -4241,12 +4296,16 @@ func _toggle_pc1_start_menu() -> void:
 	vbox.add_child(run_option_btn)
 	
 	root.add_child(pc1_start_menu)
+	root.move_child(pc1_start_menu, root.get_child_count() - 1)
 
 func _open_pc1_run_dialog() -> void:
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+	var active_overlay = pc1_monitor_overlay if (pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay)) else pc2_monitor_overlay
+	if not active_overlay or not is_instance_valid(active_overlay):
 		return
-	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	var root = active_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		root = active_overlay.get_node_or_null("PC2MonitorRoot")
 	if not root:
 		return
 		
@@ -4377,6 +4436,10 @@ func _handle_pc1_run_submit(cmd: String) -> void:
 		if pc1_run_dialog and is_instance_valid(pc1_run_dialog):
 			pc1_run_dialog.visible = false
 		_open_pc1_cmd_window()
+	elif clean_cmd in ["sysdm.cpl", "sysdm", "systempropertiescomputername", "sysdm.cpl "]:
+		if pc1_run_dialog and is_instance_valid(pc1_run_dialog):
+			pc1_run_dialog.visible = false
+		_open_pc2_sysdm_window()
 	else:
 		_show_pc1_toast("Windows cannot find '" + cmd + "'. Make sure you typed the name correctly.")
 
@@ -4385,6 +4448,8 @@ func _is_pc1_network_connected() -> bool:
 	return server_switch_power_on and is_cable_plugged
 
 func _open_pc1_ncpa_window() -> void:
+	if has_method("_check_coc3_1_task2_hook"):
+		call("_check_coc3_1_task2_hook")
 	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
 		return
 	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
@@ -4695,6 +4760,8 @@ func _open_pc1_ethernet_properties() -> void:
 		Global.pc1_network_configured = true
 		_show_pc1_toast("Settings Saved! Static IP: " + pc1_draft_ip + " | Subnet: " + pc1_draft_subnet)
 		pc1_ethernet_props_dialog.visible = false
+		if has_method("_check_coc3_1_task3_hook"):
+			call("_check_coc3_1_task3_hook", Global.pc1_ip, Global.pc1_subnet, Global.pc1_gateway, Global.pc1_dns)
 	)
 	btn_hbox.add_child(ok_btn)
 	
@@ -4872,6 +4939,8 @@ func _open_pc1_ipv4_properties() -> void:
 		pc1_draft_dns = dns_edit.text.strip_edges()
 		Global.pc1_gateway = gw_edit.text.strip_edges()
 		pc1_ipv4_props_dialog.visible = false
+		if has_method("_check_coc3_1_task3_hook"):
+			call("_check_coc3_1_task3_hook", pc1_draft_ip, pc1_draft_subnet, Global.pc1_gateway, pc1_draft_dns)
 	)
 	btn_hbox.add_child(ok_btn)
 	
@@ -5032,7 +5101,11 @@ func _open_pc1_server_manager_window() -> void:
 	link_add_roles.flat = true
 	link_add_roles.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
 	link_add_roles.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	link_add_roles.pressed.connect(_open_pc1_add_roles_wizard)
+	link_add_roles.pressed.connect(func():
+		_open_pc1_add_roles_wizard()
+		if has_method("_check_coc3_2_task1_hook"):
+			call("_check_coc3_2_task1_hook")
+	)
 	wp_vbox.add_child(link_add_roles)
 	
 	var link_local = Label.new()
@@ -5050,12 +5123,18 @@ func _open_pc1_server_manager_window() -> void:
 	cards_grid.add_theme_constant_override("v_separation", 12)
 	cards_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	
-	var card_adds = _create_server_manager_card("AD DS", "Active Directory Domain Services", "Configured (circuit.local)" if Global.pc1_domain_controller_promoted else ("Installed (Pending Promotion)" if Global.pc1_ad_ds_installed else "Not Installed"))
+	var adds_status_str = "Configured (circuit.local)" if (Global.active_simulator_quest == 34 or Global.pc1_domain_controller_promoted) else ("Not Installed" if Global.active_simulator_quest == 32 and not Global.pc1_domain_controller_promoted else ("Installed (Pending Promotion)" if Global.pc1_ad_ds_installed else "Not Installed"))
+	var card_adds = _create_server_manager_card("AD DS", "Active Directory Domain Services", adds_status_str)
 	cards_grid.add_child(card_adds)
 	
-	var card_local = _create_server_manager_card("Local Server", "PC_1 (WayOS)", "IP: 192.168.2.2")
-	cards_grid.add_child(card_local)
-	
+	if Global.active_simulator_quest == 34:
+		var dhcp_status_str = "Active (Scope1: 192.168.2.0/24)" if Global.pc1_dhcp_scope_activated else "Installed (No Active Scopes)"
+		var card_dhcp = _create_server_manager_card("DHCP", "DHCP Server", dhcp_status_str)
+		cards_grid.add_child(card_dhcp)
+	else:
+		var card_local = _create_server_manager_card("Local Server", "PC_1 (WayOS)", "IP: 192.168.2.2")
+		cards_grid.add_child(card_local)
+		
 	var card_all = _create_server_manager_card("All Servers", "Server Pool", "1 Server Online")
 	cards_grid.add_child(card_all)
 	
@@ -5108,7 +5187,7 @@ func _create_server_manager_card(title: String, subtitle: String, status: String
 	var st_lbl = Label.new()
 	st_lbl.text = status
 	st_lbl.add_theme_font_size_override("font_size", 11)
-	st_lbl.add_theme_color_override("font_color", Color(0.15, 0.5, 0.25) if "Configured" in status or "Online" in status else (Color(0.85, 0.55, 0.1) if "Pending" in status else Color(0.5, 0.5, 0.5)))
+	st_lbl.add_theme_color_override("font_color", Color(0.15, 0.5, 0.25) if ("Configured" in status or "Online" in status or "Active (" in status) else (Color(0.85, 0.55, 0.1) if ("Pending" in status or "No Active" in status) else Color(0.5, 0.5, 0.5)))
 	vbox.add_child(st_lbl)
 	
 	card.add_child(vbox)
@@ -5490,7 +5569,11 @@ func _render_add_roles_wizard_page(container: VBoxContainer, state: Dictionary, 
 		var close_btn = Button.new()
 		close_btn.text = "Close"
 		close_btn.custom_minimum_size = Vector2(75, 28)
-		close_btn.pressed.connect(func(): dialog.visible = false)
+		close_btn.pressed.connect(func():
+			dialog.visible = false
+			if has_method("_check_coc3_2_task2_hook"):
+				call("_check_coc3_2_task2_hook")
+		)
 		btn_hbox.add_child(close_btn)
 		
 	var cancel_btn = Button.new()
@@ -5751,7 +5834,10 @@ func _render_dc_promo_wizard_page(container: VBoxContainer, state: Dictionary, d
 			var eye1_btn = Button.new()
 			eye1_btn.text = "👁️"
 			eye1_btn.custom_minimum_size = Vector2(32, 32)
-			eye1_btn.pressed.connect(func(): p1_edit.secret = not p1_edit.secret)
+			eye1_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			eye1_btn.pressed.connect(func():
+				p1_edit.secret = not p1_edit.secret
+			)
 			grid.add_child(eye1_btn)
 			
 			var p2_lbl = Label.new()
@@ -5768,7 +5854,10 @@ func _render_dc_promo_wizard_page(container: VBoxContainer, state: Dictionary, d
 			var eye2_btn = Button.new()
 			eye2_btn.text = "👁️"
 			eye2_btn.custom_minimum_size = Vector2(32, 32)
-			eye2_btn.pressed.connect(func(): p2_edit.secret = not p2_edit.secret)
+			eye2_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			eye2_btn.pressed.connect(func():
+				p2_edit.secret = not p2_edit.secret
+			)
 			grid.add_child(eye2_btn)
 			
 			state["_p1_edit"] = p1_edit
@@ -5847,6 +5936,10 @@ func _render_dc_promo_wizard_page(container: VBoxContainer, state: Dictionary, d
 				)
 				
 		next_btn.pressed.connect(func():
+			if page_idx == 0:
+				var dom = state.get("domain_name", "").strip_edges()
+				if has_method("_check_coc3_2_task3_hook"):
+					call("_check_coc3_2_task3_hook", dom)
 			if page_idx == 1:
 				var pw = state.get("password", "").strip_edges()
 				var cpw = state.get("confirm_password", "").strip_edges()
@@ -5867,6 +5960,8 @@ func _render_dc_promo_wizard_page(container: VBoxContainer, state: Dictionary, d
 		_style_action_button(inst_btn, true)
 		inst_btn.pressed.connect(func():
 			dialog.visible = false
+			if has_method("_check_coc3_2_task4_hook"):
+				call("_check_coc3_2_task4_hook")
 			_trigger_pc1_dc_restart_sequence()
 		)
 		btn_hbox.add_child(inst_btn)
@@ -6180,6 +6275,8 @@ func _open_pc1_aduc_window() -> void:
 		pc1_aduc_window.visible = true
 		root.move_child(pc1_aduc_window, root.get_child_count() - 1)
 		_refresh_aduc_user_list()
+		if has_method("_check_coc3_3_task1_hook"):
+			call("_check_coc3_3_task1_hook")
 		return
 		
 	pc1_aduc_window = PanelContainer.new()
@@ -6317,6 +6414,8 @@ func _open_pc1_aduc_window() -> void:
 		
 		var open_context_menu = func():
 			_open_aduc_folder_context_menu(f_name, fl_btn)
+			if f_name == "Users" and has_method("_check_coc3_3_task2_hook"):
+				call("_check_coc3_3_task2_hook")
 			
 		fl_btn.pressed.connect(open_context_menu)
 		_setup_touch_long_press(fl_btn, open_context_menu)
@@ -6359,6 +6458,8 @@ func _open_pc1_aduc_window() -> void:
 	
 	root.add_child(pc1_aduc_window)
 	_refresh_aduc_user_list()
+	if has_method("_check_coc3_3_task1_hook"):
+		call("_check_coc3_3_task1_hook")
 
 func _refresh_aduc_user_list() -> void:
 	if not pc1_aduc_window or not is_instance_valid(pc1_aduc_window):
@@ -6491,7 +6592,8 @@ func _open_pc1_new_user_wizard() -> void:
 		"step": 0,
 		"first_name": "Student",
 		"logon_name": "student1",
-		"password": "P@ssword123",
+		"password": "",
+		"confirm_password": "",
 		"must_change": false,
 		"never_expires": true
 	}
@@ -6553,8 +6655,8 @@ func _render_new_user_wizard_step(container: VBoxContainer, state: Dictionary, d
 			container.add_child(h_lbl)
 			
 			var grid = GridContainer.new()
-			grid.columns = 2
-			grid.add_theme_constant_override("h_separation", 10)
+			grid.columns = 3
+			grid.add_theme_constant_override("h_separation", 8)
 			grid.add_theme_constant_override("v_separation", 6)
 			
 			var p1_lbl = Label.new()
@@ -6563,9 +6665,17 @@ func _render_new_user_wizard_step(container: VBoxContainer, state: Dictionary, d
 			grid.add_child(p1_lbl)
 			var p1_edit = LineEdit.new()
 			p1_edit.secret = true
-			p1_edit.text = state["password"]
+			p1_edit.text = state.get("password", "")
+			p1_edit.placeholder_text = "Password"
 			p1_edit.custom_minimum_size = Vector2(160, 26)
+			p1_edit.text_changed.connect(func(t): state["password"] = t)
 			grid.add_child(p1_edit)
+			var eye1_btn = Button.new()
+			eye1_btn.text = "👁️"
+			eye1_btn.custom_minimum_size = Vector2(28, 26)
+			eye1_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			eye1_btn.pressed.connect(func(): p1_edit.secret = not p1_edit.secret)
+			grid.add_child(eye1_btn)
 			
 			var p2_lbl = Label.new()
 			p2_lbl.text = "Confirm password:"
@@ -6573,10 +6683,21 @@ func _render_new_user_wizard_step(container: VBoxContainer, state: Dictionary, d
 			grid.add_child(p2_lbl)
 			var p2_edit = LineEdit.new()
 			p2_edit.secret = true
-			p2_edit.text = state["password"]
+			p2_edit.text = state.get("confirm_password", "")
+			p2_edit.placeholder_text = "Confirm password"
 			p2_edit.custom_minimum_size = Vector2(160, 26)
+			p2_edit.text_changed.connect(func(t): state["confirm_password"] = t)
 			grid.add_child(p2_edit)
+			var eye2_btn = Button.new()
+			eye2_btn.text = "👁️"
+			eye2_btn.custom_minimum_size = Vector2(28, 26)
+			eye2_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			eye2_btn.pressed.connect(func(): p2_edit.secret = not p2_edit.secret)
+			grid.add_child(eye2_btn)
 			container.add_child(grid)
+			
+			state["_p1_edit"] = p1_edit
+			state["_p2_edit"] = p2_edit
 			
 			var chk_must = CheckBox.new()
 			chk_must.text = "User must change password at next logon"
@@ -6635,23 +6756,23 @@ func _render_new_user_wizard_step(container: VBoxContainer, state: Dictionary, d
 		next_btn.custom_minimum_size = Vector2(75, 28)
 		_style_action_button(next_btn, true)
 		
-		# Validation for Form 2 (step 1): Disable Next > until 'must_change' is unchecked AND 'never_expires' is checked
-		if step == 1:
-			var update_user_form2_next = func():
-				var is_valid = (state["must_change"] == false and state["never_expires"] == true)
-				next_btn.disabled = not is_valid
-				_style_action_button(next_btn, is_valid)
-				
-			update_user_form2_next.call()
-			
-			var cm = state.get("_chk_must") as CheckBox
-			var cn = state.get("_chk_never") as CheckBox
-			if cm and is_instance_valid(cm):
-				cm.toggled.connect(func(_p): update_user_form2_next.call())
-			if cn and is_instance_valid(cn):
-				cn.toggled.connect(func(_p): update_user_form2_next.call())
-				
 		next_btn.pressed.connect(func():
+			if step == 0:
+				var fn = state.get("first_name", "").strip_edges()
+				var un = state.get("logon_name", "").strip_edges()
+				if has_method("_check_coc3_3_task3_hook"):
+					call("_check_coc3_3_task3_hook", fn, un)
+			elif step == 1:
+				var pw1 = state.get("password", "")
+				var pw2 = state.get("confirm_password", "")
+				var must_c = state.get("must_change", false)
+				var nev_exp = state.get("never_expires", false)
+				if Global.active_simulator_quest == 33:
+					if pw1 != "Password123" or pw2 != "Password123" or must_c or not nev_exp:
+						_show_pc1_toast("Password must be 'Password123', both fields must match, and Password never expires must be checked.")
+						return
+				if has_method("_check_coc3_3_task4_hook"):
+					call("_check_coc3_3_task4_hook", pw1, pw2, must_c, nev_exp)
 			state["step"] += 1
 			_render_new_user_wizard_step(container, state, dialog)
 		)
@@ -6665,11 +6786,13 @@ func _render_new_user_wizard_step(container: VBoxContainer, state: Dictionary, d
 			Global.pc1_ad_users.append({
 				"name": state["first_name"],
 				"logon": state["logon_name"],
-				"password": state.get("password", "P@ssword123"),
+				"password": state.get("password", "Password123"),
 				"email": state["logon_name"] + "@circuit.local"
 			})
 			_refresh_aduc_user_list()
 			_show_pc1_toast("User " + state["logon_name"] + "@circuit.local created successfully.")
+			if has_method("_check_coc3_3_task5_hook"):
+				call("_check_coc3_3_task5_hook")
 		)
 		btn_hbox.add_child(finish_btn)
 		
@@ -6827,6 +6950,8 @@ func _open_pc1_dhcp_window() -> void:
 		pc1_dhcp_window.visible = true
 		root.move_child(pc1_dhcp_window, root.get_child_count() - 1)
 		_refresh_dhcp_scope_list()
+		if has_method("_check_coc3_4_task1_hook"):
+			call("_check_coc3_4_task1_hook")
 		return
 		
 	pc1_dhcp_window = PanelContainer.new()
@@ -6951,6 +7076,8 @@ func _open_pc1_dhcp_window() -> void:
 	
 	root.add_child(pc1_dhcp_window)
 	_refresh_dhcp_scope_list()
+	if has_method("_check_coc3_4_task1_hook"):
+		call("_check_coc3_4_task1_hook")
 
 func _refresh_dhcp_scope_list() -> void:
 	if not pc1_dhcp_window or not is_instance_valid(pc1_dhcp_window):
@@ -7139,19 +7266,39 @@ func _render_new_scope_wizard_step(container: VBoxContainer, state: Dictionary, 
 			p_title.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
 			container.add_child(p_title)
 			
+			var p_sub = Label.new()
+			p_sub.text = "You have to supply a name for this scope."
+			p_sub.add_theme_font_size_override("font_size", 11)
+			p_sub.add_theme_color_override("font_color", Color(0.4, 0.45, 0.5))
+			container.add_child(p_sub)
+			
 			var grid = GridContainer.new()
 			grid.columns = 2
 			grid.add_theme_constant_override("h_separation", 10)
+			grid.add_theme_constant_override("v_separation", 8)
 			
 			var n_lbl = Label.new()
 			n_lbl.text = "Name:"
 			n_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
 			grid.add_child(n_lbl)
 			var n_edit = LineEdit.new()
-			n_edit.text = state["name"]
-			n_edit.custom_minimum_size = Vector2(160, 26)
-			n_edit.text_changed.connect(func(t): state["name"] = t)
+			n_edit.text = state.get("name", "Scope1")
+			n_edit.placeholder_text = "Scope1"
+			n_edit.custom_minimum_size = Vector2(180, 26)
+			n_edit.text_changed.connect(func(t): state["name"] = t if t.strip_edges() != "" else "Scope1")
 			grid.add_child(n_edit)
+			
+			var d_lbl = Label.new()
+			d_lbl.text = "Description:"
+			d_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+			grid.add_child(d_lbl)
+			var d_edit = LineEdit.new()
+			d_edit.text = state.get("desc", "Client IP distribution scope")
+			d_edit.placeholder_text = "Client IP distribution scope"
+			d_edit.custom_minimum_size = Vector2(180, 26)
+			d_edit.text_changed.connect(func(t): state["desc"] = t)
+			grid.add_child(d_edit)
+			
 			container.add_child(grid)
 			
 		2:
@@ -7385,6 +7532,23 @@ func _render_new_scope_wizard_step(container: VBoxContainer, state: Dictionary, 
 				)
 				
 		next_btn.pressed.connect(func():
+			if step == 1:
+				var s_name = state.get("name", "").strip_edges()
+				if has_method("_check_coc3_4_task2_hook"):
+					call("_check_coc3_4_task2_hook", s_name)
+			elif step == 2:
+				var sip = state.get("start_ip", "").strip_edges()
+				var eip = state.get("end_ip", "").strip_edges()
+				var pref = state.get("prefix", "").strip_edges()
+				var sub = state.get("subnet", "").strip_edges()
+				if has_method("_check_coc3_4_task3_hook"):
+					call("_check_coc3_4_task3_hook", sip, eip, pref, sub)
+			elif step == 7:
+				var gw = state.get("gateway", "").strip_edges()
+				var dom = state.get("domain", "").strip_edges()
+				var d_list = state.get("dns_list", [])
+				if has_method("_check_coc3_4_task4_hook"):
+					call("_check_coc3_4_task4_hook", gw, dom, d_list)
 			state["step"] += 1
 			_render_new_scope_wizard_step(container, state, dialog)
 		)
@@ -7398,6 +7562,8 @@ func _render_new_scope_wizard_step(container: VBoxContainer, state: Dictionary, 
 			Global.pc1_dhcp_scopes.append(state.duplicate())
 			_refresh_dhcp_scope_list()
 			_show_pc1_toast("DHCP Scope " + state["name"] + " [" + state["start_ip"] + "-" + state["end_ip"] + "] activated successfully.")
+			if has_method("_check_coc3_4_task5_hook"):
+				call("_check_coc3_4_task5_hook", state.get("activate_now", true))
 		)
 		btn_hbox.add_child(finish_btn)
 		
@@ -9603,6 +9769,8 @@ func _open_pc2_domain_change_dialog() -> void:
 		var target_domain = dom_edit.text.strip_edges()
 		if target_domain.to_lower() == "circuit.local":
 			dialog.queue_free()
+			if has_method("_check_coc3_5_task3_hook"):
+				call("_check_coc3_5_task3_hook", target_domain)
 			_open_pc2_sec_auth_dialog()
 		else:
 			_show_pc1_toast("Domain '" + target_domain + "' could not be found.")
@@ -9750,6 +9918,8 @@ func _open_pc2_sec_auth_dialog() -> void:
 				
 		if valid_user:
 			dialog.queue_free()
+			if has_method("_check_coc3_5_task4_hook"):
+				call("_check_coc3_5_task4_hook", username, password)
 			_show_pc2_welcome_and_restart_prompt()
 		else:
 			_show_pc1_toast("Access denied: Invalid credentials.")
@@ -10058,6 +10228,8 @@ func _open_pc2_domain_login_screen() -> void:
 			Global.pc2_logged_in_user = un
 			login_panel.queue_free()
 			_advance_pc2_screen_to_main()
+			if has_method("_check_coc3_5_task5_hook"):
+				call("_check_coc3_5_task5_hook", un, pw)
 		else:
 			_show_pc1_toast("Invalid credentials.")
 			
@@ -10465,10 +10637,12 @@ var pc2_ipconfig_done: bool = false
 var pc2_ping_done: bool = false
 
 func _open_pc1_cmd_window() -> void:
-	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay): return
-	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	var active_overlay = pc1_monitor_overlay if (pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay)) else pc2_monitor_overlay
+	if not active_overlay or not is_instance_valid(active_overlay): return
+	var root = active_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root: root = active_overlay.get_node_or_null("PC2MonitorRoot")
 	if not root: return
-	_open_cmd_terminal_overlay(root, "Command Prompt - PC_1", "C:\\Windows\\system32>", func(cmd_str, output_rtl):
+	_open_cmd_terminal_overlay(root, "Command Prompt", "C:\\Windows\\system32>", func(cmd_str, output_rtl):
 		_handle_pc1_cmd_command(cmd_str, output_rtl)
 	)
 
@@ -10668,20 +10842,26 @@ func _open_cmd_terminal_overlay(root: Control, title_text: String, prompt_str: S
 
 func _handle_pc1_cmd_command(cmd_str: String, rtl: RichTextLabel) -> void:
 	var c = cmd_str.to_lower()
-	if c == "ipconfig" or c == "ipconfig /all":
-		rtl.append_text("\nWindows IP Configuration\n\n   Host Name . . . . . . . . . . . . : PC_1\n   IPv4 Address. . . . . . . . . . . : " + Global.pc1_ip + "\n   Subnet Mask . . . . . . . . . . . : " + Global.pc1_subnet + "\n   Default Gateway . . . . . . . . . : " + (Global.pc1_gateway if Global.pc1_gateway != "" else "192.168.2.1") + "\n   DNS Servers . . . . . . . . . . . : " + Global.pc1_dns + "\n\n")
+	if c == "ipconfig" or c == "ipconfig /all" or c == "ipconfig/all":
+		rtl.append_text("\nWindows IP Configuration\n\n   Host Name . . . . . . . . . . . . : PC_2\n   Primary Dns Suffix  . . . . . . . : circuit.local\n   Node Type . . . . . . . . . . . . : Hybrid\n   DHCP Enabled. . . . . . . . . . . : Yes\n   IPv4 Address. . . . . . . . . . . : 192.168.2.10(Preferred)\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.2.1\n   DHCP Server . . . . . . . . . . . : 192.168.2.2\n   DNS Servers . . . . . . . . . . . : 192.168.2.2\n\n")
+		if has_method("_check_coc3_5_task2_hook"):
+			call("_check_coc3_5_task2_hook")
 	elif c.begins_with("ping"):
 		rtl.append_text("\nPinging host...\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\n\nPing statistics for 192.168.2.2:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\n")
+		if has_method("_check_coc3_1_task4_hook"):
+			call("_check_coc3_1_task4_hook")
 	else:
 		rtl.append_text("'" + cmd_str + "' is not recognized as an internal or external command, operable program or batch file.\n\n")
 
 func _handle_pc2_cmd_command(cmd_str: String, rtl: RichTextLabel) -> void:
 	var c = cmd_str.to_lower()
-	if c == "ipconfig" or c == "ipconfig /all":
+	if c == "ipconfig" or c == "ipconfig /all" or c == "ipconfig/all":
 		pc2_ipconfig_done = true
 		if OS.has_feature("mobile") or Global.is_mobile:
 			Input.vibrate_handheld(40)
 		rtl.append_text("\nWindows IP Configuration\n\n   Host Name . . . . . . . . . . . . : PC_2\n   Primary Dns Suffix  . . . . . . . : circuit.local\n   Node Type . . . . . . . . . . . . : Hybrid\n   DHCP Enabled. . . . . . . . . . . : Yes\n   IPv4 Address. . . . . . . . . . . : 192.168.2.10(Preferred)\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.2.1\n   DHCP Server . . . . . . . . . . . : 192.168.2.2\n   DNS Servers . . . . . . . . . . . : 192.168.2.2\n\n")
+		if has_method("_check_coc3_5_task2_hook"):
+			call("_check_coc3_5_task2_hook")
 	elif c.begins_with("ping"):
 		var target = c.replace("ping", "").strip_edges()
 		if target == "": target = "circuit.local"
