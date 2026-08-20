@@ -185,6 +185,24 @@ var _available_quests: Array = [
 		"name": "COC 3.5 — Join PC 2 Client to Domain & Perform Login Verification",
 		"desc": "Connect PC 2 LAN cable, power ON UPS 2 & PC 2, verify DHCP lease (192.168.2.10), join domain (circuit.local) with Admin credentials, and log in as student1.",
 		"categories": ["All Quests", "COC 3", "Mission"]
+	},
+	{
+		"id": 41,
+		"name": "COC 4.1 — Create System Restore Point & Registry Backup",
+		"desc": "Turn on UPS 2 & PC 2, open System Protection via sysdm.cpl, configure System Protection on Drive (C:), create restore point 'Before_Maintenance_RP', open Registry Editor via regedit, and export full backup 'Registry_Backup'.",
+		"categories": ["All Quests", "COC 4", "Mission"]
+	},
+	{
+		"id": 42,
+		"name": "COC 4.2 — Create System Image Backup",
+		"desc": "Turn on UPS 2 & PC 2, open Control Panel / Backup and Restore (sdclt), select 'Create a system image', set destination to Backup Drive (D:), confirm system partitions, and start full backup creation.",
+		"categories": ["All Quests", "COC 4", "Mission"]
+	},
+	{
+		"id": 43,
+		"name": "COC 4.3 — Software Maintenance & Threat Remediation",
+		"desc": "Turn on UPS 2 & PC 2, run Disk Cleanup (cleanmgr), run Drive Optimization (dfrgui), open Windows Security Virus & Threat Protection, perform Quick Scan, and remediate detected malware.",
+		"categories": ["All Quests", "COC 4", "Mission"]
 	}
 ]
 
@@ -502,7 +520,7 @@ func _rebuild_quest_list_items() -> void:
 			Global.active_simulator_quest = q_id
 			Global.is_pc_quest_mode = true
 			Global.stop_music()
-			if q_id in [31, 32, 33, 34, 35]:
+			if q_id in [31, 32, 33, 34, 35, 41, 42, 43]:
 				get_tree().change_scene_to_file("res://scenes/ServerScene.tscn")
 			elif q_id in [11, 12, 13, 14, 15, 21, 22, 23, 24]:
 				get_tree().change_scene_to_file("res://scenes/COC_1/COC_Base.tscn")

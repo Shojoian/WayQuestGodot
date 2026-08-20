@@ -4253,13 +4253,16 @@ func _toggle_pc1_start_menu() -> void:
 	header_lbl.add_theme_color_override("font_color", Color(0.6, 0.7, 0.8))
 	vbox.add_child(header_lbl)
 	
-	if Global.active_simulator_quest == 35:
+	if Global.active_simulator_quest == 35 or Global.active_simulator_quest == 41:
 		var cmd_btn = Button.new()
 		cmd_btn.text = "💻 Command Prompt"
 		cmd_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		cmd_btn.pressed.connect(func():
 			pc1_start_menu.visible = false
-			_open_pc1_cmd_window()
+			if has_method("_open_coc4_1_regedit_uac"):
+				call("_open_coc4_1_regedit_uac", root)
+			else:
+				_open_pc1_cmd_window()
 		)
 		vbox.add_child(cmd_btn)
 
@@ -4268,7 +4271,10 @@ func _toggle_pc1_start_menu() -> void:
 		sysdm_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		sysdm_btn.pressed.connect(func():
 			pc1_start_menu.visible = false
-			_open_pc2_sysdm_window()
+			if has_method("_open_coc4_1_sysdm_window"):
+				call("_open_coc4_1_sysdm_window", root)
+			else:
+				_open_pc2_sysdm_window()
 		)
 		vbox.add_child(sysdm_btn)
 	else:
@@ -4456,7 +4462,49 @@ func _handle_pc1_run_submit(cmd: String) -> void:
 	elif clean_cmd in ["sysdm.cpl", "sysdm", "systempropertiescomputername", "sysdm.cpl "]:
 		if pc1_run_dialog and is_instance_valid(pc1_run_dialog):
 			pc1_run_dialog.visible = false
-		_open_pc2_sysdm_window()
+		if has_method("is_coc4_1") and get("is_coc4_1"):
+			var overlay = get("_monitor_overlay")
+			var root = overlay.get_node_or_null("PC2MonitorRoot") if (overlay and is_instance_valid(overlay)) else null
+			if root: call("_open_coc4_1_sysdm_window", root)
+			else: _open_pc2_sysdm_window()
+		else:
+			_open_pc2_sysdm_window()
+	elif clean_cmd in ["regedit", "regedit.exe"]:
+		if pc1_run_dialog and is_instance_valid(pc1_run_dialog):
+			pc1_run_dialog.visible = false
+		if has_method("is_coc4_1") and get("is_coc4_1"):
+			var overlay = get("_monitor_overlay")
+			var root = overlay.get_node_or_null("PC2MonitorRoot") if (overlay and is_instance_valid(overlay)) else null
+			if root: call("_open_coc4_1_regedit_uac", root)
+		else:
+			_show_pc1_toast("Registry Editor (regedit) opened.")
+	elif clean_cmd in ["sdclt", "sdclt.exe", "control", "control.exe", "control panel", "backup"]:
+		if pc1_run_dialog and is_instance_valid(pc1_run_dialog):
+			pc1_run_dialog.visible = false
+		if has_method("is_coc4_2") and get("is_coc4_2"):
+			var overlay = get("_monitor_overlay")
+			var root = overlay.get_node_or_null("PC2MonitorRoot") if (overlay and is_instance_valid(overlay)) else null
+			if root: call("_open_coc4_2_sdclt_window", root)
+		else:
+			_show_pc1_toast("Backup and Restore (sdclt) opened.")
+	elif clean_cmd in ["cleanmgr", "cleanmgr.exe", "disk cleanup"]:
+		if pc1_run_dialog and is_instance_valid(pc1_run_dialog):
+			pc1_run_dialog.visible = false
+		if has_method("is_coc4_3") and get("is_coc4_3"):
+			var overlay = get("_monitor_overlay")
+			var root = overlay.get_node_or_null("PC2MonitorRoot") if (overlay and is_instance_valid(overlay)) else null
+			if root: call("_open_coc4_3_cleanmgr_drive_select", root)
+		else:
+			_show_pc1_toast("Disk Cleanup (cleanmgr) opened.")
+	elif clean_cmd in ["dfrgui", "dfrgui.exe", "defrag", "optimize"]:
+		if pc1_run_dialog and is_instance_valid(pc1_run_dialog):
+			pc1_run_dialog.visible = false
+		if has_method("is_coc4_3") and get("is_coc4_3"):
+			var overlay = get("_monitor_overlay")
+			var root = overlay.get_node_or_null("PC2MonitorRoot") if (overlay and is_instance_valid(overlay)) else null
+			if root: call("_open_coc4_3_dfrgui_window", root)
+		else:
+			_show_pc1_toast("Defragment and Optimize Drives (dfrgui) opened.")
 	else:
 		_show_pc1_toast("Windows cannot find '" + cmd + "'. Make sure you typed the name correctly.")
 

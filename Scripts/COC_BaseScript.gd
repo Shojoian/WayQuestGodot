@@ -1,5 +1,6 @@
 # Scripts/COC_BaseScript.gd
 # Dedicated script file for scenes/COC_1/COC_Base.tscn
+class_name COC_BaseScript
 extends "res://Scripts/pcAssemblyScript.gd"
 
 # Quest Active Mode
@@ -166,6 +167,17 @@ var is_coc3_4: bool = false
 var _coc3_4_tasks_status: Array[bool] = [false, false, false, false, false]
 var is_coc3_5: bool = false
 var _coc3_5_tasks_status: Array[bool] = [false, false, false, false, false]
+var is_coc4_1: bool = false
+var _coc4_1_tasks_status: Array[bool] = [false, false, false, false, false]
+var _coc4_1_c_protection_on: bool = false
+var _coc4_1_sysdm_tab_index: int = 0 # 0: Computer Name, 1: System Protection
+var _coc4_1_regedit_selected_node: String = ""
+var is_coc4_2: bool = false
+var _coc4_2_tasks_status: Array[bool] = [false, false, false, false, false]
+var _coc4_2_selected_destination: String = ""
+var is_coc4_3: bool = false
+var _coc4_3_tasks_status: Array[bool] = [false, false, false, false, false]
+var _coc4_3_remediation_action: String = "Quarantine" # Quarantine or Remove
 
 func _ready() -> void:
 	# Determine active quest
@@ -195,6 +207,12 @@ func _ready() -> void:
 		is_coc3_4 = true
 	elif Global.active_simulator_quest == 35:
 		is_coc3_5 = true
+	elif Global.active_simulator_quest == 41:
+		is_coc4_1 = true
+	elif Global.active_simulator_quest == 42:
+		is_coc4_2 = true
+	elif Global.active_simulator_quest == 43:
+		is_coc4_3 = true
 	elif Global.active_simulator_quest == 12:
 		is_coc1_2 = true
 
@@ -249,6 +267,15 @@ func _ready() -> void:
 		_setup_coc3_4_environment()
 	elif is_coc3_5:
 		_setup_coc3_5_environment()
+		if ui_node: _setup_task_checklist_ui(ui_node)
+	elif is_coc4_1:
+		_setup_coc4_1_environment()
+		if ui_node: _setup_task_checklist_ui(ui_node)
+	elif is_coc4_2:
+		_setup_coc4_2_environment()
+		if ui_node: _setup_task_checklist_ui(ui_node)
+	elif is_coc4_3:
+		_setup_coc4_3_environment()
 		if ui_node: _setup_task_checklist_ui(ui_node)
 	elif is_coc1_2:
 		_setup_coc1_2_environment()
@@ -417,6 +444,8 @@ func _setup_task_checklist_ui(root: Node) -> void:
 	btn.pressed.connect(func():
 		_toggle_task_checklist_overlay(root)
 	)
+	if is_coc4_2 or is_coc4_3:
+		btn.visible = false
 	root.add_child(btn)
 
 	# Auto pop-out checklist panel by default on launch
@@ -443,15 +472,26 @@ func _toggle_task_checklist_overlay(root: Node) -> void:
 		
 	var panel = PanelContainer.new()
 	panel.name = "ChecklistOverlayPanel"
-	panel.anchor_left = 0.0
-	panel.anchor_top = 0.0
-	panel.anchor_right = 0.0
-	panel.anchor_bottom = 0.0
-	panel.offset_left = 10.0
-	panel.offset_top = 45.0
-	panel.offset_right = 340.0
-	panel.offset_bottom = 290.0
-	panel.pivot_offset = Vector2(0, 0)
+	if (is_coc4_1 or is_coc4_2 or is_coc4_3) and (root.name == "PC2MonitorRoot" or root.name == "PC1MonitorRoot"):
+		panel.anchor_left = 1.0
+		panel.anchor_top = 0.0
+		panel.anchor_right = 1.0
+		panel.anchor_bottom = 0.0
+		panel.offset_left = -340.0
+		panel.offset_top = 50.0
+		panel.offset_right = -10.0
+		panel.offset_bottom = 295.0
+		panel.pivot_offset = Vector2(330, 0)
+	else:
+		panel.anchor_left = 0.0
+		panel.anchor_top = 0.0
+		panel.anchor_right = 0.0
+		panel.anchor_bottom = 0.0
+		panel.offset_left = 10.0
+		panel.offset_top = 45.0
+		panel.offset_right = 340.0
+		panel.offset_bottom = 290.0
+		panel.pivot_offset = Vector2(0, 0)
 	
 	var style = StyleBoxFlat.new()
 	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
@@ -638,6 +678,36 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 		]
 		for i in range(task_names_coc3_5.size()):
 			tasks.append({"desc": task_names_coc3_5[i], "done": _coc3_5_tasks_status[i]})
+	elif is_coc4_1:
+		var task_names_coc4_1 = [
+			"Task 1 — Open System Protection",
+			"Task 2 — Configure Protection Settings",
+			"Task 3 — Create Restore Point",
+			"Task 4 — Open Registry Editor",
+			"Task 5 — Export Full Registry Backup"
+		]
+		for i in range(task_names_coc4_1.size()):
+			tasks.append({"desc": task_names_coc4_1[i], "done": _coc4_1_tasks_status[i]})
+	elif is_coc4_2:
+		var task_names_coc4_2 = [
+			"1. Open Control Panel & Launch Backup and Restore (sdclt)",
+			"2. Select \"Create a system image\" in Left Sidebar",
+			"3. Choose Backup Destination (Backup Drive D:)",
+			"4. Confirm Backup Settings & Partitions Included",
+			"5. Start Backup & Verify Successful Creation"
+		]
+		for i in range(task_names_coc4_2.size()):
+			tasks.append({"desc": task_names_coc4_2[i], "done": _coc4_2_tasks_status[i]})
+	elif is_coc4_3:
+		var task_names_coc4_3 = [
+			"1. Open Disk Cleanup (cleanmgr.exe) & Clean Drive (C:)",
+			"2. Open Defragment and Optimize Drives (dfrgui.exe) & Optimize (C:)",
+			"3. Open Windows Security (Virus & threat protection)",
+			"4. Run Quick Virus & Threat Scan",
+			"5. Quarantine/Remove Detected Threats"
+		]
+		for i in range(task_names_coc4_3.size()):
+			tasks.append({"desc": task_names_coc4_3[i], "done": _coc4_3_tasks_status[i]})
 
 	for t in tasks:
 		var item_hbox = HBoxContainer.new()
@@ -1064,7 +1134,7 @@ func _process(delta: float) -> void:
 		is_near_chairs3 = false
 		is_near_rj45 = false
 
-	if is_coc3_1:
+	if is_coc3_1 or is_coc3_5 or is_coc4_1 or is_coc4_2 or is_coc4_3:
 		is_near_chair = false
 		is_near_chairs3 = false
 		is_near_rj45 = false
@@ -1125,7 +1195,7 @@ func _process(delta: float) -> void:
 
 	if is_coc1_1:
 		_process_coc1_1_disassembly_raycast()
-	elif not is_coc2_3 and not is_coc2_4 and not is_coc3_1:
+	elif not is_coc2_3 and not is_coc2_4 and not is_coc3_1 and not is_coc3_5 and not is_coc4_1 and not is_coc4_2 and not is_coc4_3:
 		# Ensure monitor interaction is always responsive in COC 1.2 / 1.3
 		if not is_assembly_mode and player_camera:
 			var monitor_node = get_node_or_null("AssemblyArea/Monitor_Screen_Main_PC")
@@ -1604,11 +1674,11 @@ func _press_power_button() -> void:
 		_check_coc3_1_task1_completion()
 
 func _handle_server_room_click() -> bool:
-	if (is_coc2_3 or is_coc2_4 or is_coc3_5) and hovered_server_button == "PC_2_SCREEN":
+	if (is_coc2_3 or is_coc2_4 or is_coc3_5 or is_coc4_1 or is_coc4_2 or is_coc4_3) and hovered_server_button == "PC_2_SCREEN":
 		if Global.is_pc_power_on or _get_pc_power(2):
-			if is_coc3_5:
+			if is_coc3_5 or is_coc4_1 or is_coc4_2 or is_coc4_3:
 				_launch_phase2_monitor_ui()
-				if not _coc3_5_tasks_status[0]:
+				if is_coc3_5 and not _coc3_5_tasks_status[0]:
 					_coc3_5_tasks_status[0] = true
 					_refresh_checklist_items_unified_active()
 			elif is_coc2_4:
@@ -1699,7 +1769,7 @@ func _start_pc2_style_screen_sequence(root: Control) -> void:
 	welcome_box.visible = false
 
 	var user_lbl = Label.new()
-	user_lbl.text = "Assembly PC"
+	user_lbl.text = "CIRCUIT\\student1" if (is_coc3_5 or is_coc4_1 or is_coc4_2) else "Assembly PC"
 	user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	user_lbl.add_theme_font_size_override("font_size", 28)
 	user_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
@@ -1941,6 +2011,30 @@ func _apply_screen_texture_to_main_pc_3d(tex: Texture2D) -> void:
 func _setup_pc2_style_desktop_ui(root: Control) -> void:
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
+	if is_coc4_1:
+		_setup_task_checklist_ui(root)
+		var existing_panel = root.get_node_or_null("ChecklistOverlayPanel")
+		if existing_panel and is_instance_valid(existing_panel):
+			root.move_child(existing_panel, root.get_child_count() - 1)
+		_setup_coc4_1_desktop_ui(root)
+		return
+
+	if is_coc4_2:
+		_setup_task_checklist_ui(root)
+		var existing_panel = root.get_node_or_null("ChecklistOverlayPanel")
+		if existing_panel and is_instance_valid(existing_panel):
+			root.move_child(existing_panel, root.get_child_count() - 1)
+		_setup_coc4_2_desktop_ui(root)
+		return
+
+	if is_coc4_3:
+		_setup_task_checklist_ui(root)
+		var existing_panel = root.get_node_or_null("ChecklistOverlayPanel")
+		if existing_panel and is_instance_valid(existing_panel):
+			root.move_child(existing_panel, root.get_child_count() - 1)
+		_setup_coc4_3_desktop_ui(root)
+		return
+
 	if is_coc3_1 or is_coc3_2 or is_coc3_3 or is_coc3_4 or is_coc3_5:
 		_setup_task_checklist_ui(root)
 		var existing_panel = root.get_node_or_null("ChecklistOverlayPanel")
@@ -2016,8 +2110,8 @@ func _setup_pc2_style_desktop_ui(root: Control) -> void:
 			_open_coc2_4_main_pc_cmd(root)
 		)
 
-	# Windows Taskbar at bottom (Isolated to COC 1.3)
-	if is_coc1_3:
+	# Windows Taskbar at bottom (COC 1.3 & COC 4.1)
+	if is_coc1_3 or is_coc4_1:
 		var taskbar = PanelContainer.new()
 		taskbar.name = "TaskbarPanel"
 		taskbar.anchor_left = 0.0
@@ -2108,12 +2202,22 @@ func _toggle_start_menu_popup(root: Control) -> void:
 	margin.add_child(vbox)
 
 	var user_lbl = Label.new()
-	user_lbl.text = "👤 Assembly PC"
+	user_lbl.text = "👤 CIRCUIT\\student1" if is_coc4_1 else "👤 Assembly PC"
 	user_lbl.add_theme_font_size_override("font_size", 13)
 	user_lbl.add_theme_color_override("font_color", Color.WHITE)
 	vbox.add_child(user_lbl)
 
 	vbox.add_child(HSeparator.new())
+
+	var run_item = Button.new()
+	run_item.text = "▶ Run... [Win + R]"
+	run_item.custom_minimum_size = Vector2(0, 32)
+	run_item.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	run_item.pressed.connect(func():
+		start_menu.queue_free()
+		_open_pc1_run_dialog()
+	)
+	vbox.add_child(run_item)
 
 	var ncpa_item = Button.new()
 	ncpa_item.text = "🌐 Network Connections (ncpa.cpl)"
@@ -10144,3 +10248,2988 @@ func _show_coc3_5_completion_modal(target_container: Control = null) -> void:
 		get_tree().change_scene_to_file("res://scenes/selectmodes.tscn")
 	)
 	vbox.add_child(finish_btn)
+
+# ==============================================================================
+# COC 4.1 — CREATE SYSTEM RESTORE POINT & REGISTRY BACKUP IMPLEMENTATION
+# ==============================================================================
+
+func _setup_coc4_1_environment() -> void:
+	ups_main_power_on = true
+	server_switch_power_on = true
+	Global.is_pc_power_on = false
+	pc1_power_on = true
+	_set_pc_power(1, true)
+	_set_pc_power(2, false) # PC 2 starts OFF
+	ups_pc2_power_on = false # UPS 2 starts OFF
+	connected_cable_pc1 = true
+	inserted_switch_pc1 = true
+	connected_pc1_side = true
+	connected_cable_pc2 = true
+	inserted_switch_pc2 = true
+	connected_pc2_side = true
+
+	# Pre-requisite cables must already be visible when COC 4.1 starts (scoped strictly to COC 4.1)
+	_set_node_hierarchy_visible("SERVER_SWITCH/RJ45_TO_PC1", true)
+	_set_node_hierarchy_visible("pc_1/RJ45_TO_PC1", true)
+	_set_node_hierarchy_visible("SERVER_SWITCH/RJ45_TO_PC2", true)
+	_set_node_hierarchy_visible("pc_2/RJ45_TO_PC2", true)
+	var set_node = get_node_or_null("Set")
+	if not set_node: set_node = self
+	var server_cables = set_node.get_node_or_null("ServerCables")
+	if server_cables:
+		var cable1 = server_cables.get_node_or_null("RJ45_TO_PC1_Cable_Mesh")
+		if cable1: cable1.visible = true
+		var cable2 = server_cables.get_node_or_null("RJ45_TO_PC2_Cable_Mesh")
+		if cable2: cable2.visible = true
+
+func _setup_coc4_1_desktop_ui(root: Control) -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	# Bottom-right user session label: CIRCUIT\student1
+	var user_status_lbl = Label.new()
+	user_status_lbl.text = "Logged in: CIRCUIT\\student1"
+	user_status_lbl.anchor_left = 1.0
+	user_status_lbl.anchor_top = 1.0
+	user_status_lbl.anchor_right = 1.0
+	user_status_lbl.anchor_bottom = 1.0
+	user_status_lbl.offset_left = -260.0
+	user_status_lbl.offset_top = -30.0
+	user_status_lbl.offset_right = -10.0
+	user_status_lbl.offset_bottom = -10.0
+	user_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	user_status_lbl.add_theme_font_size_override("font_size", 12)
+	user_status_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	root.add_child(user_status_lbl)
+
+	# Desktop Icons container on left column (matching PC_2 reference)
+	var icons_container = VBoxContainer.new()
+	icons_container.name = "DesktopIconsContainer"
+	icons_container.offset_left = 30
+	icons_container.offset_top = 60
+	icons_container.add_theme_constant_override("separation", 24)
+	root.add_child(icons_container)
+
+	var sysdm_icon = _create_pc2_desktop_icon("System Protection", "res://assets/server_icon.png")
+	icons_container.add_child(sysdm_icon)
+	sysdm_icon.pressed.connect(func():
+		_open_coc4_1_sysdm_window(root)
+	)
+
+	var regedit_icon = _create_pc2_desktop_icon("Registry Editor", "res://assets/installer_icon.png")
+	icons_container.add_child(regedit_icon)
+	regedit_icon.pressed.connect(func():
+		_open_coc4_1_regedit_uac(root)
+	)
+
+	# Transparent Start Logo Button directly over the bottom-left screen logo (matching ServerScene PC_2)
+	var logo_btn = Button.new()
+	logo_btn.name = "StartLogoBtn"
+	logo_btn.anchor_left = 0.0
+	logo_btn.anchor_bottom = 1.0
+	logo_btn.anchor_right = 0.0
+	logo_btn.anchor_top = 1.0
+	logo_btn.offset_left = 4.0
+	logo_btn.offset_top = -60.0
+	logo_btn.offset_right = 65.0
+	logo_btn.offset_bottom = -2.0
+	logo_btn.flat = true
+	logo_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	logo_btn.pressed.connect(func():
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		_toggle_pc1_start_menu()
+	)
+	root.add_child(logo_btn)
+	root.move_child(logo_btn, root.get_child_count() - 1)
+
+func _open_coc4_1_sysdm_window(root: Control) -> void:
+	var existing = root.get_node_or_null("COC41_SysdmWindow")
+	if existing and is_instance_valid(existing):
+		existing.visible = true
+		root.move_child(existing, root.get_child_count() - 1)
+		return
+
+	var win = PanelContainer.new()
+	win.name = "COC41_SysdmWindow"
+	win.anchor_left = 0.5
+	win.anchor_top = 0.5
+	win.anchor_right = 0.5
+	win.anchor_bottom = 0.5
+	win.offset_left = -250.0
+	win.offset_top = -200.0
+	win.offset_right = 250.0
+	win.offset_bottom = 200.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	win.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	win.add_child(vbox)
+
+	# Title Bar
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "System Properties"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 13)
+	tb_hbox.add_child(title_lbl)
+
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): win.visible = false)
+	tb_hbox.add_child(close_btn)
+
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, win)
+
+	# Tabs Header
+	var tab_hbox = HBoxContainer.new()
+	tab_hbox.add_theme_constant_override("separation", 2)
+
+	var btn_tab_cn = Button.new()
+	btn_tab_cn.text = "Computer Name"
+	btn_tab_cn.custom_minimum_size = Vector2(110, 26)
+
+	var btn_tab_hw = Button.new()
+	btn_tab_hw.text = "Hardware"
+	btn_tab_hw.custom_minimum_size = Vector2(75, 26)
+	btn_tab_hw.disabled = true
+
+	var btn_tab_adv = Button.new()
+	btn_tab_adv.text = "Advanced"
+	btn_tab_adv.custom_minimum_size = Vector2(75, 26)
+	btn_tab_adv.disabled = true
+
+	var btn_tab_sp = Button.new()
+	btn_tab_sp.text = "System Protection"
+	btn_tab_sp.custom_minimum_size = Vector2(120, 26)
+
+	var btn_tab_rem = Button.new()
+	btn_tab_rem.text = "Remote"
+	btn_tab_rem.custom_minimum_size = Vector2(65, 26)
+	btn_tab_rem.disabled = true
+
+	tab_hbox.add_child(btn_tab_cn)
+	tab_hbox.add_child(btn_tab_hw)
+	tab_hbox.add_child(btn_tab_adv)
+	tab_hbox.add_child(btn_tab_sp)
+	tab_hbox.add_child(btn_tab_rem)
+	vbox.add_child(tab_hbox)
+
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 14)
+	body_margin.add_theme_constant_override("margin_right", 14)
+	body_margin.add_theme_constant_override("margin_top", 10)
+	body_margin.add_theme_constant_override("margin_bottom", 10)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var body_vbox = VBoxContainer.new()
+	body_vbox.name = "BodyVBox"
+	body_vbox.add_theme_constant_override("separation", 10)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+
+	btn_tab_cn.pressed.connect(func(): _render_coc4_1_sysdm_tab(0, body_vbox, btn_tab_cn, btn_tab_sp, root, win))
+	btn_tab_sp.pressed.connect(func(): _render_coc4_1_sysdm_tab(1, body_vbox, btn_tab_cn, btn_tab_sp, root, win))
+
+	root.add_child(win)
+	_render_coc4_1_sysdm_tab(0, body_vbox, btn_tab_cn, btn_tab_sp, root, win)
+
+func _render_coc4_1_sysdm_tab(tab_idx: int, body_vbox: VBoxContainer, btn_tab_cn: Button, btn_tab_sp: Button, root: Control, win: Control) -> void:
+	_coc4_1_sysdm_tab_index = tab_idx
+	for c in body_vbox.get_children(): c.queue_free()
+
+	var ts_active = StyleBoxFlat.new()
+	ts_active.bg_color = Color(0.18, 0.22, 0.28)
+	ts_active.border_color = Color(0.3, 0.5, 0.8)
+	ts_active.border_width_top = 2
+	ts_active.set_corner_radius_all(2)
+
+	var ts_inactive = StyleBoxFlat.new()
+	ts_inactive.bg_color = Color(0.85, 0.87, 0.90)
+
+	if tab_idx == 0:
+		btn_tab_cn.add_theme_stylebox_override("normal", ts_active)
+		btn_tab_cn.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
+		btn_tab_sp.add_theme_stylebox_override("normal", ts_inactive)
+		btn_tab_sp.add_theme_color_override("font_color", Color(0.15, 0.15, 0.15))
+
+		var info_lbl = Label.new()
+		info_lbl.text = "Computer Name: PC_2\nDomain: CIRCUIT.LOCAL\nUser: student1"
+		info_lbl.add_theme_font_size_override("font_size", 12)
+		info_lbl.add_theme_color_override("font_color", Color(0.15, 0.15, 0.15))
+		body_vbox.add_child(info_lbl)
+	else:
+		btn_tab_cn.add_theme_stylebox_override("normal", ts_inactive)
+		btn_tab_cn.add_theme_color_override("font_color", Color(0.15, 0.15, 0.15))
+		btn_tab_sp.add_theme_stylebox_override("normal", ts_active)
+		btn_tab_sp.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
+
+		# Task 1 Completed Hook!
+		if not _coc4_1_tasks_status[0]:
+			_coc4_1_tasks_status[0] = true
+			_refresh_checklist_items_unified_active()
+
+		var header_lbl = Label.new()
+		header_lbl.text = "System Protection Settings"
+		header_lbl.add_theme_font_size_override("font_size", 13)
+		header_lbl.add_theme_color_override("font_color", Color(0.1, 0.2, 0.4))
+		body_vbox.add_child(header_lbl)
+
+		var prot_section = PanelContainer.new()
+		var ps_sb = StyleBoxFlat.new()
+		ps_sb.bg_color = Color(1.0, 1.0, 1.0)
+		ps_sb.border_color = Color(0.7, 0.75, 0.8)
+		ps_sb.border_width_left = 1
+		ps_sb.border_width_top = 1
+		ps_sb.border_width_right = 1
+		ps_sb.border_width_bottom = 1
+		ps_sb.set_content_margin_all(8)
+		prot_section.add_theme_stylebox_override("panel", ps_sb)
+
+		var prot_vbox = VBoxContainer.new()
+		prot_vbox.add_theme_constant_override("separation", 6)
+
+		var p_title = Label.new()
+		p_title.text = "Protection Settings"
+		p_title.add_theme_font_size_override("font_size", 11)
+		p_title.add_theme_color_override("font_color", Color(0.3, 0.3, 0.3))
+		prot_vbox.add_child(p_title)
+
+		# Drive List Table
+		var drive_item = HBoxContainer.new()
+		var drive_lbl = Label.new()
+		drive_lbl.text = "Available Drives:"
+		drive_lbl.add_theme_font_size_override("font_size", 11)
+		drive_lbl.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+		drive_item.add_child(drive_lbl)
+
+		var status_str = "On" if _coc4_1_c_protection_on else "Off"
+		var drive_val = Label.new()
+		drive_val.text = "Local Disk (C:) (System)  [ Protection: %s ]" % status_str
+		drive_val.add_theme_font_size_override("font_size", 12)
+		drive_val.add_theme_color_override("font_color", Color(0.0, 0.4, 0.8) if _coc4_1_c_protection_on else Color(0.8, 0.2, 0.2))
+		drive_item.add_child(drive_val)
+		prot_vbox.add_child(drive_item)
+
+		prot_section.add_child(prot_vbox)
+		body_vbox.add_child(prot_section)
+
+		# Config & Create Buttons Row
+		var btn_row = HBoxContainer.new()
+		btn_row.add_theme_constant_override("separation", 10)
+
+		var cfg_btn = Button.new()
+		cfg_btn.text = "Configure..."
+		cfg_btn.custom_minimum_size = Vector2(110, 30)
+		cfg_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		cfg_btn.pressed.connect(func():
+			_open_coc4_1_configure_dialog(root, win, func():
+				_render_coc4_1_sysdm_tab(1, body_vbox, btn_tab_cn, btn_tab_sp, root, win)
+			)
+		)
+		btn_row.add_child(cfg_btn)
+
+		var create_btn = Button.new()
+		create_btn.text = "Create..."
+		create_btn.custom_minimum_size = Vector2(110, 30)
+		create_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		create_btn.pressed.connect(func():
+			_open_coc4_1_create_restore_dialog(root, win)
+		)
+		btn_row.add_child(create_btn)
+
+		body_vbox.add_child(btn_row)
+
+func _open_coc4_1_configure_dialog(root: Control, parent_win: Control, refresh_callback: Callable) -> void:
+	var dlg = PanelContainer.new()
+	dlg.name = "COC41_ConfigDialog"
+	dlg.anchor_left = 0.5
+	dlg.anchor_top = 0.5
+	dlg.anchor_right = 0.5
+	dlg.anchor_bottom = 0.5
+	dlg.offset_left = -180.0
+	dlg.offset_top = -140.0
+	dlg.offset_right = 180.0
+	dlg.offset_bottom = 140.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	dlg.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	dlg.add_child(vbox)
+
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "System Protection for Local Disk (C:)"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 12)
+	tb_hbox.add_child(title_lbl)
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, dlg)
+
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 14)
+	body_margin.add_theme_constant_override("margin_right", 14)
+	body_margin.add_theme_constant_override("margin_top", 14)
+	body_margin.add_theme_constant_override("margin_bottom", 14)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 10)
+
+	var r_lbl = Label.new()
+	r_lbl.text = "Restore Settings"
+	r_lbl.add_theme_font_size_override("font_size", 12)
+	r_lbl.add_theme_color_override("font_color", Color(0.102, 0.102, 0.102)) # Solid dark charcoal (#1A1A1A)
+	body_vbox.add_child(r_lbl)
+
+	var radio_on = CheckBox.new()
+	radio_on.text = "Turn on system protection"
+	radio_on.button_pressed = _coc4_1_c_protection_on
+	radio_on.add_theme_color_override("font_color", Color(0.102, 0.102, 0.102))
+
+	var radio_off = CheckBox.new()
+	radio_off.text = "Disable system protection"
+	radio_off.button_pressed = not _coc4_1_c_protection_on
+	radio_off.add_theme_color_override("font_color", Color(0.102, 0.102, 0.102))
+
+	var group = ButtonGroup.new()
+	radio_on.button_group = group
+	radio_off.button_group = group
+
+	body_vbox.add_child(radio_on)
+	body_vbox.add_child(radio_off)
+
+	var temp_on = _coc4_1_c_protection_on
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+
+	var apply_btn = Button.new()
+	apply_btn.text = "Apply"
+	apply_btn.custom_minimum_size = Vector2(70, 28)
+
+	var ok_btn = Button.new()
+	ok_btn.text = "OK"
+	ok_btn.custom_minimum_size = Vector2(70, 28)
+
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(70, 28)
+
+	apply_btn.pressed.connect(func():
+		if radio_on.button_pressed:
+			_coc4_1_c_protection_on = true
+			if not _coc4_1_tasks_status[1]:
+				_coc4_1_tasks_status[1] = true
+				_refresh_checklist_items_unified_active()
+		else:
+			_coc4_1_c_protection_on = false
+		refresh_callback.call()
+	)
+
+	ok_btn.pressed.connect(func():
+		if radio_on.button_pressed:
+			_coc4_1_c_protection_on = true
+			if not _coc4_1_tasks_status[1]:
+				_coc4_1_tasks_status[1] = true
+				_refresh_checklist_items_unified_active()
+		else:
+			_coc4_1_c_protection_on = false
+		refresh_callback.call()
+		dlg.queue_free()
+	)
+
+	cancel_btn.pressed.connect(func(): dlg.queue_free())
+
+	btn_hbox.add_child(apply_btn)
+	btn_hbox.add_child(ok_btn)
+	btn_hbox.add_child(cancel_btn)
+
+	body_vbox.add_child(btn_hbox)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+
+	root.add_child(dlg)
+
+func _open_coc4_1_create_restore_dialog(root: Control, parent_win: Control) -> void:
+	var dlg = PanelContainer.new()
+	dlg.name = "COC41_CreateRestoreDialog"
+	dlg.anchor_left = 0.5
+	dlg.anchor_top = 0.5
+	dlg.anchor_right = 0.5
+	dlg.anchor_bottom = 0.5
+	dlg.offset_left = -190.0
+	dlg.offset_top = -120.0
+	dlg.offset_right = 190.0
+	dlg.offset_bottom = 120.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	dlg.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	dlg.add_child(vbox)
+
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Create a restore point"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 12)
+	tb_hbox.add_child(title_lbl)
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, dlg)
+
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 14)
+	body_margin.add_theme_constant_override("margin_right", 14)
+	body_margin.add_theme_constant_override("margin_top", 14)
+	body_margin.add_theme_constant_override("margin_bottom", 14)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 10)
+
+	var desc_lbl = Label.new()
+	desc_lbl.text = "Type a description to help you identify the restore point:"
+	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc_lbl.add_theme_font_size_override("font_size", 11)
+	desc_lbl.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+	body_vbox.add_child(desc_lbl)
+
+	var input_name = LineEdit.new()
+	input_name.placeholder_text = "Before_Maintenance_RP"
+	input_name.custom_minimum_size = Vector2(0, 30)
+	body_vbox.add_child(input_name)
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+
+	var create_btn = Button.new()
+	create_btn.text = "Create"
+	create_btn.custom_minimum_size = Vector2(80, 28)
+
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(80, 28)
+
+	cancel_btn.pressed.connect(func(): dlg.queue_free())
+
+	create_btn.pressed.connect(func():
+		var rp_name = input_name.text.strip_edges()
+		if rp_name != "Before_Maintenance_RP":
+			_show_pc1_toast("Please enter restore point name exactly: Before_Maintenance_RP")
+			return
+
+		dlg.queue_free()
+
+		# Progress state
+		var prog_dlg = PanelContainer.new()
+		prog_dlg.name = "COC41_RestoreProgressDialog"
+		prog_dlg.anchor_left = 0.5
+		prog_dlg.anchor_top = 0.5
+		prog_dlg.anchor_right = 0.5
+		prog_dlg.anchor_bottom = 0.5
+		prog_dlg.offset_left = -160.0
+		prog_dlg.offset_top = -60.0
+		prog_dlg.offset_right = 160.0
+		prog_dlg.offset_bottom = 60.0
+
+		var p_style = StyleBoxFlat.new()
+		p_style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+		p_style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+		p_style.border_width_left = 1
+		p_style.border_width_top = 1
+		p_style.border_width_right = 1
+		p_style.border_width_bottom = 1
+		p_style.set_corner_radius_all(6)
+		prog_dlg.add_theme_stylebox_override("panel", p_style)
+
+		var p_vbox = VBoxContainer.new()
+		p_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+		p_vbox.add_theme_constant_override("separation", 8)
+
+		var status_l = Label.new()
+		status_l.text = "Creating a restore point..."
+		status_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		status_l.add_theme_font_size_override("font_size", 12)
+		status_l.add_theme_color_override("font_color", Color(0.1, 0.2, 0.4))
+		p_vbox.add_child(status_l)
+
+		prog_dlg.add_child(p_vbox)
+		root.add_child(prog_dlg)
+
+		get_tree().create_timer(1.5).timeout.connect(func():
+			if is_instance_valid(prog_dlg): prog_dlg.queue_free()
+
+			# Success modal
+			var succ_dlg = PanelContainer.new()
+			succ_dlg.name = "COC41_RestoreSuccessDialog"
+			succ_dlg.anchor_left = 0.5
+			succ_dlg.anchor_top = 0.5
+			succ_dlg.anchor_right = 0.5
+			succ_dlg.anchor_bottom = 0.5
+			succ_dlg.offset_left = -170.0
+			succ_dlg.offset_top = -60.0
+			succ_dlg.offset_right = 170.0
+			succ_dlg.offset_bottom = 60.0
+
+			succ_dlg.add_theme_stylebox_override("panel", p_style)
+
+			var s_vbox = VBoxContainer.new()
+			s_vbox.add_theme_constant_override("separation", 10)
+
+			var succ_l = Label.new()
+			succ_l.text = "The restore point was created successfully."
+			succ_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			succ_l.add_theme_font_size_override("font_size", 12)
+			succ_l.add_theme_color_override("font_color", Color(0.1, 0.5, 0.2))
+			s_vbox.add_child(succ_l)
+
+			var close_b = Button.new()
+			close_b.text = "Close"
+			close_b.custom_minimum_size = Vector2(80, 28)
+			close_b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			close_b.pressed.connect(func():
+				succ_dlg.queue_free()
+				if is_instance_valid(parent_win): parent_win.visible = false
+				if not _coc4_1_tasks_status[2]:
+					_coc4_1_tasks_status[2] = true
+					_refresh_checklist_items_unified_active()
+					_check_coc4_1_overall_completion()
+			)
+			s_vbox.add_child(close_b)
+			succ_dlg.add_child(s_vbox)
+			root.add_child(succ_dlg)
+		)
+	)
+
+	btn_hbox.add_child(create_btn)
+	btn_hbox.add_child(cancel_btn)
+	body_vbox.add_child(btn_hbox)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+
+	root.add_child(dlg)
+
+func _open_coc4_1_regedit_uac(root: Control) -> void:
+	var uac = PanelContainer.new()
+	uac.name = "COC41_RegeditUAC"
+	uac.anchor_left = 0.5
+	uac.anchor_top = 0.5
+	uac.anchor_right = 0.5
+	uac.anchor_bottom = 0.5
+	uac.offset_left = -210.0
+	uac.offset_top = -120.0
+	uac.offset_right = 210.0
+	uac.offset_bottom = 120.0
+
+	var uac_sb = StyleBoxFlat.new()
+	uac_sb.bg_color = Color(0.08, 0.12, 0.22, 0.98)
+	uac_sb.border_color = Color(0.2, 0.5, 0.8, 0.9)
+	uac_sb.border_width_left = 2
+	uac_sb.border_width_top = 2
+	uac_sb.border_width_right = 2
+	uac_sb.border_width_bottom = 2
+	uac_sb.set_corner_radius_all(8)
+	uac.add_theme_stylebox_override("panel", uac_sb)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	uac.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	var uac_title = Label.new()
+	uac_title.text = "User Account Control"
+	uac_title.add_theme_font_size_override("font_size", 14)
+	uac_title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	vbox.add_child(uac_title)
+
+	var prompt_lbl = Label.new()
+	prompt_lbl.text = "Do you want to allow this app to make changes to your device?\n\nApp name: Registry Editor"
+	prompt_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	prompt_lbl.add_theme_font_size_override("font_size", 12)
+	prompt_lbl.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	vbox.add_child(prompt_lbl)
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 10)
+
+	var yes_btn = Button.new()
+	yes_btn.text = "Yes"
+	yes_btn.custom_minimum_size = Vector2(80, 30)
+
+	var no_btn = Button.new()
+	no_btn.text = "No"
+	no_btn.custom_minimum_size = Vector2(80, 30)
+
+	yes_btn.pressed.connect(func():
+		uac.queue_free()
+		_open_coc4_1_regedit_window(root)
+	)
+
+	no_btn.pressed.connect(func(): uac.queue_free())
+
+	btn_hbox.add_child(yes_btn)
+	btn_hbox.add_child(no_btn)
+	vbox.add_child(btn_hbox)
+
+	root.add_child(uac)
+
+func _open_coc4_1_regedit_window(root: Control) -> void:
+	var existing = root.get_node_or_null("COC41_RegeditWindow")
+	if existing and is_instance_valid(existing):
+		existing.visible = true
+		root.move_child(existing, root.get_child_count() - 1)
+		return
+
+	var win = PanelContainer.new()
+	win.name = "COC41_RegeditWindow"
+	win.anchor_left = 0.5
+	win.anchor_top = 0.5
+	win.anchor_right = 0.5
+	win.anchor_bottom = 0.5
+	win.offset_left = -300.0
+	win.offset_top = -220.0
+	win.offset_right = 300.0
+	win.offset_bottom = 220.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	win.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	win.add_child(vbox)
+
+	# Title Bar
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Registry Editor"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 13)
+	tb_hbox.add_child(title_lbl)
+
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): win.visible = false)
+	tb_hbox.add_child(close_btn)
+
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, win)
+
+	# Menu Bar (File, Edit, View, Favorites, Help)
+	var menu_bar = HBoxContainer.new()
+	menu_bar.add_theme_constant_override("separation", 10)
+
+	var file_btn = Button.new()
+	file_btn.text = "File"
+	file_btn.flat = true
+	file_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	menu_bar.add_child(file_btn)
+
+	var edit_btn = Button.new()
+	edit_btn.text = "Edit"
+	edit_btn.flat = true
+	menu_bar.add_child(edit_btn)
+
+	var view_btn = Button.new()
+	view_btn.text = "View"
+	view_btn.flat = true
+	menu_bar.add_child(view_btn)
+
+	vbox.add_child(menu_bar)
+	vbox.add_child(HSeparator.new())
+
+	# Main Split / Tree View
+	var body_hbox = HBoxContainer.new()
+	body_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var tree = Tree.new()
+	tree.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tree.custom_minimum_size = Vector2(240, 0)
+	body_hbox.add_child(tree)
+
+	var root_item = tree.create_item()
+	root_item.set_text(0, "Computer")
+
+	var nodes = ["HKEY_CLASSES_ROOT", "HKEY_CURRENT_USER", "HKEY_LOCAL_MACHINE", "HKEY_USERS", "HKEY_CURRENT_CONFIG"]
+	for n in nodes:
+		var child = tree.create_item(root_item)
+		child.set_text(0, n)
+
+	tree.item_selected.connect(func():
+		var sel = tree.get_selected()
+		if sel:
+			_coc4_1_regedit_selected_node = sel.get_text(0)
+	)
+	tree.set_selected(root_item, 0)
+	_coc4_1_regedit_selected_node = "Computer"
+
+	# Task 4 Completed Hook!
+	if not _coc4_1_tasks_status[3]:
+		_coc4_1_tasks_status[3] = true
+		_refresh_checklist_items_unified_active()
+
+	vbox.add_child(body_hbox)
+
+	file_btn.pressed.connect(func():
+		_toggle_regedit_file_menu(root, win)
+	)
+
+	root.add_child(win)
+
+func _toggle_regedit_file_menu(root: Control, win: Control) -> void:
+	var existing = win.get_node_or_null("RegeditFileMenuPopup")
+	if existing:
+		existing.queue_free()
+		return
+
+	var pop = PanelContainer.new()
+	pop.name = "RegeditFileMenuPopup"
+	pop.offset_left = 10
+	pop.offset_top = 55
+	pop.custom_minimum_size = Vector2(140, 85)
+
+	var p_sb = StyleBoxFlat.new()
+	p_sb.bg_color = Color(0.12, 0.14, 0.18, 0.98) # Dark navy background (#1E222D)
+	p_sb.border_color = Color(0.3, 0.5, 0.8, 0.9)
+	p_sb.border_width_left = 1
+	p_sb.border_width_top = 1
+	p_sb.border_width_right = 1
+	p_sb.border_width_bottom = 1
+	p_sb.set_corner_radius_all(4)
+	pop.add_theme_stylebox_override("panel", p_sb)
+
+	var p_vbox = VBoxContainer.new()
+	p_vbox.add_theme_constant_override("separation", 4)
+	pop.add_child(p_vbox)
+
+	var export_btn = Button.new()
+	export_btn.text = "Export..."
+	export_btn.flat = true
+	export_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	export_btn.add_theme_color_override("font_color", Color(1, 1, 1)) # Clear white text
+	export_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+	var h_sb = StyleBoxFlat.new()
+	h_sb.bg_color = Color(0.18, 0.38, 1.0, 0.9) # Visible hover highlight (#2D60FF)
+	h_sb.set_corner_radius_all(3)
+	export_btn.add_theme_stylebox_override("hover", h_sb)
+
+	export_btn.pressed.connect(func():
+		pop.queue_free()
+		_open_coc4_1_export_dialog(root, win)
+	)
+	p_vbox.add_child(export_btn)
+
+	var exit_b = Button.new()
+	exit_b.text = "Exit"
+	exit_b.flat = true
+	exit_b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	exit_b.add_theme_color_override("font_color", Color(1, 1, 1))
+	exit_b.add_theme_stylebox_override("hover", h_sb)
+	exit_b.pressed.connect(func():
+		pop.queue_free()
+		win.visible = false
+	)
+	p_vbox.add_child(exit_b)
+
+	win.add_child(pop)
+
+func _open_coc4_1_export_dialog(root: Control, parent_win: Control) -> void:
+	var dlg = PanelContainer.new()
+	dlg.name = "COC41_ExportDialog"
+	dlg.anchor_left = 0.5
+	dlg.anchor_top = 0.5
+	dlg.anchor_right = 0.5
+	dlg.anchor_bottom = 0.5
+	dlg.offset_left = -220.0
+	dlg.offset_top = -140.0
+	dlg.offset_right = 220.0
+	dlg.offset_bottom = 140.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	dlg.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	dlg.add_child(vbox)
+
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Export Registry File"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 12)
+	tb_hbox.add_child(title_lbl)
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, dlg)
+
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 14)
+	body_margin.add_theme_constant_override("margin_right", 14)
+	body_margin.add_theme_constant_override("margin_top", 14)
+	body_margin.add_theme_constant_override("margin_bottom", 14)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 10)
+
+	var fn_hbox = HBoxContainer.new()
+	var fn_lbl = Label.new()
+	fn_lbl.text = "File name:"
+	fn_lbl.add_theme_font_size_override("font_size", 12)
+	fn_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	fn_hbox.add_child(fn_lbl)
+
+	var input_fn = LineEdit.new()
+	input_fn.placeholder_text = "Registry_Backup"
+	input_fn.custom_minimum_size = Vector2(250, 30)
+	fn_hbox.add_child(input_fn)
+	body_vbox.add_child(fn_hbox)
+
+	var exp_group_lbl = Label.new()
+	exp_group_lbl.text = "Export range"
+	exp_group_lbl.add_theme_font_size_override("font_size", 12)
+	exp_group_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1)) # Opaque & highly visible
+	body_vbox.add_child(exp_group_lbl)
+
+	var rad_all = CheckBox.new()
+	rad_all.text = "All"
+	rad_all.button_pressed = true
+	rad_all.add_theme_color_override("font_color", Color(0.118, 0.133, 0.176)) # Dark navy/charcoal (#1E222D)
+
+	var rad_branch = CheckBox.new()
+	rad_branch.text = "Selected branch"
+	rad_branch.add_theme_color_override("font_color", Color(0.118, 0.133, 0.176))
+
+	var group = ButtonGroup.new()
+	rad_all.button_group = group
+	rad_branch.button_group = group
+
+	body_vbox.add_child(rad_all)
+	body_vbox.add_child(rad_branch)
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+
+	var save_btn = Button.new()
+	save_btn.text = "Save"
+	save_btn.custom_minimum_size = Vector2(80, 28)
+
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(80, 28)
+
+	cancel_btn.pressed.connect(func(): dlg.queue_free())
+
+	save_btn.pressed.connect(func():
+		var fname = input_fn.text.strip_edges()
+		if fname != "Registry_Backup":
+			_show_pc1_toast("Please set file name exactly: Registry_Backup")
+			return
+		if not rad_all.button_pressed:
+			_show_pc1_toast("Export range must be set to (•) All")
+			return
+		if _coc4_1_regedit_selected_node != "Computer":
+			_show_pc1_toast("Highlight/select the root node 'Computer' first")
+			return
+
+		dlg.queue_free()
+
+		# 1.0 second saving indicator
+		var save_dlg = PanelContainer.new()
+		save_dlg.name = "COC41_SavingDialog"
+		save_dlg.anchor_left = 0.5
+		save_dlg.anchor_top = 0.5
+		save_dlg.anchor_right = 0.5
+		save_dlg.anchor_bottom = 0.5
+		save_dlg.offset_left = -150.0
+		save_dlg.offset_top = -50.0
+		save_dlg.offset_right = 150.0
+		save_dlg.offset_bottom = 50.0
+
+		var s_style = StyleBoxFlat.new()
+		s_style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+		s_style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+		s_style.border_width_left = 1
+		s_style.border_width_top = 1
+		s_style.border_width_right = 1
+		s_style.border_width_bottom = 1
+		s_style.set_corner_radius_all(6)
+		save_dlg.add_theme_stylebox_override("panel", s_style)
+
+		var s_vbox = VBoxContainer.new()
+		s_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+		var sl = Label.new()
+		sl.text = "Exporting Registry Backup..."
+		sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sl.add_theme_font_size_override("font_size", 12)
+		sl.add_theme_color_override("font_color", Color(0.1, 0.2, 0.4))
+		s_vbox.add_child(sl)
+		save_dlg.add_child(s_vbox)
+		root.add_child(save_dlg)
+
+		get_tree().create_timer(1.0).timeout.connect(func():
+			if is_instance_valid(save_dlg): save_dlg.queue_free()
+			_show_pc1_toast("Export completed: Registry_Backup.reg")
+			if not _coc4_1_tasks_status[4]:
+				_coc4_1_tasks_status[4] = true
+				_refresh_checklist_items_unified_active()
+				_check_coc4_1_overall_completion()
+		)
+	)
+
+	btn_hbox.add_child(save_btn)
+	btn_hbox.add_child(cancel_btn)
+	body_vbox.add_child(btn_hbox)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+
+	root.add_child(dlg)
+
+func _check_coc4_1_overall_completion() -> void:
+	for s in _coc4_1_tasks_status:
+		if not s: return
+
+	# All 5 tasks completed!
+	get_tree().create_timer(2.0).timeout.connect(func():
+		var root = null
+		if _monitor_overlay and is_instance_valid(_monitor_overlay):
+			root = _monitor_overlay.get_node_or_null("PC2MonitorRoot")
+		_show_coc4_1_completion_modal(root)
+	)
+
+func _show_coc4_1_completion_modal(parent_root: Node) -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	var target = parent_root
+	if not target or not is_instance_valid(target):
+		var ui_node = get_node_or_null("UI")
+		if ui_node: target = ui_node
+		else: target = self
+
+	# Close all open windows (System Properties, Registry Editor, UAC, Export dialogs)
+	if target:
+		for win_name in ["COC41_SysdmWindow", "COC41_RegeditWindow", "COC41_RegeditUAC", "COC41_ExportDialog", "COC41_ConfigDialog", "COC41_CreateRestoreDialog"]:
+			var w = target.get_node_or_null(win_name)
+			if w and is_instance_valid(w):
+				w.queue_free()
+
+		# Disable desktop icons
+		var icons_container = target.get_node_or_null("DesktopIconsContainer")
+		if icons_container and is_instance_valid(icons_container):
+			for child in icons_container.get_children():
+				if child is Button:
+					(child as Button).disabled = true
+
+	var existing = target.get_node_or_null("COC4_1_CompletionModal")
+	if existing and is_instance_valid(existing):
+		return
+
+	# Full-screen backdrop blocker overlay behind completion modal
+	var backdrop = Control.new()
+	backdrop.name = "ModalBackdropBlocker"
+	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	target.add_child(backdrop)
+
+	var modal = PanelContainer.new()
+	modal.name = "COC4_1_CompletionModal"
+	modal.anchor_left = 0.5
+	modal.anchor_top = 0.5
+	modal.anchor_right = 0.5
+	modal.anchor_bottom = 0.5
+	modal.offset_left = -240.0
+	modal.offset_top = -150.0
+	modal.offset_right = 240.0
+	modal.offset_bottom = 150.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.06, 0.12, 0.22, 0.98)
+	style.border_color = Color(0.3, 0.85, 0.4, 0.9)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.corner_radius_top_left = 12
+	style.corner_radius_top_right = 12
+	style.corner_radius_bottom_left = 12
+	style.corner_radius_bottom_right = 12
+	style.shadow_color = Color(0, 0, 0, 0.5)
+	style.shadow_size = 14
+	modal.add_theme_stylebox_override("panel", style)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 22)
+	margin.add_theme_constant_override("margin_right", 22)
+	margin.add_theme_constant_override("margin_top", 18)
+	margin.add_theme_constant_override("margin_bottom", 18)
+	modal.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	var title = Label.new()
+	title.text = "QUEST 4.1 COMPLETED!"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+	vbox.add_child(title)
+
+	var badge = Label.new()
+	badge.text = "🏆 SYSTEM RESTORE & REGISTRY BACKUP SUCCESS 🏆"
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	badge.add_theme_font_size_override("font_size", 13)
+	badge.add_theme_color_override("font_color", Color(1.0, 0.84, 0.0))
+	vbox.add_child(badge)
+
+	vbox.add_child(HSeparator.new())
+
+	var desc = Label.new()
+	desc.text = "Task: Create System Restore Point & Registry Backup\nStatus: SUCCESS!\n\nSuccessfully powered on UPS 2 & PC 2, configured System Protection on Drive (C:), created restore point 'Before_Maintenance_RP', launched Registry Editor, and exported full backup 'Registry_Backup.reg'."
+	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	desc.add_theme_font_size_override("font_size", 11)
+	desc.add_theme_color_override("font_color", Color(0.85, 0.95, 0.88))
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(desc)
+
+	var finish_btn = Button.new()
+	finish_btn.text = " Finish & Return "
+	finish_btn.custom_minimum_size = Vector2(160, 40)
+	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	finish_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+	var eb_norm = StyleBoxFlat.new()
+	eb_norm.bg_color = Color(0.12, 0.50, 0.28, 0.95)
+	eb_norm.set_corner_radius_all(6)
+	finish_btn.add_theme_stylebox_override("normal", eb_norm)
+
+	finish_btn.pressed.connect(func():
+		Global.play_click()
+		Global.active_simulator_quest = 0
+		Global.is_pc_quest_mode = false
+		Global.reset_mode_states()
+		if _monitor_overlay and is_instance_valid(_monitor_overlay):
+			_monitor_overlay.queue_free()
+			_monitor_overlay = null
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		get_tree().change_scene_to_file("res://scenes/selectmodes.tscn")
+	)
+	vbox.add_child(finish_btn)
+	target.add_child(modal)
+
+# ==============================================================================
+# COC 4.2 — CREATE SYSTEM IMAGE BACKUP IMPLEMENTATION
+# ==============================================================================
+
+func _setup_coc4_2_environment() -> void:
+	ups_main_power_on = true
+	server_switch_power_on = true
+	Global.is_pc_power_on = false
+
+	# Set PC 2 initial power states for COC 4.2
+	_set_ups_power(2, false)
+	_set_pc_power(2, false)
+
+	connected_cable_pc1 = true
+	inserted_switch_pc1 = true
+	connected_pc1_side = true
+	connected_cable_pc2 = true
+	inserted_switch_pc2 = true
+	connected_pc2_side = true
+
+	# Pre-requisite cables visible in COC 4.2
+	_set_node_hierarchy_visible("SERVER_SWITCH/RJ45_TO_PC1", true)
+	_set_node_hierarchy_visible("pc_1/RJ45_TO_PC1", true)
+	_set_node_hierarchy_visible("SERVER_SWITCH/RJ45_TO_PC2", true)
+	_set_node_hierarchy_visible("pc_2/RJ45_TO_PC2", true)
+	var set_node = get_node_or_null("Set")
+	if not set_node: set_node = self
+	var server_cables = set_node.get_node_or_null("ServerCables")
+	if server_cables:
+		var cable1 = server_cables.get_node_or_null("RJ45_TO_PC1_Cable_Mesh")
+		if cable1: cable1.visible = true
+		var cable2 = server_cables.get_node_or_null("RJ45_TO_PC2_Cable_Mesh")
+		if cable2: cable2.visible = true
+
+func _setup_coc4_2_desktop_ui(root: Control) -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	# Bottom-right user session label: CIRCUIT\student1
+	var user_status_lbl = Label.new()
+	user_status_lbl.text = "Logged in: CIRCUIT\\student1"
+	user_status_lbl.anchor_left = 1.0
+	user_status_lbl.anchor_top = 1.0
+	user_status_lbl.anchor_right = 1.0
+	user_status_lbl.anchor_bottom = 1.0
+	user_status_lbl.offset_left = -260.0
+	user_status_lbl.offset_top = -30.0
+	user_status_lbl.offset_right = -10.0
+	user_status_lbl.offset_bottom = -10.0
+	user_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	user_status_lbl.add_theme_font_size_override("font_size", 12)
+	user_status_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	root.add_child(user_status_lbl)
+
+	# Desktop Icons
+	var icons_container = VBoxContainer.new()
+	icons_container.name = "DesktopIconsContainer"
+	icons_container.offset_left = 30
+	icons_container.offset_top = 60
+	icons_container.add_theme_constant_override("separation", 24)
+	root.add_child(icons_container)
+
+	var sdclt_icon = _create_pc2_desktop_icon("Backup & Restore", "res://assets/server_icon.png")
+	icons_container.add_child(sdclt_icon)
+	sdclt_icon.pressed.connect(func():
+		_open_coc4_2_sdclt_window(root)
+	)
+
+	# Transparent Start Logo Button directly over the bottom-left screen logo
+	var logo_btn = Button.new()
+	logo_btn.name = "StartLogoBtn"
+	logo_btn.anchor_left = 0.0
+	logo_btn.anchor_bottom = 1.0
+	logo_btn.anchor_right = 0.0
+	logo_btn.anchor_top = 1.0
+	logo_btn.offset_left = 4.0
+	logo_btn.offset_top = -60.0
+	logo_btn.offset_right = 65.0
+	logo_btn.offset_bottom = -2.0
+	logo_btn.flat = true
+	logo_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	logo_btn.pressed.connect(func():
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		_toggle_pc1_start_menu()
+	)
+	root.add_child(logo_btn)
+	root.move_child(logo_btn, root.get_child_count() - 1)
+
+func _open_coc4_2_sdclt_window(root: Control) -> void:
+	var existing = root.get_node_or_null("COC42_SdcltWindow")
+	if existing and is_instance_valid(existing):
+		existing.visible = true
+		root.move_child(existing, root.get_child_count() - 1)
+		return
+
+	# Task 1 completed hook!
+	if not _coc4_2_tasks_status[0]:
+		_coc4_2_tasks_status[0] = true
+		_refresh_checklist_items_unified_active()
+
+	var win = PanelContainer.new()
+	win.name = "COC42_SdcltWindow"
+	win.anchor_left = 0.5
+	win.anchor_top = 0.5
+	win.anchor_right = 0.5
+	win.anchor_bottom = 0.5
+	win.offset_left = -320.0
+	win.offset_top = -220.0
+	win.offset_right = 320.0
+	win.offset_bottom = 220.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	win.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	win.add_child(vbox)
+
+	# Title Bar
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Backup and Restore (Windows 7)"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 13)
+	tb_hbox.add_child(title_lbl)
+
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): win.visible = false)
+	tb_hbox.add_child(close_btn)
+
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, win)
+
+	# Main Body: Left Sidebar + Right Main Area
+	var body_hbox = HBoxContainer.new()
+	body_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	# Left Sidebar
+	var sidebar_panel = PanelContainer.new()
+	sidebar_panel.custom_minimum_size = Vector2(190, 0)
+	var sb_style = StyleBoxFlat.new()
+	sb_style.bg_color = Color(0.90, 0.93, 0.96)
+	sb_style.border_color = Color(0.75, 0.80, 0.85)
+	sb_style.border_width_right = 1
+	sb_style.set_content_margin_all(10)
+	sidebar_panel.add_theme_stylebox_override("panel", sb_style)
+
+	var sidebar_vbox = VBoxContainer.new()
+	sidebar_vbox.add_theme_constant_override("separation", 10)
+
+	var create_img_btn = Button.new()
+	create_img_btn.text = "Create a system image"
+	create_img_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	create_img_btn.flat = true
+	create_img_btn.add_theme_color_override("font_color", Color(0.118, 0.133, 0.176)) # Dark navy (#1E222D)
+	create_img_btn.add_theme_color_override("font_hover_color", Color(0.0, 0.4, 0.8)) # Blue hover (#0066CC)
+	create_img_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	create_img_btn.pressed.connect(func():
+		_open_coc4_2_create_image_wizard(root, win)
+	)
+	sidebar_vbox.add_child(create_img_btn)
+
+	var create_disc_btn = Button.new()
+	create_disc_btn.text = "Create a system repair disc"
+	create_disc_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	create_disc_btn.flat = true
+	create_disc_btn.add_theme_color_override("font_color", Color(0.118, 0.133, 0.176))
+	create_disc_btn.disabled = true
+	sidebar_vbox.add_child(create_disc_btn)
+
+	sidebar_panel.add_child(sidebar_vbox)
+	body_hbox.add_child(sidebar_panel)
+
+	# Right Area
+	var right_margin = MarginContainer.new()
+	right_margin.add_theme_constant_override("margin_left", 14)
+	right_margin.add_theme_constant_override("margin_right", 14)
+	right_margin.add_theme_constant_override("margin_top", 14)
+	right_margin.add_theme_constant_override("margin_bottom", 14)
+	right_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var right_vbox = VBoxContainer.new()
+	right_vbox.add_theme_constant_override("separation", 10)
+
+	var header_lbl = Label.new()
+	header_lbl.text = "Back up or restore your files"
+	header_lbl.add_theme_font_size_override("font_size", 14)
+	header_lbl.add_theme_color_override("font_color", Color(0.1, 0.2, 0.4))
+	right_vbox.add_child(header_lbl)
+
+	var info_lbl = Label.new()
+	info_lbl.text = "A system image is a copy of the drives required for Windows to run. You can use it to restore your computer if your hard drive or computer ever stops working."
+	info_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info_lbl.add_theme_font_size_override("font_size", 11)
+	info_lbl.add_theme_color_override("font_color", Color(0.25, 0.25, 0.25))
+	right_vbox.add_child(info_lbl)
+
+	right_margin.add_child(right_vbox)
+	body_hbox.add_child(right_margin)
+
+	vbox.add_child(body_hbox)
+	root.add_child(win)
+
+func _open_coc4_2_create_image_wizard(root: Control, sdclt_win: Control) -> void:
+	var existing = root.get_node_or_null("COC42_CreateImageWizard")
+	if existing and is_instance_valid(existing):
+		existing.visible = true
+		root.move_child(existing, root.get_child_count() - 1)
+		return
+
+	# Task 2 completed hook!
+	if not _coc4_2_tasks_status[1]:
+		_coc4_2_tasks_status[1] = true
+		_refresh_checklist_items_unified_active()
+
+	var win = PanelContainer.new()
+	win.name = "COC42_CreateImageWizard"
+	win.anchor_left = 0.5
+	win.anchor_top = 0.5
+	win.anchor_right = 0.5
+	win.anchor_bottom = 0.5
+	win.offset_left = -260.0
+	win.offset_top = -180.0
+	win.offset_right = 260.0
+	win.offset_bottom = 180.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	win.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	win.add_child(vbox)
+
+	# Title Bar
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Create a system image"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 13)
+	tb_hbox.add_child(title_lbl)
+
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): win.queue_free())
+	tb_hbox.add_child(close_btn)
+
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, win)
+
+	# Page 1 Body Container
+	var body_margin = MarginContainer.new()
+	body_margin.name = "WizardBodyMargin"
+	body_margin.add_theme_constant_override("margin_left", 16)
+	body_margin.add_theme_constant_override("margin_right", 16)
+	body_margin.add_theme_constant_override("margin_top", 14)
+	body_margin.add_theme_constant_override("margin_bottom", 14)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(body_margin)
+
+	var _render_page1 = func():
+		for c in body_margin.get_children(): c.queue_free()
+
+		var body_vbox = VBoxContainer.new()
+		body_vbox.add_theme_constant_override("separation", 10)
+
+		var step_lbl = Label.new()
+		step_lbl.text = "Where do you want to save the backup?"
+		step_lbl.add_theme_font_size_override("font_size", 13)
+		step_lbl.add_theme_color_override("font_color", Color(0.1, 0.2, 0.4))
+		body_vbox.add_child(step_lbl)
+
+		var rad_hd = CheckBox.new()
+		rad_hd.text = "On a hard disk"
+		rad_hd.button_pressed = true
+		rad_hd.add_theme_color_override("font_color", Color(0.0, 0.0, 0.0))
+		rad_hd.add_theme_color_override("font_pressed_color", Color(0.0, 0.0, 0.0))
+		rad_hd.add_theme_color_override("font_hover_color", Color(0.0, 0.0, 0.0))
+		rad_hd.add_theme_color_override("font_hover_pressed_color", Color(0.0, 0.0, 0.0))
+		rad_hd.add_theme_color_override("font_focus_color", Color(0.0, 0.0, 0.0))
+
+		var rad_dvd = CheckBox.new()
+		rad_dvd.text = "On one or more DVDs"
+		rad_dvd.add_theme_color_override("font_color", Color(0.0, 0.0, 0.0))
+		rad_dvd.add_theme_color_override("font_pressed_color", Color(0.0, 0.0, 0.0))
+		rad_dvd.add_theme_color_override("font_hover_color", Color(0.0, 0.0, 0.0))
+		rad_dvd.add_theme_color_override("font_hover_pressed_color", Color(0.0, 0.0, 0.0))
+		rad_dvd.add_theme_color_override("font_focus_color", Color(0.0, 0.0, 0.0))
+
+		var grp = ButtonGroup.new()
+		rad_hd.button_group = grp
+		rad_dvd.button_group = grp
+
+		body_vbox.add_child(rad_hd)
+
+		var opt_hbox = HBoxContainer.new()
+		var dest_lbl = Label.new()
+		dest_lbl.text = "      Destination:"
+		dest_lbl.add_theme_font_size_override("font_size", 11)
+		dest_lbl.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+		opt_hbox.add_child(dest_lbl)
+
+		var dest_option = OptionButton.new()
+		dest_option.add_item("Backup Drive (D:)", 0)
+		dest_option.add_item("Local Disk (C:) [Not Recommended]", 1)
+		dest_option.selected = 0
+		dest_option.select(0)
+		dest_option.custom_minimum_size = Vector2(240, 28)
+		opt_hbox.add_child(dest_option)
+		body_vbox.add_child(opt_hbox)
+
+		body_vbox.add_child(rad_dvd)
+		body_margin.add_child(body_vbox)
+
+	_render_page1.call()
+
+	# Bottom Button Row Container
+	var btn_margin = MarginContainer.new()
+	btn_margin.name = "WizardBtnMargin"
+	btn_margin.add_theme_constant_override("margin_left", 14)
+	btn_margin.add_theme_constant_override("margin_right", 14)
+	btn_margin.add_theme_constant_override("margin_bottom", 12)
+	vbox.add_child(btn_margin)
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.name = "WizardBtnHBox"
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+	btn_margin.add_child(btn_hbox)
+
+	var next_btn = Button.new()
+	next_btn.text = "Next >"
+	next_btn.custom_minimum_size = Vector2(80, 28)
+
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(80, 28)
+
+	cancel_btn.pressed.connect(func(): win.queue_free())
+
+	next_btn.pressed.connect(func():
+		# Task 3 completed hook!
+		if not _coc4_2_tasks_status[2]:
+			_coc4_2_tasks_status[2] = true
+			_refresh_checklist_items_unified_active()
+
+		_show_coc4_2_confirm_page(win, root, sdclt_win)
+	)
+
+	btn_hbox.add_child(next_btn)
+	btn_hbox.add_child(cancel_btn)
+
+	root.add_child(win)
+
+func _show_coc4_2_confirm_page(win: Control, root: Control, sdclt_win: Control) -> void:
+	if not win or not is_instance_valid(win): return
+
+	var body_margin = win.find_child("WizardBodyMargin", true, false) as MarginContainer
+	if not body_margin: return
+
+	for c in body_margin.get_children():
+		c.queue_free()
+
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 10)
+
+	var header_lbl = Label.new()
+	header_lbl.text = "Confirm your backup settings"
+	header_lbl.add_theme_font_size_override("font_size", 13)
+	header_lbl.add_theme_color_override("font_color", Color(0.1, 0.2, 0.4))
+	body_vbox.add_child(header_lbl)
+
+	var info_lbl = Label.new()
+	info_lbl.text = "Backup location: Backup Drive (D:)\n\nThe following drives will be backed up:"
+	info_lbl.add_theme_font_size_override("font_size", 11)
+	info_lbl.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+	body_vbox.add_child(info_lbl)
+
+	# Partitions Included List
+	var part_panel = PanelContainer.new()
+	var p_style = StyleBoxFlat.new()
+	p_style.bg_color = Color(1, 1, 1)
+	p_style.border_color = Color(0.7, 0.75, 0.8)
+	p_style.border_width_left = 1
+	p_style.border_width_top = 1
+	p_style.border_width_right = 1
+	p_style.border_width_bottom = 1
+	p_style.set_content_margin_all(8)
+	part_panel.add_theme_stylebox_override("panel", p_style)
+
+	var part_vbox = VBoxContainer.new()
+	part_vbox.add_theme_constant_override("separation", 4)
+
+	var p1 = Label.new()
+	p1.text = "☑ System Reserved (System)"
+	p1.add_theme_font_size_override("font_size", 11)
+	p1.add_theme_color_override("font_color", Color(0.1, 0.3, 0.6))
+
+	var p2 = Label.new()
+	p2.text = "☑ Local Disk (C:) (System)"
+	p2.add_theme_font_size_override("font_size", 11)
+	p2.add_theme_color_override("font_color", Color(0.1, 0.3, 0.6))
+
+	part_vbox.add_child(p1)
+	part_vbox.add_child(p2)
+	part_panel.add_child(part_vbox)
+	body_vbox.add_child(part_panel)
+
+	body_margin.add_child(body_vbox)
+
+	# Update bottom buttons for confirm page
+	var btn_hbox = win.find_child("WizardBtnHBox", true, false) as HBoxContainer
+
+	if btn_hbox:
+		for c in btn_hbox.get_children(): c.queue_free()
+
+		var start_btn = Button.new()
+		start_btn.text = "Start backup"
+		start_btn.custom_minimum_size = Vector2(100, 28)
+
+		var cancel_btn = Button.new()
+		cancel_btn.text = "Cancel"
+		cancel_btn.custom_minimum_size = Vector2(80, 28)
+		cancel_btn.pressed.connect(func(): win.queue_free())
+
+		start_btn.pressed.connect(func():
+			# Task 4 completed hook!
+			if not _coc4_2_tasks_status[3]:
+				_coc4_2_tasks_status[3] = true
+				_refresh_checklist_items_unified_active()
+
+			_start_coc4_2_backup_process(win, root, sdclt_win)
+		)
+
+		btn_hbox.add_child(start_btn)
+		btn_hbox.add_child(cancel_btn)
+
+func _start_coc4_2_backup_process(win: Control, root: Control, sdclt_win: Control) -> void:
+	win.queue_free()
+
+	# Progress Dialog
+	var prog_dlg = PanelContainer.new()
+	prog_dlg.name = "COC42_BackupProgressDialog"
+	prog_dlg.anchor_left = 0.5
+	prog_dlg.anchor_top = 0.5
+	prog_dlg.anchor_right = 0.5
+	prog_dlg.anchor_bottom = 0.5
+	prog_dlg.offset_left = -180.0
+	prog_dlg.offset_top = -65.0
+	prog_dlg.offset_right = 180.0
+	prog_dlg.offset_bottom = 65.0
+
+	var p_style = StyleBoxFlat.new()
+	p_style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	p_style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	p_style.border_width_left = 1
+	p_style.border_width_top = 1
+	p_style.border_width_right = 1
+	p_style.border_width_bottom = 1
+	p_style.set_corner_radius_all(6)
+	prog_dlg.add_theme_stylebox_override("panel", p_style)
+
+	var p_vbox = VBoxContainer.new()
+	p_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	p_vbox.add_theme_constant_override("separation", 8)
+
+	var status_l = Label.new()
+	status_l.text = "Creating a shadow copy..."
+	status_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status_l.add_theme_font_size_override("font_size", 12)
+	status_l.add_theme_color_override("font_color", Color(0.1, 0.2, 0.4))
+	p_vbox.add_child(status_l)
+
+	prog_dlg.add_child(p_vbox)
+	root.add_child(prog_dlg)
+
+	get_tree().create_timer(1.5).timeout.connect(func():
+		if is_instance_valid(status_l):
+			status_l.text = "Saving system image to Backup Drive (D:)..."
+
+		get_tree().create_timer(2.0).timeout.connect(func():
+			if is_instance_valid(prog_dlg): prog_dlg.queue_free()
+
+			# System repair disc prompt
+			var disc_dlg = PanelContainer.new()
+			disc_dlg.name = "COC42_RepairDiscPrompt"
+			disc_dlg.anchor_left = 0.5
+			disc_dlg.anchor_top = 0.5
+			disc_dlg.anchor_right = 0.5
+			disc_dlg.anchor_bottom = 0.5
+			disc_dlg.offset_left = -190.0
+			disc_dlg.offset_top = -70.0
+			disc_dlg.offset_right = 190.0
+			disc_dlg.offset_bottom = 70.0
+
+			disc_dlg.add_theme_stylebox_override("panel", p_style)
+
+			var d_vbox = VBoxContainer.new()
+			d_vbox.add_theme_constant_override("separation", 10)
+
+			var prompt_l = Label.new()
+			prompt_l.text = "Do you want to create a system repair disc?"
+			prompt_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			prompt_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			prompt_l.add_theme_font_size_override("font_size", 12)
+			prompt_l.add_theme_color_override("font_color", Color(0.15, 0.15, 0.15))
+			d_vbox.add_child(prompt_l)
+
+			var d_btn_row = HBoxContainer.new()
+			d_btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+			d_btn_row.add_theme_constant_override("separation", 10)
+
+			var yes_b = Button.new()
+			yes_b.text = "Yes"
+			yes_b.custom_minimum_size = Vector2(70, 28)
+
+			var no_b = Button.new()
+			no_b.text = "No"
+			no_b.custom_minimum_size = Vector2(70, 28)
+
+			var close_b = Button.new()
+			close_b.text = "Close"
+			close_b.custom_minimum_size = Vector2(70, 28)
+
+			var _finish_repair_prompt = func():
+				disc_dlg.queue_free()
+
+				# Success Modal
+				var succ_dlg = PanelContainer.new()
+				succ_dlg.name = "COC42_BackupSuccessDialog"
+				succ_dlg.anchor_left = 0.5
+				succ_dlg.anchor_top = 0.5
+				succ_dlg.anchor_right = 0.5
+				succ_dlg.anchor_bottom = 0.5
+				succ_dlg.offset_left = -170.0
+				succ_dlg.offset_top = -60.0
+				succ_dlg.offset_right = 170.0
+				succ_dlg.offset_bottom = 60.0
+
+				succ_dlg.add_theme_stylebox_override("panel", p_style)
+
+				var s_vbox = VBoxContainer.new()
+				s_vbox.add_theme_constant_override("separation", 10)
+
+				var succ_l = Label.new()
+				succ_l.text = "The backup completed successfully."
+				succ_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				succ_l.add_theme_font_size_override("font_size", 12)
+				succ_l.add_theme_color_override("font_color", Color(0.1, 0.5, 0.2))
+				s_vbox.add_child(succ_l)
+
+				var s_close_b = Button.new()
+				s_close_b.text = "Close"
+				s_close_b.custom_minimum_size = Vector2(80, 28)
+				s_close_b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+				s_close_b.pressed.connect(func():
+					succ_dlg.queue_free()
+					if is_instance_valid(sdclt_win): sdclt_win.visible = false
+
+					# Task 5 completed hook!
+					if not _coc4_2_tasks_status[4]:
+						_coc4_2_tasks_status[4] = true
+						_refresh_checklist_items_unified_active()
+
+					_check_coc4_2_overall_completion()
+				)
+				s_vbox.add_child(s_close_b)
+				succ_dlg.add_child(s_vbox)
+				root.add_child(succ_dlg)
+
+			yes_b.pressed.connect(_finish_repair_prompt)
+			no_b.pressed.connect(_finish_repair_prompt)
+			close_b.pressed.connect(_finish_repair_prompt)
+
+			d_btn_row.add_child(yes_b)
+			d_btn_row.add_child(no_b)
+			d_btn_row.add_child(close_b)
+			d_vbox.add_child(d_btn_row)
+			disc_dlg.add_child(d_vbox)
+			root.add_child(disc_dlg)
+		)
+	)
+
+func _check_coc4_2_overall_completion() -> void:
+	for status in _coc4_2_tasks_status:
+		if not status: return
+
+	# Disable all desktop interactions
+	var root = null
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		root = _monitor_overlay.get_node_or_null("PC2MonitorRoot")
+
+	if root:
+		var icons_container = root.get_node_or_null("DesktopIconsContainer")
+		if icons_container and is_instance_valid(icons_container):
+			for child in icons_container.get_children():
+				if child is Button:
+					(child as Button).disabled = true
+
+	get_tree().create_timer(2.0).timeout.connect(func():
+		_show_coc4_2_completion_modal(root)
+	)
+
+func _show_coc4_2_completion_modal(parent_root: Node) -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	var target = parent_root
+	if not target or not is_instance_valid(target):
+		var ui_node = get_node_or_null("UI")
+		if ui_node: target = ui_node
+		else: target = self
+
+	# Close all open windows
+	if target:
+		for win_name in ["COC42_SdcltWindow", "COC42_CreateImageWizard", "COC42_BackupProgressDialog", "COC42_RepairDiscPrompt", "COC42_BackupSuccessDialog"]:
+			var w = target.get_node_or_null(win_name)
+			if w and is_instance_valid(w):
+				w.queue_free()
+
+		var icons_container = target.get_node_or_null("DesktopIconsContainer")
+		if icons_container and is_instance_valid(icons_container):
+			for child in icons_container.get_children():
+				if child is Button:
+					(child as Button).disabled = true
+
+	var existing = target.get_node_or_null("COC4_2_CompletionModal")
+	if existing and is_instance_valid(existing):
+		return
+
+	# Full-screen backdrop blocker overlay behind completion modal
+	var backdrop = Control.new()
+	backdrop.name = "ModalBackdropBlocker"
+	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	target.add_child(backdrop)
+
+	var modal = PanelContainer.new()
+	modal.name = "COC4_2_CompletionModal"
+	modal.anchor_left = 0.5
+	modal.anchor_top = 0.5
+	modal.anchor_right = 0.5
+	modal.anchor_bottom = 0.5
+	modal.offset_left = -240.0
+	modal.offset_top = -150.0
+	modal.offset_right = 240.0
+	modal.offset_bottom = 150.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.06, 0.12, 0.22, 0.98)
+	style.border_color = Color(0.3, 0.85, 0.4, 0.9)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.corner_radius_top_left = 12
+	style.corner_radius_top_right = 12
+	style.corner_radius_bottom_left = 12
+	style.corner_radius_bottom_right = 12
+	style.shadow_color = Color(0, 0, 0, 0.5)
+	style.shadow_size = 14
+	modal.add_theme_stylebox_override("panel", style)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 22)
+	margin.add_theme_constant_override("margin_right", 22)
+	margin.add_theme_constant_override("margin_top", 18)
+	margin.add_theme_constant_override("margin_bottom", 18)
+	modal.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	var title = Label.new()
+	title.text = "QUEST 4.2 COMPLETED!"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+	vbox.add_child(title)
+
+	var badge = Label.new()
+	badge.text = "🏆 FULL SYSTEM IMAGE BACKUP SUCCESS 🏆"
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	badge.add_theme_font_size_override("font_size", 13)
+	badge.add_theme_color_override("font_color", Color(1.0, 0.84, 0.0))
+	vbox.add_child(badge)
+
+	vbox.add_child(HSeparator.new())
+
+	var desc = Label.new()
+	desc.text = "Task: Create Full System Image Backup\nStatus: SUCCESS!\n\nSuccessfully launched Backup and Restore (sdclt), selected 'Create a system image', configured backup destination to Backup Drive (D:), confirmed system partitions (System Reserved & C:), and completed full image creation."
+	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	desc.add_theme_font_size_override("font_size", 11)
+	desc.add_theme_color_override("font_color", Color(0.85, 0.95, 0.88))
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(desc)
+
+	var finish_btn = Button.new()
+	finish_btn.text = " Finish & Return "
+	finish_btn.custom_minimum_size = Vector2(160, 40)
+	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	finish_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+	var eb_norm = StyleBoxFlat.new()
+	eb_norm.bg_color = Color(0.12, 0.50, 0.28, 0.95)
+	eb_norm.set_corner_radius_all(6)
+	finish_btn.add_theme_stylebox_override("normal", eb_norm)
+
+	finish_btn.pressed.connect(func():
+		Global.play_click()
+		Global.active_simulator_quest = 0
+		Global.is_pc_quest_mode = false
+		Global.reset_mode_states()
+		if _monitor_overlay and is_instance_valid(_monitor_overlay):
+			_monitor_overlay.queue_free()
+			_monitor_overlay = null
+		pc2_monitor_overlay = null
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		get_tree().change_scene_to_file("res://scenes/selectmodes.tscn")
+	)
+	vbox.add_child(finish_btn)
+	target.add_child(modal)
+
+# ==============================================================================
+# COC 4.3 — SOFTWARE MAINTENANCE & THREAT REMEDIATION IMPLEMENTATION
+# ==============================================================================
+
+func _setup_coc4_3_environment() -> void:
+	ups_main_power_on = true
+	server_switch_power_on = true
+	Global.is_pc_power_on = false
+
+	# Set PC 2 initial power states for COC 4.3
+	_set_ups_power(2, false)
+	_set_pc_power(2, false)
+
+	connected_cable_pc1 = true
+	inserted_switch_pc1 = true
+	connected_pc1_side = true
+	connected_cable_pc2 = true
+	inserted_switch_pc2 = true
+	connected_pc2_side = true
+
+	# Pre-requisite cables visible in COC 4.3
+	_set_node_hierarchy_visible("SERVER_SWITCH/RJ45_TO_PC1", true)
+	_set_node_hierarchy_visible("pc_1/RJ45_TO_PC1", true)
+	_set_node_hierarchy_visible("SERVER_SWITCH/RJ45_TO_PC2", true)
+	_set_node_hierarchy_visible("pc_2/RJ45_TO_PC2", true)
+	var set_node = get_node_or_null("Set")
+	if not set_node: set_node = self
+	var server_cables = set_node.get_node_or_null("ServerCables")
+	if server_cables:
+		var cable1 = server_cables.get_node_or_null("RJ45_TO_PC1_Cable_Mesh")
+		if cable1: cable1.visible = true
+		var cable2 = server_cables.get_node_or_null("RJ45_TO_PC2_Cable_Mesh")
+		if cable2: cable2.visible = true
+
+func _setup_coc4_3_desktop_ui(root: Control) -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	# Bottom-right user session label: CIRCUIT\student1
+	var user_status_lbl = Label.new()
+	user_status_lbl.text = "Logged in: CIRCUIT\\student1"
+	user_status_lbl.anchor_left = 1.0
+	user_status_lbl.anchor_top = 1.0
+	user_status_lbl.anchor_right = 1.0
+	user_status_lbl.anchor_bottom = 1.0
+	user_status_lbl.offset_left = -260.0
+	user_status_lbl.offset_top = -30.0
+	user_status_lbl.offset_right = -10.0
+	user_status_lbl.offset_bottom = -10.0
+	user_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	user_status_lbl.add_theme_font_size_override("font_size", 12)
+	user_status_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	root.add_child(user_status_lbl)
+
+	# Desktop Icons container
+	var icons_container = VBoxContainer.new()
+	icons_container.name = "DesktopIconsContainer"
+	icons_container.offset_left = 30
+	icons_container.offset_top = 60
+	icons_container.add_theme_constant_override("separation", 24)
+	root.add_child(icons_container)
+
+	var cleanmgr_icon = _create_pc2_desktop_icon("Disk Cleanup", "res://assets/server_icon.png")
+	icons_container.add_child(cleanmgr_icon)
+	cleanmgr_icon.pressed.connect(func():
+		_open_coc4_3_cleanmgr_drive_select(root)
+	)
+
+	var dfrgui_icon = _create_pc2_desktop_icon("Defrag & Optimize", "res://assets/installer_icon.png")
+	icons_container.add_child(dfrgui_icon)
+	dfrgui_icon.pressed.connect(func():
+		_open_coc4_3_dfrgui_window(root)
+	)
+
+	var defender_icon = _create_pc2_desktop_icon("Windows Security", "res://assets/network_icon.png")
+	icons_container.add_child(defender_icon)
+	defender_icon.pressed.connect(func():
+		_open_coc4_3_windows_security_window(root)
+	)
+
+	# Transparent Start Logo Button directly over the bottom-left screen logo
+	var logo_btn = Button.new()
+	logo_btn.name = "StartLogoBtn"
+	logo_btn.anchor_left = 0.0
+	logo_btn.anchor_bottom = 1.0
+	logo_btn.anchor_right = 0.0
+	logo_btn.anchor_top = 1.0
+	logo_btn.offset_left = 4.0
+	logo_btn.offset_top = -60.0
+	logo_btn.offset_right = 65.0
+	logo_btn.offset_bottom = -2.0
+	logo_btn.flat = true
+	logo_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	logo_btn.pressed.connect(func():
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		_toggle_pc1_start_menu()
+	)
+	root.add_child(logo_btn)
+	root.move_child(logo_btn, root.get_child_count() - 1)
+
+# ------------------------------------------------------------------------------
+# TASK 1 — DISK CLEANUP (cleanmgr)
+# ------------------------------------------------------------------------------
+func _open_coc4_3_cleanmgr_drive_select(root: Control) -> void:
+	var existing = root.get_node_or_null("COC43_CleanmgrDriveSelect")
+	if existing and is_instance_valid(existing):
+		existing.visible = true
+		root.move_child(existing, root.get_child_count() - 1)
+		return
+
+	var win = PanelContainer.new()
+	win.name = "COC43_CleanmgrDriveSelect"
+	win.anchor_left = 0.5
+	win.anchor_top = 0.5
+	win.anchor_right = 0.5
+	win.anchor_bottom = 0.5
+	win.offset_left = -170.0
+	win.offset_top = -80.0
+	win.offset_right = 170.0
+	win.offset_bottom = 80.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	win.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	win.add_child(vbox)
+
+	# Title Bar
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 4
+	tb_style.content_margin_bottom = 4
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Disk Cleanup : Drive Selection"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 12)
+	tb_hbox.add_child(title_lbl)
+
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): win.queue_free())
+	tb_hbox.add_child(close_btn)
+
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, win)
+
+	# Body
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var b_vbox = VBoxContainer.new()
+	b_vbox.add_theme_constant_override("separation", 8)
+
+	var lbl = Label.new()
+	lbl.text = "Select the drive you want to clean up."
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_color_override("font_color", Color(0.15, 0.15, 0.15))
+	b_vbox.add_child(lbl)
+
+	var opt_hbox = HBoxContainer.new()
+	var drives_lbl = Label.new()
+	drives_lbl.text = "Drives:  "
+	drives_lbl.add_theme_font_size_override("font_size", 11)
+	drives_lbl.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+	opt_hbox.add_child(drives_lbl)
+
+	var drive_option = OptionButton.new()
+	drive_option.add_item("Drive (C:)", 0)
+	drive_option.add_item("Backup Drive (D:)", 1)
+	drive_option.selected = 0
+	drive_option.select(0)
+	drive_option.custom_minimum_size = Vector2(180, 26)
+	opt_hbox.add_child(drive_option)
+	b_vbox.add_child(opt_hbox)
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+
+	var ok_btn = Button.new()
+	ok_btn.text = "OK"
+	ok_btn.custom_minimum_size = Vector2(70, 26)
+
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(70, 26)
+	cancel_btn.pressed.connect(func(): win.queue_free())
+
+	ok_btn.pressed.connect(func():
+		win.queue_free()
+		_open_coc4_3_cleanmgr_main_window(root)
+	)
+
+	btn_hbox.add_child(ok_btn)
+	btn_hbox.add_child(cancel_btn)
+	b_vbox.add_child(btn_hbox)
+
+	margin.add_child(b_vbox)
+	vbox.add_child(margin)
+	root.add_child(win)
+
+func _open_coc4_3_cleanmgr_main_window(root: Control) -> void:
+	var win = PanelContainer.new()
+	win.name = "COC43_CleanmgrMainWindow"
+	win.anchor_left = 0.5
+	win.anchor_top = 0.5
+	win.anchor_right = 0.5
+	win.anchor_bottom = 0.5
+	win.offset_left = -210.0
+	win.offset_top = -180.0
+	win.offset_right = 210.0
+	win.offset_bottom = 180.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	win.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	win.add_child(vbox)
+
+	# Title Bar
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 4
+	tb_style.content_margin_bottom = 4
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Disk Cleanup for Local Disk (C:)"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 12)
+	tb_hbox.add_child(title_lbl)
+
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): win.queue_free())
+	tb_hbox.add_child(close_btn)
+
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, win)
+
+	# Body
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var b_vbox = VBoxContainer.new()
+	b_vbox.add_theme_constant_override("separation", 8)
+
+	var desc_l = Label.new()
+	desc_l.text = "You can use Disk Cleanup to free up to 1.25 GB of disk space on (C:)."
+	desc_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc_l.add_theme_font_size_override("font_size", 11)
+	desc_l.add_theme_color_override("font_color", Color(0.15, 0.15, 0.15))
+	b_vbox.add_child(desc_l)
+
+	var files_hdr = Label.new()
+	files_hdr.text = "Files to delete:"
+	files_hdr.add_theme_font_size_override("font_size", 11)
+	files_hdr.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+	b_vbox.add_child(files_hdr)
+
+	# Checkboxes List Container
+	var list_panel = PanelContainer.new()
+	var lp_style = StyleBoxFlat.new()
+	lp_style.bg_color = Color(1, 1, 1)
+	lp_style.border_color = Color(0.7, 0.75, 0.8)
+	lp_style.border_width_left = 1
+	lp_style.border_width_top = 1
+	lp_style.border_width_right = 1
+	lp_style.border_width_bottom = 1
+	lp_style.set_content_margin_all(6)
+	list_panel.add_theme_stylebox_override("panel", lp_style)
+
+	var list_vbox = VBoxContainer.new()
+	list_vbox.add_theme_constant_override("separation", 6)
+
+	var items_data = [
+		{"label": "Downloaded Program Files (0 KB)", "checked": true},
+		{"label": "Temporary Internet Files (45.2 MB)", "checked": true},
+		{"label": "Recycle Bin (1.2 GB)", "checked": false},
+		{"label": "Temporary files (850 MB)", "checked": false},
+		{"label": "Thumbnails (120 MB)", "checked": false}
+	]
+
+	for item in items_data:
+		var cb = CheckBox.new()
+		cb.text = item["label"]
+		cb.button_pressed = item["checked"]
+		cb.custom_minimum_size = Vector2(0, 22)
+		cb.add_theme_color_override("font_color", Color(0.118, 0.133, 0.176))
+		cb.add_theme_color_override("font_pressed_color", Color(0.118, 0.133, 0.176))
+		cb.add_theme_color_override("font_hover_color", Color(0.118, 0.133, 0.176))
+		cb.add_theme_color_override("font_hover_pressed_color", Color(0.118, 0.133, 0.176))
+		cb.add_theme_color_override("font_focus_color", Color(0.118, 0.133, 0.176))
+		list_vbox.add_child(cb)
+
+	list_panel.add_child(list_vbox)
+	b_vbox.add_child(list_panel)
+
+	# Button Row
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+
+	var ok_btn = Button.new()
+	ok_btn.text = "OK"
+	ok_btn.custom_minimum_size = Vector2(70, 26)
+
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(70, 26)
+	cancel_btn.pressed.connect(func(): win.queue_free())
+
+	ok_btn.pressed.connect(func():
+		# Confirm Delete Prompt
+		var confirm_dlg = PanelContainer.new()
+		confirm_dlg.name = "COC43_DeleteFilesConfirm"
+		confirm_dlg.anchor_left = 0.5
+		confirm_dlg.anchor_top = 0.5
+		confirm_dlg.anchor_right = 0.5
+		confirm_dlg.anchor_bottom = 0.5
+		confirm_dlg.offset_left = -160.0
+		confirm_dlg.offset_top = -60.0
+		confirm_dlg.offset_right = 160.0
+		confirm_dlg.offset_bottom = 60.0
+
+		confirm_dlg.add_theme_stylebox_override("panel", style)
+
+		var c_vbox = VBoxContainer.new()
+		c_vbox.add_theme_constant_override("separation", 10)
+
+		var c_lbl = Label.new()
+		c_lbl.text = "Are you sure you want to permanently delete these files?"
+		c_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		c_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		c_lbl.add_theme_font_size_override("font_size", 11)
+		c_lbl.add_theme_color_override("font_color", Color(0.15, 0.15, 0.15))
+		c_vbox.add_child(c_lbl)
+
+		var c_btn_row = HBoxContainer.new()
+		c_btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		c_btn_row.add_theme_constant_override("separation", 10)
+
+		var del_b = Button.new()
+		del_b.text = "Delete Files"
+		del_b.custom_minimum_size = Vector2(90, 26)
+
+		var can_b = Button.new()
+		can_b.text = "Cancel"
+		can_b.custom_minimum_size = Vector2(70, 26)
+		can_b.pressed.connect(func(): confirm_dlg.queue_free())
+
+		del_b.pressed.connect(func():
+			confirm_dlg.queue_free()
+			win.queue_free()
+
+			# Progress simulation 1.5s
+			var prog_dlg = PanelContainer.new()
+			prog_dlg.anchor_left = 0.5
+			prog_dlg.anchor_top = 0.5
+			prog_dlg.anchor_right = 0.5
+			prog_dlg.anchor_bottom = 0.5
+			prog_dlg.offset_left = -150.0
+			prog_dlg.offset_top = -45.0
+			prog_dlg.offset_right = 150.0
+			prog_dlg.offset_bottom = 45.0
+			prog_dlg.add_theme_stylebox_override("panel", style)
+
+			var p_vbox = VBoxContainer.new()
+			p_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+			var p_lbl = Label.new()
+			p_lbl.text = "Cleaning up Drive (C:)..."
+			p_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			p_lbl.add_theme_font_size_override("font_size", 11)
+			p_lbl.add_theme_color_override("font_color", Color(0.1, 0.2, 0.4))
+			p_vbox.add_child(p_lbl)
+			prog_dlg.add_child(p_vbox)
+			root.add_child(prog_dlg)
+
+			get_tree().create_timer(1.5).timeout.connect(func():
+				if is_instance_valid(prog_dlg): prog_dlg.queue_free()
+
+				# Task 1 completed hook!
+				if not _coc4_3_tasks_status[0]:
+					_coc4_3_tasks_status[0] = true
+					_refresh_checklist_items_unified_active()
+					_check_coc4_3_overall_completion()
+			)
+		)
+
+		c_btn_row.add_child(del_b)
+		c_btn_row.add_child(can_b)
+		c_vbox.add_child(c_btn_row)
+		confirm_dlg.add_child(c_vbox)
+		root.add_child(confirm_dlg)
+	)
+
+	btn_hbox.add_child(ok_btn)
+	btn_hbox.add_child(cancel_btn)
+	b_vbox.add_child(btn_hbox)
+
+	margin.add_child(b_vbox)
+	vbox.add_child(margin)
+	root.add_child(win)
+
+# ------------------------------------------------------------------------------
+# TASK 2 — DRIVE OPTIMIZATION (dfrgui)
+# ------------------------------------------------------------------------------
+func _open_coc4_3_dfrgui_window(root: Control) -> void:
+	var existing = root.get_node_or_null("COC43_DfrguiWindow")
+	if existing and is_instance_valid(existing):
+		existing.visible = true
+		root.move_child(existing, root.get_child_count() - 1)
+		return
+
+	var win = PanelContainer.new()
+	win.name = "COC43_DfrguiWindow"
+	win.anchor_left = 0.5
+	win.anchor_top = 0.5
+	win.anchor_right = 0.5
+	win.anchor_bottom = 0.5
+	win.offset_left = -260.0
+	win.offset_top = -180.0
+	win.offset_right = 260.0
+	win.offset_bottom = 180.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	win.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	win.add_child(vbox)
+
+	# Title Bar
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 4
+	tb_style.content_margin_bottom = 4
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Optimize Drives"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 12)
+	tb_hbox.add_child(title_lbl)
+
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): win.queue_free())
+	tb_hbox.add_child(close_btn)
+
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, win)
+
+	# Body
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var b_vbox = VBoxContainer.new()
+	b_vbox.add_theme_constant_override("separation", 10)
+
+	var hdr = Label.new()
+	hdr.text = "You can optimize your drives to help your computer run more efficiently."
+	hdr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hdr.add_theme_font_size_override("font_size", 11)
+	hdr.add_theme_color_override("font_color", Color(0.15, 0.15, 0.15))
+	b_vbox.add_child(hdr)
+
+	# Drives Table
+	var table_panel = PanelContainer.new()
+	var tp_style = StyleBoxFlat.new()
+	tp_style.bg_color = Color(1, 1, 1)
+	tp_style.border_color = Color(0.7, 0.75, 0.8)
+	tp_style.border_width_left = 1
+	tp_style.border_width_top = 1
+	tp_style.border_width_right = 1
+	tp_style.border_width_bottom = 1
+	tp_style.set_content_margin_all(6)
+	table_panel.add_theme_stylebox_override("panel", tp_style)
+
+	var table_vbox = VBoxContainer.new()
+	table_vbox.add_theme_constant_override("separation", 6)
+
+	var row_hdr = HBoxContainer.new()
+	var col1_h = Label.new(); col1_h.text = "Drive"; col1_h.custom_minimum_size = Vector2(110, 0); col1_h.add_theme_font_size_override("font_size", 11); col1_h.add_theme_color_override("font_color", Color(0.3, 0.3, 0.3))
+	var col2_h = Label.new(); col2_h.text = "Media type"; col2_h.custom_minimum_size = Vector2(120, 0); col2_h.add_theme_font_size_override("font_size", 11); col2_h.add_theme_color_override("font_color", Color(0.3, 0.3, 0.3))
+	var col3_h = Label.new(); col3_h.text = "Current status"; col3_h.size_flags_horizontal = Control.SIZE_EXPAND_FILL; col3_h.add_theme_font_size_override("font_size", 11); col3_h.add_theme_color_override("font_color", Color(0.3, 0.3, 0.3))
+	row_hdr.add_child(col1_h); row_hdr.add_child(col2_h); row_hdr.add_child(col3_h)
+	table_vbox.add_child(row_hdr)
+	table_vbox.add_child(HSeparator.new())
+
+	var row_c = HBoxContainer.new()
+	var drive_l = Label.new(); drive_l.text = "Local Disk (C:)"; drive_l.custom_minimum_size = Vector2(110, 0); drive_l.add_theme_font_size_override("font_size", 11); drive_l.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	var media_l = Label.new(); media_l.text = "Hard disk drive"; media_l.custom_minimum_size = Vector2(120, 0); media_l.add_theme_font_size_override("font_size", 11); media_l.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+	var status_l = Label.new(); status_l.text = "OK (0% fragmented)"; status_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL; status_l.add_theme_font_size_override("font_size", 11); status_l.add_theme_color_override("font_color", Color(0.1, 0.5, 0.2))
+	row_c.add_child(drive_l); row_c.add_child(media_l); row_c.add_child(status_l)
+	table_vbox.add_child(row_c)
+
+	table_panel.add_child(table_vbox)
+	b_vbox.add_child(table_panel)
+
+	# Buttons Row
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+
+	var opt_btn = Button.new()
+	opt_btn.text = "Optimize"
+	opt_btn.custom_minimum_size = Vector2(90, 28)
+
+	var close_b = Button.new()
+	close_b.text = "Close"
+	close_b.custom_minimum_size = Vector2(80, 28)
+
+	close_b.pressed.connect(func():
+		win.queue_free()
+		_check_coc4_3_overall_completion()
+	)
+
+	opt_btn.pressed.connect(func():
+		opt_btn.disabled = true
+		status_l.text = "Pass 1: Relocating..."
+		status_l.add_theme_color_override("font_color", Color(0.8, 0.4, 0.0))
+
+		get_tree().create_timer(1.2).timeout.connect(func():
+			if is_instance_valid(status_l):
+				status_l.text = "Pass 1: Defragmenting..."
+
+			get_tree().create_timer(1.5).timeout.connect(func():
+				if is_instance_valid(status_l):
+					status_l.text = "OK (0% fragmented)"
+					status_l.add_theme_color_override("font_color", Color(0.1, 0.5, 0.2))
+				if is_instance_valid(opt_btn):
+					opt_btn.disabled = false
+
+				# Task 2 completed hook!
+				if not _coc4_3_tasks_status[1]:
+					_coc4_3_tasks_status[1] = true
+					_refresh_checklist_items_unified_active()
+			)
+		)
+	)
+
+	btn_hbox.add_child(opt_btn)
+	btn_hbox.add_child(close_b)
+	b_vbox.add_child(btn_hbox)
+
+	margin.add_child(b_vbox)
+	vbox.add_child(margin)
+	root.add_child(win)
+
+# ------------------------------------------------------------------------------
+# TASK 3, 4, 5 — WINDOWS SECURITY (Virus & Threat Protection / Scan / Remediation)
+# ------------------------------------------------------------------------------
+func _open_coc4_3_windows_security_window(root: Control) -> void:
+	var existing = root.get_node_or_null("COC43_WindowsSecurityWindow")
+	if existing and is_instance_valid(existing):
+		existing.visible = true
+		root.move_child(existing, root.get_child_count() - 1)
+		return
+
+	var win = PanelContainer.new()
+	win.name = "COC43_WindowsSecurityWindow"
+	win.anchor_left = 0.5
+	win.anchor_top = 0.5
+	win.anchor_right = 0.5
+	win.anchor_bottom = 0.5
+	win.offset_left = -300.0
+	win.offset_top = -200.0
+	win.offset_right = 300.0
+	win.offset_bottom = 200.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	win.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	win.add_child(vbox)
+
+	# Title Bar
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Windows Security"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 13)
+	tb_hbox.add_child(title_lbl)
+
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	close_btn.pressed.connect(func(): win.visible = false)
+	tb_hbox.add_child(close_btn)
+
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, win)
+
+	# Body: Left Navigation + Right Content
+	var body_hbox = HBoxContainer.new()
+	body_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	# Navigation Sidebar
+	var nav_panel = PanelContainer.new()
+	nav_panel.custom_minimum_size = Vector2(180, 0)
+	var ns_style = StyleBoxFlat.new()
+	ns_style.bg_color = Color(0.90, 0.93, 0.96)
+	ns_style.border_color = Color(0.75, 0.80, 0.85)
+	ns_style.border_width_right = 1
+	ns_style.set_content_margin_all(8)
+	nav_panel.add_theme_stylebox_override("panel", ns_style)
+
+	var nav_vbox = VBoxContainer.new()
+	nav_vbox.add_theme_constant_override("separation", 8)
+
+	var home_btn = Button.new()
+	home_btn.text = " 🏠 Home"
+	home_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	home_btn.flat = true
+	home_btn.add_theme_color_override("font_color", Color(0.12, 0.12, 0.12))
+
+	var vtp_btn = Button.new()
+	vtp_btn.text = " 🛡️ Virus & threat protection"
+	vtp_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	vtp_btn.flat = true
+	vtp_btn.add_theme_color_override("font_color", Color(0.05, 0.35, 0.75))
+	vtp_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+	nav_vbox.add_child(home_btn)
+	nav_vbox.add_child(vtp_btn)
+	nav_panel.add_child(nav_vbox)
+	body_hbox.add_child(nav_panel)
+
+	# Right Content Area
+	var content_margin = MarginContainer.new()
+	content_margin.name = "SecurityContentMargin"
+	content_margin.add_theme_constant_override("margin_left", 16)
+	content_margin.add_theme_constant_override("margin_right", 16)
+	content_margin.add_theme_constant_override("margin_top", 14)
+	content_margin.add_theme_constant_override("margin_bottom", 14)
+	content_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	# Home Screen Render
+	var _render_home = func():
+		for c in content_margin.get_children(): c.queue_free()
+		var h_vbox = VBoxContainer.new()
+		h_vbox.add_theme_constant_override("separation", 10)
+
+		var h_lbl = Label.new()
+		h_lbl.text = "Security at a glance"
+		h_lbl.add_theme_font_size_override("font_size", 15)
+		h_lbl.add_theme_color_override("font_color", Color(0.1, 0.2, 0.4))
+		h_vbox.add_child(h_lbl)
+
+		var info_l = Label.new()
+		info_l.text = "Select Virus & threat protection to view options."
+		info_l.add_theme_font_size_override("font_size", 11)
+		info_l.add_theme_color_override("font_color", Color(0.25, 0.25, 0.25))
+		h_vbox.add_child(info_l)
+		content_margin.add_child(h_vbox)
+
+	_render_coc4_3_vtp_view(content_margin)
+
+	home_btn.pressed.connect(func():
+		vtp_btn.add_theme_color_override("font_color", Color(0.12, 0.12, 0.12))
+		home_btn.add_theme_color_override("font_color", Color(0.05, 0.35, 0.75))
+		_render_home.call()
+	)
+
+	vtp_btn.pressed.connect(func():
+		home_btn.add_theme_color_override("font_color", Color(0.12, 0.12, 0.12))
+		vtp_btn.add_theme_color_override("font_color", Color(0.05, 0.35, 0.75))
+		_render_coc4_3_vtp_view(content_margin)
+	)
+
+	body_hbox.add_child(content_margin)
+	vbox.add_child(body_hbox)
+	root.add_child(win)
+
+func _render_coc4_3_vtp_view(content_margin: MarginContainer) -> void:
+	if not content_margin or not is_instance_valid(content_margin): return
+
+	# Task 3 completed hook!
+	if not _coc4_3_tasks_status[2]:
+		_coc4_3_tasks_status[2] = true
+		_refresh_checklist_items_unified_active()
+
+	for c in content_margin.get_children(): c.queue_free()
+	var v_vbox = VBoxContainer.new()
+	v_vbox.name = "VTP_Container"
+	v_vbox.add_theme_constant_override("separation", 10)
+
+	var hdr_l = Label.new()
+	hdr_l.text = "Virus & threat protection"
+	hdr_l.add_theme_font_size_override("font_size", 15)
+	hdr_l.add_theme_color_override("font_color", Color(0.1, 0.2, 0.4))
+	v_vbox.add_child(hdr_l)
+
+	var sub_l = Label.new()
+	sub_l.name = "StatusSubLabel"
+	if _coc4_3_tasks_status[4]:
+		sub_l.text = "No current threats."
+		sub_l.add_theme_color_override("font_color", Color(0.1, 0.5, 0.2))
+	elif _coc4_3_tasks_status[3]:
+		sub_l.text = "Current threats found:"
+		sub_l.add_theme_color_override("font_color", Color(0.8, 0.15, 0.15))
+	else:
+		sub_l.text = "Current threats"
+		sub_l.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+	sub_l.add_theme_font_size_override("font_size", 12)
+	v_vbox.add_child(sub_l)
+
+	# Action Panel Container
+	var act_panel = PanelContainer.new()
+	act_panel.name = "ActionPanel"
+	var ap_style = StyleBoxFlat.new()
+	ap_style.bg_color = Color(1, 1, 1)
+	ap_style.border_color = Color(0.75, 0.8, 0.85)
+	ap_style.border_width_left = 1
+	ap_style.border_width_top = 1
+	ap_style.border_width_right = 1
+	ap_style.border_width_bottom = 1
+	ap_style.set_content_margin_all(10)
+	act_panel.add_theme_stylebox_override("panel", ap_style)
+
+	var act_vbox = VBoxContainer.new()
+	act_vbox.name = "ActionVBox"
+	act_vbox.add_theme_constant_override("separation", 8)
+
+	if _coc4_3_tasks_status[4]:
+		var clean_l = Label.new()
+		clean_l.text = "Your device is protected."
+		clean_l.add_theme_font_size_override("font_size", 11)
+		clean_l.add_theme_color_override("font_color", Color(0.1, 0.5, 0.2))
+		act_vbox.add_child(clean_l)
+	elif _coc4_3_tasks_status[3]:
+		var threat_l = Label.new()
+		threat_l.text = "Threat found: Trojan:Win32/MalwareTest"
+		threat_l.add_theme_font_size_override("font_size", 11)
+		threat_l.add_theme_color_override("font_color", Color(0.8, 0.1, 0.1))
+		act_vbox.add_child(threat_l)
+
+		var act_hbox = HBoxContainer.new()
+		var a_lbl = Label.new()
+		a_lbl.text = "Action: "
+		a_lbl.add_theme_font_size_override("font_size", 11)
+		a_lbl.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+		act_hbox.add_child(a_lbl)
+
+		var act_opt = OptionButton.new()
+		act_opt.add_item("Quarantine", 0)
+		act_opt.add_item("Remove", 1)
+		act_opt.selected = 0
+		act_opt.select(0)
+		act_opt.custom_minimum_size = Vector2(140, 26)
+		act_hbox.add_child(act_opt)
+		act_vbox.add_child(act_hbox)
+
+		var start_act_btn = Button.new()
+		start_act_btn.text = "Start actions"
+		start_act_btn.custom_minimum_size = Vector2(110, 28)
+		start_act_btn.pressed.connect(func():
+			# Task 5 completed hook!
+			if not _coc4_3_tasks_status[4]:
+				_coc4_3_tasks_status[4] = true
+				_refresh_checklist_items_unified_active()
+				_render_coc4_3_vtp_view(content_margin)
+				_check_coc4_3_overall_completion()
+		)
+		act_vbox.add_child(start_act_btn)
+	else:
+		var scan_lbl = Label.new()
+		scan_lbl.text = "Quick scan checks common locations for threats."
+		scan_lbl.add_theme_font_size_override("font_size", 11)
+		scan_lbl.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+		act_vbox.add_child(scan_lbl)
+
+		var q_scan_btn = Button.new()
+		q_scan_btn.text = "Quick scan"
+		q_scan_btn.custom_minimum_size = Vector2(110, 28)
+		q_scan_btn.pressed.connect(func():
+			q_scan_btn.disabled = true
+			scan_lbl.text = "Quick scan in progress...\nFiles scanned: 34,812  |  Estimated time remaining: 00:00:02"
+			scan_lbl.add_theme_color_override("font_color", Color(0.0, 0.4, 0.8))
+
+			get_tree().create_timer(2.0).timeout.connect(func():
+				# Task 4 completed hook!
+				if not _coc4_3_tasks_status[3]:
+					_coc4_3_tasks_status[3] = true
+					_refresh_checklist_items_unified_active()
+					_render_coc4_3_vtp_view(content_margin)
+			)
+		)
+		act_vbox.add_child(q_scan_btn)
+
+	act_panel.add_child(act_vbox)
+	v_vbox.add_child(act_panel)
+	content_margin.add_child(v_vbox)
+
+func _check_coc4_3_overall_completion() -> void:
+	for status in _coc4_3_tasks_status:
+		if not status: return
+
+	var root = null
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		root = _monitor_overlay.get_node_or_null("PC2MonitorRoot")
+
+	if root:
+		var icons_container = root.get_node_or_null("DesktopIconsContainer")
+		if icons_container and is_instance_valid(icons_container):
+			for child in icons_container.get_children():
+				if child is Button:
+					(child as Button).disabled = true
+
+	get_tree().create_timer(2.0).timeout.connect(func():
+		_show_coc4_3_completion_modal(root)
+	)
+
+func _show_coc4_3_completion_modal(parent_root: Node) -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	var target = parent_root
+	if not target or not is_instance_valid(target):
+		var ui_node = get_node_or_null("UI")
+		if ui_node: target = ui_node
+		else: target = self
+
+	# Close all open windows
+	if target:
+		for win_name in ["COC43_CleanmgrDriveSelect", "COC43_CleanmgrMainWindow", "COC43_DeleteFilesConfirm", "COC43_DfrguiWindow", "COC43_WindowsSecurityWindow"]:
+			var w = target.get_node_or_null(win_name)
+			if w and is_instance_valid(w):
+				w.queue_free()
+
+		var icons_container = target.get_node_or_null("DesktopIconsContainer")
+		if icons_container and is_instance_valid(icons_container):
+			for child in icons_container.get_children():
+				if child is Button:
+					(child as Button).disabled = true
+
+	var existing = target.get_node_or_null("COC4_3_CompletionModal")
+	if existing and is_instance_valid(existing):
+		return
+
+	# Full-screen backdrop blocker overlay behind completion modal
+	var backdrop = Control.new()
+	backdrop.name = "ModalBackdropBlocker"
+	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	target.add_child(backdrop)
+
+	var modal = PanelContainer.new()
+	modal.name = "COC4_3_CompletionModal"
+	modal.anchor_left = 0.5
+	modal.anchor_top = 0.5
+	modal.anchor_right = 0.5
+	modal.anchor_bottom = 0.5
+	modal.offset_left = -240.0
+	modal.offset_top = -150.0
+	modal.offset_right = 240.0
+	modal.offset_bottom = 150.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.06, 0.12, 0.22, 0.98)
+	style.border_color = Color(0.3, 0.85, 0.4, 0.9)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.corner_radius_top_left = 12
+	style.corner_radius_top_right = 12
+	style.corner_radius_bottom_left = 12
+	style.corner_radius_bottom_right = 12
+	style.shadow_color = Color(0, 0, 0, 0.5)
+	style.shadow_size = 14
+	modal.add_theme_stylebox_override("panel", style)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 22)
+	margin.add_theme_constant_override("margin_right", 22)
+	margin.add_theme_constant_override("margin_top", 18)
+	margin.add_theme_constant_override("margin_bottom", 18)
+	modal.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+
+	var title = Label.new()
+	title.text = "QUEST 4.3 COMPLETED!"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+	vbox.add_child(title)
+
+	var badge = Label.new()
+	badge.text = "🏆 SOFTWARE MAINTENANCE & THREAT REMEDIATION SUCCESS 🏆"
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	badge.add_theme_font_size_override("font_size", 13)
+	badge.add_theme_color_override("font_color", Color(1.0, 0.84, 0.0))
+	vbox.add_child(badge)
+
+	vbox.add_child(HSeparator.new())
+
+	var desc = Label.new()
+	desc.text = "Task: Software Maintenance & Threat Remediation\nStatus: SUCCESS!\n\nSuccessfully executed Disk Cleanup (cleanmgr), completed Drive Optimization on Drive (C:) (dfrgui), accessed Windows Security Virus & threat protection, performed Quick Scan, and remediated detected threat Trojan:Win32/MalwareTest."
+	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	desc.add_theme_font_size_override("font_size", 11)
+	desc.add_theme_color_override("font_color", Color(0.85, 0.95, 0.88))
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(desc)
+
+	var finish_btn = Button.new()
+	finish_btn.text = " Finish & Return "
+	finish_btn.custom_minimum_size = Vector2(160, 40)
+	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	finish_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+	var eb_norm = StyleBoxFlat.new()
+	eb_norm.bg_color = Color(0.12, 0.50, 0.28, 0.95)
+	eb_norm.set_corner_radius_all(6)
+	finish_btn.add_theme_stylebox_override("normal", eb_norm)
+
+	finish_btn.pressed.connect(func():
+		Global.play_click()
+		Global.active_simulator_quest = 0
+		Global.is_pc_quest_mode = false
+		Global.reset_mode_states()
+		if _monitor_overlay and is_instance_valid(_monitor_overlay):
+			_monitor_overlay.queue_free()
+			_monitor_overlay = null
+		pc2_monitor_overlay = null
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		get_tree().change_scene_to_file("res://scenes/selectmodes.tscn")
+	)
+	vbox.add_child(finish_btn)
+	target.add_child(modal)
