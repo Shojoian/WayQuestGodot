@@ -203,6 +203,12 @@ var _available_quests: Array = [
 		"name": "COC 4.3 — Software Maintenance & Threat Remediation",
 		"desc": "Turn on UPS 2 & PC 2, run Disk Cleanup (cleanmgr), run Drive Optimization (dfrgui), open Windows Security Virus & Threat Protection, perform Quick Scan, and remediate detected malware.",
 		"categories": ["All Quests", "COC 4", "Mission"]
+	},
+	{
+		"id": 44,
+		"name": "COC 4.4 — Hardware Preventive Inspection & 5S Cleaning",
+		"desc": "Perform hardware inspection, power isolation, ESD safety compliance, component cleaning, and 5S workplace organization.",
+		"categories": ["All Quests", "COC 4", "Mission"]
 	}
 ]
 
@@ -522,7 +528,7 @@ func _rebuild_quest_list_items() -> void:
 			Global.stop_music()
 			if q_id in [31, 32, 33, 34, 35, 41, 42, 43]:
 				get_tree().change_scene_to_file("res://scenes/ServerScene.tscn")
-			elif q_id in [11, 12, 13, 14, 15, 21, 22, 23, 24]:
+			elif q_id in [11, 12, 13, 14, 15, 21, 22, 23, 24, 44]:
 				get_tree().change_scene_to_file("res://scenes/COC_1/COC_Base.tscn")
 			else:
 				get_tree().change_scene_to_file("res://scenes/quest.tscn")
