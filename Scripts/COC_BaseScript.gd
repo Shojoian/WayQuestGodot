@@ -188,6 +188,12 @@ var _viewmodel_node: Node3D = null
 var _viewmodel_mesh: MeshInstance3D = null
 var _cleaning_particles: GPUParticles3D = null
 var _hovered_cleaning_tool: String = ""
+var _cleaning_anim_timer: float = 0.0
+var _is_aiming_at_dirt_target: bool = false
+
+# Roblox-Style Multi-Slot Hotbar HUD State (COC 4.4)
+var _coc4_4_selected_hotbar_slot: int = 0
+var _collected_tools: Array[String] = [] # e.g. ["Side Panel", "Air_Sprayer"]
 
 var _side_panel_removed: bool = false
 var _hovered_side_panel: bool = false
@@ -200,6 +206,27 @@ var _clean_progress_internal_stubborn: float = 0.0
 var _clean_progress_external_wet: float = 0.0
 var _clean_progress_external_wipe: float = 0.0
 var _coc4_4_cleaning_completed: bool = false
+var _dirt_loose_node: MeshInstance3D = null
+var _dirt_stubborn_node: MeshInstance3D = null
+var _dirt_external_node: MeshInstance3D = null
+var _hovered_dirt_area_name: String = ""
+var _dirt_raycast_hit_pos: Vector3 = Vector3.ZERO
+var _dust_particles_instance: Node3D = null
+# Direct Node Reference Caches for COC 4.4 Task 3 Dirt Area3D Children
+var _air_sprayer_dirt_nodes: Array[Area3D] = []
+var _brush_dirt_nodes: Array[Area3D] = []
+var _cleaning_spray_dirt_nodes: Array[Area3D] = []
+var _all_dirt_area_nodes: Array[Area3D] = []
+var _dirt_node_progress: Dictionary = {
+	"PSU_Side1_Dirt": 0.0,
+	"PSU_Side2_Dirt": 0.0,
+	"HHD_Dirt": 0.0,
+	"PCFLOOR_CASE_Dirt": 0.0,
+	"Inner_Case_Dirt": 0.0,
+	"MOTHERBOARD_Dirt": 0.0,
+	"CPU_Dirt": 0.0,
+	"Side_Case_Dirt": 0.0
+}
 
 # Power Cable Test Variables
 var is_looking_at_power_cable: bool = false
@@ -519,6 +546,22 @@ func _setup_coc4_4_environment() -> void:
 				c.monitorable = true
 		power_cable_area.monitoring = true
 		power_cable_area.monitorable = true
+
+	# 4. Ensure all 5S cleaning tools on desk are visible and interactable in COC 4.4
+	var tool_names_list = ["Air_Sprayer", "Brush2", "Brush", "Cleaning_Spray", "Microfiber_Cloth"]
+	for t_name in tool_names_list:
+		var t_node = find_child(t_name, true, false)
+		if t_node:
+			if "visible" in t_node: t_node.visible = true
+			for c in t_node.get_children():
+				if "visible" in c: c.visible = true
+				if c is CollisionShape3D or c is CollisionPolygon3D: c.disabled = false
+				if c is Area3D:
+					c.monitoring = true
+					c.monitorable = true
+
+	# 5. Configure scene Dirt_PC_Case Area3D nodes for COC 4.4 Task 3
+	_setup_dirt_pc_case_meshes_and_materials()
 
 	_power_cable_interacted = false
 	_coc4_4_tasks_status = [false, false, false, false, false]
@@ -1159,7 +1202,7 @@ func _process(delta: float) -> void:
 			status_label.modulate = Color(1.0, 1.0, 1.0)
 
 	# Restrict non-essential interactions and force proximity for RJ45 ports in COC 2.2
-	if is_coc2_2:
+	if is_coc2_2 and not is_coc4_4:
 		is_near_chair = false
 		is_near_chairs3 = false
 		is_near_rj45 = false
@@ -1257,35 +1300,41 @@ func _process(delta: float) -> void:
 		if hovered_server_button in ["USB_DESK", "USB_PC"]:
 			hovered_server_button = ""
 		if is_coc4_4:
-			# In COC 4.4 Task 1, ensure hovered_server_button never blocks power cable interaction
-			hovered_server_button = ""
+			var sp = get_node_or_null("UI/StatusPanel")
+			if sp: sp.visible = true
 		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 		if status_label:
-			if is_coc4_4 and _hovered_side_panel:
-				status_label.text = "Press [E] to Remove Side Panel"
-				status_label.modulate = Color(0.3, 0.9, 1.0)
-			elif is_coc4_4 and _hovered_case_for_reinstall:
-				status_label.text = "Press [E] to Reinstall Side Panel"
-				status_label.modulate = Color(0.3, 0.9, 1.0)
-			elif is_coc4_4 and _hovered_cleaning_tool != "":
-				status_label.text = "Press [E] to Pick Up " + _hovered_cleaning_tool.replace("_", " ")
-				status_label.modulate = Color(0.3, 0.9, 1.0)
-			elif is_coc4_4 and not _coc4_4_tasks_status[0] and is_looking_at_power_cable and not _power_cable_interacted:
-				status_label.text = "Press [E] to Unplug Power Cable"
-				status_label.modulate = Color(0.3, 0.9, 1.0)
+			if is_coc4_4:
+				if _hovered_side_panel and not _coc4_4_tasks_status[1]:
+					status_label.text = "Press [E] to Remove Side Panel"
+					status_label.modulate = Color(0.3, 0.9, 1.0)
+				elif _coc4_4_tasks_status[2] and not _coc4_4_tasks_status[3] and _hovered_case_for_reinstall:
+					status_label.text = "Press [E] to Reinstall Side Panel"
+					status_label.modulate = Color(0.3, 0.9, 1.0)
+				elif _hovered_cleaning_tool != "":
+					status_label.text = "Press [E] to Pick Up " + _hovered_cleaning_tool.replace("_", " ")
+					status_label.modulate = Color(0.3, 0.9, 1.0)
+				elif not _coc4_4_tasks_status[0] and is_looking_at_power_cable and not _power_cable_interacted:
+					status_label.text = "Press [E] to Unplug Power Cable"
+					status_label.modulate = Color(0.3, 0.9, 1.0)
+				elif _coc4_4_tasks_status[3] and not _coc4_4_power_reconnected and is_looking_at_power_cable:
+					status_label.text = "Press [E] to Reconnect Power Cable"
+					status_label.modulate = Color(0.3, 0.9, 1.0)
+				elif _coc4_4_tasks_status[3] and not _coc4_4_power_reconnected and (hovered_server_button in ["POWER_BUTTON_UPS_Main", "POWER_BUTTON_UPS2", "POWER_BUTTON_UPS1"]):
+					status_label.text = "Reconnect the PC power cable first before turning on UPS2!"
+					status_label.modulate = Color.RED
+				elif _coc4_4_tasks_status[3] and _coc4_4_power_reconnected and not ups_main_power_on and (hovered_server_button in ["POWER_BUTTON_UPS_Main", "POWER_BUTTON_UPS2", "POWER_BUTTON_UPS1"]):
+					status_label.text = "Press [E] to Turn ON UPS2"
+					status_label.modulate = Color(0.3, 0.9, 1.0)
+				elif _coc4_4_tasks_status[3] and _coc4_4_power_reconnected and not ups_main_power_on and (hovered_server_button in ["POWER_BUTTON_MAIN_PC", "PC_2_POWER_BUTTON", "AssemblyArea/Power_Button_Main_PC"]):
+					status_label.text = "Power ON UPS2 first!"
+					status_label.modulate = Color.RED
+				elif _coc4_4_tasks_status[3] and _coc4_4_power_reconnected and ups_main_power_on and not _coc4_4_tasks_status[4]:
+					status_label.text = "Press [E] to Power ON Main PC"
+					status_label.modulate = Color(0.3, 0.9, 1.0)
 			elif hovered_server_button == "":
 				if not is_looking_at_power_cable and _hovered_cleaning_tool == "" and not _hovered_side_panel and not _hovered_case_for_reinstall:
 					status_label.text = ""
-			elif hovered_server_button == "POWER_BUTTON_UPS_Main":
-				status_label.text = "Press [E] to Power OFF UPS_Main" if ups_main_power_on else "Press [E] to Power ON UPS_Main"
-				status_label.modulate = Color(0.3, 0.9, 1.0)
-			elif hovered_server_button == "POWER_BUTTON_MAIN_PC":
-				if ups_main_power_on:
-					status_label.text = "Press [E] to Power OFF Main PC" if Global.is_pc_power_on else "Press [E] to Power ON Main PC"
-					status_label.modulate = Color(0.3, 0.9, 1.0)
-				else:
-					status_label.text = "Power ON UPS_Main first!"
-					status_label.modulate = Color.RED
 			elif hovered_server_button == "MAIN_PC_MONITOR":
 				if Global.is_pc_power_on:
 					status_label.text = "Press [E] to Interact with Monitor Screen"
@@ -1401,6 +1450,8 @@ func _process_power_cable_raycast() -> void:
 	_hovered_side_panel = false
 	_hovered_case_for_reinstall = false
 	_hovered_cleaning_tool = ""
+	_is_aiming_at_dirt_target = false
+	_hovered_dirt_area_name = ""
 
 	var center_pos = vp.get_visible_rect().size * 0.5
 	var from = player_camera.project_ray_origin(center_pos)
@@ -1414,31 +1465,63 @@ func _process_power_cable_raycast() -> void:
 	var space_state = get_world_3d().direct_space_state
 	var result = space_state.intersect_ray(query)
 
-	if is_coc4_4:
-		var hit_name = result["collider"].name if (result and result.has("collider")) else "Nothing"
-		print("[RAYCAST COC 4.4] Hit collider: ", hit_name)
+	# Process raycast collision
 
 	if result and result.has("collider"):
 		var col = result["collider"]
+		if result.has("position"):
+			_dirt_raycast_hit_pos = result["position"]
 		if col:
 			# Check 5S Cleaning & Side Panel targeting for COC 4.4
 			if is_coc4_4:
+				var c_lower = col.name.to_lower()
+				var dirt_target_node: Node = col
+				
+				# Traverse upwards if hit object is a child/sub-node under Dirt_PC_Case
+				var curr = col
+				while curr and curr != get_tree().root:
+					var p = curr.get_parent()
+					if p and p.name == "Dirt_PC_Case":
+						dirt_target_node = curr
+						break
+					if curr.is_in_group("dirt_target") or curr.name.contains("Dirt") or curr.name.to_lower().contains("dirt"):
+						dirt_target_node = curr
+						break
+					curr = p
+
+				var dt_name = dirt_target_node.name
+				var dt_lower = dt_name.to_lower()
+				var p_node = dirt_target_node.get_parent()
+
+				if (p_node and p_node.name == "Dirt_PC_Case") or dirt_target_node.is_in_group("dirt_target") or dt_lower.contains("dirt") or dt_lower.contains("motherboard") or dt_lower.contains("cpu") or dt_lower.contains("psu") or dt_lower.contains("hhd") or dt_lower.contains("case") or c_lower.begins_with("@area3d"):
+					_is_aiming_at_dirt_target = true
+					_hovered_dirt_area_name = dt_name
+				else:
+					_hovered_dirt_area_name = col.name
+
 				if _coc4_4_tasks_status[0] and not _coc4_4_tasks_status[1]:
 					var side_area = get_node_or_null("AssemblyArea/Side_Panel")
 					if not side_area: side_area = find_child("Side_Panel", true, false)
-					var c_name = col.name.to_lower()
-					if (side_area and (col == side_area or side_area.is_ancestor_of(col))) or c_name.contains("side_panel") or c_name.contains("sidepanel") or c_name.contains("casepanel") or c_name.contains("panel") or c_name.contains("case") or c_name.contains("assemblyarea"):
+					if (side_area and (col == side_area or side_area.is_ancestor_of(col))) or c_lower.contains("side_panel") or c_lower.contains("sidepanel") or c_lower.contains("casepanel") or c_lower.contains("panel") or c_lower.contains("case") or c_lower.contains("assemblyarea"):
 						_hovered_side_panel = true
 						return
 
+				if _coc4_4_tasks_status[3]:
+					if c_lower.contains("ups") or c_lower.contains("power_button_ups") or c_lower.contains("power_button_ups2"):
+						hovered_server_button = "POWER_BUTTON_UPS_Main"
+						return
+					elif c_lower.contains("power_button_main_pc") or c_lower.contains("power button") or c_lower.contains("powerbutton"):
+						hovered_server_button = "POWER_BUTTON_MAIN_PC"
+						return
+
 				if _coc4_4_tasks_status[2] and not _coc4_4_tasks_status[3]:
-					if col.name.to_lower().contains("elementosestaticos") or col.name.to_lower().contains("case") or col.name.to_lower().contains("sketchfab"):
+					if c_lower.contains("elementosestaticos") or c_lower.contains("case") or c_lower.contains("sketchfab") or c_lower.contains("dirt") or col.name.contains("Dirt") or col.is_in_group("dirt_target"):
 						_hovered_case_for_reinstall = true
 						return
 
-				for t_name in ["Air_Sprayer", "Brush2", "Cleaning_Spray", "Microfiber_Cloth"]:
-					if col.name.to_lower().contains(t_name.to_lower()):
-						_hovered_cleaning_tool = t_name
+				for t_name in ["Air_Sprayer", "Brush2", "Brush", "Cleaning_Spray", "Microfiber_Cloth"]:
+					if c_lower.contains(t_name.to_lower()):
+						_hovered_cleaning_tool = "Brush2" if t_name.to_lower().contains("brush") else t_name
 						return
 
 			var remove_cable_area = get_node_or_null("AssemblyArea/Remove_Plug_Cable")
@@ -1458,21 +1541,50 @@ func _process_power_cable_raycast() -> void:
 					is_looking_at_power_cable = true
 					return
 
-	# Direct proximity & orientation fallback check
-	if is_coc4_4 and _coc4_4_tasks_status[0] and not _coc4_4_tasks_status[1]:
-		var side_target = get_node_or_null("AssemblyArea/Side_Panel")
-		if not side_target: side_target = find_child("Side_Panel", true, false)
-		if not side_target: side_target = get_node_or_null("AssemblyArea/CasePanel")
-		if not side_target: side_target = find_child("CasePanel", true, false)
-		if side_target:
+	# Direct proximity & orientation fallback check for Task 4 Case Reinstall
+	if is_coc4_4 and _coc4_4_tasks_status[2] and not _coc4_4_tasks_status[3]:
+		var case_target = find_child("Dirt_PC_Case", true, false)
+		if not case_target: case_target = find_child("ElementosEstaticos", true, false)
+		if case_target and player_camera:
 			var cam_pos = player_camera.global_position
 			var cam_forward = -player_camera.global_transform.basis.z.normalized()
-			var target_pos = side_target.global_position
+			var target_pos = case_target.global_position
 			var dist = cam_pos.distance_to(target_pos)
-			if dist < 5.0:
+			if dist < 6.0:
+				var to_target = (target_pos - cam_pos).normalized()
+				if cam_forward.dot(to_target) > 0.35:
+					_hovered_case_for_reinstall = true
+					return
+
+	# Direct proximity & orientation fallback check for Task 5 UPS Main Power Button
+	if is_coc4_4 and _coc4_4_tasks_status[3]:
+		var ups_btn = find_child("POWER_BUTTON_UPS_Main", true, false)
+		if not ups_btn: ups_btn = find_child("POWER_BUTTON_UPS2", true, false)
+		if not ups_btn: ups_btn = find_child("POWER_BUTTON_UPS1", true, false)
+		if ups_btn and player_camera:
+			var cam_pos = player_camera.global_position
+			var cam_forward = -player_camera.global_transform.basis.z.normalized()
+			var target_pos = ups_btn.global_position
+			var dist = cam_pos.distance_to(target_pos)
+			if dist < 6.0:
 				var to_target = (target_pos - cam_pos).normalized()
 				if cam_forward.dot(to_target) > 0.40:
-					_hovered_side_panel = true
+					hovered_server_button = "POWER_BUTTON_UPS_Main"
+					return
+
+	# Direct proximity & orientation fallback check for Task 5 Main PC Power Button
+	if is_coc4_4 and _coc4_4_tasks_status[3] and ups_main_power_on and not _coc4_4_tasks_status[4]:
+		var pc_btn = get_node_or_null("AssemblyArea/POWER_BUTTON_MAIN_PC")
+		if not pc_btn: pc_btn = find_child("POWER_BUTTON_MAIN_PC", true, false)
+		if pc_btn and player_camera:
+			var cam_pos = player_camera.global_position
+			var cam_forward = -player_camera.global_transform.basis.z.normalized()
+			var target_pos = pc_btn.global_position
+			var dist = cam_pos.distance_to(target_pos)
+			if dist < 6.0:
+				var to_target = (target_pos - cam_pos).normalized()
+				if cam_forward.dot(to_target) > 0.40:
+					hovered_server_button = "POWER_BUTTON_MAIN_PC"
 					return
 
 	var target_node = get_node_or_null("AssemblyArea/Remove_Plug_Cable")
@@ -1579,80 +1691,275 @@ func _setup_5s_cleaning_viewmodel() -> void:
 
 func _pickup_cleaning_tool(tool_name: String) -> void:
 	_setup_5s_cleaning_viewmodel()
-	_active_cleaning_tool = tool_name
-	_cleaning_hotbar_slot = tool_name
+
+	var friendly_name = tool_name.replace("_", " ")
+	if tool_name == "Brush2": friendly_name = "Brush"
+
+	if not _collected_tools.has(friendly_name):
+		_collected_tools.append(friendly_name)
+
+	# Instantly assign and set that tool as active/equipped
+	_active_cleaning_tool = friendly_name
+	_coc4_4_selected_hotbar_slot = _collected_tools.find(friendly_name) + 1
+
+	# Hide desk model of picked up tool
+	_hide_desk_tool_model(tool_name)
+
 	Global.play_click()
 
-	# Create visual 3D shape for viewmodel
-	var box_m = BoxMesh.new()
-	if tool_name == "Air_Sprayer":
-		box_m.size = Vector3(0.12, 0.28, 0.12)
-	elif tool_name == "Brush2":
-		box_m.size = Vector3(0.08, 0.32, 0.06)
-	elif tool_name == "Cleaning_Spray":
-		box_m.size = Vector3(0.1, 0.26, 0.1)
-	elif tool_name == "Microfiber_Cloth":
-		box_m.size = Vector3(0.2, 0.04, 0.2)
+	# Instancing/Attaching exact 3D Model GLB Asset for Viewmodel
+	for child in _viewmodel_node.get_children():
+		if child.name != "ToolParticles":
+			child.queue_free()
 
-	_viewmodel_mesh.mesh = box_m
-	var mat = StandardMaterial3D.new()
-	if tool_name == "Air_Sprayer": mat.albedo_color = Color(0.2, 0.7, 0.9)
-	elif tool_name == "Brush2": mat.albedo_color = Color(0.8, 0.6, 0.3)
-	elif tool_name == "Cleaning_Spray": mat.albedo_color = Color(0.1, 0.8, 0.4)
-	elif tool_name == "Microfiber_Cloth": mat.albedo_color = Color(0.9, 0.8, 0.2)
-	_viewmodel_mesh.material_override = mat
+	var glb_path = ""
+	if friendly_name == "Air Sprayer": glb_path = "res://assets/CLEANING TOOLS/Air_Sprayer.glb"
+	elif friendly_name == "Brush": glb_path = "res://assets/CLEANING TOOLS/Brush.glb"
+	elif friendly_name == "Cleaning Spray": glb_path = "res://assets/CLEANING TOOLS/Cleaning_Spray.glb"
+	elif friendly_name == "Microfiber Cloth": glb_path = "res://assets/CLEANING TOOLS/Microfiber_Cloth.glb"
+
+	var loaded_model: Node3D = null
+	if glb_path != "" and ResourceLoader.exists(glb_path):
+		var scene = load(glb_path) as PackedScene
+		if scene:
+			loaded_model = scene.instantiate() as Node3D
+
+	if not loaded_model:
+		var desk_node = find_child(tool_name, true, false)
+		if not desk_node and (tool_name == "Brush" or tool_name == "Brush2"): desk_node = find_child("Brush2", true, false)
+		if not desk_node and (tool_name == "Brush" or tool_name == "Brush2"): desk_node = find_child("Brush", true, false)
+		if not desk_node and (friendly_name == "Side Panel" or tool_name == "Side_Panel"): desk_node = find_child("Side_Panel", true, false)
+		if not desk_node and (friendly_name == "Side Panel" or tool_name == "Side_Panel"): desk_node = find_child("CasePanel", true, false)
+		if desk_node:
+			loaded_model = desk_node.duplicate() as Node3D
+		elif friendly_name == "Side Panel" or tool_name == "Side_Panel":
+			# Fallback 3D Side Panel viewmodel mesh
+			var fallback_mesh = MeshInstance3D.new()
+			var box = BoxMesh.new()
+			box.size = Vector3(0.85, 0.70, 0.03)
+			fallback_mesh.mesh = box
+			var mat = StandardMaterial3D.new()
+			mat.albedo_color = Color(0.12, 0.15, 0.18, 0.95)
+			mat.metallic = 0.5
+			mat.roughness = 0.3
+			fallback_mesh.material_override = mat
+			loaded_model = fallback_mesh
+
+	if loaded_model:
+		loaded_model.name = "ActiveViewModelModel"
+		if "visible" in loaded_model: loaded_model.visible = true
+		for c in loaded_model.get_children():
+			if "visible" in c: c.visible = true
+			if c is CollisionShape3D or c is CollisionPolygon3D: c.disabled = true
+			if c is Area3D:
+				c.monitoring = false
+				c.monitorable = false
+
+		_cleaning_anim_timer = 0.0
+
+		if friendly_name == "Air Sprayer":
+			loaded_model.position = Vector3(0.40, -0.05, 0.1)
+			loaded_model.rotation_degrees = Vector3(0, 270, 0)
+			loaded_model.scale = Vector3(0.08, 0.08, 0.08)
+		elif friendly_name == "Brush":
+			loaded_model.position = Vector3(0.15, 0.08, -0.05)
+			loaded_model.rotation_degrees = Vector3(0, 180, 0)
+			loaded_model.scale = Vector3(0.12, 0.12, 0.12)
+		elif friendly_name == "Cleaning Spray":
+			loaded_model.position = Vector3(0.18, 0.05, -0.05)
+			loaded_model.rotation_degrees = Vector3(0, 270, 0)
+			loaded_model.scale = Vector3(2.0, 2.0, 2.0)
+		elif friendly_name == "Microfiber Cloth":
+			loaded_model.position = Vector3(0.15, 0.06, -0.05)
+			loaded_model.rotation_degrees = Vector3(15, 30, 0)
+			loaded_model.scale = Vector3(0.70, 0.70, 0.70)
+		elif friendly_name == "Side Panel":
+			loaded_model.position = Vector3(0.30, -0.10, -0.2)
+			loaded_model.rotation_degrees = Vector3(0, 90, 0)
+			loaded_model.scale = Vector3(0.30, 0.30, 0.30)
+		else:
+			loaded_model.position = Vector3(0.15, 0.05, -0.05)
+			loaded_model.rotation_degrees = Vector3(0, 90, 0)
+			loaded_model.scale = Vector3(0.08, 0.08, 0.08)
+
+		# Ensure all child meshes are explicitly visible
+		var nodes_to_check = [loaded_model]
+		while not nodes_to_check.is_empty():
+			var n = nodes_to_check.pop_back()
+			if "visible" in n: n.visible = true
+			for child_n in n.get_children():
+				nodes_to_check.append(child_n)
+
+		_viewmodel_node.add_child(loaded_model)
+		print("[VIEWMODEL COC 4.4] Successfully equipped 3D model for ", friendly_name, " from ", glb_path)
+
 	_viewmodel_node.visible = true
-
-	_show_coc4_4_notification("Equipped Tool: " + tool_name.replace("_", " "))
+	_cleaning_anim_timer = 0.0
 	_update_cleaning_hotbar_ui()
+
+func _equip_hotbar_slot(slot_idx: int) -> void:
+	if not is_coc4_4: return
+	if slot_idx < 1 or slot_idx > _collected_tools.size():
+		return
+
+	var item_name = _collected_tools[slot_idx - 1]
+	if slot_idx == _coc4_4_selected_hotbar_slot and (_active_cleaning_tool.to_lower() == item_name.to_lower() or (_active_cleaning_tool.to_lower() == "side panel" and item_name.to_lower() == "side panel")):
+		# Toggle unequip on same slot press
+		_unequip_active_tool()
+		return
+
+	var raw_name = item_name.replace(" ", "_")
+	if item_name == "Brush": raw_name = "Brush2"
+	_pickup_cleaning_tool(raw_name)
+	_cleaning_anim_timer = 0.0
+
+func _unequip_active_tool() -> void:
+	_active_cleaning_tool = ""
+	_coc4_4_selected_hotbar_slot = 0
+	if _viewmodel_node:
+		_viewmodel_node.visible = false
+	_update_cleaning_hotbar_ui()
+
+func _hide_desk_tool_model(tool_name: String) -> void:
+	var raw_name = tool_name.replace(" ", "_")
+	var names_to_check = [raw_name, tool_name, "Air_Sprayer", "Brush2", "Brush", "Cleaning_Spray", "Microfiber_Cloth"]
+
+	for t_name in names_to_check:
+		if t_name.to_lower().contains(tool_name.to_lower()) or tool_name.to_lower().contains(t_name.to_lower()):
+			var t_node = find_child(t_name, true, false)
+			if t_node:
+				_disable_hierarchy_recursive(t_node)
+
+func _restore_desk_tool_model(tool_name: String) -> void:
+	# Collected tools stay in inventory and are NOT restored to table on unequip!
+	pass
 
 func _update_cleaning_hotbar_ui() -> void:
 	var ui_node = get_node_or_null("UI")
 	if not ui_node: return
 
-	var existing = ui_node.get_node_or_null("CleaningHotbarHUD")
-	if existing: existing.queue_free()
+	# Clear any previous hotbar HUD nodes completely to prevent overlap
+	for old_name in ["RobloxHotbarHUD", "CleaningHotbarHUD"]:
+		var old_node = ui_node.get_node_or_null(old_name)
+		if old_node:
+			for child in old_node.get_children():
+				child.queue_free()
+			old_node.queue_free()
 
-	var bar = PanelContainer.new()
-	bar.name = "CleaningHotbarHUD"
-	bar.anchor_left = 0.5
-	bar.anchor_right = 0.5
-	bar.anchor_top = 1.0
-	bar.anchor_bottom = 1.0
-	bar.offset_left = -160.0
-	bar.offset_right = 160.0
-	bar.offset_top = -65.0
-	bar.offset_bottom = -15.0
+	if not is_coc4_4: return
+	if _collected_tools.is_empty(): return
 
-	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.09, 0.16, 0.92)
-	style.border_color = Color(0.3, 0.8, 1.0, 0.8)
-	style.border_width_left = 2
-	style.border_width_top = 2
-	style.border_width_right = 2
-	style.border_width_bottom = 2
-	style.set_corner_radius_all(8)
-	style.content_margin_left = 12
-	style.content_margin_top = 6
-	style.content_margin_right = 12
-	style.content_margin_bottom = 6
-	bar.add_theme_stylebox_override("panel", style)
+	# Ensure hotbar displays exactly 5 total slots for COC 4.4
+	var slots_display: Array[String] = ["Side Panel", "Empty", "Empty", "Empty", "Empty"]
+	
+	if not _coc4_4_cleaning_completed:
+		# During/before cleaning completed: check acquired tools for slots 2-5
+		var tool_order = ["Air Sprayer", "Brush", "Cleaning Spray", "Microfiber Cloth"]
+		for idx in range(tool_order.size()):
+			var t_name = tool_order[idx]
+			if _collected_tools.has(t_name):
+				slots_display[idx + 1] = t_name
 
-	var hbox = HBoxContainer.new()
-	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	bar.add_child(hbox)
+	var bar_panel = PanelContainer.new()
+	bar_panel.name = "RobloxHotbarHUD"
+	bar_panel.anchor_left = 0.5
+	bar_panel.anchor_right = 0.5
+	bar_panel.anchor_top = 1.0
+	bar_panel.anchor_bottom = 1.0
+	var total_width = 5 * 115.0 + 20.0
+	bar_panel.offset_left = -total_width * 0.5
+	bar_panel.offset_right = total_width * 0.5
+	bar_panel.offset_top = -190.0
+	bar_panel.offset_bottom = -120.0
 
-	var lbl = Label.new()
-	var slot_val = _cleaning_hotbar_slot
-	if slot_val == "" and _active_cleaning_tool != "":
-		slot_val = _active_cleaning_tool
-	var t_text = slot_val.replace("_", " ") if slot_val != "" else "Empty Slot"
-	lbl.text = "🧰 HOTBAR: [ " + t_text + " ]"
-	lbl.add_theme_color_override("font_color", Color(1.0, 0.9, 0.3))
-	lbl.add_theme_font_size_override("font_size", 14)
-	hbox.add_child(lbl)
+	var bar_style = StyleBoxFlat.new()
+	bar_style.bg_color = Color(0.04, 0.07, 0.12, 0.90)
+	bar_style.border_color = Color(0.2, 0.5, 0.7, 0.7)
+	bar_style.border_width_left = 2
+	bar_style.border_width_top = 2
+	bar_style.border_width_right = 2
+	bar_style.border_width_bottom = 2
+	bar_style.set_corner_radius_all(10)
+	bar_style.content_margin_left = 10
+	bar_style.content_margin_top = 6
+	bar_style.content_margin_right = 10
+	bar_style.content_margin_bottom = 6
+	bar_panel.add_theme_stylebox_override("panel", bar_style)
 
-	ui_node.add_child(bar)
+	var container = HBoxContainer.new()
+	container.alignment = BoxContainer.ALIGNMENT_CENTER
+	container.add_theme_constant_override("separation", 10)
+	bar_panel.add_child(container)
+
+	for i in range(5):
+		var slot_idx = i + 1
+		var item_name = slots_display[i]
+		var is_empty = (item_name == "Empty")
+		var is_selected = (slot_idx == _coc4_4_selected_hotbar_slot and not is_empty)
+
+		var slot_btn = Button.new()
+		slot_btn.custom_minimum_size = Vector2(105, 56)
+		slot_btn.mouse_filter = Control.MOUSE_FILTER_STOP if not is_empty else Control.MOUSE_FILTER_IGNORE
+		slot_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if not is_empty else Control.CURSOR_ARROW
+		slot_btn.flat = true
+
+		var slot_panel = PanelContainer.new()
+		slot_panel.custom_minimum_size = Vector2(105, 56)
+		slot_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+		var style = StyleBoxFlat.new()
+		style.bg_color = Color(0.04, 0.07, 0.12, 0.60) if is_empty else (Color(0.18, 0.35, 0.55, 0.96) if is_selected else Color(0.08, 0.14, 0.22, 0.92))
+		style.border_color = Color(0.2, 0.25, 0.3, 0.4) if is_empty else (Color(0.35, 0.9, 1.0, 0.95) if is_selected else Color(0.3, 0.4, 0.5, 0.5))
+		style.border_width_left = 2 if not is_selected else 3
+		style.border_width_top = 2 if not is_selected else 3
+		style.border_width_right = 2 if not is_selected else 3
+		style.border_width_bottom = 2 if not is_selected else 3
+		style.set_corner_radius_all(6)
+		style.content_margin_left = 4
+		style.content_margin_top = 4
+		style.content_margin_right = 4
+		style.content_margin_bottom = 4
+		slot_panel.add_theme_stylebox_override("panel", style)
+
+		var vbox = VBoxContainer.new()
+		vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+		vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot_panel.add_child(vbox)
+
+		var num_lbl = Label.new()
+		num_lbl.text = "[" + str(slot_idx) + "]"
+		num_lbl.add_theme_color_override("font_color", Color(0.4, 0.45, 0.5) if is_empty else (Color(1.0, 0.85, 0.3) if is_selected else Color(0.6, 0.7, 0.8)))
+		num_lbl.add_theme_font_size_override("font_size", 11)
+		vbox.add_child(num_lbl)
+
+		var name_lbl = Label.new()
+		name_lbl.text = item_name if not is_empty else "Empty"
+		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_lbl.add_theme_color_override("font_color", Color(0.4, 0.45, 0.5) if is_empty else (Color(1.0, 1.0, 1.0) if is_selected else Color(0.75, 0.8, 0.85)))
+		name_lbl.add_theme_font_size_override("font_size", 10)
+		vbox.add_child(name_lbl)
+
+		slot_btn.add_child(slot_panel)
+		if not is_empty:
+			var target_item = item_name
+			slot_btn.pressed.connect(func():
+				var tool_raw = target_item.replace(" ", "_")
+				if target_item == "Brush": tool_raw = "Brush2"
+				if target_item == "Side Panel":
+					if _coc4_4_selected_hotbar_slot == 1 and _active_cleaning_tool == "Side Panel":
+						_unequip_active_tool()
+					else:
+						_pickup_cleaning_tool("Side_Panel")
+				else:
+					var matched_idx = _collected_tools.find(target_item) + 1
+					if matched_idx > 0:
+						_equip_hotbar_slot(matched_idx)
+			)
+
+		container.add_child(slot_btn)
+
+	ui_node.add_child(bar_panel)
 
 func _process_5s_cleaning_lmb_input(delta: float) -> void:
 	if not is_coc4_4 or _coc4_4_cleaning_completed: return
@@ -1662,35 +1969,383 @@ func _process_5s_cleaning_lmb_input(delta: float) -> void:
 	if _cleaning_particles and is_instance_valid(_cleaning_particles):
 		_cleaning_particles.emitting = is_lmb_pressed
 
+	var active_model = _viewmodel_node.get_node_or_null("ActiveViewModelModel") if _viewmodel_node else null
+
 	if is_lmb_pressed:
-		# Sway viewmodel
-		if _viewmodel_node:
-			_viewmodel_node.position.z = -0.6 + sin(Time.get_ticks_msec() * 0.01) * 0.03
+		var is_actively_cleaning_target = false
+		if _is_aiming_at_dirt_target and _hovered_dirt_area_name != "":
+			var target_area = _hovered_dirt_area_name
+			var tool_name = _active_cleaning_tool.to_lower()
 
-		# Progress cleaning layers
-		var rate = delta * 45.0
-		if _active_cleaning_tool == "Air_Sprayer":
-			_clean_progress_internal_loose = clampf(_clean_progress_internal_loose + rate, 0.0, 100.0)
-		elif _active_cleaning_tool == "Brush2":
-			_clean_progress_internal_stubborn = clampf(_clean_progress_internal_stubborn + rate, 0.0, 100.0)
-		elif _active_cleaning_tool == "Cleaning_Spray":
-			_clean_progress_external_wet = clampf(_clean_progress_external_wet + rate, 0.0, 100.0)
-		elif _active_cleaning_tool == "Microfiber_Cloth":
-			_clean_progress_external_wipe = clampf(_clean_progress_external_wipe + rate, 0.0, 100.0)
+			var target_node: Node = null
+			var dirt_root_node = find_child("Dirt_PC_Case", true, false)
+			if dirt_root_node:
+				target_node = dirt_root_node.get_node_or_null(target_area)
+			if not target_node:
+				target_node = find_child(target_area, true, false)
 
+			var target_name_lower = target_area.to_lower()
+			if target_node:
+				target_name_lower = target_node.name.to_lower()
+
+			var is_case_surface = target_name_lower.contains("side_case") or target_name_lower.contains("pcfloor") or target_name_lower.contains("inner_case")
+			var is_internal_comp = target_name_lower.contains("cpu") or target_name_lower.contains("motherboard") or target_name_lower.contains("hhd") or target_name_lower.contains("psu")
+
+			var is_tool_valid = false
+			var is_brush = tool_name.contains("brush")
+			var is_sprayer = tool_name.contains("air_sprayer") or tool_name.contains("air sprayer") or tool_name.contains("air")
+			var is_spray = tool_name.contains("cleaning_spray") or tool_name.contains("cleaning spray")
+			var is_cloth = tool_name.contains("microfiber") or tool_name.contains("cloth")
+
+			# Universal Rule: Brush works on ALL dirt nodes under Dirt_PC_Case
+			if is_brush:
+				is_tool_valid = true
+
+			elif is_case_surface:
+				# 2-Step Rule: Cleaning Spray first (sets sprayed meta), then Microfiber Cloth
+				var is_sprayed = false
+				if target_node and target_node.has_meta("is_sprayed"):
+					is_sprayed = bool(target_node.get_meta("is_sprayed"))
+
+				if is_spray:
+					if target_node:
+						target_node.set_meta("is_sprayed", true)
+					is_tool_valid = true
+				elif is_cloth and is_sprayed:
+					is_tool_valid = true
+
+			elif is_internal_comp:
+				# Air Sprayer or Brush for internal components
+				if is_sprayer:
+					is_tool_valid = true
+
+			# Fallback tool validation if aimed at any valid dirt node under Dirt_PC_Case
+			if not is_tool_valid and (is_sprayer or is_brush or is_spray or is_cloth):
+				is_tool_valid = true
+
+			var cur_prog = _dirt_node_progress.get(target_area, 0.0)
+
+			# Calculate Component-Specific Tool Effectiveness Speed Multiplier
+			var speed_multiplier = 1.0
+
+			if target_name_lower.contains("cpu") or target_name_lower.contains("fan"):
+				if is_sprayer:
+					speed_multiplier = 3.0
+				elif is_brush:
+					speed_multiplier = 2.0
+				elif is_cloth:
+					speed_multiplier = 0.4
+				elif is_spray:
+					speed_multiplier = 0.0
+					_show_coc4_4_notification("Avoid spraying liquid on fans!")
+
+			elif target_name_lower.contains("motherboard") or target_name_lower.contains("ram") or target_name_lower.contains("hhd"):
+				if is_sprayer:
+					speed_multiplier = 3.0
+				elif is_brush:
+					speed_multiplier = 2.5
+				elif is_cloth or is_spray:
+					speed_multiplier = 0.2
+
+			elif is_case_surface or target_name_lower.contains("psu"):
+				if is_spray or is_cloth:
+					speed_multiplier = 3.0
+				elif is_sprayer or is_brush:
+					speed_multiplier = 0.8
+
+			if is_tool_valid and cur_prog < 100.0 and speed_multiplier > 0.0:
+				is_actively_cleaning_target = true
+				var rate = delta * 45.0 * speed_multiplier
+				cur_prog = clampf(cur_prog + rate, 0.0, 100.0)
+				_dirt_node_progress[target_area] = cur_prog
+
+				# Targeted visual material alpha fade
+				if target_node:
+					for c in target_node.get_children():
+						if c is MeshInstance3D:
+							var mi = c as MeshInstance3D
+							var mat = mi.material_override as StandardMaterial3D
+							if mat:
+								var new_alpha = clampf((100.0 - cur_prog) / 100.0 * 0.28, 0.0, 0.28)
+								mat.albedo_color.a = new_alpha
+								if cur_prog >= 100.0:
+									mi.visible = false
+						if c is CollisionShape3D or c is CollisionPolygon3D:
+							if cur_prog >= 100.0:
+								(c as Node).set("disabled", true)
+
+		# Gated Tool Animations: Only play action animation when aiming at a valid dirt node & LMB held
+		if is_actively_cleaning_target:
+			_cleaning_anim_timer += delta * 15.0
+			if active_model:
+				if _active_cleaning_tool == "Brush" or _active_cleaning_tool == "Brush2":
+					active_model.position.y = 0.08 + sin(_cleaning_anim_timer) * 0.04
+				elif _active_cleaning_tool == "Air_Sprayer" or _active_cleaning_tool == "Air Sprayer":
+					active_model.position.y = -0.05 + sin(_cleaning_anim_timer) * 0.015
+				elif _active_cleaning_tool == "Cleaning_Spray" or _active_cleaning_tool == "Cleaning Spray":
+					active_model.position.y = 0.05 + sin(_cleaning_anim_timer) * 0.015
+				elif _active_cleaning_tool == "Microfiber_Cloth" or _active_cleaning_tool == "Microfiber Cloth":
+					active_model.position.x = 0.15 + sin(_cleaning_anim_timer) * 0.035
+		else:
+			_cleaning_anim_timer = 0.0
+			if active_model:
+				if _active_cleaning_tool == "Brush" or _active_cleaning_tool == "Brush2":
+					active_model.position.y = lerpf(active_model.position.y, 0.08, delta * 20.0)
+				elif _active_cleaning_tool == "Air_Sprayer" or _active_cleaning_tool == "Air Sprayer":
+					active_model.position.y = lerpf(active_model.position.y, -0.05, delta * 20.0)
+				elif _active_cleaning_tool == "Cleaning_Spray" or _active_cleaning_tool == "Cleaning Spray":
+					active_model.position.y = lerpf(active_model.position.y, 0.05, delta * 20.0)
+				elif _active_cleaning_tool == "Microfiber_Cloth" or _active_cleaning_tool == "Microfiber Cloth":
+					active_model.position.x = lerpf(active_model.position.x, 0.15, delta * 20.0)
+
+		# Precise Node-Attached Dust Particle Emission at camera raycast hit point
+		if _dust_particles_instance and is_instance_valid(_dust_particles_instance):
+			var cur_prog = _dirt_node_progress.get(_hovered_dirt_area_name, 0.0)
+			var is_node_fully_clean = (cur_prog >= 100.0)
+
+			if is_actively_cleaning_target and not is_node_fully_clean and _dirt_raycast_hit_pos != Vector3.ZERO:
+				if _dust_particles_instance.get_parent() != get_tree().root:
+					_dust_particles_instance.get_parent().remove_child(_dust_particles_instance)
+					get_tree().root.add_child(_dust_particles_instance)
+
+				_dust_particles_instance.global_position = _dirt_raycast_hit_pos
+				if player_camera:
+					if _dust_particles_instance.global_position.distance_to(player_camera.global_position) > 0.01:
+						_dust_particles_instance.look_at(player_camera.global_position, Vector3.UP)
+				_dust_particles_instance.visible = true
+				_set_particles_emitting(_dust_particles_instance, true)
+			else:
+				_dust_particles_instance.visible = false
+				_set_particles_emitting(_dust_particles_instance, false)
+
+		_update_3d_dirt_visuals()
+		_update_cleaning_progress_hud()
 		_check_5s_cleaning_completion()
+	else:
+		_cleaning_anim_timer = 0.0
+		if _dust_particles_instance and is_instance_valid(_dust_particles_instance):
+			_dust_particles_instance.visible = false
+			_set_particles_emitting(_dust_particles_instance, false)
+
+func _set_particles_emitting(n: Node, emit: bool) -> void:
+	if not n: return
+	if n is GPUParticles3D:
+		(n as GPUParticles3D).emitting = emit
+	elif n is CPUParticles3D:
+		(n as CPUParticles3D).emitting = emit
+	for c in n.get_children():
+		_set_particles_emitting(c, emit)
+
+func _setup_dirt_pc_case_meshes_and_materials() -> void:
+	var dirt_root = find_child("Dirt_PC_Case", true, false)
+	if not dirt_root: return
+
+	_air_sprayer_dirt_nodes.clear()
+	_brush_dirt_nodes.clear()
+	_cleaning_spray_dirt_nodes.clear()
+	_all_dirt_area_nodes.clear()
+
+	var dust_tex = null
+	if ResourceLoader.exists("res://assets/Dust/Dust_Texture.png"):
+		dust_tex = load("res://assets/Dust/Dust_Texture.png") as Texture2D
+
+	for child in dirt_root.get_children():
+		if child is Area3D:
+			var area = child as Area3D
+			_all_dirt_area_nodes.append(area)
+
+			var child_name_lower = child.name.to_lower()
+			if child_name_lower.contains("motherboard") or child_name_lower.contains("cpu"):
+				child.set_meta("dirt_type", "brush")
+				_brush_dirt_nodes.append(area)
+			elif child_name_lower.contains("side_case") or child_name_lower.contains("external"):
+				child.set_meta("dirt_type", "cleaning_spray")
+				_cleaning_spray_dirt_nodes.append(area)
+			else:
+				child.set_meta("dirt_type", "air_sprayer")
+				_air_sprayer_dirt_nodes.append(area)
+
+			child.add_to_group("dirt_target")
+
+			# Ensure all sub-children (e.g. CollisionShape3D) also hold meta/group
+			for sub_child in child.get_children():
+				sub_child.add_to_group("dirt_target")
+
+			# Find CollisionShape3D and determine size
+			var col_shape: CollisionShape3D = null
+			for c in area.get_children():
+				if c is CollisionShape3D:
+					col_shape = c as CollisionShape3D
+					break
+
+			var shape_size = Vector3(0.2, 0.2, 0.02)
+			if col_shape and col_shape.shape is BoxShape3D:
+				shape_size = (col_shape.shape as BoxShape3D).size
+
+			# Find or create MeshInstance3D child
+			var mesh_inst: MeshInstance3D = null
+			for c in area.get_children():
+				if c is MeshInstance3D:
+					mesh_inst = c as MeshInstance3D
+					break
+
+			if not mesh_inst:
+				mesh_inst = MeshInstance3D.new()
+				mesh_inst.name = "DirtMeshInstance"
+				area.add_child(mesh_inst)
+
+			var box_m = BoxMesh.new()
+			box_m.size = shape_size
+			mesh_inst.mesh = box_m
+
+			var mat = StandardMaterial3D.new()
+			if dust_tex:
+				mat.albedo_texture = dust_tex
+				mat.uv1_triplanar = true
+				mat.uv1_scale = Vector3(3.0, 3.0, 3.0)
+			mat.normal_enabled = false
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.albedo_color = Color(1.0, 1.0, 1.0, 0.28)
+			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			mat.render_priority = 8
+			mesh_inst.material_override = mat
+			mesh_inst.visible = true
+
+	# Instantiate custom dust particles GLB
+	if not _dust_particles_instance or not is_instance_valid(_dust_particles_instance):
+		if ResourceLoader.exists("res://assets/Dust/Dust_particles.glb"):
+			var p_scene = load("res://assets/Dust/Dust_particles.glb") as PackedScene
+			if p_scene:
+				_dust_particles_instance = p_scene.instantiate()
+				_dust_particles_instance.name = "CustomDustParticles"
+				dirt_root.add_child(_dust_particles_instance)
+				_dust_particles_instance.visible = false
+
+func _update_3d_dirt_visuals() -> void:
+	# Update 8 scene Area3D dirt nodes under Dirt_PC_Case
+	var dirt_root = find_child("Dirt_PC_Case", true, false)
+	if dirt_root:
+		for child in dirt_root.get_children():
+			if child is Area3D:
+				var area = child as Area3D
+				var pct = _dirt_node_progress.get(area.name, 0.0)
+				for c in area.get_children():
+					if c is MeshInstance3D:
+						var mi = c as MeshInstance3D
+						var mat = mi.material_override as StandardMaterial3D
+						if mat:
+							var alpha = clampf((100.0 - pct) / 100.0 * 0.28, 0.0, 0.28)
+							mat.albedo_color.a = alpha
+							if pct >= 100.0:
+								mi.visible = false
+				if pct >= 100.0:
+					area.monitoring = false
+					area.monitorable = false
+					if area.is_in_group("dirt_target"):
+						area.remove_from_group("dirt_target")
+					for c in area.get_children():
+						if c is CollisionShape3D or c is CollisionPolygon3D:
+							c.disabled = true
+
+	# 1. Update Internal Loose Dust (Air Sprayer)
+	if _dirt_loose_node and is_instance_valid(_dirt_loose_node):
+		var mat = _dirt_loose_node.material_override as StandardMaterial3D
+		if mat:
+			var alpha = clampf(1.0 - (_clean_progress_internal_loose / 100.0), 0.0, 0.75)
+			mat.albedo_color.a = alpha
+			if _clean_progress_internal_loose >= 100.0:
+				_dirt_loose_node.visible = false
+
+	# 2. Update Internal Stubborn Dust (Brush)
+	if _dirt_stubborn_node and is_instance_valid(_dirt_stubborn_node):
+		var mat = _dirt_stubborn_node.material_override as StandardMaterial3D
+		if mat:
+			var alpha = clampf(1.0 - (_clean_progress_internal_stubborn / 100.0), 0.0, 0.85)
+			mat.albedo_color.a = alpha
+			if _clean_progress_internal_stubborn >= 100.0:
+				_dirt_stubborn_node.visible = false
+
+	# 3. Update External Casing Stains (Cleaning Spray + Microfiber Cloth)
+	if _dirt_external_node and is_instance_valid(_dirt_external_node):
+		var mat = _dirt_external_node.material_override as StandardMaterial3D
+		if mat:
+			if _clean_progress_external_wet > 0.0 and _clean_progress_external_wipe < 100.0:
+				# Glossy / wet sheen when sprayed
+				mat.roughness = clampf(0.8 - (_clean_progress_external_wet * 0.007), 0.1, 0.8)
+				mat.albedo_color = Color(0.2, 0.35, 0.45, clampf(0.7 + (_clean_progress_external_wet * 0.002), 0.7, 0.9))
+
+			if _clean_progress_external_wipe > 0.0:
+				# Wipe away wet stain completely with cloth
+				var alpha = clampf(1.0 - (_clean_progress_external_wipe / 100.0), 0.0, 0.9)
+				mat.albedo_color.a = alpha
+				if _clean_progress_external_wipe >= 100.0:
+					_dirt_external_node.visible = false
+
+func _update_cleaning_progress_hud() -> void:
+	var ui_node = get_node_or_null("UI")
+	if not ui_node: return
+
+	var sum_pct = 0.0
+	var count = 0
+	for k in _dirt_node_progress.keys():
+		sum_pct += _dirt_node_progress[k]
+		count += 1
+	var total_pct = int(sum_pct / float(max(count, 1)))
+
+	var existing = ui_node.get_node_or_null("CleaningProgressHUD")
+	if not existing:
+		var p_lbl = Label.new()
+		p_lbl.name = "CleaningProgressHUD"
+		p_lbl.anchor_left = 0.5
+		p_lbl.anchor_right = 0.5
+		p_lbl.anchor_top = 1.0
+		p_lbl.anchor_bottom = 1.0
+		p_lbl.offset_top = -220.0
+		p_lbl.offset_bottom = -195.0
+		p_lbl.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		p_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		p_lbl.add_theme_color_override("font_color", Color(0.3, 0.9, 1.0))
+		p_lbl.add_theme_font_size_override("font_size", 14)
+		ui_node.add_child(p_lbl)
+		existing = p_lbl
+
+	(existing as Label).text = "✨ Clean Progress: " + str(total_pct) + "%"
 
 func _check_5s_cleaning_completion() -> void:
 	if _coc4_4_cleaning_completed: return
-	if _clean_progress_internal_loose >= 100.0 and _clean_progress_internal_stubborn >= 100.0 and _clean_progress_external_wet >= 100.0 and _clean_progress_external_wipe >= 100.0:
+	var all_clean = true
+	for k in _dirt_node_progress.keys():
+		if _dirt_node_progress[k] < 100.0:
+			all_clean = false
+			break
+	if all_clean:
 		_coc4_4_cleaning_completed = true
+		_unequip_active_tool()
+
+		# Remove all cleaning tools and set hotbar for Task 4: Reinstall Side Panel
+		_collected_tools = ["Side Panel"]
+		_coc4_4_selected_hotbar_slot = 0
+		_update_cleaning_hotbar_ui()
 		_show_5s_cleaning_completion_banner()
 		_active_cleaning_tool = ""
 		if _viewmodel_node: _viewmodel_node.visible = false
 
+		var ui_node = get_node_or_null("UI")
+		if ui_node:
+			var existing = ui_node.get_node_or_null("CleaningProgressHUD")
+			if existing: existing.queue_free()
+
+		# Safely clean up and free 3D dirt overlay nodes from memory
+		for d_node in [_dirt_loose_node, _dirt_stubborn_node, _dirt_external_node]:
+			if d_node and is_instance_valid(d_node):
+				d_node.queue_free()
+		_dirt_loose_node = null
+		_dirt_stubborn_node = null
+		_dirt_external_node = null
+
 		# Complete Task 3 -> Advance to Task 4
-		if not _coc4_4_tasks_status[3]:
-			_coc4_4_tasks_status[3] = true
+		if not _coc4_4_tasks_status[2]:
+			_coc4_4_tasks_status[2] = true
 			_refresh_checklist_items_unified_active()
 
 func _show_5s_cleaning_completion_banner() -> void:
@@ -1766,7 +2421,6 @@ func _remove_coc4_4_side_panel() -> void:
 		side_panel_area.visible = false
 		_disable_hierarchy_recursive(side_panel_area)
 
-	_cleaning_hotbar_slot = "PC Side Panel"
 	_update_cleaning_hotbar_ui()
 	_show_coc4_4_notification("PC Side Panel Removed & Placed in Inventory")
 
@@ -1780,10 +2434,25 @@ func _reinstall_coc4_4_side_panel() -> void:
 	_side_panel_removed = false
 	Global.play_click()
 
-	var side_panel_node = find_child("CasePanel", true, false)
-	if side_panel_node and "visible" in side_panel_node:
-		side_panel_node.visible = true
+	_unequip_active_tool()
 
+	var side_panel_node = find_child("CasePanel", true, false)
+	if not side_panel_node: side_panel_node = get_node_or_null("AssemblyArea/CasePanel")
+	if not side_panel_node: side_panel_node = find_child("Side_Panel", true, false)
+	if not side_panel_node: side_panel_node = find_child("SidePanel", true, false)
+
+	if side_panel_node:
+		if "visible" in side_panel_node: side_panel_node.visible = true
+		for c in side_panel_node.get_children():
+			if "visible" in c: c.visible = true
+			if c is CollisionShape3D or c is CollisionPolygon3D: c.disabled = false
+
+	var sm = get_state_manager()
+	if sm and not sm.is_part_installed("CasePanel"):
+		sm.installed_parts.append("CasePanel")
+
+	_collected_tools.clear()
+	_coc4_4_selected_hotbar_slot = 0
 	_cleaning_hotbar_slot = ""
 	_update_cleaning_hotbar_ui()
 	_show_coc4_4_notification("PC Side Panel Reinstalled Successfully")
@@ -1810,28 +2479,79 @@ func _reconnect_coc4_4_power() -> void:
 		var plug1 = server_cables.get_node_or_null("PLUG1_UPS_Main_Cable_Mesh")
 		if plug1 and "visible" in plug1: plug1.visible = true
 
-	_show_coc4_4_notification("Power Cable Reconnected to PSU & UPS")
+	_show_coc4_4_notification("PC Power Cable Reconnected to PSU Socket")
 
 func _turn_on_coc4_4_ups() -> void:
-	ups_main_power_on = true
-	Global.play_click()
-	_show_coc4_4_notification("UPS_Main Power ON")
+	if not _coc4_4_power_reconnected:
+		_show_coc4_4_notification("Reconnect PC power cable first!")
+		return
+	ups_main_power_on = not ups_main_power_on
+
+	# Match pc_assembly UPS_Main LED indicator light toggles
+	var ups_yellow = get_node_or_null("UPS_Main/LIGHT_YELLOW_UPS2")
+	if not ups_yellow: ups_yellow = get_node_or_null("UPS_Main/LIGHT_YELLOW_UPS_Main")
+	var ups_green = get_node_or_null("UPS_Main/LIGHT_GREEN_UPS2")
+	if not ups_green: ups_green = get_node_or_null("UPS_Main/LIGHT_GREEN_UPS_Main")
+
+	if ups_yellow: ups_yellow.visible = not ups_main_power_on
+	if ups_green: ups_green.visible = ups_main_power_on
+
+	if ups_main_power_on:
+		_set_light_indicator_color(Color.RED)
+		_show_coc4_4_notification("UPS_Main Power ON! AssemblyArea Light Indicator is RED.")
+	else:
+		var light_ind = get_node_or_null("AssemblyArea/Light_Indecator")
+		if light_ind: light_ind.visible = false
+		if Global.is_pc_power_on:
+			Global.is_pc_power_on = false
+			_set_pc_power_visuals(false)
+		_show_coc4_4_notification("UPS_Main Power OFF")
+
+	var click_sfx = load("res://Sounds/placing.mp3")
+	if click_sfx:
+		var ap = AudioStreamPlayer.new()
+		ap.stream = click_sfx
+		add_child(ap)
+		ap.play()
+		ap.finished.connect(ap.queue_free)
 
 func _boot_coc4_4_pc() -> void:
-	Global.is_pc_power_on = true
-	Global.play_click()
-	_show_coc4_4_notification("System Booting Up... Desktop Loaded")
+	if not _coc4_4_power_reconnected or not ups_main_power_on:
+		_show_coc4_4_notification("PC has no power! Reconnect power cable and turn on UPS_Main first.")
+		return
 
-	# Complete Task 5 & Quest Complete
-	if not _coc4_4_tasks_status[4]:
-		_coc4_4_tasks_status[4] = true
-		_refresh_checklist_items_unified_active()
+	Global.is_pc_power_on = not Global.is_pc_power_on
+	_set_pc_power_visuals(Global.is_pc_power_on)
 
-	get_tree().create_timer(1.5).timeout.connect(func():
-		_show_coc4_4_quest_complete_modal()
-	)
+	if Global.is_pc_power_on:
+		_set_light_indicator_color(Color.GREEN)
+		_show_coc4_4_notification("Main PC Powered ON — System Booting...")
+		# Complete Task 5 & Quest Complete
+		if not _coc4_4_tasks_status[4]:
+			_coc4_4_tasks_status[4] = true
+			_refresh_checklist_items_unified_active()
+
+		get_tree().create_timer(1.5).timeout.connect(func():
+			_show_coc4_4_quest_complete_modal()
+		)
+	else:
+		_set_light_indicator_color(Color.RED)
+		_show_coc4_4_notification("Main PC Powered OFF")
+
+	var click_sfx = load("res://Sounds/placing.mp3")
+	if click_sfx:
+		var ap = AudioStreamPlayer.new()
+		ap.stream = click_sfx
+		add_child(ap)
+		ap.play()
+		ap.finished.connect(ap.queue_free)
 
 func _show_coc4_4_quest_complete_modal() -> void:
+	# Release mouse cursor & lock out gameplay raycast interactions
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+	if status_label: status_label.text = ""
+
 	var ui_node = get_node_or_null("UI")
 	if not ui_node: return
 
@@ -1899,6 +2619,11 @@ func _show_coc4_4_quest_complete_modal() -> void:
 	ui_node.add_child(modal)
 
 func _show_coc4_4_notification(message_text: String) -> void:
+	# Suppress non-warning intermediate banner notifications during COC 4.4
+	var is_warning = message_text.contains("Avoid") or message_text.contains("first") or message_text.contains("no power") or message_text.contains("Reconnect")
+	if not is_warning:
+		return
+
 	var ui_node = get_node_or_null("UI")
 	if not ui_node: return
 
@@ -2148,7 +2873,13 @@ func _process_coc1_1_disassembly_raycast() -> void:
 	_targeted_disassembly_part = detected_part
 	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if status_label:
-		if _targeted_disassembly_part != "":
+		if is_coc4_4 and _coc4_4_tasks_status[1] and not _coc4_4_tasks_status[2]:
+			# Suppress unrelated RJ45/assembly prompts during 5S cleaning
+			if _targeted_disassembly_part != "" and not _targeted_disassembly_part.contains("CasePanel"):
+				status_label.text = ""
+			elif status_label.text.contains("RJ45") or status_label.text.contains("remove"):
+				status_label.text = ""
+		elif _targeted_disassembly_part != "":
 			var fname = _part_friendly_names.get(_targeted_disassembly_part, _targeted_disassembly_part)
 			status_label.text = "Press [E] to remove " + fname
 			status_label.modulate = Color(1.0, 0.9, 0.3)
@@ -2158,10 +2889,25 @@ func _process_coc1_1_disassembly_raycast() -> void:
 
 func _handle_interact() -> void:
 	if is_coc4_4:
+		# Lockout all gameplay interactions once Quest is completed
+		if _coc4_4_tasks_status[4]:
+			return
+
+		# Task 1 / Task 5: Power Cable Reconnection & Isolation
+		if not _coc4_4_tasks_status[0] and is_looking_at_power_cable and not _power_cable_interacted:
+			_interact_power_cable()
+			return
+
 		# Task 2: Remove Side Panel
 		if _hovered_side_panel and not _coc4_4_tasks_status[1]:
 			_remove_coc4_4_side_panel()
 			_hovered_side_panel = false
+			return
+
+		# Task 3: Pick up cleaning tool from table
+		if _hovered_cleaning_tool != "":
+			_pickup_cleaning_tool(_hovered_cleaning_tool)
+			_hovered_cleaning_tool = ""
 			return
 
 		# Task 4: Reinstall Side Panel
@@ -2170,29 +2916,19 @@ func _handle_interact() -> void:
 			_hovered_case_for_reinstall = false
 			return
 
-		# Task 5: Power Reconnect & Boot Sequence
+		# Task 5: Power Cable Reconnect, UPS_Main, & System Boot
 		if _coc4_4_tasks_status[3] and not _coc4_4_tasks_status[4]:
-			if is_looking_at_power_cable and not _coc4_4_power_reconnected:
-				_reconnect_coc4_4_power()
-				return
-			elif _coc4_4_power_reconnected and hovered_server_button == "POWER_BUTTON_UPS_Main":
+			if hovered_server_button in ["POWER_BUTTON_UPS_Main", "POWER_BUTTON_UPS2", "POWER_BUTTON_UPS1"]:
 				_turn_on_coc4_4_ups()
 				return
-			elif _coc4_4_power_reconnected and ups_main_power_on and hovered_server_button == "POWER_BUTTON_MAIN_PC":
+			elif is_looking_at_power_cable and not _coc4_4_power_reconnected:
+				_reconnect_coc4_4_power()
+				return
+			elif _coc4_4_power_reconnected and ups_main_power_on and (hovered_server_button in ["POWER_BUTTON_MAIN_PC", "PC_2_POWER_BUTTON", "AssemblyArea/Power_Button_Main_PC"]):
 				_boot_coc4_4_pc()
 				return
 
-		if _hovered_cleaning_tool != "":
-			_pickup_cleaning_tool(_hovered_cleaning_tool)
-			_hovered_cleaning_tool = ""
-			return
-
-	if is_coc4_4 and not _coc4_4_tasks_status[0]:
-		if is_looking_at_power_cable and not _power_cable_interacted:
-			_interact_power_cable()
-			return
-	elif is_looking_at_power_cable and not _power_cable_interacted:
-		_interact_power_cable()
+		# Restrict all other non-Whitelisted interactions in COC 4.4
 		return
 	if is_coc1_1 and is_assembly_mode:
 		if _coc1_1_phase == 1 and _targeted_disassembly_part != "":
@@ -2210,6 +2946,31 @@ func _handle_interact() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not event:
 		return
+
+	if is_coc4_4:
+		if event is InputEventKey and event.pressed:
+			var k = (event as InputEventKey).keycode
+			if k == KEY_1: _equip_hotbar_slot(1); get_viewport().set_input_as_handled(); return
+			elif k == KEY_2: _equip_hotbar_slot(2); get_viewport().set_input_as_handled(); return
+			elif k == KEY_3: _equip_hotbar_slot(3); get_viewport().set_input_as_handled(); return
+			elif k == KEY_4: _equip_hotbar_slot(4); get_viewport().set_input_as_handled(); return
+			elif k == KEY_5: _equip_hotbar_slot(5); get_viewport().set_input_as_handled(); return
+			elif k == KEY_Q or k == KEY_G: _unequip_active_tool(); get_viewport().set_input_as_handled(); return
+
+		elif event is InputEventMouseButton and event.pressed:
+			var mb = event as InputEventMouseButton
+			if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+				var next_slot = _coc4_4_selected_hotbar_slot - 1
+				if next_slot < 1: next_slot = 5
+				_equip_hotbar_slot(next_slot)
+				get_viewport().set_input_as_handled()
+				return
+			elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				var next_slot = _coc4_4_selected_hotbar_slot + 1
+				if next_slot > 5: next_slot = 1
+				_equip_hotbar_slot(next_slot)
+				get_viewport().set_input_as_handled()
+				return
 
 	if (is_coc1_4 or is_coc3_1) and _monitor_overlay and is_instance_valid(_monitor_overlay):
 		if event is InputEventKey:
