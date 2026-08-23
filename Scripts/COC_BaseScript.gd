@@ -1502,8 +1502,12 @@ func _process_power_cable_raycast() -> void:
 				if _coc4_4_tasks_status[0] and not _coc4_4_tasks_status[1]:
 					var side_area = get_node_or_null("AssemblyArea/Side_Panel")
 					if not side_area: side_area = find_child("Side_Panel", true, false)
-					if (side_area and (col == side_area or side_area.is_ancestor_of(col))) or c_lower.contains("side_panel") or c_lower.contains("sidepanel") or c_lower.contains("casepanel") or c_lower.contains("panel") or c_lower.contains("case") or c_lower.contains("assemblyarea"):
+					if (side_area and (col == side_area or side_area.is_ancestor_of(col))) or c_lower.contains("side_panel") or c_lower.contains("sidepanel") or c_lower.contains("casepanel"):
 						_hovered_side_panel = true
+						_hovered_case_for_reinstall = false
+						_hovered_cleaning_tool = ""
+						is_looking_at_power_cable = false
+						hovered_server_button = ""
 						return
 
 				if _coc4_4_tasks_status[3]:
@@ -1539,6 +1543,27 @@ func _process_power_cable_raycast() -> void:
 				if not box_node: box_node = find_child(b_name, true, false)
 				if box_node and (col == box_node or box_node.is_ancestor_of(col)):
 					is_looking_at_power_cable = true
+					return
+
+	# Direct proximity & orientation fallback check for Task 2 Side Panel Removal
+	if is_coc4_4 and _coc4_4_tasks_status[0] and not _coc4_4_tasks_status[1]:
+		var side_target = get_node_or_null("AssemblyArea/Side_Panel")
+		if not side_target: side_target = find_child("Side_Panel", true, false)
+		if not side_target: side_target = get_node_or_null("AssemblyArea/CasePanel")
+		if not side_target: side_target = find_child("CasePanel", true, false)
+		if side_target and player_camera:
+			var cam_pos = player_camera.global_position
+			var cam_forward = -player_camera.global_transform.basis.z.normalized()
+			var target_pos = side_target.global_position
+			var dist = cam_pos.distance_to(target_pos)
+			if dist < 5.0:
+				var to_target = (target_pos - cam_pos).normalized()
+				if cam_forward.dot(to_target) > 0.40:
+					_hovered_side_panel = true
+					_hovered_case_for_reinstall = false
+					_hovered_cleaning_tool = ""
+					is_looking_at_power_cable = false
+					hovered_server_button = ""
 					return
 
 	# Direct proximity & orientation fallback check for Task 4 Case Reinstall
@@ -1700,7 +1725,20 @@ func _pickup_cleaning_tool(tool_name: String) -> void:
 
 	# Instantly assign and set that tool as active/equipped
 	_active_cleaning_tool = friendly_name
-	_coc4_4_selected_hotbar_slot = _collected_tools.find(friendly_name) + 1
+	
+	# Calculate visual slot index (Slot 1 = Side Panel, Slots 2-5 = Collected tools in pickup order)
+	if friendly_name == "Side Panel":
+		_coc4_4_selected_hotbar_slot = 1
+	else:
+		var cleaning_collected: Array[String] = []
+		for item in _collected_tools:
+			if item != "Side Panel" and not cleaning_collected.has(item):
+				cleaning_collected.append(item)
+		var c_idx = cleaning_collected.find(friendly_name)
+		if c_idx >= 0:
+			_coc4_4_selected_hotbar_slot = c_idx + 2
+		else:
+			_coc4_4_selected_hotbar_slot = 0
 
 	# Hide desk model of picked up tool
 	_hide_desk_tool_model(tool_name)
@@ -1799,15 +1837,30 @@ func _pickup_cleaning_tool(tool_name: String) -> void:
 
 func _equip_hotbar_slot(slot_idx: int) -> void:
 	if not is_coc4_4: return
-	if slot_idx < 1 or slot_idx > _collected_tools.size():
+	
+	# Determine item in the requested visual slot (1-5)
+	var slots_display: Array[String] = ["Side Panel", "Empty", "Empty", "Empty", "Empty"]
+	if not _coc4_4_cleaning_completed:
+		var cleaning_tools_collected: Array[String] = []
+		for item in _collected_tools:
+			if item != "Side Panel" and not cleaning_tools_collected.has(item):
+				cleaning_tools_collected.append(item)
+		for idx in range(min(cleaning_tools_collected.size(), 4)):
+			slots_display[idx + 1] = cleaning_tools_collected[idx]
+	
+	if slot_idx < 1 or slot_idx > 5:
+		return
+	
+	var item_name = slots_display[slot_idx - 1]
+	if item_name == "Empty":
 		return
 
-	var item_name = _collected_tools[slot_idx - 1]
-	if slot_idx == _coc4_4_selected_hotbar_slot and (_active_cleaning_tool.to_lower() == item_name.to_lower() or (_active_cleaning_tool.to_lower() == "side panel" and item_name.to_lower() == "side panel")):
+	if slot_idx == _coc4_4_selected_hotbar_slot and _active_cleaning_tool.to_lower() == item_name.to_lower():
 		# Toggle unequip on same slot press
 		_unequip_active_tool()
 		return
 
+	_coc4_4_selected_hotbar_slot = slot_idx
 	var raw_name = item_name.replace(" ", "_")
 	if item_name == "Brush": raw_name = "Brush2"
 	_pickup_cleaning_tool(raw_name)
@@ -1841,24 +1894,27 @@ func _update_cleaning_hotbar_ui() -> void:
 	# Clear any previous hotbar HUD nodes completely to prevent overlap
 	for old_name in ["RobloxHotbarHUD", "CleaningHotbarHUD"]:
 		var old_node = ui_node.get_node_or_null(old_name)
-		if old_node:
-			for child in old_node.get_children():
-				child.queue_free()
+		while old_node:
+			old_node.name = "TO_DELETE_" + str(randi())
+			old_node.visible = false
 			old_node.queue_free()
+			old_node = ui_node.get_node_or_null(old_name)
 
 	if not is_coc4_4: return
-	if _collected_tools.is_empty(): return
+	if _collected_tools.is_empty() or _coc4_4_tasks_status[3]: return
 
 	# Ensure hotbar displays exactly 5 total slots for COC 4.4
+	# Slot 1 is always Side Panel, Slots 2-5 fill dynamically in order of pickup
 	var slots_display: Array[String] = ["Side Panel", "Empty", "Empty", "Empty", "Empty"]
 	
 	if not _coc4_4_cleaning_completed:
-		# During/before cleaning completed: check acquired tools for slots 2-5
-		var tool_order = ["Air Sprayer", "Brush", "Cleaning Spray", "Microfiber Cloth"]
-		for idx in range(tool_order.size()):
-			var t_name = tool_order[idx]
-			if _collected_tools.has(t_name):
-				slots_display[idx + 1] = t_name
+		var cleaning_tools_collected: Array[String] = []
+		for item in _collected_tools:
+			if item != "Side Panel" and not cleaning_tools_collected.has(item):
+				cleaning_tools_collected.append(item)
+		
+		for idx in range(min(cleaning_tools_collected.size(), 4)):
+			slots_display[idx + 1] = cleaning_tools_collected[idx]
 
 	var bar_panel = PanelContainer.new()
 	bar_panel.name = "RobloxHotbarHUD"
@@ -1942,19 +1998,9 @@ func _update_cleaning_hotbar_ui() -> void:
 
 		slot_btn.add_child(slot_panel)
 		if not is_empty:
-			var target_item = item_name
+			var target_slot = slot_idx
 			slot_btn.pressed.connect(func():
-				var tool_raw = target_item.replace(" ", "_")
-				if target_item == "Brush": tool_raw = "Brush2"
-				if target_item == "Side Panel":
-					if _coc4_4_selected_hotbar_slot == 1 and _active_cleaning_tool == "Side Panel":
-						_unequip_active_tool()
-					else:
-						_pickup_cleaning_tool("Side_Panel")
-				else:
-					var matched_idx = _collected_tools.find(target_item) + 1
-					if matched_idx > 0:
-						_equip_hotbar_slot(matched_idx)
+				_equip_hotbar_slot(target_slot)
 			)
 
 		container.add_child(slot_btn)
@@ -2451,16 +2497,16 @@ func _reinstall_coc4_4_side_panel() -> void:
 	if sm and not sm.is_part_installed("CasePanel"):
 		sm.installed_parts.append("CasePanel")
 
+	# Complete Task 4 -> Advance to Task 5
+	if not _coc4_4_tasks_status[3]:
+		_coc4_4_tasks_status[3] = true
+		_refresh_checklist_items_unified_active()
+
 	_collected_tools.clear()
 	_coc4_4_selected_hotbar_slot = 0
 	_cleaning_hotbar_slot = ""
 	_update_cleaning_hotbar_ui()
 	_show_coc4_4_notification("PC Side Panel Reinstalled Successfully")
-
-	# Complete Task 4 -> Advance to Task 5
-	if not _coc4_4_tasks_status[3]:
-		_coc4_4_tasks_status[3] = true
-		_refresh_checklist_items_unified_active()
 
 # --- TASK 5: POWER RECONNECT & SYSTEM BOOT ---
 func _reconnect_coc4_4_power() -> void:
