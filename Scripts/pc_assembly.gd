@@ -10804,6 +10804,8 @@ func _open_cmd_terminal_overlay(root: Control, title_text: String, prompt_str: S
 	
 	var rtl = RichTextLabel.new()
 	rtl.scroll_following = true
+	rtl.clip_contents = true
+	rtl.fit_content = false
 	rtl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rtl.add_theme_color_override("default_color", Color(0.9, 0.9, 0.9))
 	rtl.add_theme_font_size_override("normal_font_size", 12)
@@ -10834,7 +10836,8 @@ func _open_cmd_terminal_overlay(root: Control, title_text: String, prompt_str: S
 	var kbd_vbox = VBoxContainer.new()
 	kbd_vbox.add_theme_constant_override("separation", 3)
 	
-	var row1_keys = ["ipconfig", "/all", "ping", "circuit.local", "192.168.2.2", "192.168.2.1"]
+	var is_c45 = get("is_coc4_5") if get("is_coc4_5") != null else false
+	var row1_keys = ["ipconfig", "/renew", "/all", "ping", "192.168.1.1", "8.8.8.8"] if is_c45 else ["ipconfig", "/all", "ping", "circuit.local", "192.168.2.2", "192.168.2.1"]
 	var r1_hbox = HBoxContainer.new()
 	r1_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	r1_hbox.add_theme_constant_override("separation", 4)

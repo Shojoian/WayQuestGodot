@@ -180,6 +180,18 @@ var _coc4_3_tasks_status: Array[bool] = [false, false, false, false, false]
 var _coc4_3_remediation_action: String = "Quarantine" # Quarantine or Remove
 var is_coc4_4: bool = false
 var _coc4_4_tasks_status: Array[bool] = [false, false, false, false, false]
+var is_coc4_5: bool = false
+var _coc4_5_tasks_status: Array[bool] = [false, false, false, false, false]
+var _coc4_5_router_power_cycling: bool = false
+var _coc4_5_router_power_cycle_timer: float = 0.0
+var _coc4_5_ping_gateway_done: bool = false
+var _coc4_5_ping_dns_done: bool = false
+var _hovered_coc4_5_pc_socket: bool = false
+var _hovered_coc4_5_router_socket: bool = false
+var _hovered_coc4_5_router_power: bool = false
+var _coc4_5_pc_side_connected: bool = false
+var _coc4_5_amber_flicker_timer: float = 0.0
+var _coc4_5_amber_led_state: bool = false
 
 # 5S Cleaning System Variables (COC 4.4 Task 3)
 var _active_cleaning_tool: String = "" # "Air_Sprayer", "Brush2", "Cleaning_Spray", "Microfiber_Cloth"
@@ -268,6 +280,8 @@ func _ready() -> void:
 		is_coc4_3 = true
 	elif Global.active_simulator_quest == 44:
 		is_coc4_4 = true
+	elif Global.active_simulator_quest == 45:
+		is_coc4_5 = true
 	elif Global.active_simulator_quest == 12:
 		is_coc1_2 = true
 
@@ -336,6 +350,9 @@ func _ready() -> void:
 		if ui_node: _setup_task_checklist_ui(ui_node)
 	elif is_coc4_4:
 		_setup_coc4_4_environment()
+		if ui_node: _setup_task_checklist_ui(ui_node)
+	elif is_coc4_5:
+		_setup_coc4_5_environment()
 		if ui_node: _setup_task_checklist_ui(ui_node)
 	elif is_coc1_2:
 		_setup_coc1_2_environment()
@@ -565,6 +582,251 @@ func _setup_coc4_4_environment() -> void:
 
 	_power_cable_interacted = false
 	_coc4_4_tasks_status = [false, false, false, false, false]
+	_collected_tools = ["Side Panel"]
+	_coc4_4_selected_hotbar_slot = 0
+	_update_cleaning_hotbar_ui()
+
+func _set_coc4_5_led_visible(path_str: String, vis: bool) -> void:
+	var n = get_node_or_null(path_str)
+	if not n:
+		var node_name = path_str.get_slice("/", path_str.get_slice_count("/") - 1)
+		n = find_child(node_name, true, false)
+	if not n:
+		return
+
+	if "visible" in n:
+		n.visible = vis
+
+	# Material / Emission / Light Override for 3D Viewport Rendering & Glow
+	var nodes_to_process: Array[Node] = [n]
+	for child in n.get_children():
+		nodes_to_process.append(child)
+
+	for node in nodes_to_process:
+		if node is MeshInstance3D:
+			var mesh_inst = node as MeshInstance3D
+			var mat = mesh_inst.material_override as StandardMaterial3D
+			if not mat:
+				mat = StandardMaterial3D.new()
+				mesh_inst.material_override = mat
+
+			var lower_name = (path_str + "_" + node.name).to_lower()
+			var led_color = Color(0.0, 1.0, 0.3)
+			if "red" in lower_name:
+				led_color = Color(1.0, 0.05, 0.05)
+			elif "amber" in lower_name or "yellow" in lower_name:
+				led_color = Color(1.0, 0.65, 0.0)
+
+			mat.albedo_color = led_color if vis else Color(0.1, 0.1, 0.1)
+			mat.emission_enabled = vis
+			mat.emission = led_color
+			mat.emission_energy_multiplier = 3.0 if vis else 0.0
+
+		elif node is Light3D:
+			var l3d = node as Light3D
+			l3d.visible = vis
+			if vis:
+				var lower_name = (path_str + "_" + node.name).to_lower()
+				if "red" in lower_name:
+					l3d.light_color = Color(1.0, 0.05, 0.05)
+				elif "amber" in lower_name:
+					l3d.light_color = Color(1.0, 0.65, 0.0)
+				else:
+					l3d.light_color = Color(0.0, 1.0, 0.3)
+				l3d.light_energy = 3.0
+
+func _get_interact_power_router_node() -> Node:
+	var n = get_node_or_null("Interact_Power_Router/Power_Cycle_Router")
+	if not n: n = get_node_or_null("AssemblyArea/Interact_Power_Router/Power_Cycle_Router")
+	if not n: n = find_child("Power_Cycle_Router", true, false)
+	if not n: n = get_node_or_null("Interact_Power_Router")
+	return n
+
+func _ensure_power_cycle_router_collider() -> void:
+	var router_pwr = _get_interact_power_router_node()
+	if not router_pwr: return
+
+	var area: Area3D = null
+	if router_pwr is Area3D:
+		area = router_pwr as Area3D
+	elif router_pwr.has_node("Area3D"):
+		area = router_pwr.get_node("Area3D") as Area3D
+
+	if area:
+		area.monitoring = true
+		area.monitorable = true
+		area.collision_layer = 0xFFFFFFFF
+		area.collision_mask = 0xFFFFFFFF
+
+func _set_power_cycle_router_active(active: bool) -> void:
+	var parent_node = get_node_or_null("Interact_Power_Router")
+	if not parent_node: parent_node = get_node_or_null("AssemblyArea/Interact_Power_Router")
+	if not parent_node: parent_node = find_child("Interact_Power_Router", true, false)
+	if parent_node:
+		if "visible" in parent_node: parent_node.visible = active
+		for c in parent_node.get_children():
+			if "visible" in c: c.visible = active
+
+	var router_pwr = _get_interact_power_router_node()
+	if not router_pwr: return
+
+	if "visible" in router_pwr: router_pwr.visible = active
+	for c in router_pwr.get_children():
+		if "visible" in c: c.visible = active
+		if c is CollisionShape3D or c is CollisionPolygon3D: c.disabled = not active
+
+	if router_pwr is Area3D:
+		var area = router_pwr as Area3D
+		area.monitoring = active
+		area.monitorable = active
+		if active:
+			area.collision_layer = 0xFFFFFFFF
+			area.collision_mask = 0xFFFFFFFF
+		else:
+			area.collision_layer = 0
+			area.collision_mask = 0
+
+func _is_player_facing_monitor_front() -> bool:
+	if not player_camera:
+		return false
+
+	var mon_node = get_node_or_null("AssemblyArea/Monitor_Screen_Main_PC")
+	if not mon_node: mon_node = get_node_or_null("AssemblyArea/Monitor_Main_PC")
+	if not mon_node: mon_node = find_child("Monitor_Main_PC", true, false)
+	if not mon_node:
+		return false
+
+	var cam_pos = player_camera.global_position
+	var mon_pos = mon_node.global_position
+	var dist = cam_pos.distance_to(mon_pos)
+	if dist > 4.5:
+		return false
+
+	var cam_forward = -player_camera.global_transform.basis.z.normalized()
+	var to_mon = (mon_pos - cam_pos).normalized()
+	var aim_dot = cam_forward.dot(to_mon)
+	if aim_dot < 0.70:
+		return false
+
+	# Position check: Ensure player is not behind the desk / PC case
+	var mon_to_cam = (cam_pos - mon_pos).normalized()
+	var desk_node = get_node_or_null("AssemblyArea")
+	if desk_node:
+		var rel_pos = (cam_pos - desk_node.global_position)
+		if rel_pos.z < -1.2:
+			return false
+
+	# Vector check: Player camera must face towards the front of the monitor screen
+	var mon_front = mon_node.global_transform.basis.z.normalized()
+	var pos_dot = mon_front.dot(mon_to_cam)
+	if mon_to_cam.z < 0.0 and pos_dot < -0.2:
+		return false
+
+	return true
+
+func _setup_coc4_5_environment() -> void:
+	# Initial Power State: UPS Main ON & PC Power Button ON
+	ups_main_power_on = true
+	Global.is_pc_power_on = true
+
+	# Set UPS Main LEDs to Power ON state (Yellow OFF, Green ON)
+	var ups_yellow = get_node_or_null("UPS_Main/LIGHT_YELLOW_UPS2")
+	if not ups_yellow: ups_yellow = get_node_or_null("UPS_Main/LIGHT_YELLOW_UPS_Main")
+	if not ups_yellow: ups_yellow = find_child("LIGHT_YELLOW_UPS_Main", true, false)
+
+	var ups_green = get_node_or_null("UPS_Main/LIGHT_GREEN_UPS2")
+	if not ups_green: ups_green = get_node_or_null("UPS_Main/LIGHT_GREEN_UPS_Main")
+	if not ups_green: ups_green = find_child("LIGHT_GREEN_UPS_Main", true, false)
+
+	if ups_yellow: ups_yellow.visible = false
+	if ups_green: ups_green.visible = true
+
+	# Enable PC Power visuals (Power button Green light, Mesh emission, Monitor Screen)
+	_set_pc_power_visuals(true)
+	if has_method("_set_light_indicator_color"):
+		_set_light_indicator_color(Color.GREEN)
+
+	# Initial Cable State: Disconnected & Socket Initially Hidden
+	Global.is_rj45_crimped = true
+	Global.rj45_cable_built = true
+	Global.pc_ethernet_connected = false
+	Global.is_network_wired = false
+	_coc4_5_pc_side_connected = false
+
+	# Hide PC Socket and Cable Mesh initially for Task 1
+	var pc_sock = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main_PC_Socket")
+	if not pc_sock: pc_sock = find_child("RJ45_TO_PC_Main_PC_Socket", true, false)
+	if pc_sock: pc_sock.visible = false
+
+	var rj45_cable = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main")
+	if not rj45_cable: rj45_cable = get_node_or_null("Router/RJ45_TO_PC_Main")
+	if rj45_cable:
+		rj45_cable.visible = false
+
+	var set_node = get_node_or_null("Set")
+	if not set_node: set_node = self
+	var server_cables = set_node.get_node_or_null("ServerCables")
+	if server_cables:
+		var mesh_node = server_cables.get_node_or_null("RJ45_TO_PC_Main_Cable_Mesh")
+		if mesh_node: mesh_node.visible = false
+
+	# Initialize CableManager in CABLE_HELD state for player
+	var cm = get_node_or_null("CableManager")
+	if cm:
+		cm.visible = true
+		cm.process_mode = PROCESS_MODE_INHERIT
+		cm.transition_to_state(1) # CableState.CABLE_HELD
+
+	# Initialize Hotbar for Ethernet Cable
+	_collected_tools = ["Ethernet Cable"]
+	_coc4_4_selected_hotbar_slot = 1
+	_active_cleaning_tool = "Ethernet Cable"
+
+	# Nudge LED positions forward to avoid Z-fighting or occlusion by housing body mesh
+	var led_paths = [
+		"AssemblyArea/Router/RJ45_Light_Router/Red_Light",
+		"AssemblyArea/Router/RJ45_Light_Router/Green_Light",
+		"AssemblyArea/Router/RJ45_Light_Main_PC/Green_Light",
+		"AssemblyArea/Router/RJ45_Light_Main_PC/Amber_Light"
+	]
+	for lp in led_paths:
+		var led_node = get_node_or_null(lp)
+		if not led_node:
+			var bname = lp.get_slice("/", lp.get_slice_count("/") - 1)
+			led_node = find_child(bname, true, false)
+		if led_node and led_node is Node3D:
+			var n3d = led_node as Node3D
+			if not n3d.has_meta("original_pos_saved"):
+				n3d.set_meta("original_pos_saved", true)
+				n3d.position += n3d.transform.basis.z * 0.005
+
+	# Initial PC LEDs: Green_Light = false, Amber_Light = false
+	_coc4_5_amber_flicker_timer = 0.0
+	_coc4_5_amber_led_state = false
+	_set_coc4_5_led_visible("AssemblyArea/Router/RJ45_Light_Main_PC/Green_Light", false)
+	_set_coc4_5_led_visible("RJ45_Light_Main_PC/Green_Light", false)
+	_set_coc4_5_led_visible("AssemblyArea/Router/RJ45_Light_Main_PC/Amber_Light", false)
+	_set_coc4_5_led_visible("RJ45_Light_Main_PC/Amber_Light", false)
+
+	# Initial Router LEDs: Red_Light = true, Green_Light = false
+	_set_coc4_5_led_visible("AssemblyArea/Router/RJ45_Light_Router/Red_Light", true)
+	_set_coc4_5_led_visible("RJ45_Light_Router/Red_Light", true)
+	_set_coc4_5_led_visible("AssemblyArea/Router/RJ45_Light_Router/Green_Light", false)
+	_set_coc4_5_led_visible("RJ45_Light_Router/Green_Light", false)
+
+	# Ensure PC Power Button is ON state
+	var main_pc_pwr = get_node_or_null("AssemblyArea/Power_Button_Main_PC")
+	if not main_pc_pwr: main_pc_pwr = find_child("Power_Button_Main_PC", true, false)
+	if main_pc_pwr and "visible" in main_pc_pwr:
+		main_pc_pwr.visible = true
+
+	# Power_Cycle_Router interaction is initially HIDDEN and DISABLED until Task 1 (RJ45 wiring) completes
+	_set_power_cycle_router_active(false)
+
+	_coc4_5_tasks_status = [false, false, false, false, false]
+	_coc4_5_router_power_cycling = false
+	_coc4_5_ping_gateway_done = false
+	_coc4_5_ping_dns_done = false
 
 # ------------------------------------------------------------------------------
 # TASK CHECKLIST UI FLOW (MATCHING PC_2 DESIGN & POP-OUT / POP-IN BEHAVIOR)
@@ -618,7 +880,17 @@ func _toggle_task_checklist_overlay(root: Node) -> void:
 		
 	var panel = PanelContainer.new()
 	panel.name = "ChecklistOverlayPanel"
-	if (is_coc4_1 or is_coc4_2 or is_coc4_3) and (root.name == "PC2MonitorRoot" or root.name == "PC1MonitorRoot"):
+	if is_coc4_5 and (root.name == "PC2MonitorRoot" or root.name == "PC1MonitorRoot"):
+		panel.anchor_left = 0.0
+		panel.anchor_top = 0.0
+		panel.anchor_right = 0.0
+		panel.anchor_bottom = 0.0
+		panel.offset_left = 15.0
+		panel.offset_top = 15.0
+		panel.offset_right = 345.0
+		panel.offset_bottom = 260.0
+		panel.pivot_offset = Vector2(0, 0)
+	elif (is_coc4_1 or is_coc4_2 or is_coc4_3) and (root.name == "PC2MonitorRoot" or root.name == "PC1MonitorRoot"):
 		panel.anchor_left = 1.0
 		panel.anchor_top = 0.0
 		panel.anchor_right = 1.0
@@ -864,6 +1136,16 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 		]
 		for i in range(task_names_coc4_4.size()):
 			tasks.append({"desc": task_names_coc4_4[i], "done": _coc4_4_tasks_status[i]})
+	elif is_coc4_5:
+		var task_names_coc4_5 = [
+			"1. Connect RJ45 Cable to PC Socket",
+			"2. Power Cycle Router (5s Reset)",
+			"3. Run 'ipconfig /renew' in OS Terminal",
+			"4. Perform Gateway & DNS Ping Tests",
+			"5. Verify Web Browser Internet Access"
+		]
+		for i in range(task_names_coc4_5.size()):
+			tasks.append({"desc": task_names_coc4_5[i], "done": _coc4_5_tasks_status[i]})
 
 	for t in tasks:
 		var item_hbox = HBoxContainer.new()
@@ -1169,6 +1451,57 @@ func _process(delta: float) -> void:
 	_process_power_cable_raycast()
 	_process_5s_cleaning_lmb_input(delta)
 
+	if is_coc4_5:
+		if _coc4_5_router_power_cycling:
+			_coc4_5_router_power_cycle_timer -= delta
+
+			# Task 2 During Power Cycle (5s Countdown Active): Turn OFF all Router AND PC LAN Port lights to reflect link drop
+			_set_coc4_5_led_visible("AssemblyArea/Router/RJ45_Light_Router/Red_Light", false)
+			_set_coc4_5_led_visible("RJ45_Light_Router/Red_Light", false)
+			_set_coc4_5_led_visible("AssemblyArea/Router/RJ45_Light_Router/Green_Light", false)
+			_set_coc4_5_led_visible("RJ45_Light_Router/Green_Light", false)
+
+			_set_coc4_5_led_visible("AssemblyArea/Router/RJ45_Light_Main_PC/Green_Light", false)
+			_set_coc4_5_led_visible("RJ45_Light_Main_PC/Green_Light", false)
+			_set_coc4_5_led_visible("AssemblyArea/Router/RJ45_Light_Main_PC/Amber_Light", false)
+			_set_coc4_5_led_visible("RJ45_Light_Main_PC/Amber_Light", false)
+
+			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+			if status_label:
+				status_label.text = "Power Cycling Router... (%.1fs)" % max(0.0, _coc4_5_router_power_cycle_timer)
+				status_label.modulate = Color(0.3, 0.9, 1.0)
+
+			# Clear bottom action hint panel to prevent text overlap during countdown
+			var action_label = get_node_or_null("UI/ActionPanel/ActionLabel") as Label
+			if not action_label: action_label = get_node_or_null("UI/ActionLabel") as Label
+			if action_label: action_label.text = ""
+
+			if _coc4_5_router_power_cycle_timer <= 0.0:
+				_coc4_5_router_power_cycling = false
+				# Task 2 Finished (Power Cycle Complete): Turn ON Green Light, keep Red Light OFF
+				_set_coc4_5_led_visible("AssemblyArea/Router/RJ45_Light_Router/Red_Light", false)
+				_set_coc4_5_led_visible("RJ45_Light_Router/Red_Light", false)
+				_set_coc4_5_led_visible("AssemblyArea/Router/RJ45_Light_Router/Green_Light", true)
+				_set_coc4_5_led_visible("RJ45_Light_Router/Green_Light", true)
+				_coc4_5_tasks_status[1] = true
+				_refresh_checklist_items_unified_active()
+				_update_coc4_5_hud()
+				if status_label:
+					status_label.text = "Router Power Cycle Complete"
+					status_label.modulate = Color.GREEN
+
+		# Task 1 Complete & Router Online: PC Green LED ON & Amber LED Activity Flicker
+		if _coc4_5_tasks_status[0] and not _coc4_5_router_power_cycling:
+			_set_coc4_5_led_visible("AssemblyArea/Router/RJ45_Light_Main_PC/Green_Light", true)
+			_set_coc4_5_led_visible("RJ45_Light_Main_PC/Green_Light", true)
+
+			_coc4_5_amber_flicker_timer += delta
+			if _coc4_5_amber_flicker_timer >= 0.35:
+				_coc4_5_amber_flicker_timer = 0.0
+				_coc4_5_amber_led_state = not _coc4_5_amber_led_state
+				_set_coc4_5_led_visible("AssemblyArea/Router/RJ45_Light_Main_PC/Amber_Light", _coc4_5_amber_led_state)
+				_set_coc4_5_led_visible("RJ45_Light_Main_PC/Amber_Light", _coc4_5_amber_led_state)
+
 	# Handle POST 3-second timer for COC 1.3
 	if _is_post_listening:
 		_post_timer -= delta
@@ -1293,12 +1626,108 @@ func _process(delta: float) -> void:
 		is_near_chairs3 = false
 		is_near_rj45 = false
 
-	if is_coc3_1 or is_coc3_5 or is_coc4_1 or is_coc4_2 or is_coc4_3 or is_coc4_4:
+	if is_coc3_1 or is_coc3_5 or is_coc4_1 or is_coc4_2 or is_coc4_3 or is_coc4_4 or is_coc4_5:
 		is_near_chair = false
 		is_near_chairs3 = false
 		is_near_rj45 = false
 		if hovered_server_button in ["USB_DESK", "USB_PC"]:
 			hovered_server_button = ""
+		if is_coc4_5:
+			var sp = get_node_or_null("UI/StatusPanel")
+			if sp: sp.visible = true
+			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+
+			if _coc4_5_tasks_status[4]:
+				if status_label: status_label.text = ""
+			elif _coc4_5_router_power_cycling:
+				if status_label:
+					status_label.text = "Power Cycling Router... (%.1fs)" % max(_coc4_5_router_power_cycle_timer, 0.0)
+					status_label.modulate = Color(0.3, 0.9, 1.0)
+			elif player_camera:
+				var cam_pos = player_camera.global_position
+				var cam_forward = -player_camera.global_transform.basis.z.normalized()
+
+				if not _coc4_5_tasks_status[0]:
+					if not _coc4_5_pc_side_connected:
+						var pc_area = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main_PC_Socket")
+						if not pc_area: pc_area = find_child("RJ45_TO_PC_Main_PC_Socket", true, false)
+						if not pc_area: pc_area = get_node_or_null("AssemblyArea/Monitor_Main_PC")
+						if pc_area:
+							var dist = cam_pos.distance_to(pc_area.global_position)
+							var to_target = (pc_area.global_position - cam_pos).normalized()
+							if dist < 4.5 and cam_forward.dot(to_target) > 0.65:
+								_hovered_coc4_5_pc_socket = true
+						if status_label:
+							status_label.text = "Press [E] to Place Ethernet Cable on PC LAN Port"
+							status_label.modulate = Color(0.3, 0.9, 1.0) if _hovered_coc4_5_pc_socket else Color(0.8, 0.8, 0.8)
+					else:
+						var router_node = get_node_or_null("AssemblyArea/Router/RJ45 SOCKET ROUTER")
+						if not router_node: router_node = get_node_or_null("AssemblyArea/Router")
+						if not router_node: router_node = find_child("Router", true, false)
+						if router_node:
+							var dist = cam_pos.distance_to(router_node.global_position)
+							var to_target = (router_node.global_position - cam_pos).normalized()
+							if dist < 4.5 and cam_forward.dot(to_target) > 0.65:
+								_hovered_coc4_5_router_socket = true
+						if status_label:
+							if _hovered_coc4_5_router_socket:
+								status_label.text = "Press [E] to Insert RJ45 Cable into Router"
+								status_label.modulate = Color(0.3, 0.9, 1.0)
+							else:
+								status_label.text = "Connect RJ45 Cable to Router"
+								status_label.modulate = Color(0.8, 0.8, 0.8)
+
+				elif not _coc4_5_tasks_status[1]:
+					var router_power_node = get_node_or_null("Interact_Power_Router")
+					if not router_power_node: router_power_node = get_node_or_null("AssemblyArea/Router/Interact_Power_Router")
+					if not router_power_node: router_power_node = find_child("Interact_Power_Router", true, false)
+					if not router_power_node: router_power_node = get_node_or_null("Power_Cycle_Router")
+					if not router_power_node: router_power_node = find_child("Power_Cycle_Router", true, false)
+					if router_power_node:
+						var dist = cam_pos.distance_to(router_power_node.global_position)
+						var to_target = (router_power_node.global_position - cam_pos).normalized()
+						if dist < 4.0 and cam_forward.dot(to_target) > 0.75:
+							_hovered_coc4_5_router_power = true
+					if status_label:
+						if _hovered_coc4_5_router_power:
+							status_label.text = "Press [E] to Power Cycle Router (5s Reset)"
+							status_label.modulate = Color(0.3, 0.9, 1.0)
+						else:
+							status_label.text = "Aim at Power Cycle Router button and press [E]"
+							status_label.modulate = Color(0.8, 0.8, 0.8)
+
+				elif not _coc4_5_tasks_status[2]:
+					if _is_player_facing_monitor_front():
+						hovered_server_button = "MAIN_PC_MONITOR"
+					if status_label:
+						if hovered_server_button == "MAIN_PC_MONITOR":
+							status_label.text = "Press [E] to Interact with Monitor Screen"
+							status_label.modulate = Color.GREEN
+						else:
+							status_label.text = "Stand in front of Monitor Screen and run 'ipconfig /renew' in Terminal"
+							status_label.modulate = Color(0.8, 0.8, 0.8)
+
+				elif not _coc4_5_tasks_status[3]:
+					if _is_player_facing_monitor_front():
+						hovered_server_button = "MAIN_PC_MONITOR"
+					if status_label:
+						if hovered_server_button == "MAIN_PC_MONITOR":
+							status_label.text = "Press [E] to Access Terminal"
+							status_label.modulate = Color.GREEN
+						else:
+							status_label.text = "Stand in front of Monitor Screen to run 'ping 192.168.1.1' and 'ping 8.8.8.8'"
+							status_label.modulate = Color(0.8, 0.8, 0.8)
+
+				elif not _coc4_5_tasks_status[4]:
+					if _is_player_facing_monitor_front():
+						hovered_server_button = "MAIN_PC_MONITOR"
+					if status_label:
+						if hovered_server_button == "MAIN_PC_MONITOR":
+							status_label.text = "Press [E] to Open Web Browser"
+							status_label.modulate = Color.GREEN
+						else:
+							status_label.text = "Stand in front of Monitor Screen to verify Web Browser connection"
+							status_label.modulate = Color(0.8, 0.8, 0.8)
 		if is_coc4_4:
 			var sp = get_node_or_null("UI/StatusPanel")
 			if sp: sp.visible = true
@@ -1332,7 +1761,7 @@ func _process(delta: float) -> void:
 				elif _coc4_4_tasks_status[3] and _coc4_4_power_reconnected and ups_main_power_on and not _coc4_4_tasks_status[4]:
 					status_label.text = "Press [E] to Power ON Main PC"
 					status_label.modulate = Color(0.3, 0.9, 1.0)
-			elif hovered_server_button == "":
+			elif hovered_server_button == "" and not is_coc4_5:
 				if not is_looking_at_power_cable and _hovered_cleaning_tool == "" and not _hovered_side_panel and not _hovered_case_for_reinstall:
 					status_label.text = ""
 			elif hovered_server_button == "MAIN_PC_MONITOR":
@@ -1376,7 +1805,7 @@ func _process(delta: float) -> void:
 
 	if is_coc1_1:
 		_process_coc1_1_disassembly_raycast()
-	elif not is_coc2_3 and not is_coc2_4 and not is_coc3_1 and not is_coc3_5 and not is_coc4_1 and not is_coc4_2 and not is_coc4_3 and not is_coc4_4:
+	elif not is_coc2_3 and not is_coc2_4 and not is_coc3_1 and not is_coc3_5 and not is_coc4_1 and not is_coc4_2 and not is_coc4_3 and not is_coc4_4 and not is_coc4_5:
 		# Ensure monitor interaction is always responsive in COC 1.2 / 1.3
 		if not is_assembly_mode and player_camera:
 			var monitor_node = get_node_or_null("AssemblyArea/Monitor_Screen_Main_PC")
@@ -1452,6 +1881,10 @@ func _process_power_cable_raycast() -> void:
 	_hovered_cleaning_tool = ""
 	_is_aiming_at_dirt_target = false
 	_hovered_dirt_area_name = ""
+	if is_coc4_5:
+		_hovered_coc4_5_router_power = false
+		_hovered_coc4_5_pc_socket = false
+		_hovered_coc4_5_router_socket = false
 
 	var center_pos = vp.get_visible_rect().size * 0.5
 	var from = player_camera.project_ray_origin(center_pos)
@@ -1472,6 +1905,14 @@ func _process_power_cable_raycast() -> void:
 		if result.has("position"):
 			_dirt_raycast_hit_pos = result["position"]
 		if col:
+			# Check direct raycast collision strictly for Interact_Power_Router/Power_Cycle_Router/CollisionShape3D in COC 4.5 Task 2
+			if is_coc4_5 and _coc4_5_tasks_status[0] and not _coc4_5_tasks_status[1]:
+				var pwr_target = _get_interact_power_router_node()
+				var col_node = col as Node
+				if col_node and pwr_target and (col_node == pwr_target or pwr_target.is_ancestor_of(col_node) or col_node.is_ancestor_of(pwr_target)):
+					_hovered_coc4_5_router_power = true
+				elif col_node and (col_node.name == "Power_Cycle_Router" or col_node.name == "Interact_Power_Router"):
+					_hovered_coc4_5_router_power = true
 			# Check 5S Cleaning & Side Panel targeting for COC 4.4
 			if is_coc4_4:
 				var c_lower = col.name.to_lower()
@@ -1900,6 +2341,72 @@ func _update_cleaning_hotbar_ui() -> void:
 			old_node.queue_free()
 			old_node = ui_node.get_node_or_null(old_name)
 
+	if is_coc4_5:
+		if _coc4_5_tasks_status[0]: return
+		var bar_panel = PanelContainer.new()
+		bar_panel.name = "RobloxHotbarHUD"
+		bar_panel.anchor_left = 0.5
+		bar_panel.anchor_right = 0.5
+		bar_panel.anchor_top = 1.0
+		bar_panel.anchor_bottom = 1.0
+		var total_width = 1 * 135.0 + 20.0
+		bar_panel.offset_left = -total_width * 0.5
+		bar_panel.offset_right = total_width * 0.5
+		bar_panel.offset_top = -190.0
+		bar_panel.offset_bottom = -120.0
+
+		var bar_style = StyleBoxFlat.new()
+		bar_style.bg_color = Color(0.04, 0.07, 0.12, 0.90)
+		bar_style.border_color = Color(0.2, 0.6, 0.9, 0.8)
+		bar_style.border_width_left = 2
+		bar_style.border_width_top = 2
+		bar_style.border_width_right = 2
+		bar_style.border_width_bottom = 2
+		bar_style.set_corner_radius_all(10)
+		bar_style.content_margin_left = 10
+		bar_style.content_margin_top = 6
+		bar_style.content_margin_right = 10
+		bar_style.content_margin_bottom = 6
+		bar_panel.add_theme_stylebox_override("panel", bar_style)
+
+		var container = HBoxContainer.new()
+		container.alignment = BoxContainer.ALIGNMENT_CENTER
+		bar_panel.add_child(container)
+
+		var slot = PanelContainer.new()
+		slot.custom_minimum_size = Vector2(125, 58)
+		var s_style = StyleBoxFlat.new()
+		s_style.bg_color = Color(0.12, 0.22, 0.38, 0.95)
+		s_style.border_color = Color(0.3, 0.9, 1.0, 1.0)
+		s_style.border_width_left = 2
+		s_style.border_width_top = 2
+		s_style.border_width_right = 2
+		s_style.border_width_bottom = 2
+		s_style.set_corner_radius_all(6)
+		slot.add_theme_stylebox_override("panel", s_style)
+
+		var s_vbox = VBoxContainer.new()
+		s_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+		slot.add_child(s_vbox)
+
+		var key_lbl = Label.new()
+		key_lbl.text = "[1]"
+		key_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		key_lbl.add_theme_font_size_override("font_size", 10)
+		key_lbl.add_theme_color_override("font_color", Color(0.3, 0.9, 1.0))
+		s_vbox.add_child(key_lbl)
+
+		var name_lbl = Label.new()
+		name_lbl.text = "Ethernet Cable"
+		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_lbl.add_theme_font_size_override("font_size", 11)
+		name_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+		s_vbox.add_child(name_lbl)
+
+		container.add_child(slot)
+		ui_node.add_child(bar_panel)
+		return
+
 	if not is_coc4_4: return
 	if _collected_tools.is_empty() or _coc4_4_tasks_status[3]: return
 
@@ -2266,7 +2773,6 @@ func _setup_dirt_pc_case_meshes_and_materials() -> void:
 				_dust_particles_instance.name = "CustomDustParticles"
 				dirt_root.add_child(_dust_particles_instance)
 				_dust_particles_instance.visible = false
-
 func _update_3d_dirt_visuals() -> void:
 	# Update 8 scene Area3D dirt nodes under Dirt_PC_Case
 	var dirt_root = find_child("Dirt_PC_Case", true, false)
@@ -2934,6 +3440,101 @@ func _process_coc1_1_disassembly_raycast() -> void:
 			status_label.modulate = Color(0.3, 0.9, 1.0)
 
 func _handle_interact() -> void:
+	if is_coc4_5:
+		if _coc4_5_tasks_status[4]:
+			return
+
+		# Task 1: Connect RJ45 Cable (Two-step placement)
+		if not _coc4_5_tasks_status[0]:
+			if not _coc4_5_pc_side_connected:
+				_coc4_5_pc_side_connected = true
+
+				# Make AssemblyArea/Router/RJ45_TO_PC_Main_PC_Socket visible
+				var pc_sock = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main_PC_Socket")
+				if not pc_sock: pc_sock = find_child("RJ45_TO_PC_Main_PC_Socket", true, false)
+				if pc_sock:
+					pc_sock.visible = true
+					for child in pc_sock.get_children():
+						if "visible" in child: child.visible = true
+
+				# Transition CableManager to state 3 (CONNECTED_PC) to render stretching blue cable
+				var cm = get_node_or_null("CableManager")
+				if cm:
+					cm.visible = true
+					cm.process_mode = PROCESS_MODE_INHERIT
+					cm.transition_to_state(3) # CableState.CONNECTED_PC
+
+				var click_sfx = load("res://Sounds/placing.mp3")
+				if click_sfx:
+					var ap = AudioStreamPlayer.new()
+					ap.stream = click_sfx
+					add_child(ap)
+					ap.play()
+					ap.finished.connect(ap.queue_free)
+				return
+			else:
+				# Complete connection at Router side
+				var cm = get_node_or_null("CableManager")
+				if cm:
+					cm.transition_to_state(4) # CableState.CONNECTED_BOTH
+
+				# Ensure PC socket REMAINS VISIBLE
+				var pc_sock = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main_PC_Socket")
+				if not pc_sock: pc_sock = find_child("RJ45_TO_PC_Main_PC_Socket", true, false)
+				if pc_sock:
+					pc_sock.visible = true
+					for child in pc_sock.get_children():
+						if "visible" in child: child.visible = true
+
+				# Unhide full RJ45 cable model
+				var rj45_cable = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main")
+				if not rj45_cable: rj45_cable = get_node_or_null("Router/RJ45_TO_PC_Main")
+				if rj45_cable:
+					rj45_cable.visible = true
+					for child in rj45_cable.get_children():
+						if "visible" in child: child.visible = true
+
+				var set_node = get_node_or_null("Set")
+				if not set_node: set_node = self
+				var server_cables = set_node.get_node_or_null("ServerCables")
+				if server_cables:
+					var mesh_node = server_cables.get_node_or_null("RJ45_TO_PC_Main_Cable_Mesh")
+					if mesh_node: mesh_node.visible = true
+
+				Global.pc_ethernet_connected = true
+				Global.is_network_wired = true
+
+				_set_coc4_5_led_visible("AssemblyArea/Router/RJ45_Light_Main_PC/Green_Light", true)
+				_set_coc4_5_led_visible("RJ45_Light_Main_PC/Green_Light", true)
+
+				_coc4_5_tasks_status[0] = true
+				_active_cleaning_tool = ""
+				_collected_tools.clear()
+
+				# Unhide and activate Power_Cycle_Router Area3D ONLY AFTER both RJ45 connections are completed
+				_set_power_cycle_router_active(true)
+
+				# Remove Hotbar completely
+				_update_cleaning_hotbar_ui()
+				_refresh_checklist_items_unified_active()
+				_update_coc4_5_hud()
+				return
+
+		# Task 2: Power Cycle Router (Targeted Power_Cycle_Router Area3D node only, active after Task 1 completes)
+		elif _coc4_5_tasks_status[0] and not _coc4_5_tasks_status[1]:
+			if _hovered_coc4_5_router_power and not _coc4_5_router_power_cycling:
+				_coc4_5_router_power_cycling = true
+				_coc4_5_router_power_cycle_timer = 5.0
+				return
+
+		# Tasks 3, 4, 5: Monitor Screen Interaction (Front-Facing Only, active ONLY after Task 2 completes)
+		elif _coc4_5_tasks_status[1] and not _coc4_5_tasks_status[4]:
+			if hovered_server_button == "MAIN_PC_MONITOR" and _is_player_facing_monitor_front():
+				_launch_coc4_5_monitor_ui()
+				return
+
+		return
+
 	if is_coc4_4:
 		# Lockout all gameplay interactions once Quest is completed
 		if _coc4_4_tasks_status[4]:
@@ -3018,11 +3619,18 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 
-	if (is_coc1_4 or is_coc3_1) and _monitor_overlay and is_instance_valid(_monitor_overlay):
+	if (is_coc1_4 or is_coc3_1 or is_coc4_5) and _monitor_overlay and is_instance_valid(_monitor_overlay):
 		if event is InputEventKey:
 			var key_evt = event as InputEventKey
 			if key_evt and key_evt.pressed and key_evt.keycode == KEY_ESCAPE:
-				if is_coc3_1 and _monitor_overlay.has_node("PC2MonitorRoot") and _monitor_overlay.get_node("PC2MonitorRoot").has_node("COC3_1_CompletionModal"):
+				if is_coc4_5:
+					if _coc4_5_tasks_status[4]:
+						get_viewport().set_input_as_handled()
+						return
+					_close_coc4_5_monitor_overlay()
+					get_viewport().set_input_as_handled()
+					return
+				elif is_coc3_1 and _monitor_overlay.has_node("PC2MonitorRoot") and _monitor_overlay.get_node("PC2MonitorRoot").has_node("COC3_1_CompletionModal"):
 					get_viewport().set_input_as_handled()
 					return
 				elif is_coc1_4:
@@ -3431,6 +4039,455 @@ func _interact_main_pc_monitor() -> void:
 		_launch_coc2_4_main_pc_monitor_ui()
 	elif is_coc3_1:
 		_launch_coc3_1_pc1_monitor_ui()
+	elif is_coc4_5:
+		_launch_coc4_5_monitor_ui()
+
+func _close_coc4_5_monitor_overlay() -> void:
+	if is_coc4_5 and _coc4_5_tasks_status[4]:
+		return
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		_monitor_overlay.queue_free()
+		_monitor_overlay = null
+		pc1_monitor_overlay = null
+	Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
+# ------------------------------------------------------------------------------
+# COC 4.5 MONITOR UI & NETWORK TROUBLESHOOTING FLOW
+# ------------------------------------------------------------------------------
+func _launch_coc4_5_monitor_ui() -> void:
+	if not _coc4_5_tasks_status[1]:
+		return
+
+	if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+		pc1_monitor_overlay.queue_free()
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		_monitor_overlay.queue_free()
+
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	_monitor_overlay = CanvasLayer.new()
+	_monitor_overlay.name = "COC4_5_MonitorOverlay"
+	_monitor_overlay.layer = 100
+	pc1_monitor_overlay = _monitor_overlay
+
+	var root = Control.new()
+	root.name = "PC1MonitorRoot"
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_monitor_overlay.add_child(root)
+	add_child(_monitor_overlay)
+
+	# PC_2 Desktop Background Screen Texture
+	var screen_tex_rect = TextureRect.new()
+	screen_tex_rect.name = "ScreenTexture"
+	screen_tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	screen_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	screen_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+	if main_tex:
+		screen_tex_rect.texture = main_tex
+		_apply_screen_texture_to_main_pc_3d(main_tex)
+	else:
+		var bg_fallback = ColorRect.new()
+		bg_fallback.set_anchors_preset(Control.PRESET_FULL_RECT)
+		bg_fallback.color = Color(0.08, 0.12, 0.2)
+		root.add_child(bg_fallback)
+	root.add_child(screen_tex_rect)
+
+	# PC_2 Style Top-Right Exit Monitor [ESC] Button
+	var exit_btn = Button.new()
+	exit_btn.name = "ExitMonitorButton"
+	exit_btn.text = " Exit Monitor [ESC] "
+	exit_btn.anchor_left = 1.0
+	exit_btn.anchor_top = 0.0
+	exit_btn.anchor_right = 1.0
+	exit_btn.anchor_bottom = 0.0
+	exit_btn.offset_left = -160.0
+	exit_btn.offset_top = 10.0
+	exit_btn.offset_right = -10.0
+	exit_btn.offset_bottom = 40.0
+	exit_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	exit_btn.pressed.connect(_close_coc4_5_monitor_overlay)
+	root.add_child(exit_btn)
+
+	# Instantiate the exact starting screen Task Progress Checklist panel (ChecklistOverlayPanel) on the Monitor
+	_toggle_task_checklist_overlay(root)
+
+	# PC_2 Style Start Menu Popup (Initially Hidden, positioned above bottom-left logo)
+	var start_menu = PanelContainer.new()
+	start_menu.name = "PC2StartMenu"
+	start_menu.anchor_left = 0.0
+	start_menu.anchor_top = 1.0
+	start_menu.anchor_right = 0.0
+	start_menu.anchor_bottom = 1.0
+	start_menu.offset_left = 15.0
+	start_menu.offset_top = -360.0
+	start_menu.offset_right = 265.0
+	start_menu.offset_bottom = -60.0
+	start_menu.visible = false
+
+	var sm_style = StyleBoxFlat.new()
+	sm_style.bg_color = Color(0.1, 0.12, 0.16, 0.96)
+	sm_style.border_color = Color(0.3, 0.35, 0.45, 0.9)
+	sm_style.border_width_left = 1
+	sm_style.border_width_top = 1
+	sm_style.border_width_right = 1
+	sm_style.border_width_bottom = 1
+	sm_style.set_corner_radius_all(6)
+	sm_style.set_content_margin_all(8)
+	start_menu.add_theme_stylebox_override("panel", sm_style)
+	root.add_child(start_menu)
+
+	var sm_vbox = VBoxContainer.new()
+	sm_vbox.add_theme_constant_override("separation", 6)
+	start_menu.add_child(sm_vbox)
+
+	var sm_header = Label.new()
+	sm_header.text = "WaysOS — Main PC"
+	sm_header.add_theme_font_size_override("font_size", 14)
+	sm_header.add_theme_color_override("font_color", Color(1, 1, 1))
+	sm_vbox.add_child(sm_header)
+
+	var sm_sep = ColorRect.new()
+	sm_sep.custom_minimum_size = Vector2(0, 1)
+	sm_sep.color = Color(0.3, 0.35, 0.45)
+	sm_vbox.add_child(sm_sep)
+
+	# Start Menu Search Bar ("Type here to search...")
+	var sm_search = LineEdit.new()
+	sm_search.placeholder_text = "Type here to search..."
+	sm_search.custom_minimum_size = Vector2(0, 28)
+	sm_vbox.add_child(sm_search)
+
+	# Pinned Apps
+	var pinned_lbl = Label.new()
+	pinned_lbl.text = "Pinned Apps"
+	pinned_lbl.add_theme_font_size_override("font_size", 11)
+	pinned_lbl.add_theme_color_override("font_color", Color(0.6, 0.7, 0.8))
+	sm_vbox.add_child(pinned_lbl)
+
+	var sm_cmd_btn = Button.new()
+	sm_cmd_btn.text = "💻 Command Prompt (cmd.exe)"
+	sm_cmd_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	sm_cmd_btn.flat = true
+	sm_cmd_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	sm_cmd_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	sm_cmd_btn.pressed.connect(func():
+		start_menu.visible = false
+		_show_coc4_5_terminal_window(root)
+	)
+	sm_vbox.add_child(sm_cmd_btn)
+
+	var sm_browser_btn = Button.new()
+	sm_browser_btn.text = "🌐 Web Browser"
+	sm_browser_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	sm_browser_btn.flat = true
+	sm_browser_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	sm_browser_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	sm_browser_btn.pressed.connect(func():
+		start_menu.visible = false
+		_show_coc4_5_browser_window(root)
+	)
+	sm_vbox.add_child(sm_browser_btn)
+
+	var sm_run_btn = Button.new()
+	sm_run_btn.text = "▶ Run... [Win + R]"
+	sm_run_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	sm_run_btn.flat = true
+	sm_run_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	sm_run_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	sm_run_btn.pressed.connect(func():
+		start_menu.visible = false
+		_show_coc4_5_terminal_window(root)
+	)
+	sm_vbox.add_child(sm_run_btn)
+
+	# Invisible Clickable Area over the Wallpaper's Bottom-Left Logo
+	var start_logo_btn = Button.new()
+	start_logo_btn.flat = true
+	start_logo_btn.text = ""
+	start_logo_btn.anchor_left = 0.0
+	start_logo_btn.anchor_top = 1.0
+	start_logo_btn.anchor_right = 0.0
+	start_logo_btn.anchor_bottom = 1.0
+	start_logo_btn.offset_left = 0.0
+	start_logo_btn.offset_top = -65.0
+	start_logo_btn.offset_right = 75.0
+	start_logo_btn.offset_bottom = 0.0
+	start_logo_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var empty_sb = StyleBoxEmpty.new()
+	start_logo_btn.add_theme_stylebox_override("normal", empty_sb)
+	start_logo_btn.add_theme_stylebox_override("hover", empty_sb)
+	start_logo_btn.add_theme_stylebox_override("pressed", empty_sb)
+	start_logo_btn.add_theme_stylebox_override("focus", empty_sb)
+	var last_start_toggle_time = [0]
+	start_logo_btn.pressed.connect(func():
+		var now = Time.get_ticks_msec()
+		if now - last_start_toggle_time[0] < 250:
+			return
+		last_start_toggle_time[0] = now
+		start_menu.visible = not start_menu.visible
+	)
+	root.add_child(start_logo_btn)
+
+func _update_coc4_5_hud(_unused_root: Control = null) -> void:
+	_refresh_checklist_items_unified_active()
+
+func _show_coc4_5_terminal_window(root: Control) -> void:
+	if not root: return
+	_open_cmd_terminal_overlay(root, "Command Prompt (Administrator) - PC_Main", "C:\\Users\\Administrator>", func(cmd_str: String, output_rtl: RichTextLabel):
+		_handle_coc4_5_cmd_command(cmd_str, output_rtl)
+	)
+
+func _handle_coc4_5_cmd_command(raw_cmd: String, output_rtl: RichTextLabel) -> void:
+	if not is_coc4_5:
+		return
+
+	var cmd = raw_cmd.strip_edges()
+	var lower_cmd = cmd.to_lower()
+	var parts = lower_cmd.split(" ", false)
+	var root = _monitor_overlay.get_node_or_null("PC1MonitorRoot") if (_monitor_overlay and is_instance_valid(_monitor_overlay)) else null
+
+	if parts.size() > 0:
+		var main_op = parts[0]
+		if main_op == "ipconfig":
+			var is_renew = (parts.size() > 1 and parts[1] == "/renew") or lower_cmd.replace(" ", "") == "ipconfig/renew"
+			output_rtl.append_text("\nWindows IP Configuration\n\nEthernet adapter Ethernet 1:\n\n   Connection-specific DNS Suffix  . : ways.local\n   Link-local IPv4 Address . . . . . : fe80::d9f2:7c11%12\n   IPv4 Address. . . . . . . . . . . : 192.168.1.105\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.1.1\n")
+			if not _coc4_5_tasks_status[2]:
+				_coc4_5_tasks_status[2] = true
+				_refresh_checklist_items_unified_active()
+				if root: _update_coc4_5_hud(root)
+
+		elif main_op == "ping" and parts.size() > 1:
+			var target = parts[1]
+			if target == "192.168.1.1":
+				output_rtl.append_text("\nPinging 192.168.1.1 with 32 bytes of data:\nReply from 192.168.1.1: bytes=32 time<1ms TTL=64\nReply from 192.168.1.1: bytes=32 time<1ms TTL=64\nReply from 192.168.1.1: bytes=32 time<1ms TTL=64\nReply from 192.168.1.1: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.1.1:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n")
+				_coc4_5_ping_gateway_done = true
+				if _coc4_5_ping_gateway_done and _coc4_5_ping_dns_done and not _coc4_5_tasks_status[3]:
+					_coc4_5_tasks_status[3] = true
+					_refresh_checklist_items_unified_active()
+					if root: _update_coc4_5_hud(root)
+			elif target == "8.8.8.8":
+				output_rtl.append_text("\nPinging 8.8.8.8 with 32 bytes of data:\nReply from 8.8.8.8: bytes=32 time=12ms TTL=118\nReply from 8.8.8.8: bytes=32 time=11ms TTL=118\nReply from 8.8.8.8: bytes=32 time=13ms TTL=118\nReply from 8.8.8.8: bytes=32 time=10ms TTL=118\n\nPing statistics for 8.8.8.8:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n")
+				_coc4_5_ping_dns_done = true
+				if _coc4_5_ping_gateway_done and _coc4_5_ping_dns_done and not _coc4_5_tasks_status[3]:
+					_coc4_5_tasks_status[3] = true
+					_refresh_checklist_items_unified_active()
+					if root: _update_coc4_5_hud(root)
+			else:
+				output_rtl.append_text("\nPinging " + target + " with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPing statistics for " + target + ":\n    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)\n")
+
+		elif main_op == "cls":
+			output_rtl.clear()
+			output_rtl.append_text("WayOS [Version 10.0.19045.3803]\n(c) WayOS. All rights reserved.\n")
+		else:
+			output_rtl.append_text("'" + cmd + "' is not recognized as an internal or external command, operable program or batch file.\n")
+
+func _show_coc4_5_browser_window(root: Control) -> void:
+	if not root: return
+	var existing = root.get_node_or_null("COC4_5_BrowserWin")
+	if existing: existing.queue_free()
+
+	var win = PanelContainer.new()
+	win.name = "COC4_5_BrowserWin"
+	win.anchor_left = 0.5
+	win.anchor_right = 0.5
+	win.anchor_top = 0.5
+	win.anchor_bottom = 0.5
+	win.offset_left = -340.0
+	win.offset_right = 340.0
+	win.offset_top = -230.0
+	win.offset_bottom = 230.0
+
+	var win_style = StyleBoxFlat.new()
+	win_style.bg_color = Color(0.1, 0.12, 0.16, 0.98)
+	var tasks_1_to_4_complete = _coc4_5_tasks_status[0] and _coc4_5_tasks_status[1] and _coc4_5_tasks_status[2] and _coc4_5_tasks_status[3]
+	win_style.border_color = Color(0.3, 0.8, 0.4) if tasks_1_to_4_complete else Color(0.9, 0.35, 0.3)
+	win_style.border_width_left = 2
+	win_style.border_width_top = 2
+	win_style.border_width_right = 2
+	win_style.border_width_bottom = 2
+	win_style.set_corner_radius_all(8)
+	win.add_theme_stylebox_override("panel", win_style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	win.add_child(vbox)
+
+	var title_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "  WaysBrowser — " + ("Network Status" if tasks_1_to_4_complete else "Network Diagnostics")
+	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_lbl.add_theme_color_override("font_color", Color(0.3, 0.9, 0.5) if tasks_1_to_4_complete else Color(1.0, 0.4, 0.3))
+	title_hbox.add_child(title_lbl)
+
+	var close_b = Button.new()
+	close_b.text = " ✖ "
+	close_b.pressed.connect(func(): win.queue_free())
+	title_hbox.add_child(close_b)
+	vbox.add_child(title_hbox)
+
+	var addr_hbox = HBoxContainer.new()
+	var url_input = LineEdit.new()
+	url_input.text = "https://www.google.com"
+	url_input.editable = false
+	url_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	addr_hbox.add_child(url_input)
+	vbox.add_child(addr_hbox)
+	vbox.add_child(HSeparator.new())
+
+	var content = VBoxContainer.new()
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.alignment = BoxContainer.ALIGNMENT_CENTER
+	content.add_theme_constant_override("separation", 10)
+	vbox.add_child(content)
+
+	if not tasks_1_to_4_complete:
+		var err_icon = Label.new()
+		err_icon.text = "⚠️ No Internet Connection — Diagnostics Required"
+		err_icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		err_icon.add_theme_font_size_override("font_size", 20)
+		err_icon.add_theme_color_override("font_color", Color(1.0, 0.4, 0.3))
+		content.add_child(err_icon)
+
+		var err_msg = Label.new()
+		err_msg.text = "Please run 'ipconfig /renew' and verify Gateway & DNS pings in the Command Prompt before browsing."
+		err_msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		err_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		err_msg.add_theme_font_size_override("font_size", 13)
+		err_msg.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+		content.add_child(err_msg)
+
+		var diag_box = VBoxContainer.new()
+		diag_box.alignment = BoxContainer.ALIGNMENT_CENTER
+		var t0_str = " [✓] RJ45 Cable Connected" if _coc4_5_tasks_status[0] else " [  ] RJ45 Cable: Pending"
+		var t1_str = " [✓] Router Power Cycle" if _coc4_5_tasks_status[1] else " [  ] Router Power Cycle: Pending"
+		var t2_str = " [✓] DHCP IP Renewed" if _coc4_5_tasks_status[2] else " [  ] DHCP IP Renewed: Pending (Run ipconfig /renew)"
+		var t3_str = " [✓] Ping Gateway & DNS" if _coc4_5_tasks_status[3] else " [  ] Ping Gateway & DNS: Pending (Ping 192.168.1.1 & 8.8.8.8)"
+		for s in [t0_str, t1_str, t2_str, t3_str]:
+			var l = Label.new()
+			l.text = s
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			l.add_theme_font_size_override("font_size", 12)
+			l.add_theme_color_override("font_color", Color(0.3, 0.9, 0.4) if "[✓]" in s else Color(0.8, 0.8, 0.8))
+			diag_box.add_child(l)
+		content.add_child(diag_box)
+	else:
+		var status_icon = Label.new()
+		status_icon.text = "🌐 Internet Connection: Stable & Online"
+		status_icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		status_icon.add_theme_font_size_override("font_size", 22)
+		status_icon.add_theme_color_override("font_color", Color(0.3, 0.95, 0.5))
+		content.add_child(status_icon)
+
+		var details_lbl = Label.new()
+		details_lbl.text = "Status: ONLINE\nIPv4 Address: 192.168.1.105\nDefault Gateway: 192.168.1.1\nDNS Server: 8.8.8.8\nConnection Speed: 1 Gbps Full Duplex"
+		details_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		details_lbl.add_theme_font_size_override("font_size", 14)
+		details_lbl.add_theme_color_override("font_color", Color(0.85, 0.9, 0.95))
+		content.add_child(details_lbl)
+
+		if not _coc4_5_tasks_status[4]:
+			_coc4_5_tasks_status[4] = true
+			_refresh_checklist_items_unified_active()
+			_update_coc4_5_hud(root)
+			get_tree().create_timer(1.0).timeout.connect(func():
+				if is_coc4_5:
+					_show_coc4_5_quest_complete_modal(root)
+			)
+
+	# Automatically close/hide the CMD window if open when launching Web Browser
+	var cmd_dialog = root.get_node_or_null("CMDWindowDialog")
+	if cmd_dialog and is_instance_valid(cmd_dialog):
+		cmd_dialog.visible = false
+
+	root.add_child(win)
+	root.move_child(win, root.get_child_count() - 1)
+
+func _show_coc4_5_quest_complete_modal(root: Control = null) -> void:
+	Global.update_quest_progress(45, 100.0)
+
+	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+	if status_label: status_label.text = ""
+
+	# Disable / hide Exit Monitor [ESC] button when Quest Completed modal is shown
+	if root:
+		var exit_btn = root.get_node_or_null("ExitMonitorButton")
+		if exit_btn: exit_btn.visible = false
+	elif _monitor_overlay and is_instance_valid(_monitor_overlay):
+		var mon_root = _monitor_overlay.get_node_or_null("PC1MonitorRoot")
+		if mon_root:
+			var exit_btn = mon_root.get_node_or_null("ExitMonitorButton")
+			if exit_btn: exit_btn.visible = false
+
+	var modal = PanelContainer.new()
+	modal.name = "COC4_5_QuestCompleteModal"
+	modal.anchor_left = 0.5
+	modal.anchor_right = 0.5
+	modal.anchor_top = 0.5
+	modal.anchor_bottom = 0.5
+	modal.offset_left = -240.0
+	modal.offset_right = 240.0
+	modal.offset_top = -140.0
+	modal.offset_bottom = 140.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.04, 0.08, 0.18, 0.96)
+	style.border_color = Color(1.0, 0.85, 0.2, 0.9)
+	style.border_width_left = 3
+	style.border_width_top = 3
+	style.border_width_right = 3
+	style.border_width_bottom = 3
+	style.set_corner_radius_all(14)
+	style.content_margin_left = 24
+	style.content_margin_top = 20
+	style.content_margin_right = 24
+	style.content_margin_bottom = 20
+	modal.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	modal.add_child(vbox)
+
+	var title = Label.new()
+	title.text = "🏆 QUEST COMPLETED! 🏆"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	title.add_theme_font_size_override("font_size", 22)
+	vbox.add_child(title)
+
+	var name_lbl = Label.new()
+	name_lbl.text = "COC 4.5 — Network & Connection Troubleshooting"
+	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_lbl.add_theme_color_override("font_color", Color(0.3, 0.9, 1.0))
+	name_lbl.add_theme_font_size_override("font_size", 13)
+	vbox.add_child(name_lbl)
+
+	var score_lbl = Label.new()
+	score_lbl.text = "Score: 100% | Status: EXCELLENT"
+	score_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	score_lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.6))
+	score_lbl.add_theme_font_size_override("font_size", 14)
+	vbox.add_child(score_lbl)
+
+	var btn = Button.new()
+	btn.text = "Return to Main Menu"
+	btn.custom_minimum_size = Vector2(180, 42)
+	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	btn.pressed.connect(func():
+		Global.play_click()
+		get_tree().change_scene_to_file("res://scenes/selectmodes.tscn")
+	)
+	vbox.add_child(btn)
+
+	if root:
+		root.add_child(modal)
+		root.move_child(modal, root.get_child_count() - 1)
+	else:
+		var ui_node = get_node_or_null("UI")
+		if ui_node: ui_node.add_child(modal)
+
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 # --- PHASE 2 — Monitor UI Flow: ServerScene PC_2 Reference Monitor UI ---
 func _launch_phase2_monitor_ui() -> void:
