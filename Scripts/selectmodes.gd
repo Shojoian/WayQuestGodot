@@ -215,6 +215,12 @@ var _available_quests: Array = [
 		"name": "COC 4.5 — Network & Connection Troubleshooting",
 		"desc": "Perform network troubleshooting by connecting the RJ45 cable, power cycling the router, renewing the IP address via ipconfig /renew, performing ping tests, and verifying internet access in the browser.",
 		"categories": ["All Quests", "COC 4", "Mission"]
+	},
+	{
+		"id": 46,
+		"name": "COC 4.6 — System Recovery & Disaster Restore",
+		"desc": "Perform system recovery by inserting the USB recovery media, powering ON the PC, accessing System Properties (sysdm.cpl), running the System Restore Wizard to the baseline restore point, and executing disaster recovery.",
+		"categories": ["All Quests", "COC 4", "Mission"]
 	}
 ]
 
@@ -534,7 +540,7 @@ func _rebuild_quest_list_items() -> void:
 			Global.stop_music()
 			if q_id in [31, 32, 33, 34, 35, 41, 42, 43]:
 				get_tree().change_scene_to_file("res://scenes/ServerScene.tscn")
-			elif q_id in [11, 12, 13, 14, 15, 21, 22, 23, 24, 44, 45]:
+			elif q_id in [11, 12, 13, 14, 15, 21, 22, 23, 24, 44, 45, 46]:
 				get_tree().change_scene_to_file("res://scenes/COC_1/COC_Base.tscn")
 			else:
 				get_tree().change_scene_to_file("res://scenes/quest.tscn")

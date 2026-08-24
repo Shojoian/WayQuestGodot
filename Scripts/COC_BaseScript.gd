@@ -193,6 +193,22 @@ var _coc4_5_pc_side_connected: bool = false
 var _coc4_5_amber_flicker_timer: float = 0.0
 var _coc4_5_amber_led_state: bool = false
 
+# COC 4.6 — System Recovery & Disaster Restore Variables
+var is_coc4_6: bool = false
+var _coc4_6_tasks_status: Array[bool] = [false, false, false, false, false]
+var _coc4_6_usb_picked_up: bool = false
+var _coc4_6_usb_inserted: bool = false
+var _coc4_6_pc_powered_on: bool = false
+var _coc4_6_monitor_opened: bool = false
+var _coc4_6_restore_point_selected: bool = false
+var _coc4_6_rebooting: bool = false
+var _hovered_coc4_6_usb_desk: bool = false
+var _hovered_coc4_6_usb_pc: bool = false
+var _hovered_coc4_6_ups_power: bool = false
+var _hovered_coc4_6_power_btn: bool = false
+var _hovered_coc4_6_monitor: bool = false
+var _coc4_6_held_usb_mesh: Node3D = null
+
 # 5S Cleaning System Variables (COC 4.4 Task 3)
 var _active_cleaning_tool: String = "" # "Air_Sprayer", "Brush2", "Cleaning_Spray", "Microfiber_Cloth"
 var _cleaning_hotbar_slot: String = "" # Stores side panel or active tool
@@ -282,6 +298,8 @@ func _ready() -> void:
 		is_coc4_4 = true
 	elif Global.active_simulator_quest == 45:
 		is_coc4_5 = true
+	elif Global.active_simulator_quest == 46:
+		is_coc4_6 = true
 	elif Global.active_simulator_quest == 12:
 		is_coc1_2 = true
 
@@ -353,6 +371,9 @@ func _ready() -> void:
 		if ui_node: _setup_task_checklist_ui(ui_node)
 	elif is_coc4_5:
 		_setup_coc4_5_environment()
+		if ui_node: _setup_task_checklist_ui(ui_node)
+	elif is_coc4_6:
+		_setup_coc4_6_environment()
 		if ui_node: _setup_task_checklist_ui(ui_node)
 	elif is_coc1_2:
 		_setup_coc1_2_environment()
@@ -828,6 +849,97 @@ func _setup_coc4_5_environment() -> void:
 	_coc4_5_ping_gateway_done = false
 	_coc4_5_ping_dns_done = false
 
+func _setup_coc4_6_environment() -> void:
+	ups_main_power_on = false
+	Global.is_pc_power_on = false
+	_coc4_6_tasks_status = [false, false, false, false, false]
+	_coc4_6_usb_picked_up = false
+	_coc4_6_usb_inserted = false
+	_coc4_6_pc_powered_on = false
+	_coc4_6_monitor_opened = false
+	_coc4_6_restore_point_selected = false
+	_coc4_6_rebooting = false
+
+	# Set UPS Main LEDs to Power OFF state (Yellow ON, Green OFF)
+	var ups_yellow = get_node_or_null("UPS_Main/LIGHT_YELLOW_UPS2")
+	if not ups_yellow: ups_yellow = get_node_or_null("UPS_Main/LIGHT_YELLOW_UPS_Main")
+	if not ups_yellow: ups_yellow = find_child("LIGHT_YELLOW_UPS_Main", true, false)
+
+	var ups_green = get_node_or_null("UPS_Main/LIGHT_GREEN_UPS2")
+	if not ups_green: ups_green = get_node_or_null("UPS_Main/LIGHT_GREEN_UPS_Main")
+	if not ups_green: ups_green = find_child("LIGHT_GREEN_UPS_Main", true, false)
+
+	if ups_yellow: ups_yellow.visible = true
+	if ups_green: ups_green.visible = false
+
+	var usb_desk = get_node_or_null("AssemblyArea/USB_Desk")
+	if not usb_desk: usb_desk = find_child("USB_Desk", true, false)
+	if usb_desk and "visible" in usb_desk: usb_desk.visible = true
+
+	var usb_pc = get_node_or_null("AssemblyArea/USB_PC")
+	if not usb_pc: usb_pc = find_child("USB_PC", true, false)
+	if usb_pc and "visible" in usb_pc: usb_pc.visible = false
+
+	var light_ind = get_node_or_null("AssemblyArea/Light_Indecator")
+	if not light_ind: light_ind = find_child("Light_Indecator", true, false)
+	if not light_ind: light_ind = find_child("Light_Indicator_Main_PC", true, false)
+	if light_ind and "visible" in light_ind: light_ind.visible = false
+
+	_update_coc4_6_held_usb_visual(false)
+
+	# Ensure UPS Main Power Button has an active Area3D / CollisionShape3D for raycasting
+	var ups_pwr_node = get_node_or_null("UPS_Main/POWER_BUTTON_UPS2")
+	if not ups_pwr_node: ups_pwr_node = get_node_or_null("UPS_Main/POWER_BUTTON_UPS_Main")
+	if not ups_pwr_node: ups_pwr_node = find_child("POWER_BUTTON_UPS2", true, false)
+	if not ups_pwr_node: ups_pwr_node = find_child("POWER_BUTTON_UPS_Main", true, false)
+	if ups_pwr_node:
+		var has_col = false
+		for c in ups_pwr_node.get_children():
+			if c is CollisionShape3D or c is Area3D:
+				has_col = true
+				break
+		if not has_col:
+			var area = Area3D.new()
+			area.name = "UPS_Power_Area"
+			area.monitoring = true
+			area.monitorable = true
+			area.collision_layer = 1 | 16
+			area.collision_mask = 1 | 16
+			var cs = CollisionShape3D.new()
+			var box = BoxShape3D.new()
+			box.size = Vector3(0.3, 0.3, 0.3)
+			cs.shape = box
+			area.add_child(cs)
+			ups_pwr_node.add_child(area)
+
+func _update_coc4_6_held_usb_visual(holding: bool) -> void:
+	if holding:
+		if not player_camera: return
+		if _coc4_6_held_usb_mesh and is_instance_valid(_coc4_6_held_usb_mesh):
+			_coc4_6_held_usb_mesh.visible = true
+			return
+
+		var held = MeshInstance3D.new()
+		held.name = "COC4_6_HeldUSB"
+		var box_mesh = BoxMesh.new()
+		box_mesh.size = Vector3(0.04, 0.02, 0.1)
+		held.mesh = box_mesh
+
+		var mat = StandardMaterial3D.new()
+		mat.albedo_color = Color(0.2, 0.6, 0.9)
+		mat.metallic = 0.8
+		mat.roughness = 0.3
+		held.material_override = mat
+
+		held.position = Vector3(0.25, -0.2, -0.4)
+		held.rotation_degrees = Vector3(15, -20, 0)
+		player_camera.add_child(held)
+		_coc4_6_held_usb_mesh = held
+	else:
+		if _coc4_6_held_usb_mesh and is_instance_valid(_coc4_6_held_usb_mesh):
+			_coc4_6_held_usb_mesh.queue_free()
+			_coc4_6_held_usb_mesh = null
+
 # ------------------------------------------------------------------------------
 # TASK CHECKLIST UI FLOW (MATCHING PC_2 DESIGN & POP-OUT / POP-IN BEHAVIOR)
 # ------------------------------------------------------------------------------
@@ -1146,6 +1258,16 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 		]
 		for i in range(task_names_coc4_5.size()):
 			tasks.append({"desc": task_names_coc4_5[i], "done": _coc4_5_tasks_status[i]})
+	elif is_coc4_6:
+		var task_names_coc4_6 = [
+			"1. Pick Up & Insert USB Recovery Media",
+			"2. Power ON Main PC & Access OS Desktop",
+			"3. Open System Protection (sysdm.cpl)",
+			"4. Run System Restore Wizard to Baseline",
+			"5. Perform System Restart & Verify Recovery"
+		]
+		for i in range(task_names_coc4_6.size()):
+			tasks.append({"desc": task_names_coc4_6[i], "done": _coc4_6_tasks_status[i]})
 
 	for t in tasks:
 		var item_hbox = HBoxContainer.new()
@@ -1728,6 +1850,56 @@ func _process(delta: float) -> void:
 						else:
 							status_label.text = "Stand in front of Monitor Screen to verify Web Browser connection"
 							status_label.modulate = Color(0.8, 0.8, 0.8)
+
+		if is_coc4_6:
+			var sp = get_node_or_null("UI/StatusPanel")
+			if sp: sp.visible = true
+			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+
+			# Clear bottom action hint panel to prevent prompt overlaps
+			var action_label = get_node_or_null("UI/ActionPanel/ActionLabel") as Label
+			if not action_label: action_label = get_node_or_null("UI/ActionLabel") as Label
+			if action_label: action_label.text = ""
+
+			if _coc4_6_tasks_status[4]:
+				if status_label: status_label.text = ""
+			elif _hovered_coc4_6_usb_desk and not _coc4_6_usb_picked_up:
+				if status_label:
+					status_label.text = "Press [E] to Pick up Recovery USB Drive"
+					status_label.modulate = Color(0.3, 0.9, 1.0)
+			elif _hovered_coc4_6_usb_pc and _coc4_6_usb_picked_up and not _coc4_6_usb_inserted:
+				if status_label:
+					status_label.text = "Press [E] to Insert Recovery USB into Main PC"
+					status_label.modulate = Color(0.3, 0.9, 1.0)
+			elif _hovered_coc4_6_ups_power:
+				if status_label:
+					if not ups_main_power_on:
+						status_label.text = "Press [E] to Turn ON UPS Main Power Switch"
+						status_label.modulate = Color(0.3, 0.9, 1.0)
+					else:
+						status_label.text = "Press [E] to Turn OFF UPS Main Power Switch"
+						status_label.modulate = Color(0.8, 0.8, 0.8)
+			elif _hovered_coc4_6_power_btn and _coc4_6_usb_inserted and ups_main_power_on and not _coc4_6_pc_powered_on:
+				if status_label:
+					status_label.text = "Press [E] to Power ON Main PC"
+					status_label.modulate = Color(0.3, 0.9, 1.0)
+			elif _hovered_coc4_6_monitor and _coc4_6_pc_powered_on:
+				if status_label:
+					status_label.text = "Press [E] to Interact with Monitor Screen"
+					status_label.modulate = Color.GREEN
+			else:
+				if status_label:
+					if not _coc4_6_usb_picked_up:
+						status_label.text = "Pick up Recovery USB Drive from desk"
+					elif not _coc4_6_usb_inserted:
+						status_label.text = "Aim at PC USB port and press [E] to insert"
+					elif not ups_main_power_on:
+						status_label.text = "Turn ON UPS Main Power Switch"
+					elif not _coc4_6_pc_powered_on:
+						status_label.text = "Power ON Main PC"
+					elif not _coc4_6_tasks_status[4]:
+						status_label.text = "Interact with Monitor Screen"
+					status_label.modulate = Color(0.8, 0.8, 0.8)
 		if is_coc4_4:
 			var sp = get_node_or_null("UI/StatusPanel")
 			if sp: sp.visible = true
@@ -1899,6 +2071,84 @@ func _process_power_cable_raycast() -> void:
 	var result = space_state.intersect_ray(query)
 
 	# Process raycast collision
+
+	if is_coc4_6:
+		_hovered_coc4_6_usb_desk = false
+		_hovered_coc4_6_usb_pc = false
+		_hovered_coc4_6_ups_power = false
+		_hovered_coc4_6_power_btn = false
+		_hovered_coc4_6_monitor = false
+
+		if result and result.has("collider"):
+			var col = result["collider"] as Node
+			if col:
+				var c_lower = col.name.to_lower()
+
+				# Stage 1: Pick up Recovery USB Drive from desk
+				if not _coc4_6_usb_picked_up:
+					var usb_desk = get_node_or_null("AssemblyArea/USB_Desk")
+					if not usb_desk: usb_desk = find_child("USB_Desk", true, false)
+					if (usb_desk and (col == usb_desk or usb_desk.is_ancestor_of(col))) or c_lower.contains("usb_desk"):
+						_hovered_coc4_6_usb_desk = true
+						hovered_server_button = "USB_DESK"
+						return
+
+				# Stage 2: Insert Recovery USB into Main PC
+				elif not _coc4_6_usb_inserted:
+					var usb_pc = get_node_or_null("AssemblyArea/USB_PC")
+					if not usb_pc: usb_pc = find_child("USB_PC", true, false)
+					if (usb_pc and (col == usb_pc or usb_pc.is_ancestor_of(col))) or c_lower.contains("usb_pc"):
+						_hovered_coc4_6_usb_pc = true
+						hovered_server_button = "USB_PC"
+						return
+
+				# Stage 3: Turn ON UPS Main Power Switch
+				elif not ups_main_power_on:
+					var ups_btn = get_node_or_null("UPS_Main/POWER_BUTTON_UPS2")
+					if not ups_btn: ups_btn = get_node_or_null("UPS_Main/POWER_BUTTON_UPS_Main")
+					if not ups_btn: ups_btn = find_child("POWER_BUTTON_UPS2", true, false)
+					if not ups_btn: ups_btn = find_child("POWER_BUTTON_UPS_Main", true, false)
+					if (ups_btn and (col == ups_btn or ups_btn.is_ancestor_of(col))) or c_lower.contains("power_button_ups"):
+						_hovered_coc4_6_ups_power = true
+						hovered_server_button = "POWER_BUTTON_UPS_Main"
+						return
+
+				# Stage 4: Power ON Main PC
+				elif not _coc4_6_pc_powered_on:
+					var pwr_btn = get_node_or_null("AssemblyArea/Power_Button_Main_PC")
+					if not pwr_btn: pwr_btn = find_child("Power_Button_Main_PC", true, false)
+					if (pwr_btn and (col == pwr_btn or pwr_btn.is_ancestor_of(col))) or c_lower.contains("power_button_main_pc") or c_lower.contains("powerbutton"):
+						_hovered_coc4_6_power_btn = true
+						hovered_server_button = "POWER_BUTTON_MAIN_PC"
+						return
+
+				# Stage 5: Interact with Monitor Screen
+				elif not _coc4_6_tasks_status[4]:
+					var mon = get_node_or_null("AssemblyArea/Monitor_Screen_Main_PC")
+					if not mon: mon = find_child("Monitor_Screen_Main_PC", true, false)
+					if (mon and (col == mon or mon.is_ancestor_of(col))) or c_lower.contains("monitor"):
+						if _is_player_facing_monitor_front():
+							_hovered_coc4_6_monitor = true
+							hovered_server_button = "MAIN_PC_MONITOR"
+							return
+
+		# Fallback proximity check for Quest 4.6 targets (Stage 3 UPS_Main only)
+		if player_camera and _coc4_6_usb_inserted and not ups_main_power_on:
+			var cam_pos = player_camera.global_position
+			var cam_forward = -player_camera.global_transform.basis.z.normalized()
+
+			if not _hovered_coc4_6_ups_power:
+				var ups_btn = get_node_or_null("UPS_Main/POWER_BUTTON_UPS2")
+				if not ups_btn: ups_btn = find_child("POWER_BUTTON_UPS_Main", true, false)
+				if not ups_btn: ups_btn = find_child("POWER_BUTTON_UPS2", true, false)
+				if ups_btn:
+					var dist = cam_pos.distance_to(ups_btn.global_position)
+					if dist < 6.0:
+						var to_target = (ups_btn.global_position - cam_pos).normalized()
+						if cam_forward.dot(to_target) > 0.40:
+							_hovered_coc4_6_ups_power = true
+							hovered_server_button = "POWER_BUTTON_UPS_Main"
+							return
 
 	if result and result.has("collider"):
 		var col = result["collider"]
@@ -3440,6 +3690,102 @@ func _process_coc1_1_disassembly_raycast() -> void:
 			status_label.modulate = Color(0.3, 0.9, 1.0)
 
 func _handle_interact() -> void:
+	if is_coc4_6:
+		if _coc4_6_tasks_status[4]:
+			return
+
+		# Stage 1 — Pick Up Recovery USB Drive from Desk
+		if not _coc4_6_usb_picked_up:
+			if _hovered_coc4_6_usb_desk or hovered_server_button == "USB_DESK":
+				_coc4_6_usb_picked_up = true
+				var usb_desk = get_node_or_null("AssemblyArea/USB_Desk")
+				if not usb_desk: usb_desk = find_child("USB_Desk", true, false)
+				if usb_desk and "visible" in usb_desk: usb_desk.visible = false
+
+				_update_coc4_6_held_usb_visual(true)
+				Global.play_click()
+				_refresh_checklist_items_unified_active()
+
+				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+				if status_label:
+					status_label.text = "Aim at PC USB port and press [E] to insert"
+					status_label.modulate = Color(0.3, 0.9, 1.0)
+			return
+
+		# Stage 2 — Insert Recovery USB into Main PC
+		elif not _coc4_6_usb_inserted:
+			if _hovered_coc4_6_usb_pc or hovered_server_button == "USB_PC":
+				_coc4_6_usb_inserted = true
+				_update_coc4_6_held_usb_visual(false)
+
+				var usb_pc = get_node_or_null("AssemblyArea/USB_PC")
+				if not usb_pc: usb_pc = find_child("USB_PC", true, false)
+				if usb_pc:
+					usb_pc.visible = true
+					var final_pos = usb_pc.position
+					usb_pc.position = final_pos + Vector3(0.0, 0.0, 0.08)
+					var tween = create_tween()
+					tween.tween_property(usb_pc, "position", final_pos, 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+				Global.play_click()
+				_coc4_6_tasks_status[0] = true
+				_refresh_checklist_items_unified_active()
+
+				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+				if status_label:
+					status_label.text = "Turn ON UPS Main Power Switch"
+					status_label.modulate = Color(0.3, 0.9, 1.0)
+			return
+
+		# Stage 3 — Turn ON UPS Main Power Switch (Unlocked ONLY after USB is inserted)
+		elif not ups_main_power_on:
+			if _hovered_coc4_6_ups_power or hovered_server_button in ["POWER_BUTTON_UPS_Main", "POWER_BUTTON_UPS2", "POWER_BUTTON_UPS1"]:
+				ups_main_power_on = true
+
+				var ups_yellow = get_node_or_null("UPS_Main/LIGHT_YELLOW_UPS2")
+				if not ups_yellow: ups_yellow = get_node_or_null("UPS_Main/LIGHT_YELLOW_UPS_Main")
+				if not ups_yellow: ups_yellow = find_child("LIGHT_YELLOW_UPS_Main", true, false)
+
+				var ups_green = get_node_or_null("UPS_Main/LIGHT_GREEN_UPS2")
+				if not ups_green: ups_green = get_node_or_null("UPS_Main/LIGHT_GREEN_UPS_Main")
+				if not ups_green: ups_green = find_child("LIGHT_GREEN_UPS_Main", true, false)
+
+				if ups_yellow: ups_yellow.visible = false
+				if ups_green: ups_green.visible = true
+
+				Global.play_click()
+				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+				if status_label:
+					status_label.text = "Power ON the Main PC"
+					status_label.modulate = Color(0.3, 0.9, 1.0)
+			return
+
+		# Stage 4 — Power ON Main PC (Unlocked ONLY after UPS_Main is ON)
+		elif not _coc4_6_pc_powered_on:
+			if _hovered_coc4_6_power_btn or hovered_server_button == "POWER_BUTTON_MAIN_PC":
+				_coc4_6_pc_powered_on = true
+				Global.is_pc_power_on = true
+
+				var light_ind = get_node_or_null("AssemblyArea/Light_Indecator")
+				if not light_ind: light_ind = find_child("Light_Indecator", true, false)
+				if not light_ind: light_ind = find_child("Light_Indicator_Main_PC", true, false)
+				if light_ind and "visible" in light_ind: light_ind.visible = true
+
+				_set_pc_power_visuals(true)
+				Global.play_click()
+			return
+
+		# Stage 5 — Interact with Monitor Screen (Unlocked ONLY after Main PC is powered ON)
+		elif not _coc4_6_tasks_status[4]:
+			if _hovered_coc4_6_monitor or hovered_server_button == "MAIN_PC_MONITOR":
+				if _is_player_facing_monitor_front():
+					_launch_coc4_6_monitor_ui()
+			return
+
+		return
+
+		return
+
 	if is_coc4_5:
 		if _coc4_5_tasks_status[4]:
 			return
@@ -4041,9 +4387,11 @@ func _interact_main_pc_monitor() -> void:
 		_launch_coc3_1_pc1_monitor_ui()
 	elif is_coc4_5:
 		_launch_coc4_5_monitor_ui()
+	elif is_coc4_6:
+		_launch_coc4_6_monitor_ui()
 
 func _close_coc4_5_monitor_overlay() -> void:
-	if is_coc4_5 and _coc4_5_tasks_status[4]:
+	if (is_coc4_5 and _coc4_5_tasks_status[4]) or (is_coc4_6 and _coc4_6_tasks_status[4]):
 		return
 	if _monitor_overlay and is_instance_valid(_monitor_overlay):
 		_monitor_overlay.queue_free()
@@ -16001,3 +16349,1081 @@ func _show_coc4_3_completion_modal(parent_root: Node) -> void:
 	)
 	vbox.add_child(finish_btn)
 	target.add_child(modal)
+
+# ------------------------------------------------------------------------------
+# COC 4.6 MONITOR UI & SYSTEM RECOVERY FLOW
+# ------------------------------------------------------------------------------
+func _launch_coc4_6_monitor_ui() -> void:
+	if not _coc4_6_pc_powered_on:
+		return
+
+	if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+		pc1_monitor_overlay.queue_free()
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		_monitor_overlay.queue_free()
+
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	_monitor_overlay = CanvasLayer.new()
+	_monitor_overlay.name = "COC4_6_MonitorOverlay"
+	_monitor_overlay.layer = 100
+	pc1_monitor_overlay = _monitor_overlay
+
+	var root = Control.new()
+	root.name = "PC1MonitorRoot"
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_monitor_overlay.add_child(root)
+	add_child(_monitor_overlay)
+
+	# PC_2 Desktop Background Screen Texture
+	var screen_tex_rect = TextureRect.new()
+	screen_tex_rect.name = "ScreenTexture"
+	screen_tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	screen_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	screen_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+	if main_tex:
+		screen_tex_rect.texture = main_tex
+		_apply_screen_texture_to_main_pc_3d(main_tex)
+	else:
+		var bg_fallback = ColorRect.new()
+		bg_fallback.set_anchors_preset(Control.PRESET_FULL_RECT)
+		bg_fallback.color = Color(0.08, 0.12, 0.2)
+		root.add_child(bg_fallback)
+	root.add_child(screen_tex_rect)
+
+	# Top-Right Exit Monitor [ESC] Button
+	var exit_btn = Button.new()
+	exit_btn.name = "ExitMonitorButton"
+	exit_btn.text = "Exit Monitor [ESC]"
+	exit_btn.anchor_left = 1.0
+	exit_btn.anchor_top = 0.0
+	exit_btn.anchor_right = 1.0
+	exit_btn.anchor_bottom = 0.0
+	exit_btn.offset_left = -160.0
+	exit_btn.offset_top = 15.0
+	exit_btn.offset_right = -15.0
+	exit_btn.offset_bottom = 45.0
+	exit_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var exit_sb = StyleBoxFlat.new()
+	exit_sb.bg_color = Color(0.8, 0.15, 0.15, 0.9)
+	exit_sb.set_corner_radius_all(6)
+	exit_btn.add_theme_stylebox_override("normal", exit_sb)
+	exit_btn.pressed.connect(func():
+		_close_coc4_5_monitor_overlay()
+	)
+	root.add_child(exit_btn)
+
+	if _coc4_6_tasks_status[4]:
+		exit_btn.visible = false
+
+	# Task Progress Overlay HUD Reuse (ChecklistOverlayPanel)
+	_toggle_task_checklist_overlay(root)
+
+	# Start Menu Popup Panel
+	var start_menu = PanelContainer.new()
+	start_menu.name = "StartMenuPopup"
+	start_menu.anchor_left = 0.0
+	start_menu.anchor_top = 1.0
+	start_menu.anchor_right = 0.0
+	start_menu.anchor_bottom = 1.0
+	start_menu.offset_left = 10.0
+	start_menu.offset_top = -320.0
+	start_menu.offset_right = 280.0
+	start_menu.offset_bottom = -50.0
+	start_menu.visible = false
+
+	var sm_sb = StyleBoxFlat.new()
+	sm_sb.bg_color = Color(0.12, 0.14, 0.18, 0.96)
+	sm_sb.border_width_left = 1
+	sm_sb.border_width_top = 1
+	sm_sb.border_width_right = 1
+	sm_sb.border_width_bottom = 1
+	sm_sb.border_color = Color(0.25, 0.3, 0.4)
+	sm_sb.set_corner_radius_all(8)
+	start_menu.add_theme_stylebox_override("panel", sm_sb)
+	root.add_child(start_menu)
+
+	var sm_vbox = VBoxContainer.new()
+	sm_vbox.add_theme_constant_override("separation", 6)
+	start_menu.add_child(sm_vbox)
+
+	var sm_head = Label.new()
+	sm_head.text = "WaysOS Start Menu"
+	sm_head.add_theme_font_size_override("font_size", 14)
+	sm_head.add_theme_color_override("font_color", Color(0.3, 0.8, 1.0))
+	sm_vbox.add_child(sm_head)
+
+	var sm_sep = HSeparator.new()
+	sm_vbox.add_child(sm_sep)
+
+	# Start Menu Pinned Apps
+	var sm_sysdm_btn = Button.new()
+	sm_sysdm_btn.text = "💻 System Properties (sysdm.cpl)"
+	sm_sysdm_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	sm_sysdm_btn.flat = true
+	sm_sysdm_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	sm_sysdm_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	sm_sysdm_btn.pressed.connect(func():
+		start_menu.visible = false
+		_show_sysdm_cpl_window(root)
+	)
+	sm_vbox.add_child(sm_sysdm_btn)
+
+	var sm_cmd_btn = Button.new()
+	sm_cmd_btn.text = "💻 Command Prompt (cmd.exe)"
+	sm_cmd_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	sm_cmd_btn.flat = true
+	sm_cmd_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	sm_cmd_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	sm_cmd_btn.pressed.connect(func():
+		start_menu.visible = false
+		_show_sysdm_cpl_window(root)
+	)
+	sm_vbox.add_child(sm_cmd_btn)
+
+	var sm_run_btn = Button.new()
+	sm_run_btn.text = "▶ Run... (sysdm.cpl)"
+	sm_run_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	sm_run_btn.flat = true
+	sm_run_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	sm_run_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	sm_run_btn.pressed.connect(func():
+		start_menu.visible = false
+		_show_sysdm_cpl_window(root)
+	)
+	sm_vbox.add_child(sm_run_btn)
+
+	# Clickable Bottom-Left Logo Button (with 250ms Input Debounce Guard)
+	var start_logo_btn = Button.new()
+	start_logo_btn.flat = true
+	start_logo_btn.text = ""
+	start_logo_btn.anchor_left = 0.0
+	start_logo_btn.anchor_top = 1.0
+	start_logo_btn.anchor_right = 0.0
+	start_logo_btn.anchor_bottom = 1.0
+	start_logo_btn.offset_left = 0.0
+	start_logo_btn.offset_top = -65.0
+	start_logo_btn.offset_right = 75.0
+	start_logo_btn.offset_bottom = 0.0
+	start_logo_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var empty_sb = StyleBoxEmpty.new()
+	start_logo_btn.add_theme_stylebox_override("normal", empty_sb)
+	start_logo_btn.add_theme_stylebox_override("hover", empty_sb)
+	start_logo_btn.add_theme_stylebox_override("pressed", empty_sb)
+	start_logo_btn.add_theme_stylebox_override("focus", empty_sb)
+	var last_start_toggle_time = [0]
+	start_logo_btn.pressed.connect(func():
+		var now = Time.get_ticks_msec()
+		if now - last_start_toggle_time[0] < 250:
+			return
+		last_start_toggle_time[0] = now
+		start_menu.visible = not start_menu.visible
+	)
+	root.add_child(start_logo_btn)
+
+	# Dynamic In-Monitor Subtitle Instruction Panel (Bottom Center)
+	var sub_inst_panel = PanelContainer.new()
+	sub_inst_panel.name = "MonitorSubInstructionPanel"
+	sub_inst_panel.anchor_left = 0.5
+	sub_inst_panel.anchor_top = 1.0
+	sub_inst_panel.anchor_right = 0.5
+	sub_inst_panel.anchor_bottom = 1.0
+	sub_inst_panel.offset_left = -320.0
+	sub_inst_panel.offset_top = -45.0
+	sub_inst_panel.offset_right = 320.0
+	sub_inst_panel.offset_bottom = -10.0
+
+	var sub_sb = StyleBoxFlat.new()
+	sub_sb.bg_color = Color(0.1, 0.12, 0.16, 0.92)
+	sub_sb.border_width_left = 1
+	sub_sb.border_width_top = 1
+	sub_sb.border_width_right = 1
+	sub_sb.border_width_bottom = 1
+	sub_sb.border_color = Color(0.3, 0.6, 0.9, 0.8)
+	sub_sb.set_corner_radius_all(6)
+	sub_inst_panel.add_theme_stylebox_override("panel", sub_sb)
+	root.add_child(sub_inst_panel)
+
+	var sub_inst_label = Label.new()
+	sub_inst_label.name = "MonitorSubInstructionLabel"
+	sub_inst_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub_inst_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	sub_inst_label.add_theme_font_size_override("font_size", 12)
+	sub_inst_label.add_theme_color_override("font_color", Color(0.3, 0.9, 1.0))
+	sub_inst_panel.add_child(sub_inst_label)
+
+	_update_coc4_6_monitor_sub_instruction(root)
+
+	# Multi-Stage BIOS / WaysOS Boot Sequence for Task 2
+	if not _coc4_6_tasks_status[1]:
+		start_logo_btn.visible = false
+
+		var boot_screen = ColorRect.new()
+		boot_screen.name = "BootLoadingScreen"
+		boot_screen.color = Color(0.05, 0.07, 0.1, 1.0)
+		boot_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+		root.add_child(boot_screen)
+
+		var b_vbox = VBoxContainer.new()
+		b_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+		b_vbox.set_anchors_preset(Control.PRESET_FULL_RECT)
+		b_vbox.add_theme_constant_override("separation", 16)
+		boot_screen.add_child(b_vbox)
+
+		# Stage 1: Spinning loader & Recovery text (2.0s)
+		var spin_lbl = Label.new()
+		spin_lbl.text = "↻"
+		spin_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		spin_lbl.add_theme_font_size_override("font_size", 38)
+		spin_lbl.add_theme_color_override("font_color", Color(0.3, 0.85, 1.0))
+		b_vbox.add_child(spin_lbl)
+
+		var boot_lbl = Label.new()
+		boot_lbl.text = "Loading WaysOS Recovery Environment..."
+		boot_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		boot_lbl.add_theme_font_size_override("font_size", 16)
+		boot_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+		b_vbox.add_child(boot_lbl)
+
+		get_tree().create_timer(2.0).timeout.connect(func():
+			if not is_instance_valid(boot_screen): return
+			boot_screen.color = Color(0.08, 0.12, 0.2, 1.0)
+
+			# Stage 2: Welcome Screen with User Avatar (1.5s)
+			spin_lbl.text = "👤"
+			spin_lbl.add_theme_font_size_override("font_size", 48)
+			boot_lbl.text = "Welcome"
+			boot_lbl.add_theme_font_size_override("font_size", 20)
+
+			get_tree().create_timer(1.5).timeout.connect(func():
+				# Stage 3: Fade into Main Desktop
+				if is_instance_valid(boot_screen):
+					boot_screen.queue_free()
+				start_logo_btn.visible = true
+				_coc4_6_tasks_status[1] = true
+				_refresh_checklist_items_unified_active()
+				_update_coc4_6_monitor_sub_instruction(root)
+			)
+		)
+
+func _update_coc4_6_monitor_sub_instruction(root: Control = null, custom_text: String = "") -> void:
+	if not root and _monitor_overlay and is_instance_valid(_monitor_overlay):
+		root = _monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root: return
+
+	var sub_lbl = root.find_child("MonitorSubInstructionLabel", true, false) as Label
+	if not sub_lbl: return
+
+	if custom_text != "":
+		sub_lbl.text = custom_text
+		return
+
+	if not _coc4_6_tasks_status[2]:
+		sub_lbl.text = "Open Start Menu and launch 'System Properties (sysdm.cpl)'"
+	elif not _coc4_6_tasks_status[3]:
+		sub_lbl.text = "Select Baseline Restore Point and proceed with System Restore"
+	elif not _coc4_6_tasks_status[4]:
+		sub_lbl.text = "Review restoration confirmation and click [Close] to complete recovery."
+	else:
+		sub_lbl.text = ""
+
+func _show_sysdm_cpl_window(root: Control) -> void:
+	if not root: return
+	_coc4_6_tasks_status[2] = true
+	_refresh_checklist_items_unified_active()
+	_update_coc4_6_monitor_sub_instruction(root)
+	var existing = root.get_node_or_null("SysdmWindow")
+	if existing: existing.queue_free()
+
+	var win = PanelContainer.new()
+	win.name = "SysdmWindow"
+	win.custom_minimum_size = Vector2(520, 420)
+	win.anchor_left = 0.5
+	win.anchor_top = 0.5
+	win.anchor_right = 0.5
+	win.anchor_bottom = 0.5
+	win.offset_left = -260.0
+	win.offset_top = -210.0
+	win.offset_right = 260.0
+	win.offset_bottom = 210.0
+
+	var win_sb = StyleBoxFlat.new()
+	win_sb.bg_color = Color(0.14, 0.16, 0.20, 0.98)
+	win_sb.border_width_left = 2
+	win_sb.border_width_top = 2
+	win_sb.border_width_right = 2
+	win_sb.border_width_bottom = 2
+	win_sb.border_color = Color(0.25, 0.45, 0.75)
+	win_sb.set_corner_radius_all(8)
+	win.add_theme_stylebox_override("panel", win_sb)
+	root.add_child(win)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	win.add_child(vbox)
+
+	# Title Bar
+	var title_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "System Properties (sysdm.cpl)"
+	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_lbl.add_theme_font_size_override("font_size", 14)
+	title_lbl.add_theme_color_override("font_color", Color(0.95, 0.95, 1.0))
+	title_hbox.add_child(title_lbl)
+
+	var close_btn = Button.new()
+	close_btn.text = "✕"
+	close_btn.custom_minimum_size = Vector2(28, 28)
+	close_btn.pressed.connect(func(): win.queue_free())
+	title_hbox.add_child(close_btn)
+	vbox.add_child(title_hbox)
+
+	vbox.add_child(HSeparator.new())
+
+	# Multi-Tab Bar Header
+	var tab_hbox = HBoxContainer.new()
+	tab_hbox.add_theme_constant_override("separation", 4)
+	var tabs = ["Computer Name", "Hardware", "Advanced", "System Protection", "Remote"]
+	for t_name in tabs:
+		var t_btn = Button.new()
+		t_btn.text = t_name
+		t_btn.flat = (t_name != "System Protection")
+		if t_name == "System Protection":
+			t_btn.add_theme_color_override("font_color", Color(0.3, 0.9, 1.0))
+		else:
+			t_btn.add_theme_color_override("font_color", Color(0.7, 0.75, 0.8))
+		tab_hbox.add_child(t_btn)
+	vbox.add_child(tab_hbox)
+
+	# Content Body Container for System Protection Tab
+	var body_panel = PanelContainer.new()
+	body_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var body_sb = StyleBoxFlat.new()
+	body_sb.bg_color = Color(0.1, 0.12, 0.15, 0.9)
+	body_sb.set_corner_radius_all(6)
+	body_sb.set_content_margin_all(12)
+	body_panel.add_theme_stylebox_override("panel", body_sb)
+	vbox.add_child(body_panel)
+
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 12)
+	body_panel.add_child(body_vbox)
+
+	var desc_lbl = Label.new()
+	desc_lbl.text = "System Protection creates restore points to undo unwanted system changes."
+	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc_lbl.add_theme_font_size_override("font_size", 12)
+	desc_lbl.add_theme_color_override("font_color", Color(0.85, 0.9, 0.95))
+	body_vbox.add_child(desc_lbl)
+
+	# Drives Protection Table
+	var table_panel = PanelContainer.new()
+	var tbl_sb = StyleBoxFlat.new()
+	tbl_sb.bg_color = Color(0.06, 0.08, 0.11, 0.95)
+	tbl_sb.border_width_left = 1
+	tbl_sb.border_width_top = 1
+	tbl_sb.border_width_right = 1
+	tbl_sb.border_width_bottom = 1
+	tbl_sb.border_color = Color(0.2, 0.25, 0.35)
+	tbl_sb.set_corner_radius_all(4)
+	table_panel.add_theme_stylebox_override("panel", tbl_sb)
+	body_vbox.add_child(table_panel)
+
+	var tbl_vbox = VBoxContainer.new()
+	tbl_vbox.add_theme_constant_override("separation", 6)
+	table_panel.add_child(tbl_vbox)
+
+	var tbl_hdr = HBoxContainer.new()
+	var h1 = Label.new()
+	h1.text = " Protection Settings | Available Drives"
+	h1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h1.add_theme_font_size_override("font_size", 11)
+	h1.add_theme_color_override("font_color", Color(0.5, 0.7, 0.9))
+	tbl_hdr.add_child(h1)
+
+	var h2 = Label.new()
+	h2.text = "Protection "
+	h2.add_theme_font_size_override("font_size", 11)
+	h2.add_theme_color_override("font_color", Color(0.5, 0.7, 0.9))
+	tbl_hdr.add_child(h2)
+	tbl_vbox.add_child(tbl_hdr)
+
+	tbl_vbox.add_child(HSeparator.new())
+
+	var row_hbox = HBoxContainer.new()
+	var r1 = Label.new()
+	r1.text = " 💾 Local Disk (C:) (System)"
+	r1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r1.add_theme_font_size_override("font_size", 12)
+	r1.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	row_hbox.add_child(r1)
+
+	var r2 = Label.new()
+	r2.text = "On "
+	r2.add_theme_font_size_override("font_size", 12)
+	r2.add_theme_color_override("font_color", Color(0.3, 0.9, 0.4))
+	row_hbox.add_child(r2)
+	tbl_vbox.add_child(row_hbox)
+
+	# Action Box with System Restore... button
+	var action_vbox = VBoxContainer.new()
+	action_vbox.add_theme_constant_override("separation", 6)
+
+	var restore_lbl = Label.new()
+	restore_lbl.text = "You can undo system changes by reverting your computer to a previous restore point."
+	restore_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	restore_lbl.add_theme_font_size_override("font_size", 11)
+	restore_lbl.add_theme_color_override("font_color", Color(0.7, 0.75, 0.8))
+	action_vbox.add_child(restore_lbl)
+
+	var sys_restore_btn = Button.new()
+	sys_restore_btn.text = "🛡 System Restore..."
+	sys_restore_btn.custom_minimum_size = Vector2(180, 36)
+	sys_restore_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var sr_sb = StyleBoxFlat.new()
+	sr_sb.bg_color = Color(0.15, 0.45, 0.85, 0.95)
+	sr_sb.set_corner_radius_all(6)
+	sys_restore_btn.add_theme_stylebox_override("normal", sr_sb)
+	sys_restore_btn.pressed.connect(func():
+		_coc4_6_tasks_status[2] = true
+		_refresh_checklist_items_unified_active()
+		win.queue_free()
+		_show_system_restore_wizard(root)
+	)
+	action_vbox.add_child(sys_restore_btn)
+	body_vbox.add_child(action_vbox)
+
+func _show_system_restore_wizard(root: Control) -> void:
+	if not root: return
+	var existing = root.get_node_or_null("SystemRestoreWizard")
+	if existing: existing.queue_free()
+
+	var wiz = PanelContainer.new()
+	wiz.name = "SystemRestoreWizard"
+	wiz.custom_minimum_size = Vector2(580, 440)
+	wiz.anchor_left = 0.5
+	wiz.anchor_top = 0.5
+	wiz.anchor_right = 0.5
+	wiz.anchor_bottom = 0.5
+	wiz.offset_left = -290.0
+	wiz.offset_top = -220.0
+	wiz.offset_right = 290.0
+	wiz.offset_bottom = 220.0
+
+	var wiz_sb = StyleBoxFlat.new()
+	wiz_sb.bg_color = Color(0.12, 0.14, 0.18, 0.98)
+	wiz_sb.border_width_left = 2
+	wiz_sb.border_width_top = 2
+	wiz_sb.border_width_right = 2
+	wiz_sb.border_width_bottom = 2
+	wiz_sb.border_color = Color(0.2, 0.5, 0.9)
+	wiz_sb.set_corner_radius_all(8)
+	wiz.add_theme_stylebox_override("panel", wiz_sb)
+	root.add_child(wiz)
+
+	var current_step = [1]
+	_render_system_restore_wizard_step(wiz, root, current_step)
+
+func _render_system_restore_wizard_step(wiz: PanelContainer, root: Control, step_ref: Array) -> void:
+	for child in wiz.get_children():
+		child.queue_free()
+
+	var step = step_ref[0]
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	vbox.add_theme_constant_override("margin_left", 16)
+	wiz.add_child(vbox)
+
+	# Header Title Bar
+	var hdr = HBoxContainer.new()
+	var title = Label.new()
+	title.text = "System Restore Wizard — Step %d of 3" % step if step <= 3 else "System Restore Progress"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_font_size_override("font_size", 14)
+	title.add_theme_color_override("font_color", Color(0.3, 0.85, 1.0))
+	hdr.add_child(title)
+
+	var close_btn = Button.new()
+	close_btn.text = "✕"
+	close_btn.custom_minimum_size = Vector2(28, 28)
+	close_btn.pressed.connect(func(): wiz.queue_free())
+	hdr.add_child(close_btn)
+	vbox.add_child(hdr)
+
+	vbox.add_child(HSeparator.new())
+
+	if step == 1:
+		# Step 1: Welcome Screen
+		var sub_lbl = Label.new()
+		sub_lbl.text = "Restore system files and settings to a previous state."
+		sub_lbl.add_theme_font_size_override("font_size", 13)
+		sub_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+		vbox.add_child(sub_lbl)
+
+		var info_lbl = Label.new()
+		info_lbl.text = "System Restore can help fix problems that might cause your computer to run slowly or stop responding.\n\nSystem Restore does not affect any of your documents, pictures, or other personal data. Recently installed programs and drivers might be uninstalled."
+		info_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		info_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		info_lbl.add_theme_font_size_override("font_size", 12)
+		info_lbl.add_theme_color_override("font_color", Color(0.75, 0.8, 0.88))
+		vbox.add_child(info_lbl)
+
+		var btn_hbox = HBoxContainer.new()
+		btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+		btn_hbox.add_theme_constant_override("separation", 10)
+
+		var cancel_btn = Button.new()
+		cancel_btn.text = "Cancel"
+		cancel_btn.pressed.connect(func(): wiz.queue_free())
+		btn_hbox.add_child(cancel_btn)
+
+		var back_btn = Button.new()
+		back_btn.text = "< Back"
+		back_btn.disabled = true
+		btn_hbox.add_child(back_btn)
+
+		var next_btn = Button.new()
+		next_btn.text = "Next >"
+		next_btn.custom_minimum_size = Vector2(90, 32)
+		var nb_sb = StyleBoxFlat.new()
+		nb_sb.bg_color = Color(0.15, 0.45, 0.85, 0.95)
+		nb_sb.set_corner_radius_all(4)
+		next_btn.add_theme_stylebox_override("normal", nb_sb)
+		next_btn.pressed.connect(func():
+			step_ref[0] = 2
+			_render_system_restore_wizard_step(wiz, root, step_ref)
+		)
+		btn_hbox.add_child(next_btn)
+		vbox.add_child(btn_hbox)
+
+	elif step == 2:
+		# Step 2: Select Restore Point
+		var sub_lbl = Label.new()
+		sub_lbl.text = "Restore your computer to the state it was in before the selected event"
+		sub_lbl.add_theme_font_size_override("font_size", 12)
+		sub_lbl.add_theme_color_override("font_color", Color(0.85, 0.9, 0.95))
+		vbox.add_child(sub_lbl)
+
+		var tbl_panel = PanelContainer.new()
+		tbl_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var tbl_sb = StyleBoxFlat.new()
+		tbl_sb.bg_color = Color(0.08, 0.1, 0.13, 0.95)
+		tbl_sb.border_width_left = 1
+		tbl_sb.border_width_top = 1
+		tbl_sb.border_width_right = 1
+		tbl_sb.border_width_bottom = 1
+		tbl_sb.border_color = Color(0.2, 0.25, 0.35)
+		tbl_sb.set_corner_radius_all(4)
+		tbl_panel.add_theme_stylebox_override("panel", tbl_sb)
+		vbox.add_child(tbl_panel)
+
+		var tbl_vbox = VBoxContainer.new()
+		tbl_vbox.add_theme_constant_override("separation", 4)
+		tbl_panel.add_child(tbl_vbox)
+
+		var th = HBoxContainer.new()
+		var th1 = Label.new()
+		th1.text = " Date and Time"
+		th1.custom_minimum_size = Vector2(160, 0)
+		th1.add_theme_font_size_override("font_size", 11)
+		th1.add_theme_color_override("font_color", Color(0.4, 0.7, 0.95))
+		th.add_child(th1)
+
+		var th2 = Label.new()
+		th2.text = "Description"
+		th2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		th2.add_theme_font_size_override("font_size", 11)
+		th2.add_theme_color_override("font_color", Color(0.4, 0.7, 0.95))
+		th.add_child(th2)
+
+		var th3 = Label.new()
+		th3.text = "Type "
+		th3.custom_minimum_size = Vector2(70, 0)
+		th3.add_theme_font_size_override("font_size", 11)
+		th3.add_theme_color_override("font_color", Color(0.4, 0.7, 0.95))
+		th.add_child(th3)
+		tbl_vbox.add_child(th)
+
+		tbl_vbox.add_child(HSeparator.new())
+
+		var row_btn = Button.new()
+		row_btn.custom_minimum_size = Vector2(0, 32)
+		row_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		row_btn.flat = true
+		row_btn.text = " 2026-08-20 09:30:00   |   System_Restore_Point_Baseline   |   System"
+		row_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		row_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+
+		var is_selected = [_coc4_6_restore_point_selected]
+		var next_btn = Button.new()
+		next_btn.text = "Next >"
+		next_btn.custom_minimum_size = Vector2(90, 32)
+		next_btn.disabled = not is_selected[0]
+
+		row_btn.pressed.connect(func():
+			_coc4_6_restore_point_selected = true
+			is_selected[0] = true
+			next_btn.disabled = false
+			var sel_sb = StyleBoxFlat.new()
+			sel_sb.bg_color = Color(0.15, 0.4, 0.8, 0.6)
+			row_btn.add_theme_stylebox_override("normal", sel_sb)
+		)
+		if _coc4_6_restore_point_selected:
+			var sel_sb = StyleBoxFlat.new()
+			sel_sb.bg_color = Color(0.15, 0.4, 0.8, 0.6)
+			row_btn.add_theme_stylebox_override("normal", sel_sb)
+
+		tbl_vbox.add_child(row_btn)
+
+		var btn_hbox = HBoxContainer.new()
+		btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+		btn_hbox.add_theme_constant_override("separation", 10)
+
+		var cancel_btn = Button.new()
+		cancel_btn.text = "Cancel"
+		cancel_btn.pressed.connect(func(): wiz.queue_free())
+		btn_hbox.add_child(cancel_btn)
+
+		var back_btn = Button.new()
+		back_btn.text = "< Back"
+		back_btn.pressed.connect(func():
+			step_ref[0] = 1
+			_render_system_restore_wizard_step(wiz, root, step_ref)
+		)
+		btn_hbox.add_child(back_btn)
+
+		var nb_sb = StyleBoxFlat.new()
+		nb_sb.bg_color = Color(0.15, 0.45, 0.85, 0.95)
+		nb_sb.set_corner_radius_all(4)
+		next_btn.add_theme_stylebox_override("normal", nb_sb)
+		next_btn.pressed.connect(func():
+			step_ref[0] = 3
+			_render_system_restore_wizard_step(wiz, root, step_ref)
+		)
+		btn_hbox.add_child(next_btn)
+		vbox.add_child(btn_hbox)
+
+	elif step == 3:
+		# Step 3: Confirm Restore Point
+		var sub_lbl = Label.new()
+		sub_lbl.text = "Confirm your restore point"
+		sub_lbl.add_theme_font_size_override("font_size", 13)
+		sub_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+		vbox.add_child(sub_lbl)
+
+		var sum_panel = PanelContainer.new()
+		sum_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var sum_sb = StyleBoxFlat.new()
+		sum_sb.bg_color = Color(0.08, 0.1, 0.13, 0.95)
+		sum_sb.border_width_left = 1
+		sum_sb.border_width_top = 1
+		sum_sb.border_width_right = 1
+		sum_sb.border_width_bottom = 1
+		sum_sb.border_color = Color(0.2, 0.25, 0.35)
+		sum_sb.set_corner_radius_all(4)
+		sum_sb.set_content_margin_all(12)
+		sum_panel.add_theme_stylebox_override("panel", sum_sb)
+		vbox.add_child(sum_panel)
+
+		var sum_vbox = VBoxContainer.new()
+		sum_vbox.add_theme_constant_override("separation", 8)
+		sum_panel.add_child(sum_vbox)
+
+		var t1 = Label.new()
+		t1.text = "Date and Time:  2026-08-20 09:30:00"
+		t1.add_theme_color_override("font_color", Color(0.3, 0.9, 1.0))
+		sum_vbox.add_child(t1)
+
+		var t2 = Label.new()
+		t2.text = "Description:    System_Restore_Point_Baseline"
+		t2.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+		sum_vbox.add_child(t2)
+
+		var t3 = Label.new()
+		t3.text = "Drives:         Local Disk (C:) (System)"
+		t3.add_theme_color_override("font_color", Color(0.7, 0.75, 0.8))
+		sum_vbox.add_child(t3)
+
+		var btn_hbox = HBoxContainer.new()
+		btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+		btn_hbox.add_theme_constant_override("separation", 10)
+
+		var cancel_btn = Button.new()
+		cancel_btn.text = "Cancel"
+		cancel_btn.pressed.connect(func(): wiz.queue_free())
+		btn_hbox.add_child(cancel_btn)
+
+		var back_btn = Button.new()
+		back_btn.text = "< Back"
+		back_btn.pressed.connect(func():
+			step_ref[0] = 2
+			_render_system_restore_wizard_step(wiz, root, step_ref)
+		)
+		btn_hbox.add_child(back_btn)
+
+		var finish_btn = Button.new()
+		finish_btn.text = "Finish"
+		finish_btn.custom_minimum_size = Vector2(90, 32)
+		var fb_sb = StyleBoxFlat.new()
+		fb_sb.bg_color = Color(0.15, 0.65, 0.35, 0.95)
+		fb_sb.set_corner_radius_all(4)
+		finish_btn.add_theme_stylebox_override("normal", fb_sb)
+
+		finish_btn.pressed.connect(func():
+			var warn_modal = PanelContainer.new()
+			warn_modal.name = "RestoreWarningModal"
+			warn_modal.custom_minimum_size = Vector2(440, 200)
+			warn_modal.anchor_left = 0.5
+			warn_modal.anchor_top = 0.5
+			warn_modal.anchor_right = 0.5
+			warn_modal.anchor_bottom = 0.5
+			warn_modal.offset_left = -220.0
+			warn_modal.offset_top = -100.0
+			warn_modal.offset_right = 220.0
+			warn_modal.offset_bottom = 100.0
+
+			var wm_sb = StyleBoxFlat.new()
+			wm_sb.bg_color = Color(0.16, 0.18, 0.22, 0.98)
+			wm_sb.border_width_left = 2
+			wm_sb.border_width_top = 2
+			wm_sb.border_width_right = 2
+			wm_sb.border_width_bottom = 2
+			wm_sb.border_color = Color(0.9, 0.6, 0.1)
+			wm_sb.set_corner_radius_all(8)
+			warn_modal.add_theme_stylebox_override("panel", wm_sb)
+			root.add_child(warn_modal)
+
+			var w_vbox = VBoxContainer.new()
+			w_vbox.add_theme_constant_override("separation", 12)
+			w_vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			w_vbox.add_theme_constant_override("margin_left", 14)
+			warn_modal.add_child(w_vbox)
+
+			var w_title = Label.new()
+			w_title.text = "⚠️ System Restore Confirmation"
+			w_title.add_theme_font_size_override("font_size", 14)
+			w_title.add_theme_color_override("font_color", Color(1.0, 0.7, 0.2))
+			w_vbox.add_child(w_title)
+
+			w_vbox.add_child(HSeparator.new())
+
+			var w_msg = Label.new()
+			w_msg.text = "Once started, System Restore cannot be interrupted. Do you want to continue?"
+			w_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			w_msg.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			w_msg.add_theme_font_size_override("font_size", 12)
+			w_msg.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+			w_vbox.add_child(w_msg)
+
+			var w_btn_hbox = HBoxContainer.new()
+			w_btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+			w_btn_hbox.add_theme_constant_override("separation", 10)
+
+			var no_btn = Button.new()
+			no_btn.text = "No"
+			no_btn.custom_minimum_size = Vector2(70, 30)
+			no_btn.pressed.connect(func(): warn_modal.queue_free())
+			w_btn_hbox.add_child(no_btn)
+
+			var yes_btn = Button.new()
+			yes_btn.text = "Yes"
+			yes_btn.custom_minimum_size = Vector2(70, 30)
+			var yb_sb = StyleBoxFlat.new()
+			yb_sb.bg_color = Color(0.15, 0.6, 0.3, 0.95)
+			yb_sb.set_corner_radius_all(4)
+			yes_btn.add_theme_stylebox_override("normal", yb_sb)
+
+			yes_btn.pressed.connect(func():
+				warn_modal.queue_free()
+				step_ref[0] = 4
+				_render_system_restore_wizard_step(wiz, root, step_ref)
+			)
+			w_btn_hbox.add_child(yes_btn)
+			w_vbox.add_child(w_btn_hbox)
+		)
+		btn_hbox.add_child(finish_btn)
+		vbox.add_child(btn_hbox)
+
+	elif step == 4:
+		# Step 4: Real-Time Recovery Progress (4 seconds total duration)
+		_update_coc4_6_monitor_sub_instruction(root, "Restoring system files and registry configuration... Please wait.")
+
+		var status_lbl = Label.new()
+		status_lbl.text = "Preparing to restore your system..."
+		status_lbl.add_theme_font_size_override("font_size", 13)
+		status_lbl.add_theme_color_override("font_color", Color(0.3, 0.85, 1.0))
+		vbox.add_child(status_lbl)
+
+		var pbar = ProgressBar.new()
+		pbar.min_value = 0.0
+		pbar.max_value = 100.0
+		pbar.value = 0.0
+		pbar.custom_minimum_size = Vector2(0, 24)
+		vbox.add_child(pbar)
+
+		var log_lbl = Label.new()
+		log_lbl.text = "Please wait while your Windows files and settings are being restored..."
+		log_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		log_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		log_lbl.add_theme_font_size_override("font_size", 11)
+		log_lbl.add_theme_color_override("font_color", Color(0.7, 0.75, 0.8))
+		vbox.add_child(log_lbl)
+
+		var elapsed = [0.0]
+		var timer_node = Timer.new()
+		timer_node.wait_time = 0.1
+		timer_node.autostart = true
+		wiz.add_child(timer_node)
+
+		timer_node.timeout.connect(func():
+			elapsed[0] += 0.1
+			var progress_pct = (elapsed[0] / 4.0) * 100.0
+			pbar.value = progress_pct
+
+			if elapsed[0] < 1.3:
+				status_lbl.text = "Preparing to restore your system..."
+			elif elapsed[0] < 2.7:
+				status_lbl.text = "Restoring the registry..."
+			elif elapsed[0] < 4.0:
+				status_lbl.text = "Removing temporary recovery files..."
+
+			if elapsed[0] >= 4.0:
+				timer_node.stop()
+				timer_node.queue_free()
+				_coc4_6_tasks_status[3] = true
+				_refresh_checklist_items_unified_active()
+				wiz.queue_free()
+				_show_coc4_6_reboot_simulation(root)
+		)
+
+func _show_coc4_6_reboot_simulation(root: Control) -> void:
+	if not root: return
+	_update_coc4_6_monitor_sub_instruction(root, "Restarting WaysOS...")
+
+	# Authentic Multi-Stage Post-Restoration Reboot Overlay
+	var reboot_overlay = ColorRect.new()
+	reboot_overlay.name = "RebootSimulationOverlay"
+	reboot_overlay.color = Color(0.0, 0.0, 0.0, 1.0)
+	reboot_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(reboot_overlay)
+
+	var r_vbox = VBoxContainer.new()
+	r_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	r_vbox.set_anchors_preset(Control.PRESET_FULL_RECT)
+	r_vbox.add_theme_constant_override("separation", 16)
+	reboot_overlay.add_child(r_vbox)
+
+	# Stage 1: Restarting... Spinner (2.0s)
+	var spin_lbl = Label.new()
+	spin_lbl.text = "↻"
+	spin_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	spin_lbl.add_theme_font_size_override("font_size", 36)
+	spin_lbl.add_theme_color_override("font_color", Color(0.3, 0.85, 1.0))
+	r_vbox.add_child(spin_lbl)
+
+	var restart_lbl = Label.new()
+	restart_lbl.text = "Restarting..."
+	restart_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	restart_lbl.add_theme_font_size_override("font_size", 18)
+	restart_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	r_vbox.add_child(restart_lbl)
+
+	get_tree().create_timer(2.0).timeout.connect(func():
+		if not is_instance_valid(reboot_overlay): return
+		# Stage 2: WaysOS Boot Loading Screen (1.5s)
+		reboot_overlay.color = Color(0.05, 0.07, 0.1, 1.0)
+		restart_lbl.text = "Loading WaysOS..."
+
+		get_tree().create_timer(1.5).timeout.connect(func():
+			if not is_instance_valid(reboot_overlay): return
+			# Stage 3: Welcome Screen (1.0s)
+			reboot_overlay.color = Color(0.08, 0.12, 0.2, 1.0)
+			spin_lbl.text = "👤"
+			spin_lbl.add_theme_font_size_override("font_size", 48)
+			restart_lbl.text = "Welcome"
+			restart_lbl.add_theme_font_size_override("font_size", 20)
+
+			get_tree().create_timer(1.0).timeout.connect(func():
+				# Stage 4: Load Main Desktop & System Restore Confirmation Dialog
+				if is_instance_valid(reboot_overlay):
+					reboot_overlay.queue_free()
+				_show_coc4_6_completion_dialog(root)
+			)
+		)
+	)
+
+func _show_coc4_6_completion_dialog(root: Control) -> void:
+	if not root: return
+	_update_coc4_6_monitor_sub_instruction(root, "Review restoration confirmation and click [Close] to complete recovery.")
+
+	var comp_dialog = PanelContainer.new()
+	comp_dialog.name = "SystemRestoreCompletionDialog"
+	comp_dialog.custom_minimum_size = Vector2(480, 220)
+	comp_dialog.anchor_left = 0.5
+	comp_dialog.anchor_top = 0.5
+	comp_dialog.anchor_right = 0.5
+	comp_dialog.anchor_bottom = 0.5
+	comp_dialog.offset_left = -240.0
+	comp_dialog.offset_top = -110.0
+	comp_dialog.offset_right = 240.0
+	comp_dialog.offset_bottom = 110.0
+
+	var cd_sb = StyleBoxFlat.new()
+	cd_sb.bg_color = Color(0.14, 0.16, 0.20, 0.98)
+	cd_sb.border_width_left = 2
+	cd_sb.border_width_top = 2
+	cd_sb.border_width_right = 2
+	cd_sb.border_width_bottom = 2
+	cd_sb.border_color = Color(0.2, 0.55, 0.9)
+	cd_sb.set_corner_radius_all(8)
+	comp_dialog.add_theme_stylebox_override("panel", cd_sb)
+	root.add_child(comp_dialog)
+
+	var c_vbox = VBoxContainer.new()
+	c_vbox.add_theme_constant_override("separation", 12)
+	c_vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	c_vbox.add_theme_constant_override("margin_left", 16)
+	comp_dialog.add_child(c_vbox)
+
+	var c_title = Label.new()
+	c_title.text = "ℹ System Restore"
+	c_title.add_theme_font_size_override("font_size", 14)
+	c_title.add_theme_color_override("font_color", Color(0.3, 0.85, 1.0))
+	c_vbox.add_child(c_title)
+
+	c_vbox.add_child(HSeparator.new())
+
+	var c_msg = Label.new()
+	c_msg.text = "System Restore completed successfully. The system has been restored to 2026-08-20 09:30:00. Your documents have not been affected."
+	c_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	c_msg.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	c_msg.add_theme_font_size_override("font_size", 12)
+	c_msg.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	c_vbox.add_child(c_msg)
+
+	var c_btn_hbox = HBoxContainer.new()
+	c_btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+
+	var close_btn = Button.new()
+	close_btn.text = "Close"
+	close_btn.custom_minimum_size = Vector2(90, 32)
+	close_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var cb_sb = StyleBoxFlat.new()
+	cb_sb.bg_color = Color(0.15, 0.45, 0.85, 0.95)
+	cb_sb.set_corner_radius_all(4)
+	close_btn.add_theme_stylebox_override("normal", cb_sb)
+
+	close_btn.pressed.connect(func():
+		comp_dialog.queue_free()
+		_coc4_6_tasks_status[4] = true
+		_refresh_checklist_items_unified_active()
+
+		var exit_btn = root.get_node_or_null("ExitMonitorButton")
+		if exit_btn: exit_btn.visible = false
+
+		_show_coc4_6_quest_complete_modal(root)
+	)
+	c_btn_hbox.add_child(close_btn)
+	c_vbox.add_child(c_btn_hbox)
+
+func _show_coc4_6_quest_complete_modal(root: Control = null) -> void:
+	Global.update_quest_progress(46, 100.0)
+
+	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+	if status_label: status_label.text = ""
+
+	if root:
+		var exit_btn = root.get_node_or_null("ExitMonitorButton")
+		if exit_btn: exit_btn.visible = false
+	elif _monitor_overlay and is_instance_valid(_monitor_overlay):
+		var mon_root = _monitor_overlay.get_node_or_null("PC1MonitorRoot")
+		if mon_root:
+			var exit_btn = mon_root.get_node_or_null("ExitMonitorButton")
+			if exit_btn: exit_btn.visible = false
+
+	var modal = PanelContainer.new()
+	modal.name = "COC4_6_QuestCompleteModal"
+	modal.anchor_left = 0.5
+	modal.anchor_top = 0.5
+	modal.anchor_right = 0.5
+	modal.anchor_bottom = 0.5
+	modal.offset_left = -220.0
+	modal.offset_top = -140.0
+	modal.offset_right = 220.0
+	modal.offset_bottom = 140.0
+
+	var modal_style = StyleBoxFlat.new()
+	modal_style.bg_color = Color(0.08, 0.12, 0.18, 0.98)
+	modal_style.border_width_left = 2
+	modal_style.border_width_top = 2
+	modal_style.border_width_right = 2
+	modal_style.border_width_bottom = 2
+	modal_style.border_color = Color(0.0, 1.0, 0.4, 0.9)
+	modal_style.corner_radius_top_left = 12
+	modal_style.corner_radius_top_right = 12
+	modal_style.corner_radius_bottom_left = 12
+	modal_style.corner_radius_bottom_right = 12
+	modal.add_theme_stylebox_override("panel", modal_style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	vbox.add_theme_constant_override("margin_left", 20)
+	vbox.add_theme_constant_override("margin_top", 16)
+	vbox.add_theme_constant_override("margin_right", 20)
+	vbox.add_theme_constant_override("margin_bottom", 16)
+	modal.add_child(vbox)
+
+	var title_label = Label.new()
+	title_label.text = "🏆 QUEST COMPLETED! 🏆"
+	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_label.add_theme_font_size_override("font_size", 18)
+	title_label.add_theme_color_override("font_color", Color(0.0, 1.0, 0.4))
+	vbox.add_child(title_label)
+
+	var desc_label = Label.new()
+	desc_label.text = "COC 4.6 — System Recovery & Disaster Restore\n\nAll tasks completed successfully:\n• USB Recovery Media Inserted\n• Main PC Powered ON & OS Desktop Accessed\n• System Protection (sysdm.cpl) Opened\n• System Restore Wizard Executed to Baseline\n• Disaster Recovery & Reboot Verified"
+	desc_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc_label.add_theme_font_size_override("font_size", 11)
+	desc_label.add_theme_color_override("font_color", Color(0.85, 0.9, 0.95))
+	vbox.add_child(desc_label)
+
+	var score_label = Label.new()
+	score_label.text = "100% Score"
+	score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	score_label.add_theme_font_size_override("font_size", 16)
+	score_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	vbox.add_child(score_label)
+
+	var return_btn = Button.new()
+	return_btn.text = "Return to Main Menu"
+	return_btn.custom_minimum_size = Vector2(160, 36)
+	return_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	return_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var r_style = StyleBoxFlat.new()
+	r_style.bg_color = Color(0.12, 0.45, 0.25, 0.95)
+	r_style.corner_radius_top_left = 6
+	r_style.corner_radius_top_right = 6
+	r_style.corner_radius_bottom_left = 6
+	r_style.corner_radius_bottom_right = 6
+	return_btn.add_theme_stylebox_override("normal", r_style)
+
+	return_btn.pressed.connect(func():
+		modal.queue_free()
+		_close_coc4_5_monitor_overlay()
+		Global.reset_mode_states()
+		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+	)
+	vbox.add_child(return_btn)
+
+	if root:
+		root.add_child(modal)
+		root.move_child(modal, root.get_child_count() - 1)
+	elif _monitor_overlay and is_instance_valid(_monitor_overlay):
+		var mon_root = _monitor_overlay.get_node_or_null("PC1MonitorRoot")
+		if mon_root:
+			mon_root.add_child(modal)
+			mon_root.move_child(modal, mon_root.get_child_count() - 1)
