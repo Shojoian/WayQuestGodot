@@ -860,6 +860,22 @@ func _setup_coc4_6_environment() -> void:
 	_coc4_6_restore_point_selected = false
 	_coc4_6_rebooting = false
 
+	# Clear any leftover assembly messages or stray HUD text on quest start
+	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+	if status_label:
+		status_label.text = "Pick up Recovery USB Drive from desk"
+		status_label.modulate = Color(0.8, 0.8, 0.8)
+
+	var action_label = get_node_or_null("UI/ActionPanel/ActionLabel") as Label
+	if not action_label: action_label = get_node_or_null("UI/ActionLabel") as Label
+	if action_label: action_label.text = ""
+
+	var action_panel = get_node_or_null("UI/ActionPanel")
+	if action_panel and "visible" in action_panel: action_panel.visible = false
+
+	var interact_lbl = get_node_or_null("UI/InteractLabel") as Label
+	if interact_lbl: interact_lbl.text = ""
+
 	# Set UPS Main LEDs to Power OFF state (Yellow ON, Green OFF)
 	var ups_yellow = get_node_or_null("UPS_Main/LIGHT_YELLOW_UPS2")
 	if not ups_yellow: ups_yellow = get_node_or_null("UPS_Main/LIGHT_YELLOW_UPS_Main")
@@ -919,22 +935,25 @@ func _update_coc4_6_held_usb_visual(holding: bool) -> void:
 			_coc4_6_held_usb_mesh.visible = true
 			return
 
-		var held = MeshInstance3D.new()
-		held.name = "COC4_6_HeldUSB"
-		var box_mesh = BoxMesh.new()
-		box_mesh.size = Vector3(0.04, 0.02, 0.1)
-		held.mesh = box_mesh
-
-		var mat = StandardMaterial3D.new()
-		mat.albedo_color = Color(0.2, 0.6, 0.9)
-		mat.metallic = 0.8
-		mat.roughness = 0.3
-		held.material_override = mat
-
-		held.position = Vector3(0.25, -0.2, -0.4)
-		held.rotation_degrees = Vector3(15, -20, 0)
-		player_camera.add_child(held)
-		_coc4_6_held_usb_mesh = held
+		var usb_scene = load("res://assets/TOOLS/USB.glb") as PackedScene
+		if usb_scene:
+			var held_inst = usb_scene.instantiate() as Node3D
+			held_inst.name = "COC4_6_HeldUSB"
+			held_inst.position = Vector3(0.25, -0.2, -0.4)
+			held_inst.rotation_degrees = Vector3(15, -20, 0)
+			held_inst.scale = Vector3(0.02, 0.02, 0.02)
+			player_camera.add_child(held_inst)
+			_coc4_6_held_usb_mesh = held_inst
+		else:
+			var held = MeshInstance3D.new()
+			held.name = "COC4_6_HeldUSB"
+			var box_mesh = BoxMesh.new()
+			box_mesh.size = Vector3(0.04, 0.02, 0.1)
+			held.mesh = box_mesh
+			held.position = Vector3(0.25, -0.2, -0.4)
+			held.rotation_degrees = Vector3(15, -20, 0)
+			player_camera.add_child(held)
+			_coc4_6_held_usb_mesh = held
 	else:
 		if _coc4_6_held_usb_mesh and is_instance_valid(_coc4_6_held_usb_mesh):
 			_coc4_6_held_usb_mesh.queue_free()
@@ -1856,10 +1875,14 @@ func _process(delta: float) -> void:
 			if sp: sp.visible = true
 			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 
-			# Clear bottom action hint panel to prevent prompt overlaps
+			# Clear all bottom action hint panels to prevent 3D prompt overlaps
+			var action_panel = get_node_or_null("UI/ActionPanel")
+			if action_panel and "visible" in action_panel: action_panel.visible = false
 			var action_label = get_node_or_null("UI/ActionPanel/ActionLabel") as Label
 			if not action_label: action_label = get_node_or_null("UI/ActionLabel") as Label
 			if action_label: action_label.text = ""
+			var interact_lbl = get_node_or_null("UI/InteractLabel") as Label
+			if interact_lbl: interact_lbl.text = ""
 
 			if _coc4_6_tasks_status[4]:
 				if status_label: status_label.text = ""
@@ -16555,55 +16578,47 @@ func _launch_coc4_6_monitor_ui() -> void:
 
 	_update_coc4_6_monitor_sub_instruction(root)
 
-	# Multi-Stage BIOS / WaysOS Boot Sequence for Task 2
+	# Multi-Stage Screen Texture Boot Sequence with Animated Spinner & Welcome Login Gate for Task 2
 	if not _coc4_6_tasks_status[1]:
 		start_logo_btn.visible = false
 
-		var boot_screen = ColorRect.new()
-		boot_screen.name = "BootLoadingScreen"
-		boot_screen.color = Color(0.05, 0.07, 0.1, 1.0)
-		boot_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
-		root.add_child(boot_screen)
+		var boot_tex_rect = TextureRect.new()
+		boot_tex_rect.name = "BootScreenTextureRect"
+		boot_tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		boot_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		boot_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
 
-		var b_vbox = VBoxContainer.new()
-		b_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-		b_vbox.set_anchors_preset(Control.PRESET_FULL_RECT)
-		b_vbox.add_theme_constant_override("separation", 16)
-		boot_screen.add_child(b_vbox)
+		var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
+		var loading_tex = load("res://assets/Screens/LOADING SCREEN.png") as Texture2D
+		var welcome_tex = load("res://assets/Screens/WELCOME SCREEN.png") as Texture2D
 
-		# Stage 1: Spinning loader & Recovery text (2.0s)
-		var spin_lbl = Label.new()
-		spin_lbl.text = "↻"
-		spin_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		spin_lbl.add_theme_font_size_override("font_size", 38)
-		spin_lbl.add_theme_color_override("font_color", Color(0.3, 0.85, 1.0))
-		b_vbox.add_child(spin_lbl)
+		if boot_tex: boot_tex_rect.texture = boot_tex
+		root.add_child(boot_tex_rect)
 
-		var boot_lbl = Label.new()
-		boot_lbl.text = "Loading WaysOS Recovery Environment..."
-		boot_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		boot_lbl.add_theme_font_size_override("font_size", 16)
-		boot_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
-		b_vbox.add_child(boot_lbl)
+		# Stage 1: Display BOOT SCREEN.png for 1.5s
+		get_tree().create_timer(1.5).timeout.connect(func():
+			if not is_instance_valid(boot_tex_rect): return
 
-		get_tree().create_timer(2.0).timeout.connect(func():
-			if not is_instance_valid(boot_screen): return
-			boot_screen.color = Color(0.08, 0.12, 0.2, 1.0)
+			# Stage 2: Display LOADING SCREEN.png with Animated Circular Loading Spinner (2.0s)
+			if loading_tex: boot_tex_rect.texture = loading_tex
+			var spinner = _create_boot_loading_spinner(boot_tex_rect)
 
-			# Stage 2: Welcome Screen with User Avatar (1.5s)
-			spin_lbl.text = "👤"
-			spin_lbl.add_theme_font_size_override("font_size", 48)
-			boot_lbl.text = "Welcome"
-			boot_lbl.add_theme_font_size_override("font_size", 20)
+			get_tree().create_timer(2.0).timeout.connect(func():
+				if not is_instance_valid(boot_tex_rect): return
+				if is_instance_valid(spinner): spinner.queue_free()
 
-			get_tree().create_timer(1.5).timeout.connect(func():
-				# Stage 3: Fade into Main Desktop
-				if is_instance_valid(boot_screen):
-					boot_screen.queue_free()
-				start_logo_btn.visible = true
-				_coc4_6_tasks_status[1] = true
-				_refresh_checklist_items_unified_active()
-				_update_coc4_6_monitor_sub_instruction(root)
+				# Stage 3: Display WELCOME SCREEN.png with Interactive Login Gate Card
+				if welcome_tex: boot_tex_rect.texture = welcome_tex
+
+				var transition_to_desktop = func():
+					if is_instance_valid(boot_tex_rect):
+						boot_tex_rect.queue_free()
+					start_logo_btn.visible = true
+					_coc4_6_tasks_status[1] = true
+					_refresh_checklist_items_unified_active()
+					_update_coc4_6_monitor_sub_instruction(root)
+
+				_create_welcome_login_card(boot_tex_rect, transition_to_desktop)
 			)
 		)
 
@@ -16627,6 +16642,119 @@ func _update_coc4_6_monitor_sub_instruction(root: Control = null, custom_text: S
 		sub_lbl.text = "Review restoration confirmation and click [Close] to complete recovery."
 	else:
 		sub_lbl.text = ""
+
+func _create_boot_loading_spinner(parent: Control) -> Control:
+	var spin_container = VBoxContainer.new()
+	spin_container.name = "AnimatedBootSpinner"
+	spin_container.set_anchors_preset(Control.PRESET_CENTER)
+	spin_container.anchor_left = 0.5
+	spin_container.anchor_top = 0.55
+	spin_container.anchor_right = 0.5
+	spin_container.anchor_bottom = 0.55
+	spin_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	spin_container.grow_vertical = Control.GROW_DIRECTION_BOTH
+	spin_container.alignment = BoxContainer.ALIGNMENT_CENTER
+	spin_container.add_theme_constant_override("separation", 10)
+
+	var spin_lbl = Label.new()
+	spin_lbl.name = "SpinnerLabel"
+	spin_lbl.text = "↻"
+	spin_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	spin_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	spin_lbl.add_theme_font_size_override("font_size", 42)
+	spin_lbl.add_theme_color_override("font_color", Color(0.3, 0.85, 1.0))
+	spin_lbl.pivot_offset = Vector2(21, 21)
+	spin_container.add_child(spin_lbl)
+
+	var tween = spin_container.create_tween().set_loops()
+	tween.tween_property(spin_lbl, "rotation", TAU, 1.0).from(0.0)
+
+	parent.add_child(spin_container)
+	return spin_container
+
+func _create_welcome_login_card(parent: Control, on_login_callback: Callable) -> void:
+	var welcome_container = VBoxContainer.new()
+	welcome_container.name = "PC2WelcomeContainer"
+	welcome_container.alignment = BoxContainer.ALIGNMENT_CENTER
+	welcome_container.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	welcome_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	welcome_container.grow_vertical = Control.GROW_DIRECTION_BOTH
+	welcome_container.custom_minimum_size = Vector2(400, 220)
+	welcome_container.offset_top += 100
+	welcome_container.offset_bottom += 100
+	parent.add_child(welcome_container)
+
+	var panel = PanelContainer.new()
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.1, 0.1, 0.1, 0.75)
+	style.corner_radius_top_left = 12
+	style.corner_radius_top_right = 12
+	style.corner_radius_bottom_left = 12
+	style.corner_radius_bottom_right = 12
+	panel.add_theme_stylebox_override("panel", style)
+	welcome_container.add_child(panel)
+
+	var inner_vbox = VBoxContainer.new()
+	inner_vbox.add_theme_constant_override("separation", 12)
+	panel.add_child(inner_vbox)
+
+	var title = Label.new()
+	title.name = "WelcomeTitle"
+	title.text = "Welcome"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
+	inner_vbox.add_child(title)
+
+	var pc_name_lbl = Label.new()
+	pc_name_lbl.name = "PCMainLabel"
+	pc_name_lbl.text = "PC_Main"
+	pc_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pc_name_lbl.add_theme_font_size_override("font_size", 18)
+	pc_name_lbl.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
+	inner_vbox.add_child(pc_name_lbl)
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	inner_vbox.add_child(btn_hbox)
+
+	var enter_button = Button.new()
+	enter_button.text = "Enter ▶"
+	enter_button.custom_minimum_size = Vector2(160, 42)
+	enter_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	enter_button.add_theme_font_size_override("font_size", 15)
+	enter_button.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
+
+	var btn_sb = StyleBoxFlat.new()
+	btn_sb.bg_color = Color(0.18, 0.52, 0.92, 0.95)
+	btn_sb.set_corner_radius_all(8)
+	enter_button.add_theme_stylebox_override("normal", btn_sb)
+
+	var btn_hover_sb = StyleBoxFlat.new()
+	btn_hover_sb.bg_color = Color(0.25, 0.65, 1.0, 1.0)
+	btn_hover_sb.set_corner_radius_all(8)
+	enter_button.add_theme_stylebox_override("hover", btn_hover_sb)
+
+	var btn_pressed_sb = StyleBoxFlat.new()
+	btn_pressed_sb.bg_color = Color(0.12, 0.4, 0.75, 1.0)
+	btn_pressed_sb.set_corner_radius_all(8)
+	enter_button.add_theme_stylebox_override("pressed", btn_pressed_sb)
+
+	btn_hbox.add_child(enter_button)
+
+	var logged_in = [false]
+	var do_login = func():
+		if logged_in[0]: return
+		logged_in[0] = true
+		on_login_callback.call()
+
+	enter_button.pressed.connect(do_login)
+
+	parent.gui_input.connect(func(event: InputEvent):
+		if event is InputEventKey and event.pressed and not event.echo:
+			if event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+				do_login.call()
+	)
 
 func _show_sysdm_cpl_window(root: Control) -> void:
 	if not root: return
@@ -16899,7 +17027,9 @@ func _render_system_restore_wizard_step(wiz: PanelContainer, root: Control, step
 		vbox.add_child(btn_hbox)
 
 	elif step == 2:
-		# Step 2: Select Restore Point
+		# Step 2: Select Restore Point (Always reset selection state on entry)
+		_coc4_6_restore_point_selected = false
+
 		var sub_lbl = Label.new()
 		sub_lbl.text = "Restore your computer to the state it was in before the selected event"
 		sub_lbl.add_theme_font_size_override("font_size", 12)
@@ -16950,30 +17080,39 @@ func _render_system_restore_wizard_step(wiz: PanelContainer, root: Control, step
 
 		var row_btn = Button.new()
 		row_btn.custom_minimum_size = Vector2(0, 32)
+		row_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		row_btn.flat = true
 		row_btn.text = " 2026-08-20 09:30:00   |   System_Restore_Point_Baseline   |   System"
 		row_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		row_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
 
-		var is_selected = [_coc4_6_restore_point_selected]
 		var next_btn = Button.new()
 		next_btn.text = "Next >"
 		next_btn.custom_minimum_size = Vector2(90, 32)
-		next_btn.disabled = not is_selected[0]
+		next_btn.disabled = true
+
+		var nb_dis_sb = StyleBoxFlat.new()
+		nb_dis_sb.bg_color = Color(0.18, 0.22, 0.30, 0.7)
+		nb_dis_sb.set_corner_radius_all(4)
+		next_btn.add_theme_stylebox_override("disabled", nb_dis_sb)
+		next_btn.add_theme_color_override("font_disabled_color", Color(0.45, 0.5, 0.6))
+
+		var apply_row_selected_style = func():
+			var sel_sb = StyleBoxFlat.new()
+			sel_sb.bg_color = Color("0078d7")
+			sel_sb.border_width_left = 3
+			sel_sb.border_color = Color("#ffffff")
+			sel_sb.set_corner_radius_all(4)
+			row_btn.add_theme_stylebox_override("normal", sel_sb)
+			row_btn.add_theme_stylebox_override("hover", sel_sb)
+			row_btn.add_theme_color_override("font_color", Color("#ffffff"))
 
 		row_btn.pressed.connect(func():
 			_coc4_6_restore_point_selected = true
-			is_selected[0] = true
 			next_btn.disabled = false
-			var sel_sb = StyleBoxFlat.new()
-			sel_sb.bg_color = Color(0.15, 0.4, 0.8, 0.6)
-			row_btn.add_theme_stylebox_override("normal", sel_sb)
+			apply_row_selected_style.call()
 		)
-		if _coc4_6_restore_point_selected:
-			var sel_sb = StyleBoxFlat.new()
-			sel_sb.bg_color = Color(0.15, 0.4, 0.8, 0.6)
-			row_btn.add_theme_stylebox_override("normal", sel_sb)
 
 		tbl_vbox.add_child(row_btn)
 
@@ -16999,6 +17138,8 @@ func _render_system_restore_wizard_step(wiz: PanelContainer, root: Control, step
 		nb_sb.set_corner_radius_all(4)
 		next_btn.add_theme_stylebox_override("normal", nb_sb)
 		next_btn.pressed.connect(func():
+			if not _coc4_6_restore_point_selected:
+				return
 			step_ref[0] = 3
 			_render_system_restore_wizard_step(wiz, root, step_ref)
 		)
@@ -17202,7 +17343,7 @@ func _show_coc4_6_reboot_simulation(root: Control) -> void:
 	if not root: return
 	_update_coc4_6_monitor_sub_instruction(root, "Restarting WaysOS...")
 
-	# Authentic Multi-Stage Post-Restoration Reboot Overlay
+	# Stage 1: Display Black Screen with "Restarting..." (1.5s)
 	var reboot_overlay = ColorRect.new()
 	reboot_overlay.name = "RebootSimulationOverlay"
 	reboot_overlay.color = Color(0.0, 0.0, 0.0, 1.0)
@@ -17215,11 +17356,10 @@ func _show_coc4_6_reboot_simulation(root: Control) -> void:
 	r_vbox.add_theme_constant_override("separation", 16)
 	reboot_overlay.add_child(r_vbox)
 
-	# Stage 1: Restarting... Spinner (2.0s)
 	var spin_lbl = Label.new()
 	spin_lbl.text = "↻"
 	spin_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	spin_lbl.add_theme_font_size_override("font_size", 36)
+	spin_lbl.add_theme_font_size_override("font_size", 38)
 	spin_lbl.add_theme_color_override("font_color", Color(0.3, 0.85, 1.0))
 	r_vbox.add_child(spin_lbl)
 
@@ -17230,26 +17370,44 @@ func _show_coc4_6_reboot_simulation(root: Control) -> void:
 	restart_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
 	r_vbox.add_child(restart_lbl)
 
-	get_tree().create_timer(2.0).timeout.connect(func():
+	var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
+	var loading_tex = load("res://assets/Screens/LOADING SCREEN.png") as Texture2D
+	var welcome_tex = load("res://assets/Screens/WELCOME SCREEN.png") as Texture2D
+
+	get_tree().create_timer(1.5).timeout.connect(func():
 		if not is_instance_valid(reboot_overlay): return
-		# Stage 2: WaysOS Boot Loading Screen (1.5s)
-		reboot_overlay.color = Color(0.05, 0.07, 0.1, 1.0)
-		restart_lbl.text = "Loading WaysOS..."
+
+		r_vbox.visible = false
+		var reboot_tex_rect = TextureRect.new()
+		reboot_tex_rect.name = "RebootTexRect"
+		reboot_tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		reboot_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		reboot_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
+
+		# Stage 2: Display BOOT SCREEN.png (1.5s)
+		if boot_tex: reboot_tex_rect.texture = boot_tex
+		reboot_overlay.add_child(reboot_tex_rect)
 
 		get_tree().create_timer(1.5).timeout.connect(func():
 			if not is_instance_valid(reboot_overlay): return
-			# Stage 3: Welcome Screen (1.0s)
-			reboot_overlay.color = Color(0.08, 0.12, 0.2, 1.0)
-			spin_lbl.text = "👤"
-			spin_lbl.add_theme_font_size_override("font_size", 48)
-			restart_lbl.text = "Welcome"
-			restart_lbl.add_theme_font_size_override("font_size", 20)
 
-			get_tree().create_timer(1.0).timeout.connect(func():
-				# Stage 4: Load Main Desktop & System Restore Confirmation Dialog
-				if is_instance_valid(reboot_overlay):
-					reboot_overlay.queue_free()
-				_show_coc4_6_completion_dialog(root)
+			# Stage 3: Display LOADING SCREEN.png with Animated Circular Loading Spinner (2.0s)
+			if loading_tex: reboot_tex_rect.texture = loading_tex
+			var spinner = _create_boot_loading_spinner(reboot_tex_rect)
+
+			get_tree().create_timer(2.0).timeout.connect(func():
+				if not is_instance_valid(reboot_overlay): return
+				if is_instance_valid(spinner): spinner.queue_free()
+
+				# Stage 4: Display WELCOME SCREEN.png with Interactive Login Gate Card -> Load clean Desktop and Dialog
+				if welcome_tex: reboot_tex_rect.texture = welcome_tex
+
+				var finish_reboot = func():
+					if is_instance_valid(reboot_overlay):
+						reboot_overlay.queue_free()
+					_show_coc4_6_completion_dialog(root)
+
+				_create_welcome_login_card(reboot_tex_rect, finish_reboot)
 			)
 		)
 	)
