@@ -21,6 +21,14 @@ var _coc1_1_phase: int = 0
 var _coc1_1_total_parts: int = 9
 var _disassembled_count: int = 0
 
+# COC 1.1 Cable Disconnection Sequence Tracking Flags
+var _coc1_1_clips_disconnected: bool = false
+var _coc1_1_power_unplugged: bool = false
+var _coc1_1_vga_disconnected: bool = false
+var _coc1_1_targeted_cable_type: String = ""
+var _active_clipping_transforms: Array[Projection] = []
+var _active_clipping_extents: Array[Vector3] = []
+
 # Component removal dependency map:
 # Key: Part to remove -> Value: List of preceding parts that MUST be removed FIRST
 var _removal_dependencies: Dictionary = {
@@ -309,6 +317,9 @@ func _ready() -> void:
 
 	super._ready()
 
+	# Strictly isolate Dirt_PC_Case to COC 4.4 only! (Hide & disable for all other quests)
+	_configure_dirt_pc_case_isolation()
+
 	_setup_power_cable_colliders()
 
 	# Remove Inventory UI elements from COC_Base
@@ -452,13 +463,18 @@ func _setup_coc1_1_environment() -> void:
 	# Refresh HUD
 	update_hud()
 
-	# Ethernet visuals present but inactive
-	_set_ethernet_visuals_visible()
+	# Ethernet & USB visuals hidden and non-interactable at start of COC 1.1
+	for node_name in ["RJ45_TO_PC_Main", "USB_Desk", "USB_PC"]:
+		var n = get_node_or_null("AssemblyArea/" + node_name)
+		if not n: n = find_child(node_name, true, false)
+		if n:
+			n.visible = false
+			_disable_hierarchy_recursive(n)
 
 	# Set status prompt to sit on chair first
 	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if status_label:
-		status_label.text = "Please sit on the [Hay Chair] to begin disassembling the PC."
+		status_label.text = "Please sit on the [Assembly Chair] to begin disassembling the PC."
 		status_label.modulate = Color(1.0, 0.85, 0.2)
 
 func _set_node_tree_visible_recursive(node: Node, vis: bool) -> void:
@@ -971,14 +987,24 @@ func _setup_task_checklist_ui(root: Node) -> void:
 	var btn = Button.new()
 	btn.name = "ChecklistButton"
 	btn.text = "📋 Task Progress"
-	btn.anchor_left = 0.0
-	btn.anchor_top = 0.0
-	btn.anchor_right = 0.0
-	btn.anchor_bottom = 0.0
-	btn.offset_left = 10.0
-	btn.offset_top = 10.0
-	btn.offset_right = 150.0
-	btn.offset_bottom = 40.0
+	if is_coc1_1:
+		btn.anchor_left = 1.0
+		btn.anchor_top = 0.0
+		btn.anchor_right = 1.0
+		btn.anchor_bottom = 0.0
+		btn.offset_left = -165.0
+		btn.offset_top = 65.0
+		btn.offset_right = -15.0
+		btn.offset_bottom = 95.0
+	else:
+		btn.anchor_left = 0.0
+		btn.anchor_top = 0.0
+		btn.anchor_right = 0.0
+		btn.anchor_bottom = 0.0
+		btn.offset_left = 10.0
+		btn.offset_top = 10.0
+		btn.offset_right = 150.0
+		btn.offset_bottom = 40.0
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	btn.pressed.connect(func():
 		_toggle_task_checklist_overlay(root)
@@ -1011,7 +1037,17 @@ func _toggle_task_checklist_overlay(root: Node) -> void:
 		
 	var panel = PanelContainer.new()
 	panel.name = "ChecklistOverlayPanel"
-	if is_coc4_5 and (root.name == "PC2MonitorRoot" or root.name == "PC1MonitorRoot"):
+	if is_coc1_1:
+		panel.anchor_left = 1.0
+		panel.anchor_top = 0.0
+		panel.anchor_right = 1.0
+		panel.anchor_bottom = 0.0
+		panel.offset_left = -355.0
+		panel.offset_top = 100.0
+		panel.offset_right = -15.0
+		panel.offset_bottom = 320.0
+		panel.pivot_offset = Vector2(340, 0)
+	elif is_coc4_5 and (root.name == "PC2MonitorRoot" or root.name == "PC1MonitorRoot"):
 		panel.anchor_left = 0.0
 		panel.anchor_top = 0.0
 		panel.anchor_right = 0.0
@@ -1103,7 +1139,7 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 		var dis_count = 9 if _coc1_1_phase >= 2 else (total_core - installed_count)
 		var actual_reassembled = installed_count if _coc1_1_phase >= 2 else 0
 		tasks = [
-			{"desc": "Sit on [Hay Chair] at workstation", "done": _coc1_1_phase >= 1},
+			{"desc": "Sit on [Assembly Chair] at workstation", "done": _coc1_1_phase >= 1},
 			{"desc": "Disassemble PC components (%d/9)" % dis_count, "done": _coc1_1_phase >= 2},
 			{"desc": "Reassemble PC components (%d/9)" % actual_reassembled, "done": _coc1_1_phase >= 3}
 		]
@@ -1360,7 +1396,7 @@ func _create_task_tracker_ui_coc1_1() -> void:
 	_task_tracker_vbox.add_child(header)
 
 	var steps_text = [
-		"Sit on [Hay Chair] at workstation",
+		"Sit on [Assembly Chair] at workstation",
 		"Disassemble PC components (0/9)",
 		"Reassemble PC components (0/9)"
 	]
@@ -1581,6 +1617,8 @@ func enter_assembly_mode() -> void:
 	if is_coc1_1 and _coc1_1_phase == 0:
 		_coc1_1_phase = 1 # Advance to Disassembly phase once seated
 		_update_task_tracker_coc1_1()
+		update_hud()
+		_refresh_checklist_items_unified_active()
 		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 		if status_label:
 			status_label.text = "Aim at a component with crosshair and press [E] to remove it."
@@ -1588,6 +1626,53 @@ func enter_assembly_mode() -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
+
+	if is_coc1_1:
+		if _coc1_1_power_unplugged or _coc1_1_clips_disconnected:
+			var plug_node = get_node_or_null("/root/PCAssemblyScene2/AssemblyArea/Remove_Plug_Cable")
+			if not plug_node: plug_node = get_node_or_null("AssemblyArea/Remove_Plug_Cable")
+			if not plug_node: plug_node = find_child("Remove_Plug_Cable", true, false)
+			if plug_node and plug_node.visible:
+				_set_node_tree_visible_recursive(plug_node, false)
+				_disable_hierarchy_recursive(plug_node)
+
+			for i in range(1, 7):
+				var cname = "Cable_Clip_Box" if i == 1 else "Cable_Clip_Box" + str(i)
+				var clip = get_node_or_null("/root/PCAssemblyScene2/AssemblyArea/" + cname)
+				if not clip: clip = get_node_or_null("AssemblyArea/" + cname)
+				if not clip: clip = find_child(cname, true, false)
+				if clip and clip.visible:
+					_set_node_tree_visible_recursive(clip, false)
+					_disable_hierarchy_recursive(clip)
+
+			var sc_node = get_node_or_null("ServerCables")
+			if not sc_node: sc_node = find_child("ServerCables", true, false)
+			if sc_node:
+				var m_node = sc_node.get_node_or_null("PLUG1_UPS_Main_Cable_Mesh")
+				if m_node and m_node.visible:
+					_set_node_tree_visible_recursive(m_node, false)
+
+		if _coc1_1_vga_disconnected:
+			for sub_name in ["Vga_Cable1", "Vga_Cable2", "Vga_Cable3", "Vga_Cable4"]:
+				var sub_node = get_node_or_null("AssemblyArea/" + sub_name)
+				if not sub_node: sub_node = find_child(sub_name, true, false)
+				if sub_node and (sub_node.visible or (sub_node is Area3D and sub_node.monitoring)):
+					_set_node_tree_visible_recursive(sub_node, false)
+					_disable_hierarchy_recursive(sub_node)
+
+			var vga_node = get_node_or_null("/root/PCAssemblyScene2/AssemblyArea/Vga_Cable")
+			if not vga_node: vga_node = get_node_or_null("AssemblyArea/Vga_Cable")
+			if not vga_node: vga_node = find_child("Vga_Cable", true, false)
+			if vga_node and vga_node.visible:
+				_set_node_tree_visible_recursive(vga_node, false)
+				_disable_hierarchy_recursive(vga_node)
+
+			var remove_vga = get_node_or_null("/root/PCAssemblyScene2/AssemblyArea/Remove_Vga_Cable")
+			if not remove_vga: remove_vga = get_node_or_null("AssemblyArea/Remove_Vga_Cable")
+			if not remove_vga: remove_vga = find_child("Remove_Vga_Cable", true, false)
+			if remove_vga and remove_vga.visible:
+				_set_node_tree_visible_recursive(remove_vga, false)
+				_disable_hierarchy_recursive(remove_vga)
 
 	_process_power_cable_raycast()
 	_process_5s_cleaning_lmb_input(delta)
@@ -2059,7 +2144,7 @@ func _process_power_cable_raycast() -> void:
 		_hovered_cleaning_tool = ""
 		return
 
-	if not is_coc4_4 and _power_cable_interacted:
+	if not is_coc4_4 and not is_coc1_1 and _power_cable_interacted:
 		is_looking_at_power_cable = false
 		return
 
@@ -2093,7 +2178,88 @@ func _process_power_cable_raycast() -> void:
 	var space_state = get_world_3d().direct_space_state
 	var result = space_state.intersect_ray(query)
 
-	# Process raycast collision
+	if is_coc1_1:
+		hovered_server_button = ""
+		_coc1_1_targeted_cable_type = ""
+		if result and result.has("collider"):
+			var hit_collider = result["collider"] as Node
+			if hit_collider:
+				var hit_name = hit_collider.name
+				var hit_path = str(hit_collider.get_path())
+
+				var status_bar = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+
+				# COC 1.1 UNIFIED CABLE CHECK (Power Cable, Clips, and VGA Cable)
+				if "Remove_Plug_Cable" in hit_name or "Remove_Plug_Cable" in hit_path or "Cable_Clip" in hit_name or "clip" in hit_name.to_lower() or "power" in hit_name.to_lower() or "Remove_Vga_Cable" in hit_name or "Remove_Vga_Cable" in hit_path or "Vga_Cable" in hit_name or "Vga_Cable" in hit_path or "vga" in hit_name.to_lower():
+					if status_bar:
+						status_bar.text = "Press [E] to Unplug Power Cable and VGA Cable"
+						status_bar.visible = true
+						status_bar.modulate = Color(0.3, 0.9, 1.0)
+					if Input.is_action_just_pressed("interact") or Input.is_key_pressed(KEY_E):
+						# Trigger Box Clipping Shader for ALL cable boxes (Power Clips + VGA Boxes)
+						_setup_box_clipping_shader("all")
+
+						# 1. Power Cable & Clip Boxes Cleanup
+						var plug_node = get_node_or_null("/root/PCAssemblyScene2/AssemblyArea/Remove_Plug_Cable")
+						if not plug_node: plug_node = get_node_or_null("AssemblyArea/Remove_Plug_Cable")
+						if not plug_node: plug_node = find_child("Remove_Plug_Cable", true, false)
+						if plug_node:
+							_set_node_tree_visible_recursive(plug_node, false)
+							_disable_hierarchy_recursive(plug_node)
+							plug_node.queue_free()
+
+						for i in range(1, 7):
+							var cname = "Cable_Clip_Box" if i == 1 else "Cable_Clip_Box" + str(i)
+							var clip = get_node_or_null("/root/PCAssemblyScene2/AssemblyArea/" + cname)
+							if not clip: clip = get_node_or_null("AssemblyArea/" + cname)
+							if not clip: clip = find_child(cname, true, false)
+							if clip:
+								_set_node_tree_visible_recursive(clip, false)
+								_disable_hierarchy_recursive(clip)
+								clip.queue_free()
+
+						# Hide ONLY PLUG1_UPS_Main_Cable_Mesh from ServerCables script
+						var sc_node = get_node_or_null("ServerCables")
+						if not sc_node: sc_node = find_child("ServerCables", true, false)
+						if sc_node:
+							var m_node = sc_node.get_node_or_null("PLUG1_UPS_Main_Cable_Mesh")
+							if m_node: _set_node_tree_visible_recursive(m_node, false)
+
+						# 2. VGA Cable & Sub-nodes Cleanup
+						var remove_vga = get_node_or_null("/root/PCAssemblyScene2/AssemblyArea/Remove_Vga_Cable")
+						if not remove_vga: remove_vga = get_node_or_null("AssemblyArea/Remove_Vga_Cable")
+						if not remove_vga: remove_vga = find_child("Remove_Vga_Cable", true, false)
+						if remove_vga:
+							_set_node_tree_visible_recursive(remove_vga, false)
+							_disable_hierarchy_recursive(remove_vga)
+							remove_vga.queue_free()
+
+						for sub_name in ["Vga_Cable1", "Vga_Cable2", "Vga_Cable3", "Vga_Cable4"]:
+							var sub_node = get_node_or_null("AssemblyArea/" + sub_name)
+							if not sub_node: sub_node = find_child(sub_name, true, false)
+							if sub_node:
+								_set_node_tree_visible_recursive(sub_node, false)
+								_disable_hierarchy_recursive(sub_node)
+								sub_node.queue_free()
+
+						var vga_node = get_node_or_null("/root/PCAssemblyScene2/AssemblyArea/Vga_Cable")
+						if not vga_node: vga_node = get_node_or_null("AssemblyArea/Vga_Cable")
+						if not vga_node: vga_node = find_child("Vga_Cable", true, false)
+						if vga_node:
+							_set_node_tree_visible_recursive(vga_node, false)
+							_disable_hierarchy_recursive(vga_node)
+							vga_node.queue_free()
+
+						_coc1_1_power_unplugged = true
+						_coc1_1_clips_disconnected = true
+						_coc1_1_vga_disconnected = true
+						_interact_power_cable()
+						Global.play_click()
+						if status_bar: status_bar.text = ""
+						_update_task_tracker_coc1_1()
+						_refresh_checklist_items_unified_active()
+						print("Power Cable & VGA Cable unplugged simultaneously!")
+					return # I-return agad para hindi ma-overwrite
 
 	if is_coc4_6:
 		_hovered_coc4_6_usb_desk = false
@@ -2328,14 +2494,16 @@ func _process_power_cable_raycast() -> void:
 
 	var target_node = get_node_or_null("AssemblyArea/Remove_Plug_Cable")
 	if not target_node: target_node = get_node_or_null("AssemblyArea/PowerCable_Plug_Area")
-	if target_node:
+	if not target_node: target_node = find_child("Remove_Plug_Cable", true, false)
+	if not target_node: target_node = find_child("PowerCable_Plug_Area", true, false)
+	if target_node and player_camera:
 		var cam_pos = player_camera.global_position
 		var cam_forward = -player_camera.global_transform.basis.z.normalized()
 		var target_pos = target_node.global_position
 		var dist = cam_pos.distance_to(target_pos)
-		if dist < 5.0:
+		if dist < 8.0:
 			var to_target = (target_pos - cam_pos).normalized()
-			if cam_forward.dot(to_target) > 0.65:
+			if cam_forward.dot(to_target) > 0.35:
 				is_looking_at_power_cable = true
 				return
 
@@ -2363,8 +2531,8 @@ func _interact_power_cable() -> void:
 		remove_cable_area.visible = false
 		_disable_hierarchy_recursive(remove_cable_area)
 
-	# If COC 4.4 is active, activate multi-box clipping shader for Cable_Clip_Box 1-6 & hide ONLY PLUG1_UPS_Main_Cable_Mesh
-	if is_coc4_4:
+	# If COC 4.4 or COC 1.1 is active, activate multi-box clipping shader for Cable_Clip_Box 1-6 & hide ONLY PLUG1_UPS_Main_Cable_Mesh
+	if is_coc4_4 or is_coc1_1:
 		_setup_box_clipping_shader()
 		var set_node = get_node_or_null("Set")
 		if not set_node: set_node = self
@@ -2380,6 +2548,14 @@ func _interact_power_cable() -> void:
 	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if status_label and status_label.text == "Press [E] to Unplug Power Cable":
 		status_label.text = ""
+
+	# If COC 1.1 is active, mark power cable unplugged
+	if is_coc1_1:
+		_coc1_1_power_unplugged = true
+		var status_label_1_1 = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+		if status_label_1_1:
+			status_label_1_1.text = "Power Cable Unplugged! Now aim at [VGA Cable] and press [E] to disconnect."
+			status_label_1_1.modulate = Color(0.3, 0.9, 1.0)
 
 	# If COC 4.4 is active, advance Task 1 -> Task 2
 	if is_coc4_4 and not _coc4_4_tasks_status[0]:
@@ -2962,6 +3138,31 @@ func _set_particles_emitting(n: Node, emit: bool) -> void:
 	for c in n.get_children():
 		_set_particles_emitting(c, emit)
 
+func _configure_dirt_pc_case_isolation() -> void:
+	var dirt_pc_case = find_child("Dirt_PC_Case", true, false)
+	if not dirt_pc_case: return
+
+	dirt_pc_case.visible = is_coc4_4
+
+	var nodes_to_process: Array[Node] = [dirt_pc_case]
+	var idx = 0
+	while idx < nodes_to_process.size():
+		var curr = nodes_to_process[idx]
+		idx += 1
+		for child in curr.get_children():
+			nodes_to_process.append(child)
+
+	for node in nodes_to_process:
+		if node != dirt_pc_case and "visible" in node:
+			node.visible = is_coc4_4
+		if node is Area3D:
+			(node as Area3D).monitoring = is_coc4_4
+			(node as Area3D).monitorable = is_coc4_4
+		if node is CollisionShape3D:
+			(node as CollisionShape3D).disabled = not is_coc4_4
+		if node is CollisionPolygon3D:
+			(node as CollisionPolygon3D).disabled = not is_coc4_4
+
 func _setup_dirt_pc_case_meshes_and_materials() -> void:
 	var dirt_root = find_child("Dirt_PC_Case", true, false)
 	if not dirt_root: return
@@ -3519,7 +3720,7 @@ func _disable_hierarchy_recursive(node: Node) -> void:
 	for child in node.get_children():
 		_disable_hierarchy_recursive(child)
 
-func _setup_box_clipping_shader() -> void:
+func _setup_box_clipping_shader(target_type: String = "power") -> void:
 	var elem_mesh = get_node_or_null("AssemblyArea/Sketchfab_Model/ElementosEstaticos") as MeshInstance3D
 	if not elem_mesh:
 		elem_mesh = find_child("ElementosEstaticos", true, false) as MeshInstance3D
@@ -3527,52 +3728,63 @@ func _setup_box_clipping_shader() -> void:
 		print("[DISCARD SHADER] ElementosEstaticos MeshInstance3D not found.")
 		return
 
-	# Target Cable_Clip_Box through Cable_Clip_Box6
-	var box_names = [
-		"Cable_Clip_Box", "Cable_Clip_Box2", "Cable_Clip_Box3", "Cable_Clip_Box4",
-		"Cable_Clip_Box5", "Cable_Clip_Box6"
-	]
-
-	var found_inv_transforms: Array[Projection] = []
-	var found_extents: Array[Vector3] = []
+	var box_names = []
+	if target_type == "vga":
+		box_names = ["Vga_Cable1", "Vga_Cable2", "Vga_Cable3", "Vga_Cable4"]
+	elif target_type == "power":
+		box_names = [
+			"Cable_Clip_Box", "Cable_Clip_Box2", "Cable_Clip_Box3", "Cable_Clip_Box4",
+			"Cable_Clip_Box5", "Cable_Clip_Box6"
+		]
+	else:
+		box_names = [
+			"Cable_Clip_Box", "Cable_Clip_Box2", "Cable_Clip_Box3", "Cable_Clip_Box4",
+			"Cable_Clip_Box5", "Cable_Clip_Box6",
+			"Vga_Cable1", "Vga_Cable2", "Vga_Cable3", "Vga_Cable4"
+		]
 
 	for b_name in box_names:
 		var node = get_node_or_null(b_name)
 		if not node: node = get_node_or_null("AssemblyArea/" + b_name)
+		if not node: node = get_node_or_null("AssemblyArea/Vga_Cable/" + b_name)
 		if not node: node = find_child(b_name, true, false)
 
 		if node:
 			var col_shape: CollisionShape3D = null
-			for c in node.get_children():
-				if c is CollisionShape3D:
-					col_shape = c
-					break
+			if node is CollisionShape3D:
+				col_shape = node as CollisionShape3D
+			else:
+				for c in node.get_children():
+					if c is CollisionShape3D:
+						col_shape = c
+						break
 
 			var target_transform = node.global_transform
-			var box_size = Vector3(0.4, 0.4, 0.4)
+			var box_size = Vector3(1.5, 1.5, 1.5)
 
 			if col_shape:
 				target_transform = col_shape.global_transform
 				if col_shape.shape is BoxShape3D:
-					box_size = (col_shape.shape as BoxShape3D).size
+					var shape_size = (col_shape.shape as BoxShape3D).size
+					box_size = Vector3(max(shape_size.x, 1.5), max(shape_size.y, 1.5), max(shape_size.z, 1.5))
 
 			var inv_trans = target_transform.affine_inverse()
-			found_inv_transforms.append(Projection(inv_trans))
-			found_extents.append(box_size * 0.5)
+			_active_clipping_transforms.append(Projection(inv_trans))
+			_active_clipping_extents.append(box_size * 0.5)
 
-	if found_inv_transforms.is_empty():
-		print("[DISCARD SHADER] No Cable_Clip_Box nodes found.")
+	if _active_clipping_transforms.is_empty():
+		print("[DISCARD SHADER] No clipping box transforms recorded.")
 		return
 
-	var active_box_count = found_inv_transforms.size()
+	var active_box_count = min(_active_clipping_transforms.size(), 16)
 
 	# Fill up to 16 boxes array
 	var inv_mat_param: Array[Projection] = []
 	var extents_param: Array[Vector3] = []
 	for i in range(16):
-		if i < found_inv_transforms.size():
-			inv_mat_param.append(found_inv_transforms[i])
-			extents_param.append(found_extents[i])
+		if i < _active_clipping_transforms.size():
+			inv_mat_param.append(_active_clipping_transforms[i])
+			extents_param.append(_active_clipping_extents[i])
 		else:
 			inv_mat_param.append(Projection(Transform3D.IDENTITY))
 			extents_param.append(Vector3(0.0, 0.0, 0.0))
@@ -3636,7 +3848,7 @@ void fragment() {
 
 
 func _process_coc1_1_disassembly_raycast() -> void:
-	if _coc1_1_phase != 1 or not is_assembly_mode or not player_camera:
+	if _coc1_1_phase != 1 or not is_assembly_mode or not player_camera or (_quest_completed_window and is_instance_valid(_quest_completed_window)):
 		_targeted_disassembly_part = ""
 		return
 
@@ -3647,8 +3859,8 @@ func _process_coc1_1_disassembly_raycast() -> void:
 	var cam_forward = -player_camera.global_transform.basis.z.normalized()
 	var detected_part = ""
 
-	# Always target CasePanel first while installed
-	if sm.is_part_installed("CasePanel"):
+	# Only target CasePanel first if all cables are already disconnected
+	if sm.is_part_installed("CasePanel") and _coc1_1_clips_disconnected and _coc1_1_power_unplugged and _coc1_1_vga_disconnected:
 		detected_part = "CasePanel"
 	else:
 		var vp = get_viewport()
@@ -3698,7 +3910,30 @@ func _process_coc1_1_disassembly_raycast() -> void:
 	_targeted_disassembly_part = detected_part
 	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if status_label:
-		if is_coc4_4 and _coc4_4_tasks_status[1] and not _coc4_4_tasks_status[2]:
+		if is_coc1_1:
+			if _coc1_1_phase == 0:
+				status_label.text = "Please sit on the [Assembly Chair] to begin disassembling the PC."
+				status_label.modulate = Color(1.0, 0.85, 0.2)
+			elif not _coc1_1_power_unplugged and is_looking_at_power_cable:
+				status_label.text = "Press [E] to Unplug Power Cable"
+				status_label.modulate = Color(0.3, 0.9, 1.0)
+			elif not _coc1_1_clips_disconnected:
+				status_label.text = "Press [E] to Disconnect Cable Clip"
+				status_label.modulate = Color(0.3, 0.9, 1.0)
+			elif not _coc1_1_power_unplugged:
+				status_label.text = "Press [E] to Unplug Power Cable"
+				status_label.modulate = Color(0.3, 0.9, 1.0)
+			elif not _coc1_1_vga_disconnected:
+				status_label.text = "Press [E] to Disconnect VGA Cable"
+				status_label.modulate = Color(0.3, 0.9, 1.0)
+			elif _targeted_disassembly_part != "":
+				var fname = _part_friendly_names.get(_targeted_disassembly_part, _targeted_disassembly_part)
+				status_label.text = "Press [E] to remove " + fname
+				status_label.modulate = Color(1.0, 0.9, 0.3)
+			elif _coc1_1_phase == 1:
+				status_label.text = "Aim at a component with crosshair and press [E] to remove it."
+				status_label.modulate = Color(0.3, 0.9, 1.0)
+		elif is_coc4_4 and _coc4_4_tasks_status[1] and not _coc4_4_tasks_status[2]:
 			# Suppress unrelated RJ45/assembly prompts during 5S cleaning
 			if _targeted_disassembly_part != "" and not _targeted_disassembly_part.contains("CasePanel"):
 				status_label.text = ""
@@ -3946,17 +4181,63 @@ func _handle_interact() -> void:
 
 		# Restrict all other non-Whitelisted interactions in COC 4.4
 		return
-	if is_coc1_1 and is_assembly_mode:
+	if is_coc1_1:
+		# VGA Cable Unplug
+		if _coc1_1_targeted_cable_type == "vga" or (not _coc1_1_vga_disconnected and _coc1_1_power_unplugged):
+			_coc1_1_vga_disconnected = true
+			var vga_node = get_node_or_null("/root/PCAssemblyScene2/AssemblyArea/Vga_Cable")
+			if not vga_node: vga_node = get_node_or_null("AssemblyArea/Vga_Cable")
+			if not vga_node: vga_node = find_child("Vga_Cable", true, false)
+			if vga_node:
+				vga_node.visible = false
+				_disable_hierarchy_recursive(vga_node)
+				for c in vga_node.get_children():
+					if "visible" in c: c.visible = false
+					_disable_hierarchy_recursive(c)
+			Global.play_click()
+			print("VGA Cable successfully unplugged!")
+			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+			if status_label: status_label.text = ""
+			return
+
+		# Power Cable Unplug
+		if _coc1_1_targeted_cable_type == "power" or _coc1_1_targeted_cable_type == "clip" or not _coc1_1_power_unplugged:
+			_coc1_1_power_unplugged = true
+			_coc1_1_clips_disconnected = true
+
+			var pwr_node = get_node_or_null("/root/PCAssemblyScene2/AssemblyArea/Remove_Plug_Cable")
+			if not pwr_node: pwr_node = get_node_or_null("AssemblyArea/Remove_Plug_Cable")
+			if not pwr_node: pwr_node = find_child("Remove_Plug_Cable", true, false)
+			if pwr_node:
+				pwr_node.visible = false
+				_disable_hierarchy_recursive(pwr_node)
+
+			for clip_name in ["Cable_Clip_Box", "Cable_Clip_Box2", "Cable_Clip_Box3", "Cable_Clip_Box4", "Cable_Clip_Box5", "Cable_Clip_Box6"]:
+				var clip_node = get_node_or_null("/root/PCAssemblyScene2/AssemblyArea/" + clip_name)
+				if not clip_node: clip_node = get_node_or_null("AssemblyArea/" + clip_name)
+				if not clip_node: clip_node = find_child(clip_name, true, false)
+				if clip_node:
+					clip_node.visible = false
+					_disable_hierarchy_recursive(clip_node)
+
+			_interact_power_cable()
+			Global.play_click()
+			print("Power Cables & Cable Clips successfully unplugged!")
+			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+			if status_label: status_label.text = ""
+			return
+
+		# Step 4: Disassemble PC Components (once all cables are unplugged)
 		if _coc1_1_phase == 1 and _targeted_disassembly_part != "":
 			_try_remove_component(_targeted_disassembly_part)
 			return
 		elif _coc1_1_phase == 2:
-			# If crosshair is pointing at CasePanel or CasePanel is selected, trigger install validation
 			if selected_part_name == "" and _targeted_disassembly_part == "CasePanel":
 				selected_part_name = "CasePanel"
 			if selected_part_name != "":
 				install_selected_part()
 				return
+		return
 	super._handle_interact()
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -4083,8 +4364,31 @@ func _try_remove_component(part_name: String) -> void:
 	sm.add_to_inventory(data)
 
 	_disassembled_count += 1
-	_update_task_tracker_coc1_1()
-	update_hud()
+	if is_coc1_1:
+		_update_task_tracker_coc1_1()
+		update_hud()
+		_refresh_checklist_items_unified_active()
+
+		# PSU Removal: Hide Cable Clips 1 to 6
+		if part_name == "PSU":
+			for clip_name in ["Cable_Clip_Box", "Cable_Clip_Box2", "Cable_Clip_Box3", "Cable_Clip_Box4", "Cable_Clip_Box5", "Cable_Clip_Box6"]:
+				var clip_node = get_node_or_null("AssemblyArea/" + clip_name)
+				if not clip_node:
+					clip_node = find_child(clip_name, true, false)
+				if clip_node:
+					clip_node.visible = false
+					for c in clip_node.get_children():
+						if "visible" in c: c.visible = false
+
+		# Motherboard Removal: Hide Vga_Cable and its children
+		if part_name == "Motherboard":
+			var vga_node = get_node_or_null("AssemblyArea/Vga_Cable")
+			if not vga_node:
+				vga_node = find_child("Vga_Cable", true, false)
+			if vga_node:
+				vga_node.visible = false
+				for c in vga_node.get_children():
+					if "visible" in c: c.visible = false
 
 	var remove_sfx = load("res://Sounds/pickupitem.mp3")
 	if remove_sfx:
@@ -4134,13 +4438,37 @@ func _do_install_selected_part() -> void:
 	if target_node:
 		target_node.visible = true
 	selected_part_name = ""
-	update_hud()
+	if is_coc1_1:
+		update_hud()
+		_refresh_checklist_items_unified_active()
 	_on_part_snapped(pname)
 
 func _on_part_snapped(pname: String) -> void:
 	if not is_coc1_1: return
 	update_hud()
 	_update_task_tracker_coc1_1()
+	_refresh_checklist_items_unified_active()
+
+	# PSU Installation: Show Cable Clips 1 to 6
+	if pname == "PSU":
+		for clip_name in ["Cable_Clip_Box", "Cable_Clip_Box2", "Cable_Clip_Box3", "Cable_Clip_Box4", "Cable_Clip_Box5", "Cable_Clip_Box6"]:
+			var clip_node = get_node_or_null("AssemblyArea/" + clip_name)
+			if not clip_node:
+				clip_node = find_child(clip_name, true, false)
+			if clip_node:
+				clip_node.visible = true
+				for c in clip_node.get_children():
+					if "visible" in c: c.visible = true
+
+	# Motherboard Installation: Show Vga_Cable and its children
+	if pname == "Motherboard":
+		var vga_node = get_node_or_null("AssemblyArea/Vga_Cable")
+		if not vga_node:
+			vga_node = find_child("Vga_Cable", true, false)
+		if vga_node:
+			vga_node.visible = true
+			for c in vga_node.get_children():
+				if "visible" in c: c.visible = true
 	var sm = get_state_manager()
 	if not sm: return
 	
@@ -4227,6 +4555,28 @@ func install_selected_part() -> void:
 func _show_coc1_1_completion_popup() -> void:
 	if _quest_completed_window and is_instance_valid(_quest_completed_window): return
 
+	var tracker = get_node_or_null("UI/TaskProgressTracker")
+	if tracker: tracker.visible = false
+
+	var chk_btn = get_node_or_null("UI/ChecklistButton")
+	if chk_btn: chk_btn.visible = false
+
+	var chk_panel = get_node_or_null("UI/ChecklistOverlayPanel")
+	if chk_panel: chk_panel.visible = false
+
+	var crosshair = get_node_or_null("UI/Crosshair")
+	if crosshair: crosshair.visible = false
+
+	var status_bar = get_node_or_null("UI/StatusPanel")
+	if status_bar: status_bar.visible = false
+
+	var back_btn = get_node_or_null("UI/ExitMonitorBtn")
+	if not back_btn: back_btn = get_node_or_null("UI/BackButton")
+	if not back_btn: back_btn = get_node_or_null("UI/BackBtn")
+	if back_btn: back_btn.visible = false
+
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
 	# Hide Parts List & Toggle Button on quest completion modal
 	var parts_panel = get_node_or_null("UI/Panel")
 	if parts_panel: parts_panel.visible = false
@@ -4274,7 +4624,7 @@ func _show_coc1_1_completion_popup() -> void:
 	margin.add_child(vbox)
 
 	var title = Label.new()
-	title.text = "🎉 QUEST 1.1 COMPLETED!"
+	title.text = "🎉 COC 1.1 COMPLETED!"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 16)
 	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
@@ -4314,6 +4664,12 @@ func _pickup_usb_pc() -> void:
 		_fail_coc1_4_installation_usb_removed()
 
 func _insert_usb() -> void:
+	if is_coc1_2 and usb_quest_state != USBQuestState.HAS_USB:
+		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+		if status_label:
+			status_label.text = "Pick up the USB from desk first!"
+			status_label.modulate = Color.RED
+		return
 	super._insert_usb()
 	if is_coc1_2 and usb_quest_state == USBQuestState.INSERTED and _coc1_2_step == 0:
 		_coc1_2_step = 1
@@ -5025,6 +5381,8 @@ func _start_pc2_style_screen_sequence(root: Control) -> void:
 			_coc1_4_step = 1
 			_update_task_tracker_coc1_4()
 
+			_create_task_tracker_ui_coc1_4(root)
+
 			_start_coc1_4_wizard_step2(root)
 		)
 		return
@@ -5700,12 +6058,12 @@ func _open_this_pc_window(parent: Control) -> void:
 
 	drive_vbox.add_child(_create_drive_card("Local Disk (C:)", "102 GB free of 120 GB", 0.15, "res://assets/server_icon.png"))
 
-	var usb_label_text = "USB Drive (E:) - 16 GB"
+	var usb_label_text = "Empty / Unformatted USB (16 GB)"
 	var usb_sub_text = "USB Storage (E:) - 15.9 GB free of 16.0 GB"
 	var usb_icon_path = "res://assets/IMAGE IN INVENTORY/USB.png"
 
 	if _usb_is_bootable:
-		usb_label_text = "WaysOS_BOOT (E:)"
+		usb_label_text = "WaysOS_BOOT (E:) | Bootable USB Created"
 		usb_sub_text = "Bootable Windows Installer USB (16 GB) — Click to Verify"
 		usb_icon_path = "res://assets/installer_icon.png"
 	elif _usb_is_corrupted:
@@ -5727,7 +6085,7 @@ func _open_this_pc_window(parent: Control) -> void:
 		note_lbl.text = "Status: Drive E: Corrupted. Open Rufus / USB Tool to re-format and re-create bootable media."
 		note_lbl.add_theme_color_override("font_color", Color(1.0, 0.35, 0.35))
 	else:
-		note_lbl.text = "Status: USB Storage Connected (Drive E: 16 GB). Open Rufus / USB Tool to create bootable media."
+		note_lbl.text = "Status: Empty / Unformatted USB Connected (Drive E: 16 GB). Open Rufus / USB Tool to create bootable media."
 		note_lbl.add_theme_color_override("font_color", Color(0.4, 0.9, 0.5))
 	note_lbl.add_theme_font_size_override("font_size", 12)
 	note_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -6482,6 +6840,12 @@ func _show_quest_1_2_completion_popup() -> void:
 	if _quest_completed_window and is_instance_valid(_quest_completed_window):
 		return
 
+	if _monitor_overlay:
+		var tracker = _monitor_overlay.get_node_or_null("PC2MonitorRoot/TaskProgressTracker")
+		if tracker: tracker.visible = false
+	var ui_tracker = get_node_or_null("UI/TaskProgressTracker")
+	if ui_tracker: ui_tracker.visible = false
+
 	_quest_completed_window = PanelContainer.new()
 	_quest_completed_window.name = "QuestCompletedWindow"
 	_quest_completed_window.anchor_left = 0.5
@@ -6528,7 +6892,7 @@ func _show_quest_1_2_completion_popup() -> void:
 	vbox.add_child(title)
 
 	var header_lbl = Label.new()
-	header_lbl.text = "QUEST 1.2 COMPLETED!"
+	header_lbl.text = "COC 1.2 COMPLETED!"
 	header_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	header_lbl.add_theme_font_size_override("font_size", 16)
 	header_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
@@ -6585,7 +6949,10 @@ func _show_quest_1_2_completion_popup() -> void:
 # COC 1.3 IMPLEMENTATION: TASK TRACKER, POST, APTIO BIOS UTILITY
 # ------------------------------------------------------------------------------
 func _setup_coc1_3_environment() -> void:
-	pass
+	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+	if status_label:
+		status_label.text = ""
+	_create_task_tracker_ui_coc1_3()
 
 func _create_task_tracker_ui_coc1_3(parent: Control = null) -> void:
 	var root = parent if parent else get_node_or_null("UI")
@@ -6646,8 +7013,8 @@ func _create_task_tracker_ui_coc1_3(parent: Control = null) -> void:
 
 	var steps_text = [
 		"Insert USB Drive into PC tower",
-		"Turn ON UPS Main Power switch",
-		"Turn ON Main PC Power button",
+		"Turn ON UPS_Main power switch",
+		"Turn ON Main PC power button",
 		"Press [F2] / [DEL] during POST to enter BIOS",
 		"Boot Tab: Set Boot Mode (Legacy) & 1st Boot (USB)",
 		"Security Tab: Set Secure Boot (Disabled)",
@@ -6723,6 +7090,22 @@ func _on_post_bios_key_pressed() -> void:
 
 func _on_post_timer_expired() -> void:
 	_is_post_listening = false
+	if is_coc1_3:
+		if _monitor_overlay and is_instance_valid(_monitor_overlay):
+			var root = _monitor_overlay.get_node_or_null("PC2MonitorRoot")
+			if root:
+				var screen_tex_rect = root.get_node_or_null("ScreenTexture") as TextureRect
+				if screen_tex_rect:
+					# Keep screen quad solid black
+					var img = Image.create(128, 128, false, Image.FORMAT_RGBA8)
+					img.fill(Color.BLACK)
+					var black_tex = ImageTexture.create_from_image(img)
+					screen_tex_rect.texture = black_tex
+					_apply_screen_texture_to_main_pc_3d(black_tex)
+		_show_assessment_error_popup(
+			"❌ BOOT DEVICE ERROR",
+			"Reboot and Select proper Boot device or Insert Boot Media in selected Boot device and press a key...\n(Press [ESC] to exit)"
+		)
 
 func _open_bios_interface() -> void:
 	if _bios_overlay and is_instance_valid(_bios_overlay):
@@ -6776,6 +7159,13 @@ func _open_bios_interface() -> void:
 	if tracker:
 		tracker.visible = true
 		root.move_child(tracker, -1)
+		# Compact Task Progress HUD inside BIOS setup to show ONLY the remaining 3 items
+		if _task_step_labels.size() >= 7:
+			for idx in range(4):
+				var item_parent = _task_step_labels[idx].get_parent()
+				if item_parent: item_parent.visible = false
+			_task_tracker_panel.offset_top = 55
+			_task_tracker_panel.offset_bottom = 175
 
 	_refresh_bios_ui()
 
@@ -7282,6 +7672,12 @@ func _show_quest_1_3_completion_popup() -> void:
 	if _quest_completed_window and is_instance_valid(_quest_completed_window):
 		return
 
+	if _monitor_overlay:
+		var tracker = _monitor_overlay.get_node_or_null("PC2MonitorRoot/TaskProgressTracker")
+		if tracker: tracker.visible = false
+	var ui_tracker = get_node_or_null("UI/TaskProgressTracker")
+	if ui_tracker: ui_tracker.visible = false
+
 	_quest_completed_window = PanelContainer.new()
 	_quest_completed_window.name = "QuestCompletedWindow"
 	_quest_completed_window.anchor_left = 0.5
@@ -7328,7 +7724,7 @@ func _show_quest_1_3_completion_popup() -> void:
 	vbox.add_child(title)
 
 	var header_lbl = Label.new()
-	header_lbl.text = "QUEST 1.3 COMPLETED!"
+	header_lbl.text = "COC 1.3 COMPLETED!"
 	header_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	header_lbl.add_theme_font_size_override("font_size", 16)
 	header_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
@@ -7402,23 +7798,23 @@ func _create_task_tracker_ui_coc1_4(parent: Control = null) -> void:
 	_task_tracker_panel.name = "TaskProgressTracker"
 
 	if parent:
-		_task_tracker_panel.anchor_left = 1.0
-		_task_tracker_panel.anchor_right = 1.0
+		_task_tracker_panel.anchor_left = 0.0
+		_task_tracker_panel.anchor_right = 0.0
 		_task_tracker_panel.anchor_top = 0.0
 		_task_tracker_panel.anchor_bottom = 0.0
-		_task_tracker_panel.offset_left = -360
-		_task_tracker_panel.offset_top = 55
-		_task_tracker_panel.offset_right = -15
-		_task_tracker_panel.offset_bottom = 330
+		_task_tracker_panel.offset_left = 15
+		_task_tracker_panel.offset_top = 15
+		_task_tracker_panel.offset_right = 320
+		_task_tracker_panel.offset_bottom = 290
 	else:
-		_task_tracker_panel.anchor_left = 1.0
-		_task_tracker_panel.anchor_right = 1.0
+		_task_tracker_panel.anchor_left = 0.0
+		_task_tracker_panel.anchor_right = 0.0
 		_task_tracker_panel.anchor_top = 0.0
 		_task_tracker_panel.anchor_bottom = 0.0
-		_task_tracker_panel.offset_left = -360
-		_task_tracker_panel.offset_top = 80
-		_task_tracker_panel.offset_right = -15
-		_task_tracker_panel.offset_bottom = 355
+		_task_tracker_panel.offset_left = 15
+		_task_tracker_panel.offset_top = 15
+		_task_tracker_panel.offset_right = 320
+		_task_tracker_panel.offset_bottom = 290
 
 	var style = StyleBoxFlat.new()
 	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
@@ -7532,8 +7928,8 @@ func _create_coc1_4_wizard_window(root: Control, title_text: String) -> void:
 	_coc1_4_wizard_window.anchor_bottom = 0.5
 	_coc1_4_wizard_window.offset_left = -260
 	_coc1_4_wizard_window.offset_right = 260
-	_coc1_4_wizard_window.offset_top = -170
-	_coc1_4_wizard_window.offset_bottom = 170
+	_coc1_4_wizard_window.offset_top = -90
+	_coc1_4_wizard_window.offset_bottom = 250
 
 	var ws = StyleBoxFlat.new()
 	ws.bg_color = Color(0.06, 0.1, 0.18, 0.98)
@@ -8248,7 +8644,14 @@ func _start_coc1_4_oobe_step8a(root: Control) -> void:
 
 	var btn_hb = HBoxContainer.new()
 	btn_hb.alignment = BoxContainer.ALIGNMENT_END
+	btn_hb.add_theme_constant_override("separation", 10)
 	vbox.add_child(btn_hb)
+
+	var skip_btn = Button.new()
+	skip_btn.text = " Skip "
+	skip_btn.custom_minimum_size = Vector2(80, 32)
+	skip_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_hb.add_child(skip_btn)
 
 	var next_btn = Button.new()
 	next_btn.text = " Next > "
@@ -8256,18 +8659,24 @@ func _start_coc1_4_oobe_step8a(root: Control) -> void:
 	next_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	btn_hb.add_child(next_btn)
 
-	next_btn.pressed.connect(func():
+	var submit_account = func():
 		var u_text = user_input.text.strip_edges()
 		var p_text = pass_input.text.strip_edges()
 		if u_text == "":
-			_show_assessment_error_popup("⚠️ USERNAME REQUIRED", "Please enter a valid user account name.")
-			return
+			u_text = "Admin"
 		if p_text == "":
-			_show_assessment_error_popup("⚠️ PASSWORD REQUIRED", "Please enter a password for the account.")
-			return
+			p_text = "Password123"
 
 		_coc1_4_oobe_username = u_text
 		_coc1_4_oobe_password = p_text
+		_start_coc1_4_oobe_step8b(root)
+
+	user_input.text_submitted.connect(func(_t): submit_account.call())
+	pass_input.text_submitted.connect(func(_t): submit_account.call())
+	next_btn.pressed.connect(submit_account)
+	skip_btn.pressed.connect(func():
+		_coc1_4_oobe_username = "Admin"
+		_coc1_4_oobe_password = "Password123"
 		_start_coc1_4_oobe_step8b(root)
 	)
 
@@ -8333,6 +8742,12 @@ func _show_quest_1_4_completion_popup() -> void:
 	if _quest_completed_window and is_instance_valid(_quest_completed_window):
 		return
 
+	if _monitor_overlay:
+		var tracker = _monitor_overlay.get_node_or_null("PC2MonitorRoot/TaskProgressTracker")
+		if tracker: tracker.visible = false
+	var ui_tracker = get_node_or_null("UI/TaskProgressTracker")
+	if ui_tracker: ui_tracker.visible = false
+
 	_quest_completed_window = PanelContainer.new()
 	_quest_completed_window.name = "QuestCompletedWindow"
 	_quest_completed_window.anchor_left = 0.5
@@ -8383,7 +8798,7 @@ func _show_quest_1_4_completion_popup() -> void:
 	vbox.add_child(header_lbl)
 
 	var title = Label.new()
-	title.text = "QUEST 1.4 COMPLETED!"
+	title.text = "COC 1.4 COMPLETED!"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 20)
 	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
@@ -9457,12 +9872,6 @@ func _open_coc1_5_archive_installer(root: Control) -> void:
 
 func _open_coc1_5_device_manager(root: Control) -> void:
 	_coc1_5_device_manager_opened = true
-
-	# Task 6 is ONLY marked [✓] if Device Manager is opened AFTER both GPU & LAN drivers are installed
-	var clean_status: bool = _coc1_5_task2_gpu_installed and _coc1_5_task3_lan_installed
-	if clean_status:
-		_coc1_5_task6_device_manager_verified = true
-
 	_update_task_tracker_coc1_5()
 
 	var existing = root.get_node_or_null("DeviceManagerWindow")
@@ -9534,11 +9943,18 @@ func _open_coc1_5_device_manager(root: Control) -> void:
 	host_lbl.add_theme_font_size_override("font_size", 12)
 	tree_vbox.add_child(host_lbl)
 
+	var on_adapter_inspected = func():
+		if _coc1_5_task2_gpu_installed and _coc1_5_task3_lan_installed:
+			_coc1_5_task6_device_manager_verified = true
+			_update_task_tracker_coc1_5()
+
 	# Display Adapters
-	var disp_hdr = Label.new()
-	disp_hdr.text = "  🔽 Display adapters"
-	disp_hdr.add_theme_font_size_override("font_size", 11)
-	tree_vbox.add_child(disp_hdr)
+	var disp_btn = Button.new()
+	disp_btn.text = " ▶ Display adapters "
+	disp_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	disp_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	disp_btn.add_theme_font_size_override("font_size", 11)
+	tree_vbox.add_child(disp_btn)
 
 	var disp_item = Label.new()
 	if _coc1_5_task2_gpu_installed:
@@ -9548,13 +9964,22 @@ func _open_coc1_5_device_manager(root: Control) -> void:
 		disp_item.text = "      └─ ⚠️ Standard VGA Graphics Adapter (Driver Missing)"
 		disp_item.add_theme_color_override("font_color", Color(1.0, 0.7, 0.2))
 	disp_item.add_theme_font_size_override("font_size", 11)
+	disp_item.visible = false
 	tree_vbox.add_child(disp_item)
 
+	disp_btn.pressed.connect(func():
+		disp_item.visible = not disp_item.visible
+		disp_btn.text = " 🔽 Display adapters " if disp_item.visible else " ▶ Display adapters "
+		on_adapter_inspected.call()
+	)
+
 	# Network Adapters
-	var net_hdr = Label.new()
-	net_hdr.text = "  🔽 Network adapters"
-	net_hdr.add_theme_font_size_override("font_size", 11)
-	tree_vbox.add_child(net_hdr)
+	var net_btn = Button.new()
+	net_btn.text = " ▶ Network adapters "
+	net_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	net_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	net_btn.add_theme_font_size_override("font_size", 11)
+	tree_vbox.add_child(net_btn)
 
 	var net_item = Label.new()
 	if _coc1_5_task3_lan_installed:
@@ -9564,7 +9989,14 @@ func _open_coc1_5_device_manager(root: Control) -> void:
 		net_item.text = "      └─ ⚠️ Ethernet Controller (Driver Missing)"
 		net_item.add_theme_color_override("font_color", Color(1.0, 0.7, 0.2))
 	net_item.add_theme_font_size_override("font_size", 11)
+	net_item.visible = false
 	tree_vbox.add_child(net_item)
+
+	net_btn.pressed.connect(func():
+		net_item.visible = not net_item.visible
+		net_btn.text = " 🔽 Network adapters " if net_item.visible else " ▶ Network adapters "
+		on_adapter_inspected.call()
+	)
 
 	# Other Devices
 	var other_hdr = Label.new()
@@ -9614,6 +10046,14 @@ func _show_coc1_5_quest_completed_window() -> void:
 	if _quest_completed_window and is_instance_valid(_quest_completed_window):
 		return
 
+	if _monitor_overlay:
+		var tracker = _monitor_overlay.get_node_or_null("PC2MonitorRoot/TaskProgressTracker")
+		if tracker: tracker.visible = false
+	var ui_tracker = get_node_or_null("UI/TaskProgressTracker")
+	if ui_tracker: ui_tracker.visible = false
+	var crosshair = get_node_or_null("UI/Crosshair")
+	if crosshair: crosshair.visible = false
+
 	_quest_completed_window = PanelContainer.new()
 	_quest_completed_window.name = "QuestCompletedWindow"
 	_quest_completed_window.anchor_left = 0.5
@@ -9657,7 +10097,7 @@ func _show_coc1_5_quest_completed_window() -> void:
 	margin.add_child(vbox)
 
 	var title = Label.new()
-	title.text = "QUEST 1.5 COMPLETED!"
+	title.text = "COC 1.5 COMPLETED!"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 20)
 	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
