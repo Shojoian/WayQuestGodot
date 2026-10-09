@@ -110,8 +110,11 @@ var _error_dialog_window: PanelContainer = null
 # COC 1.3 State Variables (Saved vs Draft)
 var is_coc1_3: bool = false
 var _coc1_3_step: int = 0
+var _coc1_3_usb_flashing_tween: Tween = null
+var _coc1_3_usb_material: StandardMaterial3D = null
 var _is_post_listening: bool = false
 var _post_timer: float = 0.0
+var _coc1_3_awaiting_reboot: bool = false
 var _bios_overlay: Control = null
 var _bios_active_tab: int = 0
 var _bios_selected_index: int = 0
@@ -1558,7 +1561,7 @@ func _update_task_tracker_position() -> void:
 		_task_tracker_panel.offset_right = -15.0
 		_task_tracker_panel.offset_top = 100.0
 		_task_tracker_panel.offset_bottom = 140.0 if is_collapsed else 350.0
-	elif is_coc1_2:
+	elif is_coc1_2 or is_coc1_3:
 		# Directly below Pause button in 3D world (top: 100), or below Exit Monitor inside monitor (top: 55)
 		var is_in_monitor = (_task_tracker_panel.get_parent() != get_node_or_null("UI"))
 		_task_tracker_panel.anchor_left = 1.0
@@ -4847,8 +4850,8 @@ func _input(event: InputEvent) -> void:
 			if event is InputEventMouseButton:
 				# Consume background click so pc_assembly._input does not capture mouse
 				return
-	elif is_coc1_2:
-		if _coc1_2_step >= 6 or (_quest_completed_window and is_instance_valid(_quest_completed_window)):
+	elif is_coc1_2 or is_coc1_3:
+		if (is_coc1_2 and _coc1_2_step >= 6) or (is_coc1_3 and _coc1_3_step >= 7) or (_quest_completed_window and is_instance_valid(_quest_completed_window)):
 			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 			if event is InputEventMouseButton:
@@ -4884,7 +4887,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 
-	if (is_coc1_2 or is_coc1_4 or is_coc3_1 or is_coc4_5) and _monitor_overlay and is_instance_valid(_monitor_overlay):
+	if _quest_completed_window and is_instance_valid(_quest_completed_window):
+		if event is InputEventKey and (event as InputEventKey).pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
+			get_viewport().set_input_as_handled()
+			return
+
+	if (is_coc1_2 or is_coc1_3 or is_coc1_4 or is_coc3_1 or is_coc4_5) and _monitor_overlay and is_instance_valid(_monitor_overlay):
 		if event is InputEventKey:
 			var key_evt = event as InputEventKey
 			if key_evt and key_evt.pressed and key_evt.keycode == KEY_ESCAPE:
@@ -4894,6 +4902,14 @@ func _unhandled_input(event: InputEvent) -> void:
 					pc2_monitor_overlay = null
 					Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 					_create_task_tracker_ui_coc1_2()
+					get_viewport().set_input_as_handled()
+					return
+				elif is_coc1_3:
+					_monitor_overlay.queue_free()
+					_monitor_overlay = null
+					pc2_monitor_overlay = null
+					Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+					_create_task_tracker_ui_coc1_3()
 					get_viewport().set_input_as_handled()
 					return
 				elif is_coc4_5:
@@ -4909,6 +4925,16 @@ func _unhandled_input(event: InputEvent) -> void:
 				elif is_coc1_4:
 					get_viewport().set_input_as_handled()
 					return
+
+	if is_coc1_3 and _coc1_3_awaiting_reboot and event is InputEventKey:
+		var key_evt = event as InputEventKey
+		if key_evt and key_evt.pressed and not key_evt.echo:
+			if key_evt.keycode == KEY_ESCAPE:
+				return
+			_coc1_3_awaiting_reboot = false
+			get_viewport().set_input_as_handled()
+			_reboot_coc1_3_post_screen()
+			return
 
 	if _is_post_listening and event is InputEventKey:
 		var key_evt = event as InputEventKey
@@ -5408,14 +5434,22 @@ func _pickup_usb_desk() -> void:
 	super._pickup_usb_desk()
 	if is_coc1_2:
 		_stop_coc1_2_usb_flashing()
+	elif is_coc1_3:
+		_stop_coc1_3_usb_flashing()
 
 func _pickup_usb_pc() -> void:
+	if is_coc1_3:
+		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+		if status_label:
+			status_label.text = "USB Drive is inserted in PC. Proceed to power on PC!"
+			status_label.modulate = Color(0.4, 0.9, 1.0)
+		return
 	super._pickup_usb_pc()
 	if is_coc1_4 and _coc1_4_is_installing:
 		_fail_coc1_4_installation_usb_removed()
 
 func _insert_usb() -> void:
-	if is_coc1_2 and usb_quest_state != USBQuestState.HAS_USB:
+	if (is_coc1_2 or is_coc1_3) and usb_quest_state != USBQuestState.HAS_USB:
 		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 		if status_label:
 			status_label.text = "Pick up the USB from desk first!"
@@ -5427,9 +5461,11 @@ func _insert_usb() -> void:
 		if usb_quest_state == USBQuestState.INSERTED and _coc1_2_step == 0:
 			_coc1_2_step = 1
 			_update_task_tracker_coc1_2()
-	elif is_coc1_3 and usb_quest_state == USBQuestState.INSERTED and _coc1_3_step == 0:
-		_coc1_3_step = 1
-		_update_task_tracker_coc1_3()
+	elif is_coc1_3:
+		_stop_coc1_3_usb_flashing()
+		if usb_quest_state == USBQuestState.INSERTED and _coc1_3_step == 0:
+			_coc1_3_step = 1
+			_update_task_tracker_coc1_3()
 
 func _toggle_ups(ups_name: String, ups_index: int) -> void:
 	if is_coc1_1:
@@ -6077,6 +6113,8 @@ func _start_pc2_style_screen_sequence(root: Control) -> void:
 		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 		if is_coc1_2:
 			_create_task_tracker_ui_coc1_2()
+		elif is_coc1_3:
+			_create_task_tracker_ui_coc1_3()
 	)
 	root.add_child(exit_btn)
 
@@ -6165,7 +6203,7 @@ func _start_pc2_style_screen_sequence(root: Control) -> void:
 	# Step 1: BOOT SCREEN for 5 seconds (COC 1.3) or 3 seconds (COC 1.2)
 	var round_spinner: RoundLoadingSpinner = null
 	var spin_tween: Tween = null
-	if is_coc1_2:
+	if is_coc1_2 or is_coc1_3:
 		spinner_label.visible = false
 		spinner_label.text = ""
 		round_spinner = RoundLoadingSpinner.new()
@@ -6235,6 +6273,10 @@ func _start_pc2_style_screen_sequence(root: Control) -> void:
 
 		# If player pressed F12/DEL within 5s, BIOS screen is already open!
 		if _bios_overlay and is_instance_valid(_bios_overlay):
+			return
+
+		if is_coc1_3:
+			_show_coc1_3_no_bootable_device_screen(root)
 			return
 
 		# Step 2: LOADING SCREEN for 2 seconds
@@ -7633,9 +7675,13 @@ func _show_quest_1_2_completion_popup() -> void:
 	if _quest_completed_window and is_instance_valid(_quest_completed_window):
 		return
 
-	if _monitor_overlay:
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
 		var tracker = _monitor_overlay.get_node_or_null("PC2MonitorRoot/TaskProgressTracker")
 		if tracker: tracker.visible = false
+		for btn in _monitor_overlay.find_children("", "Button", true, false):
+			if btn.text.contains("Exit Monitor") or btn.name.begins_with("ExitMonitor"):
+				btn.visible = false
+				btn.queue_free()
 	var ui_tracker = get_node_or_null("UI/TaskProgressTracker")
 	if ui_tracker: ui_tracker.visible = false
 
@@ -7745,10 +7791,90 @@ func _show_quest_1_2_completion_popup() -> void:
 # COC 1.3 IMPLEMENTATION: TASK TRACKER, POST, APTIO BIOS UTILITY
 # ------------------------------------------------------------------------------
 func _setup_coc1_3_environment() -> void:
+	# Fully assembled PC
+	var sm = get_state_manager()
+	if sm:
+		var core_parts = ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD", "CasePanel"]
+		for p in core_parts:
+			sm.register_installed_part(p)
+			var node = find_child(p, true, false)
+			if node: node.visible = true
+
+	# Hide parts list panel
+	var parts_panel = get_node_or_null("UI/Panel")
+	if parts_panel: parts_panel.visible = false
+	var parts_scroll = get_node_or_null("UI/ScrollContainer")
+	if parts_scroll: parts_scroll.visible = false
+	var toggle_btn = get_node_or_null("UI/TogglePartsListBtn")
+	if toggle_btn: toggle_btn.visible = false
+
+	# Ensure USB_Desk is visible on desk
+	var usb_desk = get_node_or_null("AssemblyArea/USB_Desk")
+	if not usb_desk: usb_desk = find_child("USB_Desk", true, false)
+	if usb_desk:
+		usb_desk.visible = true
+
 	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if status_label:
 		status_label.text = ""
+
 	_create_task_tracker_ui_coc1_3()
+	_update_task_tracker_coc1_3()
+
+	# Start flashing USB on desk in white for COC 1.3
+	_start_coc1_3_usb_flashing()
+
+func _start_coc1_3_usb_flashing() -> void:
+	if not is_coc1_3:
+		return
+	var usb_desk = get_node_or_null("AssemblyArea/USB_Desk")
+	if not usb_desk:
+		usb_desk = find_child("USB_Desk", true, false)
+	if not usb_desk:
+		call_deferred("_start_coc1_3_usb_flashing")
+		return
+
+	_stop_coc1_3_usb_flashing()
+
+	# Translucent additive overlay so original model colors/textures remain visible
+	_coc1_3_usb_material = StandardMaterial3D.new()
+	_coc1_3_usb_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_coc1_3_usb_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_coc1_3_usb_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_coc1_3_usb_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_coc1_3_usb_material.albedo_color = Color(1.0, 1.0, 1.0, 0.05)
+
+	_set_usb_material_overlay(usb_desk, _coc1_3_usb_material)
+
+	# Gentle soft light to hint player without washing out the desk
+	var usb_light = OmniLight3D.new()
+	usb_light.name = "Coc1_3_UsbLight"
+	usb_light.light_color = Color(1.0, 1.0, 1.0)
+	usb_light.light_energy = 0.08
+	usb_light.omni_range = 0.5
+	usb_light.position = Vector3(0, 0.05, 0)
+	usb_desk.add_child(usb_light)
+
+	_coc1_3_usb_flashing_tween = create_tween().set_loops()
+	_coc1_3_usb_flashing_tween.tween_property(_coc1_3_usb_material, "albedo_color", Color(1.0, 1.0, 1.0, 0.35), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc1_3_usb_flashing_tween.parallel().tween_property(usb_light, "light_energy", 0.35, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	_coc1_3_usb_flashing_tween.tween_property(_coc1_3_usb_material, "albedo_color", Color(1.0, 1.0, 1.0, 0.03), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc1_3_usb_flashing_tween.parallel().tween_property(usb_light, "light_energy", 0.05, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _stop_coc1_3_usb_flashing() -> void:
+	if _coc1_3_usb_flashing_tween and _coc1_3_usb_flashing_tween.is_valid():
+		_coc1_3_usb_flashing_tween.kill()
+		_coc1_3_usb_flashing_tween = null
+	var usb_desk = get_node_or_null("AssemblyArea/USB_Desk")
+	if not usb_desk:
+		usb_desk = find_child("USB_Desk", true, false)
+	if usb_desk:
+		var light = usb_desk.get_node_or_null("Coc1_3_UsbLight")
+		if light:
+			light.queue_free()
+		_set_usb_material_overlay(usb_desk, null)
+	_coc1_3_usb_material = null
 
 func _create_task_tracker_ui_coc1_3(parent: Control = null) -> void:
 	var root = parent if parent else get_node_or_null("UI")
@@ -7811,7 +7937,7 @@ func _create_task_tracker_ui_coc1_3(parent: Control = null) -> void:
 		"Insert USB Drive into PC tower",
 		"Turn ON UPS_Main power switch",
 		"Turn ON Main PC power button",
-		"Press [F2] / [DEL] during POST to enter BIOS",
+		"Press [F12] / [DEL] during POST to enter BIOS",
 		"Boot Tab: Set Boot Mode (Legacy) & 1st Boot (USB)",
 		"Security Tab: Set Secure Boot (Disabled)",
 		"Press [F10] to Save Changes & Reset PC"
@@ -7887,21 +8013,63 @@ func _on_post_bios_key_pressed() -> void:
 func _on_post_timer_expired() -> void:
 	_is_post_listening = false
 	if is_coc1_3:
+		if _bios_overlay and is_instance_valid(_bios_overlay):
+			return
 		if _monitor_overlay and is_instance_valid(_monitor_overlay):
 			var root = _monitor_overlay.get_node_or_null("PC2MonitorRoot")
 			if root:
-				var screen_tex_rect = root.get_node_or_null("ScreenTexture") as TextureRect
-				if screen_tex_rect:
-					# Keep screen quad solid black
-					var img = Image.create(128, 128, false, Image.FORMAT_RGBA8)
-					img.fill(Color.BLACK)
-					var black_tex = ImageTexture.create_from_image(img)
-					screen_tex_rect.texture = black_tex
-					_apply_screen_texture_to_main_pc_3d(black_tex)
-		_show_assessment_error_popup(
-			"❌ BOOT DEVICE ERROR",
-			"Reboot and Select proper Boot device or Insert Boot Media in selected Boot device and press a key...\n(Press [ESC] to exit)"
-		)
+				_show_coc1_3_no_bootable_device_screen(root)
+
+func _show_coc1_3_no_bootable_device_screen(root: Control) -> void:
+	if not is_instance_valid(root):
+		return
+	if root.has_node("NoBootDeviceOverlay"):
+		return
+	if _bios_overlay and is_instance_valid(_bios_overlay):
+		return
+
+	_is_post_listening = false
+
+	# Stop and clean up any spinners or prompts
+	var sp = root.get_node_or_null("Coc1_2_RoundSpinner")
+	if sp: sp.queue_free()
+	var sp_lbl = root.get_node_or_null("LoadingSpinner")
+	if sp_lbl: sp_lbl.visible = false
+	var bp_lbl = root.get_node_or_null("BIOSPromptLabel")
+	if bp_lbl: bp_lbl.visible = false
+
+	# Keep screen solid black in 3D and 2D
+	var img = Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	img.fill(Color.BLACK)
+	var black_tex = ImageTexture.create_from_image(img)
+	var screen_tex_rect = root.get_node_or_null("ScreenTexture") as TextureRect
+	if screen_tex_rect:
+		screen_tex_rect.texture = black_tex
+	_apply_screen_texture_to_main_pc_3d(black_tex)
+
+	var overlay = ColorRect.new()
+	overlay.name = "NoBootDeviceOverlay"
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.color = Color.BLACK
+	root.add_child(overlay)
+
+	var text_lbl = Label.new()
+	text_lbl.name = "NoBootDeviceLabel"
+	text_lbl.text = "No bootable device found. Press any key to reboot..."
+	text_lbl.anchor_left = 0.05
+	text_lbl.anchor_top = 0.06
+	text_lbl.anchor_right = 0.95
+	text_lbl.anchor_bottom = 0.20
+	text_lbl.add_theme_font_size_override("font_size", 16)
+	text_lbl.add_theme_color_override("font_color", Color(0.92, 0.92, 0.92))
+	overlay.add_child(text_lbl)
+
+	_coc1_3_awaiting_reboot = true
+
+func _reboot_coc1_3_post_screen() -> void:
+	if not _monitor_overlay or not is_instance_valid(_monitor_overlay):
+		return
+	_launch_phase2_monitor_ui()
 
 func _open_bios_interface() -> void:
 	if _bios_overlay and is_instance_valid(_bios_overlay):
@@ -8468,9 +8636,13 @@ func _show_quest_1_3_completion_popup() -> void:
 	if _quest_completed_window and is_instance_valid(_quest_completed_window):
 		return
 
-	if _monitor_overlay:
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
 		var tracker = _monitor_overlay.get_node_or_null("PC2MonitorRoot/TaskProgressTracker")
 		if tracker: tracker.visible = false
+		for btn in _monitor_overlay.find_children("", "Button", true, false):
+			if btn.text.contains("Exit Monitor") or btn.name.begins_with("ExitMonitor"):
+				btn.visible = false
+				btn.queue_free()
 	var ui_tracker = get_node_or_null("UI/TaskProgressTracker")
 	if ui_tracker: ui_tracker.visible = false
 
@@ -8559,14 +8731,18 @@ func _show_quest_1_3_completion_popup() -> void:
 	vbox.add_child(check3)
 
 	var finish_btn = Button.new()
-	finish_btn.text = " Finish & Return "
-	finish_btn.custom_minimum_size = Vector2(140, 36)
+	finish_btn.text = "Return to Main Menu"
+	finish_btn.custom_minimum_size = Vector2(180, 40)
 	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	vbox.add_child(finish_btn)
 
 	Global.update_quest_progress(13, 100.0)
 
 	finish_btn.pressed.connect(func():
+		Global.play_click()
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		_stop_coc1_3_usb_flashing()
 		if _monitor_overlay:
 			_monitor_overlay.queue_free()
 		Global.reset_mode_states()
