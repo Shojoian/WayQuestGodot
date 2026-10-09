@@ -7,6 +7,9 @@ const MAIN_MENU_PATH = "res://scenes/panomenu.tscn"
 @export_file("*.tscn") var simulation_scene_path: String
 
 func _ready() -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	
 	# Fade in panel
 	$MenuPanel.modulate.a = 0
 	var f_tween = create_tween()

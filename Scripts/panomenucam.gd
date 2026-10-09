@@ -6,6 +6,8 @@ extends Camera3D
 var sphere: MeshInstance3D = null
 
 func _ready() -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	sphere = Global.setup_mobile_panorama(self, "res://assets/panorama_bg.jpg", 100.0, Vector3(0.34906584, 4.1887903, 0))
 
 func _process(delta: float) -> void:

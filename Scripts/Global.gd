@@ -513,6 +513,8 @@ func apply_graphics_settings(level: int) -> void:
 func reset_mode_states() -> void:
 	# Free any leftover panorama spheres from the previous scene
 	clear_pano_spheres()
+	set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	
 	is_network_wired = false
 	is_rj45_crimped = false

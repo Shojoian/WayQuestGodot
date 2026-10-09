@@ -74,8 +74,9 @@ var _part_friendly_names: Dictionary = {
 	"HDD": "HDD Drive"
 }
 
-# Targeted part raycast candidate in disassembly mode
+# Targeted part raycast candidate in disassembly & reassembly mode
 var _targeted_disassembly_part: String = ""
+var _targeted_assembly_part: String = ""
 
 # --- COC 1.2 State Variables ---
 var _coc1_2_step: int = 0 # 0: Insert USB, 1: Turn ON UPS_Main, 2: Turn ON Power_Button, 3: PC Powered On (Interact Monitor)
@@ -475,11 +476,36 @@ func _setup_coc1_1_environment() -> void:
 			n.visible = false
 			_disable_hierarchy_recursive(n)
 
-	# Set status prompt to sit on chair first
+	# Disable UPS_Main collisions in COC 1.1 so it cannot be interacted with or raycast-hit
+	var ups_main = get_node_or_null("UPS_Main")
+	if not ups_main: ups_main = find_child("UPS_Main", true, false)
+	if ups_main:
+		_disable_collisions_recursive(ups_main)
+
+	# Disable Main PC Power button collision in COC 1.1
+	var pc_pwr = get_node_or_null("AssemblyArea/Power_Button_Main_PC")
+	if not pc_pwr: pc_pwr = find_child("Power_Button_Main_PC", true, false)
+	if pc_pwr:
+		_disable_collisions_recursive(pc_pwr)
+
+	# Set status prompt to unplug power cable first
 	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if status_label:
-		status_label.text = "Please sit on the [Assembly Chair] to begin disassembling the PC."
+		status_label.text = "Unplug Power Cable first before servicing PC!"
 		status_label.modulate = Color(1.0, 0.85, 0.2)
+
+	# Initialize Task Progress tracker under Pause button for COC 1.1
+	_create_task_tracker_ui_coc1_1()
+	_update_task_tracker_coc1_1()
+
+func _disable_collisions_recursive(node: Node) -> void:
+	if node is CollisionShape3D or node is CollisionPolygon3D:
+		node.disabled = true
+	if node is Area3D:
+		node.monitoring = false
+		node.monitorable = false
+	for child in node.get_children():
+		_disable_collisions_recursive(child)
 
 func _set_node_tree_visible_recursive(node: Node, vis: bool) -> void:
 	if node is Node3D:
@@ -1144,7 +1170,7 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 		var dis_count = 9 if _coc1_1_phase >= 3 else (total_core - installed_count)
 		var actual_reassembled = installed_count if _coc1_1_phase >= 3 else 0
 		tasks = [
-			{"desc": "Unplug Power Cable & Disconnect VGA Cable", "done": _coc1_1_phase >= 1},
+			{"desc": "Unplug Power Cable & Disconnect VGA Cable", "done": (_coc1_1_power_unplugged and _coc1_1_vga_disconnected) or _coc1_1_phase >= 1},
 			{"desc": "Sit on Assembly Chair at Workstation", "done": _coc1_1_phase >= 2},
 			{"desc": "Disassemble PC Components (%d/9)" % dis_count, "done": _coc1_1_phase >= 3},
 			{"desc": "Reassemble PC Components (%d/9)" % actual_reassembled, "done": _coc1_1_phase >= 4},
@@ -1451,7 +1477,17 @@ func _create_task_tracker_ui_coc1_1() -> void:
 func _update_task_tracker_position() -> void:
 	if not _task_tracker_panel: return
 	var is_collapsed = _task_tracker_panel.get_meta("is_collapsed", false)
-	if _coc1_1_phase == 2:
+	if is_coc1_1:
+		# Positioned directly below the Pause button (Pause is at right: -24 to -89, top: 24 to 89)
+		_task_tracker_panel.anchor_left = 1.0
+		_task_tracker_panel.anchor_right = 1.0
+		_task_tracker_panel.anchor_top = 0.0
+		_task_tracker_panel.anchor_bottom = 0.0
+		_task_tracker_panel.offset_left = -65.0 if is_collapsed else -350.0
+		_task_tracker_panel.offset_right = -15.0
+		_task_tracker_panel.offset_top = 100.0
+		_task_tracker_panel.offset_bottom = 140.0 if is_collapsed else 350.0
+	elif _coc1_1_phase == 2:
 		_task_tracker_panel.anchor_left = 0.0
 		_task_tracker_panel.anchor_right = 0.0
 		_task_tracker_panel.anchor_top = 1.0
@@ -1499,7 +1535,12 @@ func _update_task_tracker_coc1_1() -> void:
 		var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
 		var ib_style = icon_box.get_theme_stylebox("panel") as StyleBoxFlat if icon_box else null
 
-		var is_done = (i < _coc1_1_phase)
+		var is_done = false
+		if i == 0:
+			is_done = (_coc1_1_power_unplugged and _coc1_1_vga_disconnected) or _coc1_1_phase >= 1
+		else:
+			is_done = (i < _coc1_1_phase)
+
 		if icon_lbl: icon_lbl.text = "✓" if is_done else ""
 		if ib_style:
 			ib_style.bg_color = Color(0.18, 0.25, 0.22, 0.9) if is_done else Color(0.2, 0.22, 0.26, 0.9)
@@ -2205,343 +2246,301 @@ func _process_power_cable_raycast() -> void:
 			var cam_forward = -player_camera.global_transform.basis.z.normalized()
 
 			# 1. VGA Cable Reconnection Check (Physics Raycast or Proximity Fallback)
+			var is_vga_aimed = false
 			if not _coc1_1_vga_reconnected:
-				var is_vga_hit = false
 				if result and result.has("collider") and result["collider"]:
 					var col = result["collider"] as Node
 					var h_name = col.name.to_lower()
 					var h_path = str(col.get_path()).to_lower()
 					if "vga" in h_name or "vga" in h_path or "remove_vga_cable" in h_name:
-						is_vga_hit = true
+						is_vga_aimed = true
 
-				if not is_vga_hit:
+				if not is_vga_aimed:
 					var vga_target = get_node_or_null("AssemblyArea/Remove_Vga_Cable")
 					if not vga_target: vga_target = find_child("Remove_Vga_Cable", true, false)
+					if not vga_target: vga_target = find_child("Vga_Cable1", true, false)
 					if vga_target and cam_pos.distance_to(vga_target.global_position) < 8.0:
 						var to_t = (vga_target.global_position - cam_pos).normalized()
 						if cam_forward.dot(to_t) > 0.35:
-							is_vga_hit = true
-
-				if is_vga_hit:
-					if status_bar:
-						status_bar.text = "Press [E] to reconnect VGA Cable"
-						status_bar.visible = true
-						status_bar.modulate = Color(0.3, 0.9, 1.0)
-					if Input.is_action_just_pressed("interact") or Input.is_key_pressed(KEY_E):
-						_coc1_1_vga_reconnected = true
-						var vga_node = get_node_or_null("AssemblyArea/Vga_Cable")
-						if not vga_node: vga_node = find_child("Vga_Cable", true, false)
-						if vga_node:
-							_set_node_tree_visible_recursive(vga_node, true)
-							_enable_hierarchy_recursive(vga_node)
-
-						var remove_vga = get_node_or_null("AssemblyArea/Remove_Vga_Cable")
-						if not remove_vga: remove_vga = find_child("Remove_Vga_Cable", true, false)
-						if remove_vga:
-							_set_node_tree_visible_recursive(remove_vga, true)
-							_enable_hierarchy_recursive(remove_vga)
-
-						for sub_name in ["Vga_Cable1", "Vga_Cable2", "Vga_Cable3", "Vga_Cable4"]:
-							var sub_node = get_node_or_null("AssemblyArea/" + sub_name)
-							if not sub_node: sub_node = find_child(sub_name, true, false)
-							if sub_node:
-								_set_node_tree_visible_recursive(sub_node, true)
-								_enable_hierarchy_recursive(sub_node)
-
-						_setup_box_clipping_shader("none")
-						if _coc1_1_power_reconnected:
-							var elem_mesh = get_node_or_null("AssemblyArea/Sketchfab_Model/ElementosEstaticos") as MeshInstance3D
-							if not elem_mesh: elem_mesh = find_child("ElementosEstaticos", true, false) as MeshInstance3D
-							if elem_mesh: elem_mesh.material_override = null
-							_coc1_1_phase = 5
-							get_tree().create_timer(2.0).timeout.connect(func():
-								_show_coc1_1_completion_popup()
-							)
-
-						Global.play_click()
-						if status_bar: status_bar.text = ""
-						_update_task_tracker_coc1_1()
-						_refresh_checklist_items_unified_active()
-					return
+							is_vga_aimed = true
 
 			# 2. Power Plug Reconnection Check (Physics Raycast or Proximity Fallback)
+			var is_plug_aimed = false
 			if not _coc1_1_power_reconnected:
-				var is_plug_hit = false
 				if result and result.has("collider") and result["collider"]:
 					var col = result["collider"] as Node
 					var h_name = col.name.to_lower()
 					var h_path = str(col.get_path()).to_lower()
 					if "power" in h_name or "plug" in h_name or "remove_plug_cable" in h_name or "clip" in h_name:
-						is_plug_hit = true
+						is_plug_aimed = true
 
-				if not is_plug_hit:
+				if not is_plug_aimed:
 					var plug_target = get_node_or_null("AssemblyArea/Remove_Plug_Cable")
 					if not plug_target: plug_target = find_child("Remove_Plug_Cable", true, false)
 					if plug_target and cam_pos.distance_to(plug_target.global_position) < 8.0:
 						var to_t = (plug_target.global_position - cam_pos).normalized()
 						if cam_forward.dot(to_t) > 0.35:
-							is_plug_hit = true
+							is_plug_aimed = true
 
-				if is_plug_hit:
-					if status_bar:
-						status_bar.text = "Press [E] to plug in Power Plug"
-						status_bar.visible = true
-						status_bar.modulate = Color(0.3, 0.9, 1.0)
-					if Input.is_action_just_pressed("interact") or Input.is_key_pressed(KEY_E):
-						_coc1_1_power_reconnected = true
-						var plug_node = get_node_or_null("AssemblyArea/Remove_Plug_Cable")
-						if not plug_node: plug_node = find_child("Remove_Plug_Cable", true, false)
-						if plug_node:
-							_set_node_tree_visible_recursive(plug_node, true)
-							_enable_hierarchy_recursive(plug_node)
+			var is_interact_pressed_p4 = (InputMap.has_action("interact") and Input.is_action_just_pressed("interact")) or Input.is_key_pressed(KEY_E)
 
-						for i in range(1, 7):
-							var cname = "Cable_Clip_Box" if i == 1 else "Cable_Clip_Box" + str(i)
-							var clip = get_node_or_null("AssemblyArea/" + cname)
-							if not clip: clip = find_child(cname, true, false)
-							if clip:
-								_set_node_tree_visible_recursive(clip, true)
-								_enable_hierarchy_recursive(clip)
+			if is_vga_aimed:
+				if status_bar:
+					status_bar.text = "Press [E] to reconnect VGA Cable"
+					status_bar.visible = true
+					status_bar.modulate = Color(0.3, 0.9, 1.0)
+				if is_interact_pressed_p4:
+					_coc1_1_vga_reconnected = true
+					var vga_node = get_node_or_null("AssemblyArea/Vga_Cable")
+					if not vga_node: vga_node = find_child("Vga_Cable", true, false)
+					if vga_node:
+						_set_node_tree_visible_recursive(vga_node, true)
+						_enable_hierarchy_recursive(vga_node)
 
-						var sc_node = get_node_or_null("ServerCables")
-						if not sc_node: sc_node = find_child("ServerCables", true, false)
-						if sc_node:
-							var m1_node = sc_node.get_node_or_null("PLUG1_UPS_Main_Cable_Mesh")
-							if m1_node: _set_node_tree_visible_recursive(m1_node, true)
-							var m2_node = sc_node.get_node_or_null("PLUG2_UPS_Main_Cable_Mesh")
-							if m2_node: _set_node_tree_visible_recursive(m2_node, true)
+					var remove_vga = get_node_or_null("AssemblyArea/Remove_Vga_Cable")
+					if not remove_vga: remove_vga = find_child("Remove_Vga_Cable", true, false)
+					if remove_vga:
+						_set_node_tree_visible_recursive(remove_vga, true)
+						_enable_hierarchy_recursive(remove_vga)
 
-						_setup_box_clipping_shader("none")
-						if _coc1_1_vga_reconnected:
-							var elem_mesh = get_node_or_null("AssemblyArea/Sketchfab_Model/ElementosEstaticos") as MeshInstance3D
-							if not elem_mesh: elem_mesh = find_child("ElementosEstaticos", true, false) as MeshInstance3D
-							if elem_mesh: elem_mesh.material_override = null
-							_coc1_1_phase = 5
-							get_tree().create_timer(2.0).timeout.connect(func():
-								_show_coc1_1_completion_popup()
-							)
+					for sub_name in ["Vga_Cable1", "Vga_Cable2", "Vga_Cable3", "Vga_Cable4"]:
+						var sub_node = get_node_or_null("AssemblyArea/" + sub_name)
+						if not sub_node: sub_node = find_child(sub_name, true, false)
+						if sub_node:
+							_set_node_tree_visible_recursive(sub_node, true)
+							_enable_hierarchy_recursive(sub_node)
 
-						Global.play_click()
-						if status_bar: status_bar.text = ""
-						_update_task_tracker_coc1_1()
-						_refresh_checklist_items_unified_active()
-					return
+					_setup_box_clipping_shader("none")
+					if _coc1_1_power_reconnected:
+						var elem_mesh = get_node_or_null("AssemblyArea/Sketchfab_Model/ElementosEstaticos") as MeshInstance3D
+						if not elem_mesh: elem_mesh = find_child("ElementosEstaticos", true, false) as MeshInstance3D
+						if elem_mesh: elem_mesh.material_override = null
+						_coc1_1_phase = 5
+						get_tree().create_timer(2.0).timeout.connect(func():
+							_show_coc1_1_completion_popup()
+						)
 
-			return
+					Global.play_click()
+					_update_task_tracker_coc1_1()
+					_refresh_checklist_items_unified_active()
+				return
+
+			elif is_plug_aimed:
+				if status_bar:
+					status_bar.text = "Press [E] to plug in Power Plug"
+					status_bar.visible = true
+					status_bar.modulate = Color(0.3, 0.9, 1.0)
+				if is_interact_pressed_p4:
+					_coc1_1_power_reconnected = true
+					var plug_node = get_node_or_null("AssemblyArea/Remove_Plug_Cable")
+					if not plug_node: plug_node = find_child("Remove_Plug_Cable", true, false)
+					if plug_node:
+						_set_node_tree_visible_recursive(plug_node, true)
+						_enable_hierarchy_recursive(plug_node)
+
+					for i in range(1, 7):
+						var cname = "Cable_Clip_Box" if i == 1 else "Cable_Clip_Box" + str(i)
+						var clip = get_node_or_null("AssemblyArea/" + cname)
+						if not clip: clip = find_child(cname, true, false)
+						if clip:
+							_set_node_tree_visible_recursive(clip, true)
+							_enable_hierarchy_recursive(clip)
+
+					var sc_node = get_node_or_null("ServerCables")
+					if not sc_node: sc_node = find_child("ServerCables", true, false)
+					if sc_node:
+						var m1_node = sc_node.get_node_or_null("PLUG1_UPS_Main_Cable_Mesh")
+						if m1_node: _set_node_tree_visible_recursive(m1_node, true)
+						var m2_node = sc_node.get_node_or_null("PLUG2_UPS_Main_Cable_Mesh")
+						if m2_node: _set_node_tree_visible_recursive(m2_node, true)
+
+					_setup_box_clipping_shader("none")
+					if _coc1_1_vga_reconnected:
+						var elem_mesh = get_node_or_null("AssemblyArea/Sketchfab_Model/ElementosEstaticos") as MeshInstance3D
+						if not elem_mesh: elem_mesh = find_child("ElementosEstaticos", true, false) as MeshInstance3D
+						if elem_mesh: elem_mesh.material_override = null
+						_coc1_1_phase = 5
+						get_tree().create_timer(2.0).timeout.connect(func():
+							_show_coc1_1_completion_popup()
+						)
+
+					Global.play_click()
+					_update_task_tracker_coc1_1()
+					_refresh_checklist_items_unified_active()
+				return
+
+			else:
+				# Show clean objective guidance when looking away during Phase 4
+				if status_bar:
+					if not _coc1_1_vga_reconnected and not _coc1_1_power_reconnected:
+						status_bar.text = "Reconnect VGA Cable and Power Plug to finish."
+					elif not _coc1_1_vga_reconnected:
+						status_bar.text = "Reconnect VGA Cable to finish."
+					elif not _coc1_1_power_reconnected:
+						status_bar.text = "Plug in Power Plug to finish."
+					status_bar.visible = true
+					status_bar.modulate = Color(1.0, 0.85, 0.2)
+				return
 
 		# If seated in Disassembly (Phase 2) or Reassembly (Phase 3), let assembly mode handle raycasts!
 		if _coc1_1_phase in [2, 3] and is_assembly_mode:
 			return
 
-		if result and result.has("collider"):
+		var hit_chair = false
+		var hit_power = false
+		var hit_vga = false
+
+		if result and result.has("collider") and result["collider"]:
 			var hit_collider = result["collider"] as Node
-			if hit_collider:
-				var hit_name = hit_collider.name
-				var hit_path = str(hit_collider.get_path())
-				var c_lower = hit_name.to_lower()
-				var p_lower = hit_collider.get_parent().name.to_lower() if hit_collider.get_parent() else ""
-				var path_lower = hit_path.to_lower()
-				var is_chair = "hay cher" in c_lower or "hay cher" in p_lower or "hay cher" in path_lower or "chair" in c_lower or "chair" in p_lower or "chair" in path_lower or "cher" in c_lower or "cher" in p_lower or "seat" in c_lower or "bench" in c_lower
+			var hit_name = hit_collider.name
+			var hit_path = str(hit_collider.get_path())
+			var c_lower = hit_name.to_lower()
+			var p_lower = hit_collider.get_parent().name.to_lower() if hit_collider.get_parent() else ""
+			var path_lower = hit_path.to_lower()
 
-				var power_unplugged = _coc1_1_power_unplugged
-				var vga_unplugged = _coc1_1_vga_disconnected
-				var can_sit_chair = power_unplugged and vga_unplugged
+			if "hay cher" in c_lower or "hay cher" in p_lower or "hay cher" in path_lower or "chair" in c_lower or "chair" in p_lower or "chair" in path_lower or "cher" in c_lower or "cher" in p_lower or "seat" in c_lower or "bench" in c_lower:
+				hit_chair = true
+			elif "remove_plug_cable" in hit_name or "remove_plug_cable" in hit_path or "cable_clip" in hit_name or "cable_clip" in hit_path or "clip" in c_lower or "power" in c_lower or "plug" in c_lower:
+				hit_power = true
+			elif "remove_vga_cable" in hit_name or "remove_vga_cable" in hit_path or "vga_cable" in hit_name or "vga_cable" in hit_path or "vga" in c_lower:
+				hit_vga = true
 
-				if is_chair:
-					if _coc1_1_phase >= 4:
-						if status_bar: status_bar.text = ""
-						return
-					elif can_sit_chair:
-						if status_bar:
-							status_bar.text = "Press [E] to sit on Assembly Chair"
-							status_bar.visible = true
-							status_bar.modulate = Color(0.3, 0.9, 1.0)
-						if Input.is_action_just_pressed("interact") or Input.is_key_pressed(KEY_E):
-							_coc1_1_phase = 2
-							enter_assembly_mode()
-							Global.play_click()
-							if status_bar: status_bar.text = ""
-							_update_task_tracker_coc1_1()
-							_refresh_checklist_items_unified_active()
-						return
-					else:
-						if status_bar:
-							status_bar.text = "Unplug Power Cable and VGA Cable first before servicing PC!"
-							status_bar.visible = true
-							status_bar.modulate = Color(1.0, 0.4, 0.4)
-						return
+		# Proximity fallback for power cable if not hit by direct raycast
+		if not hit_power and not _coc1_1_power_unplugged and player_camera:
+			var plug_check = get_node_or_null("AssemblyArea/Remove_Plug_Cable")
+			if not plug_check: plug_check = find_child("Remove_Plug_Cable", true, false)
+			if not plug_check: plug_check = find_child("Cable_Clip_Box", true, false)
+			if plug_check:
+				var c_pos = player_camera.global_position
+				var c_fwd = -player_camera.global_transform.basis.z.normalized()
+				if c_pos.distance_to(plug_check.global_position) < 8.0:
+					if c_fwd.dot((plug_check.global_position - c_pos).normalized()) > 0.35:
+						hit_power = true
 
-				# Cable Disconnection Check
-				if not can_sit_chair:
-					# 1. VGA CABLE CHECK
-					if "Remove_Vga_Cable" in hit_name or "Remove_Vga_Cable" in hit_path or "Vga_Cable" in hit_name or "Vga_Cable" in hit_path or "vga" in hit_name.to_lower():
-						if status_bar and not vga_unplugged:
-							status_bar.text = "Press [E] to Disconnect VGA Cable"
-							status_bar.visible = true
-							status_bar.modulate = Color(0.3, 0.9, 1.0)
-						if (Input.is_action_just_pressed("interact") or Input.is_key_pressed(KEY_E)) and not vga_unplugged:
-							_coc1_1_vga_disconnected = true
-							_setup_box_clipping_shader("vga")
+		var power_unplugged = _coc1_1_power_unplugged
+		var vga_unplugged = _coc1_1_vga_disconnected
+		var can_sit_chair = power_unplugged and vga_unplugged
+		var is_interact_pressed = (InputMap.has_action("interact") and Input.is_action_just_pressed("interact")) or Input.is_key_pressed(KEY_E)
 
-							var remove_vga = get_node_or_null("AssemblyArea/Remove_Vga_Cable")
-							if not remove_vga: remove_vga = find_child("Remove_Vga_Cable", true, false)
-							if remove_vga:
-								_set_node_tree_visible_recursive(remove_vga, false)
-								_disable_hierarchy_recursive(remove_vga)
+		if hit_chair:
+			if _coc1_1_phase >= 4:
+				if status_bar: status_bar.text = ""
+				return
+			elif can_sit_chair:
+				if status_bar:
+					status_bar.text = "Press [E] to sit on Assembly Chair"
+					status_bar.visible = true
+					status_bar.modulate = Color(0.3, 0.9, 1.0)
+				if is_interact_pressed:
+					_coc1_1_phase = 2
+					enter_assembly_mode()
+					Global.play_click()
+					if status_bar: status_bar.text = ""
+					_update_task_tracker_coc1_1()
+					_refresh_checklist_items_unified_active()
+				return
+			else:
+				if status_bar:
+					status_bar.text = "Unplug Power Cable and VGA Cable first before servicing PC!"
+					status_bar.visible = true
+					status_bar.modulate = Color(1.0, 0.4, 0.4)
+				return
 
-							for sub_name in ["Vga_Cable1", "Vga_Cable2", "Vga_Cable3", "Vga_Cable4"]:
-								var sub_node = get_node_or_null("AssemblyArea/" + sub_name)
-								if not sub_node: sub_node = find_child(sub_name, true, false)
-								if sub_node:
-									_set_node_tree_visible_recursive(sub_node, false)
-									_disable_hierarchy_recursive(sub_node)
+		# STEP 1: POWER CABLE CHECK (Must be unplugged FIRST)
+		if hit_power and not power_unplugged:
+			if status_bar:
+				status_bar.text = "Press [E] to Unplug Power Cable"
+				status_bar.visible = true
+				status_bar.modulate = Color(0.3, 0.9, 1.0)
+			if is_interact_pressed:
+				_coc1_1_power_unplugged = true
+				_setup_box_clipping_shader("power")
 
-							var vga_node = get_node_or_null("AssemblyArea/Vga_Cable")
-							if not vga_node: vga_node = find_child("Vga_Cable", true, false)
-							if vga_node:
-								_set_node_tree_visible_recursive(vga_node, false)
-								_disable_hierarchy_recursive(vga_node)
+				var plug_node = get_node_or_null("AssemblyArea/Remove_Plug_Cable")
+				if not plug_node: plug_node = find_child("Remove_Plug_Cable", true, false)
+				if plug_node:
+					_set_node_tree_visible_recursive(plug_node, false)
+					_disable_hierarchy_recursive(plug_node)
 
-							if _coc1_1_power_unplugged and _coc1_1_vga_disconnected:
-								_coc1_1_phase = 1
+				for i in range(1, 7):
+					var cname = "Cable_Clip_Box" if i == 1 else "Cable_Clip_Box" + str(i)
+					var clip = get_node_or_null("AssemblyArea/" + cname)
+					if not clip: clip = find_child(cname, true, false)
+					if clip:
+						_set_node_tree_visible_recursive(clip, false)
+						_disable_hierarchy_recursive(clip)
 
-							Global.play_click()
-							if status_bar: status_bar.text = ""
-							_update_task_tracker_coc1_1()
-							_refresh_checklist_items_unified_active()
-						return
+				var sc_node = get_node_or_null("ServerCables")
+				if not sc_node: sc_node = find_child("ServerCables", true, false)
+				if sc_node:
+					var m_node = sc_node.get_node_or_null("PLUG1_UPS_Main_Cable_Mesh")
+					if m_node: _set_node_tree_visible_recursive(m_node, false)
 
-					# 2. POWER CABLE CHECK
-					elif "Remove_Plug_Cable" in hit_name or "Remove_Plug_Cable" in hit_path or "Cable_Clip" in hit_name or "clip" in hit_name.to_lower() or "power" in hit_name.to_lower():
-						if status_bar and not power_unplugged:
-							status_bar.text = "Press [E] to Unplug Power Cable"
-							status_bar.visible = true
-							status_bar.modulate = Color(0.3, 0.9, 1.0)
-						if (Input.is_action_just_pressed("interact") or Input.is_key_pressed(KEY_E)) and not power_unplugged:
-							_coc1_1_power_unplugged = true
-							_setup_box_clipping_shader("power")
+				if _coc1_1_power_unplugged and _coc1_1_vga_disconnected:
+					_coc1_1_phase = 1
 
-							var plug_node = get_node_or_null("AssemblyArea/Remove_Plug_Cable")
-							if not plug_node: plug_node = find_child("Remove_Plug_Cable", true, false)
-							if plug_node:
-								_set_node_tree_visible_recursive(plug_node, false)
-								_disable_hierarchy_recursive(plug_node)
+				Global.play_click()
+				_update_task_tracker_coc1_1()
+				_refresh_checklist_items_unified_active()
+			return
 
-							for i in range(1, 7):
-								var cname = "Cable_Clip_Box" if i == 1 else "Cable_Clip_Box" + str(i)
-								var clip = get_node_or_null("AssemblyArea/" + cname)
-								if not clip: clip = find_child(cname, true, false)
-								if clip:
-									_set_node_tree_visible_recursive(clip, false)
-									_disable_hierarchy_recursive(clip)
+		# STEP 2 & 3: VGA CABLE CHECK (Locked until Power Cable is unplugged)
+		if hit_vga:
+			if not power_unplugged:
+				if status_bar:
+					status_bar.text = "Unplug Power Cable first before disconnecting VGA Cable!"
+					status_bar.visible = true
+					status_bar.modulate = Color(1.0, 0.4, 0.4)
+				return
+			elif not vga_unplugged:
+				if status_bar:
+					status_bar.text = "Press [E] to Disconnect VGA Cable"
+					status_bar.visible = true
+					status_bar.modulate = Color(0.3, 0.9, 1.0)
+				if is_interact_pressed:
+					_coc1_1_vga_disconnected = true
+					_setup_box_clipping_shader("vga")
 
-							var sc_node = get_node_or_null("ServerCables")
-							if not sc_node: sc_node = find_child("ServerCables", true, false)
-							if sc_node:
-								var m_node = sc_node.get_node_or_null("PLUG1_UPS_Main_Cable_Mesh")
-								if m_node: _set_node_tree_visible_recursive(m_node, false)
+					var remove_vga = get_node_or_null("AssemblyArea/Remove_Vga_Cable")
+					if not remove_vga: remove_vga = find_child("Remove_Vga_Cable", true, false)
+					if remove_vga:
+						_set_node_tree_visible_recursive(remove_vga, false)
+						_disable_hierarchy_recursive(remove_vga)
 
-							if _coc1_1_power_unplugged and _coc1_1_vga_disconnected:
-								_coc1_1_phase = 1
+					for sub_name in ["Vga_Cable1", "Vga_Cable2", "Vga_Cable3", "Vga_Cable4"]:
+						var sub_node = get_node_or_null("AssemblyArea/" + sub_name)
+						if not sub_node: sub_node = find_child(sub_name, true, false)
+						if sub_node:
+							_set_node_tree_visible_recursive(sub_node, false)
+							_disable_hierarchy_recursive(sub_node)
 
-							Global.play_click()
-							if status_bar: status_bar.text = ""
-							_update_task_tracker_coc1_1()
-							_refresh_checklist_items_unified_active()
-						return
+					var vga_node = get_node_or_null("AssemblyArea/Vga_Cable")
+					if not vga_node: vga_node = find_child("Vga_Cable", true, false)
+					if vga_node:
+						_set_node_tree_visible_recursive(vga_node, false)
+						_disable_hierarchy_recursive(vga_node)
 
-				# Phase 4/5: Reconnect Cables via Crosshair Targeting
-				elif _coc1_1_phase == 4:
-					# 1. VGA Cable Reconnection Check
-					if not _coc1_1_vga_reconnected and ("remove_vga_cable" in hit_name.to_lower() or "remove_vga_cable" in hit_path.to_lower() or "vga_cable" in hit_name.to_lower() or "vga_cable" in hit_path.to_lower() or "vga" in hit_name.to_lower() or "vga" in hit_path.to_lower()):
-						if status_bar:
-							status_bar.text = "Press [E] to reconnect VGA Cable"
-							status_bar.visible = true
-							status_bar.modulate = Color(0.3, 0.9, 1.0)
-						if Input.is_action_just_pressed("interact") or Input.is_key_pressed(KEY_E):
-							_coc1_1_vga_reconnected = true
-							var vga_node = get_node_or_null("AssemblyArea/Vga_Cable")
-							if not vga_node: vga_node = find_child("Vga_Cable", true, false)
-							if vga_node:
-								_set_node_tree_visible_recursive(vga_node, true)
-								_enable_hierarchy_recursive(vga_node)
+					if _coc1_1_power_unplugged and _coc1_1_vga_disconnected:
+						_coc1_1_phase = 1
 
-							var remove_vga = get_node_or_null("AssemblyArea/Remove_Vga_Cable")
-							if not remove_vga: remove_vga = find_child("Remove_Vga_Cable", true, false)
-							if remove_vga:
-								_set_node_tree_visible_recursive(remove_vga, true)
-								_enable_hierarchy_recursive(remove_vga)
+					Global.play_click()
+					_update_task_tracker_coc1_1()
+					_refresh_checklist_items_unified_active()
+				return
 
-							for sub_name in ["Vga_Cable1", "Vga_Cable2", "Vga_Cable3", "Vga_Cable4"]:
-								var sub_node = get_node_or_null("AssemblyArea/" + sub_name)
-								if not sub_node: sub_node = find_child(sub_name, true, false)
-								if sub_node:
-									_set_node_tree_visible_recursive(sub_node, true)
-									_enable_hierarchy_recursive(sub_node)
-
-							if _coc1_1_power_reconnected:
-								var elem_mesh = get_node_or_null("AssemblyArea/Sketchfab_Model/ElementosEstaticos") as MeshInstance3D
-								if not elem_mesh: elem_mesh = find_child("ElementosEstaticos", true, false) as MeshInstance3D
-								if elem_mesh: elem_mesh.material_override = null
-								_coc1_1_phase = 5
-								_show_coc1_1_completion_popup()
-							else:
-								_setup_box_clipping_shader("none")
-
-							Global.play_click()
-							if status_bar: status_bar.text = ""
-							_update_task_tracker_coc1_1()
-							_refresh_checklist_items_unified_active()
-						return
-
-					# 2. Power Plug Reconnection Check
-					elif not _coc1_1_power_reconnected and ("remove_plug_cable" in hit_name.to_lower() or "remove_plug_cable" in hit_path.to_lower() or "cable_clip" in hit_name.to_lower() or "clip" in hit_name.to_lower() or "power" in hit_name.to_lower() or "plug" in hit_name.to_lower()):
-						if status_bar:
-							status_bar.text = "Press [E] to plug in Power Plug"
-							status_bar.visible = true
-							status_bar.modulate = Color(0.3, 0.9, 1.0)
-						if Input.is_action_just_pressed("interact") or Input.is_key_pressed(KEY_E):
-							_coc1_1_power_reconnected = true
-							var plug_node = get_node_or_null("AssemblyArea/Remove_Plug_Cable")
-							if not plug_node: plug_node = find_child("Remove_Plug_Cable", true, false)
-							if plug_node:
-								_set_node_tree_visible_recursive(plug_node, true)
-								_enable_hierarchy_recursive(plug_node)
-
-							for i in range(1, 7):
-								var cname = "Cable_Clip_Box" if i == 1 else "Cable_Clip_Box" + str(i)
-								var clip = get_node_or_null("AssemblyArea/" + cname)
-								if not clip: clip = find_child(cname, true, false)
-								if clip:
-									_set_node_tree_visible_recursive(clip, true)
-									_enable_hierarchy_recursive(clip)
-
-							var sc_node = get_node_or_null("ServerCables")
-							if not sc_node: sc_node = find_child("ServerCables", true, false)
-							if sc_node:
-								var m1_node = sc_node.get_node_or_null("PLUG1_UPS_Main_Cable_Mesh")
-								if m1_node: _set_node_tree_visible_recursive(m1_node, true)
-								var m2_node = sc_node.get_node_or_null("PLUG2_UPS_Main_Cable_Mesh")
-								if m2_node: _set_node_tree_visible_recursive(m2_node, true)
-
-							if _coc1_1_vga_reconnected:
-								var elem_mesh = get_node_or_null("AssemblyArea/Sketchfab_Model/ElementosEstaticos") as MeshInstance3D
-								if not elem_mesh: elem_mesh = find_child("ElementosEstaticos", true, false) as MeshInstance3D
-								if elem_mesh: elem_mesh.material_override = null
-								_coc1_1_phase = 5
-								_show_coc1_1_completion_popup()
-							else:
-								_setup_box_clipping_shader("none")
-
-							Global.play_click()
-							if status_bar: status_bar.text = ""
-							_update_task_tracker_coc1_1()
-							_refresh_checklist_items_unified_active()
-						return
-
-		# Suppress all other non-COC 1.1 prompts (including UPS & PC Power buttons) if not in Phase 4
-		if status_bar and _coc1_1_phase != 4:
-			status_bar.text = ""
+		# Default status guidance when looking away from interactables
+		if status_bar:
+			if _coc1_1_phase == 0:
+				if not power_unplugged:
+					status_bar.text = "Unplug Power Cable first before servicing PC!"
+				else:
+					status_bar.text = "Disconnect VGA Cable before servicing PC!"
+				status_bar.visible = true
+				status_bar.modulate = Color(1.0, 0.85, 0.2)
+			elif _coc1_1_phase == 1:
+				status_bar.text = "Sit on the Assembly Chair to begin servicing PC."
+				status_bar.visible = true
+				status_bar.modulate = Color(1.0, 0.85, 0.2)
 		return
 
 	if is_coc4_6:
@@ -2790,7 +2789,7 @@ func _process_power_cable_raycast() -> void:
 				is_looking_at_power_cable = true
 				return
 
-	if is_coc1_1 and _coc1_1_phase == 4 and player_camera:
+	if false and is_coc1_1 and _coc1_1_phase == 4 and player_camera:
 		var cam_pos = player_camera.global_position
 		var cam_forward = -player_camera.global_transform.basis.z.normalized()
 		var status_bar = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
@@ -2809,7 +2808,8 @@ func _process_power_cable_raycast() -> void:
 							status_bar.text = "Press [E] to reconnect VGA Cable"
 							status_bar.visible = true
 							status_bar.modulate = Color(0.3, 0.9, 1.0)
-						if Input.is_action_just_pressed("interact") or Input.is_key_pressed(KEY_E):
+						var is_interact_pressed_p4_prox = (InputMap.has_action("interact") and Input.is_action_just_pressed("interact")) or Input.is_key_pressed(KEY_E)
+						if is_interact_pressed_p4_prox:
 							_coc1_1_vga_reconnected = true
 							var vga_node = get_node_or_null("AssemblyArea/Vga_Cable")
 							if not vga_node: vga_node = find_child("Vga_Cable", true, false)
@@ -2858,7 +2858,8 @@ func _process_power_cable_raycast() -> void:
 							status_bar.text = "Press [E] to plug in Power Plug"
 							status_bar.visible = true
 							status_bar.modulate = Color(0.3, 0.9, 1.0)
-						if Input.is_action_just_pressed("interact") or Input.is_key_pressed(KEY_E):
+						var is_interact_pressed_p4_plug = (InputMap.has_action("interact") and Input.is_action_just_pressed("interact")) or Input.is_key_pressed(KEY_E)
+						if is_interact_pressed_p4_plug:
 							_coc1_1_power_reconnected = true
 							var plug_node = get_node_or_null("AssemblyArea/Remove_Plug_Cable")
 							if not plug_node: plug_node = find_child("Remove_Plug_Cable", true, false)
@@ -4287,8 +4288,9 @@ void fragment() {
 
 
 func _process_coc1_1_disassembly_raycast() -> void:
-	if _coc1_1_phase != 2 or not is_assembly_mode or not player_camera or (_quest_completed_window and is_instance_valid(_quest_completed_window)):
+	if not (_coc1_1_phase in [2, 3]) or not is_assembly_mode or not player_camera or (_quest_completed_window and is_instance_valid(_quest_completed_window)):
 		_targeted_disassembly_part = ""
+		_targeted_assembly_part = ""
 		return
 
 	var sm = get_state_manager()
@@ -4312,62 +4314,128 @@ func _process_coc1_1_disassembly_raycast() -> void:
 		var space_state = get_world_3d().direct_space_state
 		var result = space_state.intersect_ray(query)
 
-		if result and result.has("collider"):
-			var col = result["collider"]
-			if col and col.name.begins_with("SnapZone_"):
-				var candidate = col.name.replace("SnapZone_", "")
-				if sm.is_part_installed(candidate):
-					detected_part = candidate
+		# --- PHASE 2: DISASSEMBLY TARGETING ---
+		if _coc1_1_phase == 2:
+			if result and result.has("collider"):
+				var col = result["collider"]
+				if col and col.name.begins_with("SnapZone_"):
+					var candidate = col.name.replace("SnapZone_", "")
+					if sm.is_part_installed(candidate):
+						detected_part = candidate
 
-		# Fallback angle targeting if direct physics raycast did not hit a SnapZone
-		if detected_part == "":
-			var best_score = -999.0
-			for pname in sm.installed_parts:
-				var node = parts_map.get(pname)
-				if not node: node = find_child(pname, true, false)
-				if node and node.visible:
-					# Use global position or visual center of the node
-					var target_pos = node.global_position
-					if node is VisualInstance3D:
-						var aabb = node.get_aabb()
-						target_pos = node.global_transform * aabb.get_center()
+			# Fallback angle targeting if direct physics raycast did not hit a SnapZone
+			if detected_part == "":
+				var best_score = -999.0
+				for pname in sm.installed_parts:
+					var node = parts_map.get(pname)
+					if not node: node = find_child(pname, true, false)
+					if node and node.visible:
+						var target_pos = node.global_position
+						if node is VisualInstance3D:
+							var aabb = node.get_aabb()
+							target_pos = node.global_transform * aabb.get_center()
 
-					var dist = cam_pos.distance_to(target_pos)
-					if dist < 6.0:
-						var to_target = (target_pos - cam_pos).normalized()
-						var dot = cam_forward.dot(to_target)
-						# Score formula penalizes distance and prioritizes center of crosshair
-						var score = dot * 100.0 - dist * 5.0
-						if dot > 0.40 and score > best_score:
-							best_score = score
-							detected_part = pname
+						var dist = cam_pos.distance_to(target_pos)
+						if dist < 6.0:
+							var to_target = (target_pos - cam_pos).normalized()
+							var dot = cam_forward.dot(to_target)
+							var score = dot * 100.0 - dist * 5.0
+							if dot > 0.40 and score > best_score:
+								best_score = score
+								detected_part = pname
 
-	_targeted_disassembly_part = detected_part
+			_targeted_disassembly_part = detected_part
+
+		# --- PHASE 3: REASSEMBLY TARGETING ---
+		elif _coc1_1_phase == 3:
+			var core_parts = ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD", "CasePanel"]
+			var uninstalled_parts: Array[String] = []
+			for p in core_parts:
+				if not sm.is_part_installed(p):
+					uninstalled_parts.append(p)
+
+			if result and result.has("collider"):
+				var col = result["collider"]
+				if col and col.name.begins_with("SnapZone_"):
+					var candidate = col.name.replace("SnapZone_", "")
+					if candidate in uninstalled_parts:
+						detected_part = candidate
+
+			# Fallback angle targeting for uninstalled part slots
+			if detected_part == "":
+				var best_score = -999.0
+				for pname in uninstalled_parts:
+					var node = parts_map.get(pname)
+					if not node: node = find_child(pname, true, false)
+					if node:
+						var target_pos = node.global_position
+						if node is VisualInstance3D:
+							var aabb = node.get_aabb()
+							target_pos = node.global_transform * aabb.get_center()
+
+						var dist = cam_pos.distance_to(target_pos)
+						if dist < 6.0:
+							var to_target = (target_pos - cam_pos).normalized()
+							var dot = cam_forward.dot(to_target)
+							var score = dot * 100.0 - dist * 5.0
+							if dot > 0.40 and score > best_score:
+								best_score = score
+								detected_part = pname
+
+			_targeted_assembly_part = detected_part
+
 	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if status_label:
 		if is_coc1_1:
-			if _coc1_1_phase == 0:
-				status_label.text = "Please sit on the [Assembly Chair] to begin disassembling the PC."
-				status_label.modulate = Color(1.0, 0.85, 0.2)
-			elif not _coc1_1_power_unplugged and is_looking_at_power_cable:
-				status_label.text = "Press [E] to Unplug Power Cable"
-				status_label.modulate = Color(0.3, 0.9, 1.0)
-			elif not _coc1_1_clips_disconnected:
-				status_label.text = "Press [E] to Disconnect Cable Clip"
-				status_label.modulate = Color(0.3, 0.9, 1.0)
-			elif not _coc1_1_power_unplugged:
-				status_label.text = "Press [E] to Unplug Power Cable"
-				status_label.modulate = Color(0.3, 0.9, 1.0)
-			elif not _coc1_1_vga_disconnected:
-				status_label.text = "Press [E] to Disconnect VGA Cable"
-				status_label.modulate = Color(0.3, 0.9, 1.0)
-			elif _targeted_disassembly_part != "":
-				var fname = _part_friendly_names.get(_targeted_disassembly_part, _targeted_disassembly_part)
-				status_label.text = "Press [E] to remove " + fname
-				status_label.modulate = Color(1.0, 0.9, 0.3)
-			elif _coc1_1_phase == 1:
-				status_label.text = "Aim at a component with crosshair and press [E] to remove it."
-				status_label.modulate = Color(0.3, 0.9, 1.0)
+			if _coc1_1_phase == 2:
+				if _targeted_disassembly_part != "":
+					var fname = _part_friendly_names.get(_targeted_disassembly_part, _targeted_disassembly_part)
+					status_label.text = "Press [E] to remove " + fname
+					status_label.modulate = Color(1.0, 0.9, 0.3)
+				else:
+					status_label.text = "Aim at a component with crosshair and press [E] to remove it."
+					status_label.modulate = Color(0.3, 0.9, 1.0)
+			elif _coc1_1_phase == 3:
+				var held_pname = ""
+				for child in get_children():
+					if child is DraggableComponent and child.is_dragging and child.component_data:
+						held_pname = child.component_data.part_name
+						break
+
+				if held_pname != "":
+					var h_fname = _part_friendly_names.get(held_pname, held_pname)
+					status_label.text = "Press [E] or Left Click to install " + h_fname
+					status_label.modulate = Color(0.3, 0.95, 0.4)
+				elif _targeted_assembly_part != "":
+					var fname = _part_friendly_names.get(_targeted_assembly_part, _targeted_assembly_part)
+					var deps = _assembly_dependencies.get(_targeted_assembly_part, [])
+					var missing_dep = ""
+					if _targeted_assembly_part == "CasePanel":
+						for req in ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD"]:
+							if not sm.is_part_installed(req):
+								missing_dep = req
+								break
+					else:
+						for d in deps:
+							if not sm.is_part_installed(d):
+								missing_dep = d
+								break
+
+					if missing_dep == "":
+						status_label.text = "Press [E] or Left Click to install " + fname
+						status_label.modulate = Color(0.3, 0.95, 0.4)
+					else:
+						var m_fname = _part_friendly_names.get(missing_dep, missing_dep)
+						if _targeted_assembly_part == "CasePanel":
+							status_label.text = "Install all internal components first before Side Panel!"
+						elif missing_dep == "Motherboard":
+							status_label.text = "Install Motherboard first to install " + fname
+						else:
+							status_label.text = "Install %s first to install %s" % [m_fname, fname]
+						status_label.modulate = Color(1.0, 0.4, 0.4)
+				else:
+					status_label.text = "Aim at a component slot and press [E], or select from parts list."
+					status_label.modulate = Color(0.3, 0.9, 1.0)
 		elif is_coc4_4 and _coc4_4_tasks_status[1] and not _coc4_4_tasks_status[2]:
 			# Suppress unrelated RJ45/assembly prompts during 5S cleaning
 			if _targeted_disassembly_part != "" and not _targeted_disassembly_part.contains("CasePanel"):
@@ -4690,13 +4758,20 @@ func _handle_interact() -> void:
 			_try_remove_component(_targeted_disassembly_part)
 			return
 		elif _coc1_1_phase == 3:
-			if selected_part_name == "" and _targeted_disassembly_part == "CasePanel":
-				selected_part_name = "CasePanel"
-			if selected_part_name != "":
-				install_selected_part()
-				return
+			_try_reassemble_coc1_1()
+			return
 		return
 	super._handle_interact()
+
+func _input(event: InputEvent) -> void:
+	if is_coc1_1:
+		if _coc1_1_phase >= 5 or (_quest_completed_window and is_instance_valid(_quest_completed_window)):
+			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			if event is InputEventMouseButton:
+				# Consume background click so pc_assembly._input does not capture mouse
+				return
+	super._input(event)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not event:
@@ -4762,26 +4837,124 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 
 	if is_coc1_1 and is_assembly_mode:
-		if event.is_action_pressed("interact") or (event is InputEventKey and (event as InputEventKey).pressed and (event as InputEventKey).keycode == KEY_E) or (event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT):
-			print("COC 1.1 [E] pressed! Phase: ", _coc1_1_phase, " | Target Part: ", _targeted_disassembly_part)
-			if _coc1_1_phase == 2:
-				var part_to_remove = _targeted_disassembly_part if _targeted_disassembly_part != "" else "CasePanel"
-				_try_remove_component(part_to_remove)
-				get_viewport().set_input_as_handled()
-				return
-			elif _coc1_1_phase == 3:
-				if selected_part_name == "" and _targeted_disassembly_part == "CasePanel":
-					selected_part_name = "CasePanel"
-				if selected_part_name != "":
-					install_selected_part()
-					get_viewport().set_input_as_handled()
-					return
+		var is_interact_action = InputMap.has_action("interact") and event.is_action_pressed("interact")
+		var is_e_key = (event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo and (event as InputEventKey).keycode == KEY_E)
+		var is_left_click = (event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT)
+
+		if _coc1_1_phase == 2 and (is_interact_action or is_e_key or is_left_click):
+			var part_to_remove = _targeted_disassembly_part if _targeted_disassembly_part != "" else "CasePanel"
+			_try_remove_component(part_to_remove)
+			get_viewport().set_input_as_handled()
+			return
+		elif _coc1_1_phase == 3 and (is_interact_action or is_e_key):
+			_try_reassemble_coc1_1()
+			get_viewport().set_input_as_handled()
+			return
 
 	super._unhandled_input(event)
 
 # ------------------------------------------------------------------------------
 # DISASSEMBLY & REASSEMBLY DEPENDENCY LOGIC (COC 1.1)
 # ------------------------------------------------------------------------------
+func _try_reassemble_coc1_1() -> void:
+	if not is_coc1_1 or _coc1_1_phase != 3:
+		return
+
+	# Case 1: Player is actively holding/dragging a component (same mechanism as Left Click)
+	var held_child: DraggableComponent = null
+	for child in get_children():
+		if child is DraggableComponent and child.is_dragging:
+			held_child = child
+			break
+
+	if held_child:
+		# Attempt 1: Snap using current mouse position (identical to Left Click)
+		var mouse_pos = get_viewport().get_mouse_position()
+		held_child.try_placement_snap(mouse_pos)
+
+		# Attempt 2: If raycast didn't hit from mouse pos, try center of viewport (crosshair)
+		if is_instance_valid(held_child) and held_child.is_dragging:
+			var vp = get_viewport()
+			if vp:
+				held_child.try_placement_snap(vp.get_visible_rect().size * 0.5)
+
+		# Attempt 3: If still dragging, direct snap to matching SnapZone if dependencies are met
+		if is_instance_valid(held_child) and held_child.is_dragging and held_child.component_data:
+			var target_pname = held_child.component_data.part_name
+			var sm = get_state_manager()
+			if sm and sm.are_dependencies_met(held_child.component_data.required_dependencies):
+				var snap_zone = get_node_or_null("SnapZone_" + target_pname)
+				if not snap_zone: snap_zone = find_child("SnapZone_" + target_pname, true, false)
+				if snap_zone and snap_zone.has_method("try_snap_component"):
+					snap_zone.call("try_snap_component", held_child)
+				else:
+					selected_part_name = target_pname
+					install_selected_part()
+					if is_instance_valid(held_child):
+						held_child.queue_free()
+		return
+
+	# Case 2: Player is NOT holding a component, but presses [E] to install
+	var sm = get_state_manager()
+	if not sm: return
+
+	var part_to_install = _targeted_assembly_part
+	var core_parts = ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD", "CasePanel"]
+	if part_to_install == "":
+		for p in core_parts:
+			if not sm.is_part_installed(p):
+				var deps = _assembly_dependencies.get(p, [])
+				var ok = true
+				if p == "CasePanel":
+					for req in ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD"]:
+						if not sm.is_part_installed(req): ok = false; break
+				else:
+					for d in deps:
+						if not sm.is_part_installed(d): ok = false; break
+				if ok:
+					part_to_install = p
+					break
+
+	if part_to_install != "":
+		# Find component data in inventory
+		var comp_data: PCComponentData = null
+		for item in sm.inventory:
+			if item.part_name == part_to_install:
+				comp_data = item
+				break
+
+		if comp_data:
+			if sm.are_dependencies_met(comp_data.required_dependencies):
+				if part_to_install == "CasePanel":
+					var all_internals = true
+					for req in ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD"]:
+						if not sm.is_part_installed(req): all_internals = false; break
+					if not all_internals:
+						var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+						if status_label:
+							status_label.text = "Install all internal components first before Side Panel!"
+							status_label.modulate = Color(1.0, 0.35, 0.35)
+						return
+
+				_spawn_single_draggable(comp_data)
+				var spawned: DraggableComponent = null
+				for child in get_children():
+					if child is DraggableComponent and child.is_dragging:
+						spawned = child
+						break
+				if spawned:
+					var snap_zone = get_node_or_null("SnapZone_" + part_to_install)
+					if not snap_zone: snap_zone = find_child("SnapZone_" + part_to_install, true, false)
+					if snap_zone and snap_zone.has_method("try_snap_component"):
+						snap_zone.call("try_snap_component", spawned)
+					else:
+						selected_part_name = part_to_install
+						install_selected_part()
+						if is_instance_valid(spawned):
+							spawned.queue_free()
+		else:
+			selected_part_name = part_to_install
+			install_selected_part()
 func _try_remove_component(part_name: String) -> void:
 	var sm = get_state_manager()
 	if not sm: return
@@ -4898,7 +5071,14 @@ func _do_install_selected_part() -> void:
 	if target_node:
 		target_node.visible = true
 	selected_part_name = ""
+	Global.play_click()
 	if is_coc1_1:
+		for child in get_children():
+			if child is DraggableComponent:
+				if child.component_data and child.component_data.part_name == pname:
+					child.queue_free()
+		if has_method("clear_all_holograms"):
+			clear_all_holograms()
 		update_hud()
 		_refresh_checklist_items_unified_active()
 	_on_part_snapped(pname)
@@ -5114,15 +5294,19 @@ func _show_coc1_1_completion_popup() -> void:
 	vbox.add_child(desc)
 
 	var finish_btn = Button.new()
-	finish_btn.text = "Finish & Return"
-	finish_btn.custom_minimum_size = Vector2(140, 36)
+	finish_btn.text = "Return to Main Menu"
+	finish_btn.custom_minimum_size = Vector2(180, 40)
 	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	vbox.add_child(finish_btn)
 
 	Global.update_quest_progress(11, 100.0)
 
 	finish_btn.pressed.connect(func():
-		_quest_completed_window.queue_free()
+		Global.play_click()
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		if is_instance_valid(_quest_completed_window):
+			_quest_completed_window.queue_free()
 		Global.reset_mode_states()
 		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 	)
@@ -5154,12 +5338,16 @@ func _insert_usb() -> void:
 		_update_task_tracker_coc1_3()
 
 func _toggle_ups(ups_name: String, ups_index: int) -> void:
+	if is_coc1_1:
+		return
 	super._toggle_ups(ups_name, ups_index)
 	if is_coc2_3 and ups_index == 2 and _get_ups_power(2):
 		_coc2_3_tasks_status[0] = true
 		_refresh_checklist_items_unified_active()
 
 func _toggle_ups_main() -> void:
+	if is_coc1_1:
+		return
 	super._toggle_ups_main()
 	if is_coc1_2 and ups_main_power_on and _coc1_2_step == 1:
 		_coc1_2_step = 2
@@ -5172,6 +5360,8 @@ func _toggle_ups_main() -> void:
 		_refresh_checklist_items_unified_active()
 
 func _press_power_button() -> void:
+	if is_coc1_1:
+		return
 	if not ups_main_power_on:
 		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 		if status_label:
@@ -5192,7 +5382,21 @@ func _press_power_button() -> void:
 	elif is_coc3_1:
 		_check_coc3_1_task1_completion()
 
+func _update_server_room_hover() -> void:
+	if is_coc1_1:
+		hovered_server_button = ""
+		return
+	super._update_server_room_hover()
+
+func _update_power_button_hover() -> void:
+	if is_coc1_1:
+		_power_button_is_hovered = false
+		return
+	super._update_power_button_hover()
+
 func _handle_server_room_click() -> bool:
+	if is_coc1_1:
+		return false
 	if (is_coc2_3 or is_coc2_4 or is_coc3_5 or is_coc4_1 or is_coc4_2 or is_coc4_3) and hovered_server_button == "PC_2_SCREEN":
 		if Global.is_pc_power_on or _get_pc_power(2):
 			if is_coc3_5 or is_coc4_1 or is_coc4_2 or is_coc4_3:
