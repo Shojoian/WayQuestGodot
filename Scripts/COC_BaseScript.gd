@@ -166,6 +166,9 @@ var _coc1_5_office_excel: bool = true
 var _coc1_5_office_ppt: bool = true
 var is_coc2_1: bool = false
 var _coc2_1_rj45_cooldown: float = 0.0
+var _coc2_1_chair_flashing_tween: Tween = null
+var _coc2_1_chair_material: StandardMaterial3D = null
+var _is_near_coc2_1_chair: bool = false
 var is_coc2_2: bool = false
 var is_coc2_3: bool = false
 var is_coc2_4: bool = false
@@ -1086,6 +1089,8 @@ func _update_coc4_6_held_usb_visual(holding: bool) -> void:
 func _setup_task_checklist_ui(root: Node) -> void:
 	if not root:
 		return
+	if is_coc2_1 or is_coc2_2:
+		return
 	if root.has_node("ChecklistButton"):
 		return
 		
@@ -1114,8 +1119,8 @@ func _setup_task_checklist_ui(root: Node) -> void:
 	btn.pressed.connect(func():
 		_toggle_task_checklist_overlay(root)
 	)
-	# Suppress static left-side checklist panel for COC 1.1, 1.2, 1.3, 1.4, 1.5 (use right-side Task Tracker UI only)
-	if is_coc1_1 or is_coc1_2 or is_coc1_3 or is_coc1_4 or is_coc1_5:
+	# Suppress static left-side checklist panel for COC 1.1, 1.2, 1.3, 1.4, 1.5, 2.1 (use right-side Task Tracker UI only)
+	if is_coc1_1 or is_coc1_2 or is_coc1_3 or is_coc1_4 or is_coc1_5 or is_coc2_1:
 		btn.visible = false
 		return
 
@@ -1289,21 +1294,24 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 		]
 	elif is_coc2_1:
 		var task_names_coc2_1 = [
-			"Select Cable Type Standard", "Align Color Code (End A: Pin 1 to 8)",
-			"Crimp RJ45 Connector on End A", "Align Color Code (End B: Pin 1 to 8)",
-			"Crimp RJ45 Connector on End B", "Insert Both Ends into LAN Tester",
-			"Power ON Tester & Verify LED Continuity"
+			"Go to Crimping chair", "Select Cable Type Standard",
+			"Align Color Code (End A: Pin 1 to 8)",
+			"Align Color Code (End B: Pin 1 to 8)",
+			"Insert Both Ends into LAN Tester", "Power ON Tester & Verify LED Continuity"
 		]
 		for i in range(task_names_coc2_1.size()):
-			tasks.append({"desc": task_names_coc2_1[i], "done": _coc2_1_tasks_status[i]})
+			tasks.append({"desc": task_names_coc2_1[i], "done": _coc2_1_tasks_status[i] if i < _coc2_1_tasks_status.size() else false})
 	elif is_coc2_2:
 		var task_names_coc2_2 = [
-			"Connect RJ45 Cable to Router & PC Socket", "Power ON UPS, PC & Access Monitor Screen",
-			"Access Router Web GUI via WaysBrowser (192.168.0.1)", "Configure WLAN SSID & WPA2-PSK Security Key",
-			"Configure LAN IP Pool & Verify in CMD (ipconfig / ping)"
+			"Connect RJ45 Cable to Router & PC Socket",
+			"Turn ON UPS & Main PC Power",
+			"Open WaysBrowser & Enter 192.168.0.1",
+			"Login with Admin Credentials (admin / admin)",
+			"Configure Wireless SSID & Security Key",
+			"Verify IP Configuration in CMD (ipconfig)"
 		]
 		for i in range(task_names_coc2_2.size()):
-			tasks.append({"desc": task_names_coc2_2[i], "done": _coc2_2_tasks_status[i]})
+			tasks.append({"desc": task_names_coc2_2[i], "done": _coc2_2_tasks_status[i] if i < _coc2_2_tasks_status.size() else false})
 	elif is_coc2_3:
 		var task_names_coc2_3 = [
 			"Power ON UPS2", "Power ON PC_2 & Access Screen",
@@ -1573,6 +1581,25 @@ func _update_task_tracker_position() -> void:
 		_task_tracker_panel.offset_right = -15.0
 		_task_tracker_panel.offset_top = 55.0 if is_in_monitor else 100.0
 		_task_tracker_panel.offset_bottom = (95.0 if is_in_monitor else 140.0) if is_collapsed else (365.0 if is_in_monitor else 410.0)
+	elif is_coc2_1:
+		_task_tracker_panel.anchor_left = 0.0
+		_task_tracker_panel.anchor_right = 0.0
+		_task_tracker_panel.anchor_top = 0.0
+		_task_tracker_panel.anchor_bottom = 0.0
+		_task_tracker_panel.offset_left = 20.0
+		_task_tracker_panel.offset_right = 55.0 if is_collapsed else 340.0
+		_task_tracker_panel.offset_top = 35.0
+		_task_tracker_panel.offset_bottom = 75.0 if is_collapsed else 248.0
+	elif is_coc2_2:
+		var is_in_monitor = (_monitor_overlay != null and is_instance_valid(_monitor_overlay))
+		_task_tracker_panel.anchor_left = 1.0
+		_task_tracker_panel.anchor_right = 1.0
+		_task_tracker_panel.anchor_top = 0.0
+		_task_tracker_panel.anchor_bottom = 0.0
+		_task_tracker_panel.offset_left = -65.0 if is_collapsed else -350.0
+		_task_tracker_panel.offset_right = -15.0
+		_task_tracker_panel.offset_top = 55.0 if is_in_monitor else 100.0
+		_task_tracker_panel.offset_bottom = (95.0 if is_in_monitor else 140.0) if is_collapsed else (305.0 if is_in_monitor else 350.0)
 	elif _coc1_1_phase == 2:
 		_task_tracker_panel.anchor_left = 0.0
 		_task_tracker_panel.anchor_right = 0.0
@@ -1754,8 +1781,43 @@ func enter_assembly_mode() -> void:
 			status_label.text = "Aim at a component with crosshair and press [E] to remove it."
 			status_label.modulate = Color(0.3, 0.9, 1.0)
 
+func _physics_process(delta: float) -> void:
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed):
+		return
+	super._physics_process(delta)
+
 func _process(delta: float) -> void:
+	if is_coc2_1 and _is_coc2_1_completed:
+		var tl = get_node_or_null("COC2_1_TaskTrackerLayer")
+		if tl:
+			tl.visible = false
+			tl.queue_free()
+		if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+			_task_tracker_panel.visible = false
+			_task_tracker_panel.queue_free()
+			_task_tracker_panel = null
+		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		return
+	if is_coc2_2 and _is_coc2_2_completed:
+		var tl2 = get_node_or_null("COC2_2_TaskTrackerLayer")
+		if tl2:
+			tl2.visible = false
+			tl2.queue_free()
+		if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+			_task_tracker_panel.visible = false
+			_task_tracker_panel.queue_free()
+			_task_tracker_panel = null
+		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		return
 	super._process(delta)
+
+	if is_coc2_2 and not _is_coc2_2_completed:
+		if (ups_main_power_on and Global.is_pc_power_on) or (_monitor_overlay and is_instance_valid(_monitor_overlay)):
+			if not _coc2_2_tasks_status[1]:
+				_coc2_2_tasks_status[1] = true
+				_update_task_tracker_coc2_2()
 
 	if is_coc1_1:
 		if _coc1_1_power_unplugged and _coc1_1_phase < 5:
@@ -1890,12 +1952,25 @@ func _process(delta: float) -> void:
 		if is_coc2_1:
 			is_looking_at_rj45 = false
 
-	# Ensure consistent interaction prompt on crimping table for COC 2.1
-	if is_coc2_1 and is_near_rj45 and is_looking_at_rj45 and _coc2_1_rj45_cooldown <= 0.0:
+	# Restrict interactions and dialog box prompts in COC 2.1 to Crimping Chair only
+	if is_coc2_1:
+		is_near_chair = false
+		is_near_chairs3 = false
+		is_near_power_button = false
+		_power_button_is_hovered = false
+		is_near_usb = false
+		hovered_server_button = ""
+
+		var status_panel = get_node_or_null("UI/StatusPanel")
 		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
-		if status_label:
-			status_label.text = "Press [E] to Sit Down and Crimp RJ45 Cable"
-			status_label.modulate = Color(1.0, 1.0, 1.0)
+		if not is_crimping_mode and not _is_coc2_1_completed and (_is_near_coc2_1_chair or (is_near_rj45 and is_looking_at_rj45)) and _coc2_1_rj45_cooldown <= 0.0:
+			if status_panel: status_panel.show()
+			if status_label:
+				status_label.text = "Press [E] to Sit Down and Crimp RJ45 Cable"
+				status_label.modulate = Color(1.0, 1.0, 1.0)
+		else:
+			if status_panel: status_panel.hide()
+			if status_label: status_label.text = ""
 
 	# Restrict non-essential interactions and force proximity for RJ45 ports in COC 2.2
 	if is_coc2_2 and not is_coc4_4:
@@ -4841,9 +4916,28 @@ func _handle_interact() -> void:
 			_try_reassemble_coc1_1()
 			return
 		return
+	if is_coc2_1:
+		if not is_crimping_mode and not _is_coc2_1_completed and _coc2_1_rj45_cooldown <= 0.0:
+			if _is_near_coc2_1_chair or (is_near_rj45 and is_looking_at_rj45):
+				enter_crimping_mode()
+		return
+	if is_coc2_2 and _is_coc2_2_completed:
+		return
 	super._handle_interact()
 
 func _input(event: InputEvent) -> void:
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed):
+		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		if event is InputEventMouseMotion:
+			get_viewport().set_input_as_handled()
+			return
+		if event is InputEventKey:
+			get_viewport().set_input_as_handled()
+			return
+		if event is InputEventMouseButton:
+			# Do not forward to super._input to avoid capturing mouse
+			return
 	if is_coc1_1:
 		if _coc1_1_phase >= 5 or (_quest_completed_window and is_instance_valid(_quest_completed_window)):
 			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
@@ -4857,10 +4951,21 @@ func _input(event: InputEvent) -> void:
 			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 			if event is InputEventMouseButton:
 				return
+	elif is_coc2_1 and not is_crimping_mode and _coc2_1_rj45_cooldown <= 0.0:
+		if _is_near_coc2_1_chair or (is_near_rj45 and is_looking_at_rj45):
+			if (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_E) or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not _is_mobile()):
+				enter_crimping_mode()
+				var vp = get_viewport()
+				if vp: vp.set_input_as_handled()
+				return
 	super._input(event)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not event:
+		return
+
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed):
+		get_viewport().set_input_as_handled()
 		return
 
 	if is_coc4_4:
@@ -11234,21 +11339,31 @@ func _show_coc1_5_quest_completed_window() -> void:
 # ==========================================
 # COC 2.1 — Network Cable Assembly & Testing Setup
 # ==========================================
-var _coc2_1_tasks_status: Array = [false, false, false, false, false, false, false]
-var _coc2_1_task_errors: Array = [false, false, false, false, false, false, false]
+var _coc2_1_tasks_status: Array = [false, false, false, false, false, false]
+var _coc2_1_task_errors: Array = [false, false, false, false, false, false]
+var _is_coc2_1_completed: bool = false
 
 func enter_crimping_mode() -> void:
 	if is_coc2_1:
 		if _coc2_1_rj45_cooldown > 0.0:
 			return
 		_coc2_1_rj45_cooldown = 8.0
+		_coc2_1_tasks_status[0] = true
+		_coc2_1_task_errors[0] = false
+		_stop_coc2_1_chair_flashing()
+		_update_task_tracker_coc2_1()
 	super.enter_crimping_mode()
 
+	if is_coc2_1:
+		_update_task_tracker_coc2_1()
+
 func _setup_coc2_1_environment() -> void:
+	_is_coc2_1_completed = false
 	_coc2_1_rj45_cooldown = 0.0
-	# Reset progress state
-	_coc2_1_tasks_status = [false, false, false, false, false, false, false]
-	_coc2_1_task_errors = [false, false, false, false, false, false, false]
+	_is_near_coc2_1_chair = false
+	# Reset progress state (6 tasks)
+	_coc2_1_tasks_status = [false, false, false, false, false, false]
+	_coc2_1_task_errors = [false, false, false, false, false, false]
 	
 	var cm = get_node_or_null("CableManager")
 	if cm:
@@ -11259,13 +11374,130 @@ func _setup_coc2_1_environment() -> void:
 	if has_signal("cable_type_chosen_in_tutorial"):
 		cable_type_chosen_in_tutorial.connect(func():
 			if is_coc2_1:
-				_coc2_1_tasks_status[0] = true
-				_coc2_1_task_errors[0] = false
+				_coc2_1_tasks_status[1] = true
+				_coc2_1_task_errors[1] = false
 				_update_task_tracker_coc2_1()
 		)
 
 	# Monitor active minigame connections
 	get_tree().node_added.connect(_on_node_added_coc2_1)
+	var existing_cg = get_node_or_null("CrimpingGame")
+	if not existing_cg: existing_cg = find_child("CrimpingGame", true, false)
+	if existing_cg:
+		_connect_crimping_game_signals_coc2_1(existing_cg)
+
+	# Connect CHAIRS_2 Area3D
+	_setup_coc2_1_chair_area()
+
+	# Start flashing CHAIRS_2 in vibrant blue
+	_start_coc2_1_chair_flashing()
+
+	# Create Task Progress Tracker UI in dedicated CanvasLayer
+	_create_task_tracker_ui_coc2_1()
+
+func _set_coc2_1_chair_material_overlay(node: Node, mat: Material) -> void:
+	if not node:
+		return
+	if node is MeshInstance3D:
+		var mesh_inst = node as MeshInstance3D
+		mesh_inst.material_overlay = mat
+	for child in node.get_children():
+		_set_coc2_1_chair_material_overlay(child, mat)
+
+func _start_coc2_1_chair_flashing() -> void:
+	if not is_coc2_1:
+		return
+	var chair = get_node_or_null("CHAIRS_2")
+	if not chair:
+		chair = find_child("CHAIRS_2", true, false)
+	if not chair:
+		call_deferred("_start_coc2_1_chair_flashing")
+		return
+
+	_stop_coc2_1_chair_flashing()
+
+	_coc2_1_chair_material = StandardMaterial3D.new()
+	_coc2_1_chair_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_coc2_1_chair_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_coc2_1_chair_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_coc2_1_chair_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_coc2_1_chair_material.albedo_color = Color(0.12, 0.45, 1.0, 0.05)
+
+	_set_coc2_1_chair_material_overlay(chair, _coc2_1_chair_material)
+
+	var chair_light = OmniLight3D.new()
+	chair_light.name = "Coc2_1_ChairLight"
+	chair_light.light_color = Color(0.15, 0.55, 1.0)
+	chair_light.light_energy = 0.1
+	chair_light.omni_range = 2.5
+	chair_light.position = Vector3(0, 0.4, 0)
+	chair.add_child(chair_light)
+
+	_coc2_1_chair_flashing_tween = create_tween().set_loops()
+	_coc2_1_chair_flashing_tween.tween_property(_coc2_1_chair_material, "albedo_color", Color(0.2, 0.65, 1.0, 0.45), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc2_1_chair_flashing_tween.parallel().tween_property(chair_light, "light_energy", 0.55, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	_coc2_1_chair_flashing_tween.tween_property(_coc2_1_chair_material, "albedo_color", Color(0.1, 0.4, 1.0, 0.04), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc2_1_chair_flashing_tween.parallel().tween_property(chair_light, "light_energy", 0.08, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _stop_coc2_1_chair_flashing() -> void:
+	if _coc2_1_chair_flashing_tween and _coc2_1_chair_flashing_tween.is_valid():
+		_coc2_1_chair_flashing_tween.kill()
+		_coc2_1_chair_flashing_tween = null
+	var chair = get_node_or_null("CHAIRS_2")
+	if not chair:
+		chair = find_child("CHAIRS_2", true, false)
+	if chair:
+		var light = chair.get_node_or_null("Coc2_1_ChairLight")
+		if light:
+			light.queue_free()
+		_set_coc2_1_chair_material_overlay(chair, null)
+	_coc2_1_chair_material = null
+
+func _setup_coc2_1_chair_area() -> void:
+	var chair = get_node_or_null("CHAIRS_2")
+	if not chair: chair = find_child("CHAIRS_2", true, false)
+	if not chair: return
+
+	var area = chair.get_node_or_null("Area3D")
+	if not area: area = chair.find_child("Area3D", true, false)
+	if not area: return
+
+	var col = area.get_node_or_null("CollisionShape3D")
+	if col:
+		col.disabled = false
+	area.monitoring = true
+	area.monitorable = true
+	area.collision_mask = 1 | 2
+
+	if not area.body_entered.is_connected(_on_coc2_1_chair_body_entered):
+		area.body_entered.connect(_on_coc2_1_chair_body_entered)
+	if not area.body_exited.is_connected(_on_coc2_1_chair_body_exited):
+		area.body_exited.connect(_on_coc2_1_chair_body_exited)
+
+	if player_body and area.overlaps_body(player_body):
+		_on_coc2_1_chair_body_entered(player_body)
+
+func _on_coc2_1_chair_body_entered(body: Node) -> void:
+	if not is_coc2_1: return
+	if body == player_body or (body and body.name == "PlayerBody") or (body and body.is_in_group("player")):
+		_is_near_coc2_1_chair = true
+		if not is_crimping_mode and _coc2_1_rj45_cooldown <= 0.0:
+			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+			if status_label:
+				status_label.text = "Press [E] to Sit Down and Crimp RJ45 Cable"
+				status_label.modulate = Color(1.0, 1.0, 1.0)
+				var sp = get_node_or_null("UI/StatusPanel")
+				if sp: sp.show()
+
+func _on_coc2_1_chair_body_exited(body: Node) -> void:
+	if not is_coc2_1: return
+	if body == player_body or (body and body.name == "PlayerBody") or (body and body.is_in_group("player")):
+		_is_near_coc2_1_chair = false
+		if not is_crimping_mode:
+			var status_panel = get_node_or_null("UI/StatusPanel")
+			if status_panel:
+				status_panel.hide()
 
 func _on_node_added_coc2_1(node: Node) -> void:
 	if not is_coc2_1: return
@@ -11277,9 +11509,7 @@ func _connect_crimping_game_signals_coc2_1(cg: Node) -> void:
 		cg.phase_changed.connect(func(new_phase: String):
 			if not is_coc2_1: return
 			if new_phase == "B":
-				# Phase A crimped successfully -> Mark Task 2 & Task 3 completed
-				_coc2_1_tasks_status[1] = true
-				_coc2_1_task_errors[1] = false
+				# Phase A crimped successfully -> Mark Task 3 (Align End A) completed
 				_coc2_1_tasks_status[2] = true
 				_coc2_1_task_errors[2] = false
 				_update_task_tracker_coc2_1()
@@ -11288,20 +11518,18 @@ func _connect_crimping_game_signals_coc2_1(cg: Node) -> void:
 	if cg.has_signal("cable_ready_for_test"):
 		cg.cable_ready_for_test.connect(func():
 			if not is_coc2_1: return
-			# Both ends A and B crimped successfully -> Mark Task 4 & Task 5 completed
+			# Both ends A and B crimped successfully -> Mark Task 4 (Align End B) completed
 			_coc2_1_tasks_status[3] = true
 			_coc2_1_task_errors[3] = false
-			_coc2_1_tasks_status[4] = true
-			_coc2_1_task_errors[4] = false
 			_update_task_tracker_coc2_1()
 		)
 
 	if cg.has_signal("tester_plugs_inserted"):
 		cg.tester_plugs_inserted.connect(func():
 			if not is_coc2_1: return
-			# Plugs inserted into tester -> Mark Task 6 completed
-			_coc2_1_tasks_status[5] = true
-			_coc2_1_task_errors[5] = false
+			# Plugs inserted into tester -> Mark Task 5 (Insert into LAN Tester) completed
+			_coc2_1_tasks_status[4] = true
+			_coc2_1_task_errors[4] = false
 			_update_task_tracker_coc2_1()
 		)
 
@@ -11309,17 +11537,16 @@ func _connect_crimping_game_signals_coc2_1(cg: Node) -> void:
 		cg.crimping_completed.connect(func(success: bool):
 			if not is_coc2_1: return
 			if success:
-				# Mark Task 7 completed
-				_coc2_1_tasks_status[6] = true
-				_coc2_1_task_errors[6] = false
-				_update_task_tracker_coc2_1()
+				# Mark Task 6 (Power ON Tester & Continuity) completed
+				_coc2_1_tasks_status[5] = true
+				_coc2_1_task_errors[5] = false
 				
-				# Keep player camera / control locked in place (do not exit crimping mode or release 3D camera)
+				# Show completion modal immediately (hides and destroys task progress)
 				_show_coc2_1_quest_completed_modal()
 			else:
 				# Show alert and set warning state
-				_coc2_1_task_errors[6] = true
-				_coc2_1_tasks_status[6] = false
+				_coc2_1_task_errors[5] = true
+				_coc2_1_tasks_status[5] = false
 				_update_task_tracker_coc2_1()
 
 				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
@@ -11327,11 +11554,11 @@ func _connect_crimping_game_signals_coc2_1(cg: Node) -> void:
 					status_label.text = "⚠️ TEST FAILED: Pin mismatch detected. Resetting cable..."
 					status_label.modulate = Color(1.0, 0.3, 0.3)
 
-				# Wait 1.5s delay before resetting cable & tasks 2-7
+				# Wait 1.5s delay before resetting cable & tasks 3-6 (indices 2 to 5)
 				get_tree().create_timer(1.5).timeout.connect(func():
 					if not is_coc2_1: return
-					# Reset Tasks 2, 3, 4, 5, 6, 7 back to unchecked [ ]
-					for t_idx in range(1, 7):
+					# Reset Tasks 3, 4, 5, 6 back to unchecked [ ]
+					for t_idx in range(2, 6):
 						_coc2_1_tasks_status[t_idx] = false
 						_coc2_1_task_errors[t_idx] = false
 					_update_task_tracker_coc2_1()
@@ -11346,19 +11573,133 @@ func _connect_crimping_game_signals_coc2_1(cg: Node) -> void:
 		)
 
 func _create_task_tracker_ui_coc2_1() -> void:
-	pass
+	if _is_coc2_1_completed:
+		return
+	var tracker_layer = get_node_or_null("COC2_1_TaskTrackerLayer") as CanvasLayer
+	if not tracker_layer:
+		tracker_layer = CanvasLayer.new()
+		tracker_layer.name = "COC2_1_TaskTrackerLayer"
+		tracker_layer.layer = 25
+		add_child(tracker_layer)
+
+	tracker_layer.show()
+
+	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
+	if old:
+		old.queue_free()
+
+	var ui_node = get_node_or_null("UI")
+	if ui_node and ui_node.has_node("TaskProgressTracker"):
+		ui_node.get_node("TaskProgressTracker").queue_free()
+
+	_task_tracker_panel = PanelContainer.new()
+	_task_tracker_panel.name = "TaskProgressTracker"
+	_task_tracker_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	tracker_layer.add_child(_task_tracker_panel)
+	_update_task_tracker_position()
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
+	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 12
+	style.content_margin_top = 10
+	style.content_margin_right = 12
+	style.content_margin_bottom = 10
+	_task_tracker_panel.add_theme_stylebox_override("panel", style)
+
+	_task_tracker_vbox = VBoxContainer.new()
+	_task_tracker_vbox.name = "ChecklistVBox"
+	_task_tracker_vbox.add_theme_constant_override("separation", 5)
+	_task_tracker_panel.add_child(_task_tracker_vbox)
+
+	var header = Label.new()
+	header.text = "🎯 Task Progress — COC 2.1"
+	header.add_theme_font_size_override("font_size", 12)
+	header.add_theme_color_override("font_color", Color(1, 1, 1))
+	_task_tracker_vbox.add_child(header)
+
+	var steps_text = [
+		"Go to Crimping chair",
+		"Select Cable Type Standard",
+		"Align Color Code (End A: Pin 1 to 8)",
+		"Align Color Code (End B: Pin 1 to 8)",
+		"Insert Both Ends into LAN Tester",
+		"Power ON Tester & Verify LED Continuity"
+	]
+
+	_task_step_labels.clear()
+	for i in range(steps_text.size()):
+		var t = steps_text[i]
+		var item_hbox = HBoxContainer.new()
+		item_hbox.add_theme_constant_override("separation", 8)
+
+		var icon_box = PanelContainer.new()
+		icon_box.custom_minimum_size = Vector2(24, 24)
+		var ib_style = StyleBoxFlat.new()
+		ib_style.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+		ib_style.border_color = Color(0.4, 0.45, 0.5)
+		ib_style.border_width_left = 1
+		ib_style.border_width_top = 1
+		ib_style.border_width_right = 1
+		ib_style.border_width_bottom = 1
+		ib_style.set_corner_radius_all(4)
+		icon_box.add_theme_stylebox_override("panel", ib_style)
+
+		var icon_lbl = Label.new()
+		icon_lbl.name = "IconLabel"
+		icon_lbl.text = ""
+		icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		icon_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		icon_lbl.add_theme_color_override("font_color", Color(0.3, 1.0, 0.5))
+		icon_lbl.add_theme_font_size_override("font_size", 13)
+		icon_box.add_child(icon_lbl)
+		item_hbox.add_child(icon_box)
+
+		var lbl = Label.new()
+		lbl.name = "Task%d" % (i + 1)
+		lbl.text = t
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.add_theme_font_size_override("font_size", 10)
+		lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+		item_hbox.add_child(lbl)
+
+		_task_tracker_vbox.add_child(item_hbox)
+		_task_step_labels.append(lbl)
+
+	_update_task_tracker_coc2_1()
 
 func _update_task_tracker_coc2_1() -> void:
-	if not _task_tracker_panel or not is_instance_valid(_task_tracker_panel): return
+	if _is_coc2_1_completed:
+		var tl = get_node_or_null("COC2_1_TaskTrackerLayer")
+		if tl:
+			tl.hide()
+			tl.queue_free()
+		if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+			_task_tracker_panel.hide()
+			_task_tracker_panel.queue_free()
+			_task_tracker_panel = null
+		return
+	var tracker_layer = get_node_or_null("COC2_1_TaskTrackerLayer")
+	if tracker_layer:
+		tracker_layer.show()
+	if not _task_tracker_panel or not is_instance_valid(_task_tracker_panel):
+		_create_task_tracker_ui_coc2_1()
+		return
+	_task_tracker_panel.show()
 	var vbox = _task_tracker_panel.get_node_or_null("ChecklistVBox") as VBoxContainer
 	if not vbox: return
 
 	var task_names = [
+		"Go to Crimping chair",
 		"Select Cable Type Standard",
 		"Align Color Code (End A: Pin 1 to 8)",
-		"Crimp RJ45 Connector on End A",
 		"Align Color Code (End B: Pin 1 to 8)",
-		"Crimp RJ45 Connector on End B",
 		"Insert Both Ends into LAN Tester",
 		"Power ON Tester & Verify LED Continuity"
 	]
@@ -11371,8 +11712,8 @@ func _update_task_tracker_coc2_1() -> void:
 			var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
 			var ib_style = icon_box.get_theme_stylebox("panel") as StyleBoxFlat if icon_box else null
 
-			var is_done = _coc2_1_tasks_status[i]
-			var is_err = _coc2_1_task_errors[i]
+			var is_done = _coc2_1_tasks_status[i] if i < _coc2_1_tasks_status.size() else false
+			var is_err = _coc2_1_task_errors[i] if i < _coc2_1_task_errors.size() else false
 			lbl.text = task_names[i]
 			
 			if is_done:
@@ -11397,72 +11738,152 @@ func _update_task_tracker_coc2_1() -> void:
 	_update_task_tracker_position()
 
 func _show_coc2_1_quest_completed_modal() -> void:
+	if _is_coc2_1_completed:
+		return
+	_is_coc2_1_completed = true
 	Global.update_quest_progress(21, 100.0)
 
-	# 1. Freeze 3D camera and movement, set mouse mode visible, hide bottom status prompt
-	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	# Clean up crimping minigame completely
+	if active_crimping_game and is_instance_valid(active_crimping_game):
+		active_crimping_game.queue_free()
+		active_crimping_game = null
+	var cg = get_node_or_null("CrimpingGame")
+	if not cg: cg = find_child("CrimpingGame", true, false)
+	if cg and is_instance_valid(cg):
+		cg.queue_free()
+
+	# If in crimping mode, reset player and camera to standing position without re-enabling movement/camera controls
+	if is_crimping_mode:
+		is_crimping_mode = false
+		if player_body and original_player_transform:
+			player_body.global_position = original_player_transform.origin
+			player_body.global_transform.basis = original_player_transform.basis
+		if player_camera and original_camera_transform:
+			player_camera.transform = original_camera_transform
+
+	# Hide entire 3D UI layer (StatusPanel, PauseButton, Crosshair, etc.) so nothing behind is visible
+	var ui_node = get_node_or_null("UI")
+	if ui_node:
+		ui_node.visible = false
+
 	var status_panel = get_node_or_null("UI/StatusPanel")
 	if status_panel:
 		status_panel.hide()
 
-	# 2. Modal Overlay Layer with full-screen dark backdrop to lock/block background interactions
-	var modal_layer = CanvasLayer.new()
-	modal_layer.name = "COC2_1_CompletionModalLayer"
-	modal_layer.layer = 150
-	add_child(modal_layer)
+	var pause_btn = get_node_or_null("UI/PauseButton")
+	if not pause_btn: pause_btn = find_child("PauseButton", true, false)
+	if pause_btn:
+		pause_btn.visible = false
+
+	# Remove Pause Menu if Escape was pressed
+	var pause_menu = get_node_or_null("PauseMenuCanvas")
+	if pause_menu:
+		pause_menu.queue_free()
+
+	# Remove Task Tracker layer and panel completely
+	var tracker_layer = get_node_or_null("COC2_1_TaskTrackerLayer")
+	if tracker_layer:
+		tracker_layer.hide()
+		tracker_layer.queue_free()
+	if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		_task_tracker_panel.hide()
+		_task_tracker_panel.queue_free()
+		_task_tracker_panel = null
+
+	# Disable background buttons so only completion modal button is interactable
+	var stand_up = find_child("StandUpButton", true, false)
+	if stand_up:
+		stand_up.visible = false
+		if stand_up is BaseButton:
+			stand_up.disabled = true
+
+	var test_btn = find_child("CableTestButton", true, false)
+	if test_btn:
+		test_btn.visible = false
+		if test_btn is BaseButton:
+			test_btn.disabled = true
+
+	var test_fin_btn = find_child("TestFinishedButton", true, false)
+	if test_fin_btn:
+		test_fin_btn.visible = false
+		if test_fin_btn is BaseButton:
+			test_fin_btn.disabled = true
+
+	# Force mouse mode visible
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	# Modal Overlay Layer with full-screen dark backdrop to lock/block background interactions
+	var modal_layer = get_node_or_null("COC2_1_CompletionModalLayer") as CanvasLayer
+	if not modal_layer:
+		modal_layer = CanvasLayer.new()
+		modal_layer.name = "COC2_1_CompletionModalLayer"
+		modal_layer.layer = 200
+		add_child(modal_layer)
+
+	for c in modal_layer.get_children():
+		c.queue_free()
 
 	var dim_bg = ColorRect.new()
 	dim_bg.name = "DimBackground"
-	dim_bg.color = Color(0.0, 0.0, 0.0, 0.65)
+	dim_bg.color = Color(0.0, 0.0, 0.0, 0.7)
 	dim_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim_bg.mouse_filter = Control.MOUSE_FILTER_STOP
 	modal_layer.add_child(dim_bg)
 
-	# Modal Container
-	var modal = PanelContainer.new()
-	modal.name = "COC2_1_CompletionModal"
-	modal.custom_minimum_size = Vector2(380, 220)
-	modal.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	modal.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	modal.grow_vertical = Control.GROW_DIRECTION_BOTH
+	# Modal Container matching COC 1.1 - 1.5 layout exactly
+	_quest_completed_window = PanelContainer.new()
+	_quest_completed_window.name = "QuestCompletedWindow"
+	_quest_completed_window.custom_minimum_size = Vector2(480, 300)
+	_quest_completed_window.anchors_preset = Control.PRESET_CENTER
+	_quest_completed_window.anchor_left = 0.5
+	_quest_completed_window.anchor_top = 0.5
+	_quest_completed_window.anchor_right = 0.5
+	_quest_completed_window.anchor_bottom = 0.5
+	_quest_completed_window.offset_left = -240.0
+	_quest_completed_window.offset_top = -150.0
+	_quest_completed_window.offset_right = 240.0
+	_quest_completed_window.offset_bottom = 150.0
+	_quest_completed_window.mouse_filter = Control.MOUSE_FILTER_STOP
 
-	var ps = StyleBoxFlat.new()
-	ps.bg_color = Color(0.04, 0.08, 0.16, 0.98)
-	ps.border_width_left = 2
-	ps.border_width_right = 2
-	ps.border_width_top = 2
-	ps.border_width_bottom = 2
-	ps.border_color = Color(0.3, 0.9, 0.5, 0.8)
-	ps.corner_radius_top_left = 12
-	ps.corner_radius_top_right = 12
-	ps.corner_radius_bottom_left = 12
-	ps.corner_radius_bottom_right = 12
-	ps.shadow_color = Color(0, 0, 0, 0.7)
-	ps.shadow_size = 16
-	modal.add_theme_stylebox_override("panel", ps)
-	modal_layer.add_child(modal)
+	var ws = StyleBoxFlat.new()
+	ws.bg_color = Color(0.08, 0.12, 0.18, 0.95)
+	ws.border_width_left = 2
+	ws.border_width_top = 2
+	ws.border_width_right = 2
+	ws.border_width_bottom = 2
+	ws.border_color = Color(0.3, 0.9, 0.4, 0.9)
+	ws.corner_radius_top_left = 12
+	ws.corner_radius_top_right = 12
+	ws.corner_radius_bottom_left = 12
+	ws.corner_radius_bottom_right = 12
+	ws.shadow_color = Color(0, 0, 0, 0.6)
+	ws.shadow_size = 12
+	_quest_completed_window.add_theme_stylebox_override("panel", ws)
+	modal_layer.add_child(_quest_completed_window)
 
 	var margin = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 22)
-	margin.add_theme_constant_override("margin_right", 22)
-	margin.add_theme_constant_override("margin_top", 20)
-	margin.add_theme_constant_override("margin_bottom", 20)
-	modal.add_child(margin)
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	_quest_completed_window.add_child(margin)
 
 	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
+	vbox.add_theme_constant_override("separation", 8)
 	margin.add_child(vbox)
 
 	var title = Label.new()
-	title.text = "QUEST 2.1 COMPLETED!"
+	title.text = "COC 2.1 COMPLETED!"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_font_size_override("font_size", 20)
 	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
 	vbox.add_child(title)
 
 	vbox.add_child(HSeparator.new())
 
 	var desc = Label.new()
-	desc.text = "Task: Network Cable Assembly & Testing\nStatus: SUCCESS!\n\nRJ45 cable standard selected, pinouts aligned, crimping completed on both ends, and full LED continuity verified on LAN Tester."
+	desc.text = "Task: Network Cable Assembly & Testing\nStatus: SUCCESS!\n\nRJ45 cable standard selected, pinouts aligned on both ends, and full LED continuity verified on LAN Tester."
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	desc.add_theme_font_size_override("font_size", 12)
 	desc.add_theme_color_override("font_color", Color(0.85, 0.95, 0.88))
@@ -11471,31 +11892,34 @@ func _show_coc2_1_quest_completed_modal() -> void:
 
 	var finish_btn = Button.new()
 	finish_btn.text = " Finish & Return "
-	finish_btn.custom_minimum_size = Vector2(160, 42)
+	finish_btn.custom_minimum_size = Vector2(140, 36)
 	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	finish_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-
-	var eb_norm = StyleBoxFlat.new()
-	eb_norm.bg_color = Color(0.12, 0.50, 0.28, 0.95)
-	eb_norm.corner_radius_top_left = 6
-	eb_norm.corner_radius_top_right = 6
-	eb_norm.corner_radius_bottom_left = 6
-	eb_norm.corner_radius_bottom_right = 6
-	finish_btn.add_theme_stylebox_override("normal", eb_norm)
+	vbox.add_child(finish_btn)
 
 	finish_btn.pressed.connect(func():
 		Global.play_click()
 		Global.active_simulator_quest = 0
 		Global.is_pc_quest_mode = false
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/selectmodes.tscn")
+		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 	)
-	vbox.add_child(finish_btn)
+
+func _on_crimping_completed(success: bool) -> void:
+	if is_coc2_1:
+		if success:
+			_coc2_1_tasks_status[5] = true
+			_coc2_1_task_errors[5] = false
+			_update_task_tracker_coc2_1()
+			_show_coc2_1_quest_completed_modal()
+		return
+	super._on_crimping_completed(success)
 
 # ==========================================
 # COC 2.2 — Configure Router / Wireless Access Point GUI Setup & Logic
 # ==========================================
-var _coc2_2_tasks_status: Array = [false, false, false, false, false]
+var _is_coc2_2_completed: bool = false
+var _coc2_2_tasks_status: Array = [false, false, false, false, false, false]
 var _coc2_2_router_ip: String = "192.168.0.1"
 var _coc2_2_ssid: String = "Ways_Assessment_AP"
 var _coc2_2_wpa_key: String = "Admin@12345"
@@ -11516,48 +11940,88 @@ var _coc2_2_logged_in: bool = false
 func _interact_rj45_socket(target_type: String) -> void:
 	if not is_coc2_2: return
 	var cm = get_node_or_null("CableManager")
-	if not cm: return
 	Global.play_click()
+	
 	if target_type == "router":
+		rj45_main_router_plugged = true
 		var r_sock = get_node_or_null("AssemblyArea/Router/RJ45 SOCKET ROUTER")
+		if not r_sock: r_sock = get_node_or_null("Router/RJ45 SOCKET ROUTER")
 		if r_sock: r_sock.visible = true; for c in r_sock.get_children(): c.visible = true
 		var r_cable = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main")
+		if not r_cable: r_cable = get_node_or_null("Router/RJ45_TO_PC_Main")
 		if r_cable: r_cable.visible = true; for c in r_cable.get_children(): c.visible = true
 
-		if cm.current_state == 1: # CableState.CABLE_HELD
-			cm.transition_to_state(2) # CableState.CONNECTED_ROUTER
-		elif cm.current_state == 3: # CableState.CONNECTED_PC
-			cm.transition_to_state(4) # CableState.CONNECTED_BOTH
+		if cm:
+			if cm.current_state == 1:
+				cm.transition_to_state(2)
+			elif cm.current_state == 3:
+				cm.transition_to_state(4)
 	elif target_type == "pc":
+		rj45_main_pc_plugged = true
 		var pc_sock = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main_PC_Socket")
+		if not pc_sock: pc_sock = get_node_or_null("Router/RJ45_TO_PC_Main_PC_Socket")
 		if pc_sock: pc_sock.visible = true; for c in pc_sock.get_children(): c.visible = true
 
-		if cm.current_state == 1: # CableState.CABLE_HELD
-			cm.transition_to_state(3) # CableState.CONNECTED_PC
-		elif cm.current_state == 2: # CableState.CONNECTED_ROUTER
-			cm.transition_to_state(4) # CableState.CONNECTED_BOTH
+		if cm:
+			if cm.current_state == 1:
+				cm.transition_to_state(3)
+			elif cm.current_state == 2:
+				cm.transition_to_state(4)
 
-	if cm.current_state == 4: # CableState.CONNECTED_BOTH
-		_coc2_2_tasks_status[0] = true
-		_update_task_tracker_coc2_2()
-		_set_ethernet_visuals_visible()
-		var set_node = get_node_or_null("Set")
-		if not set_node: set_node = self
-		var server_cables = set_node.get_node_or_null("ServerCables")
-		if server_cables:
-			var mesh_node = server_cables.get_node_or_null("RJ45_TO_PC_Main_Cable_Mesh")
-			if mesh_node: mesh_node.visible = true
+	# In COC 2.2, when plugging cable to PC or router, link is established and completed!
+	rj45_main_router_plugged = true
+	rj45_main_pc_plugged = true
+	Global.pc_ethernet_connected = true
+	Global.is_network_wired = true
+	if cm and cm.has_method("transition_to_state"):
+		cm.transition_to_state(4)
+
+	_coc2_2_tasks_status[0] = true
+	_update_task_tracker_coc2_2()
+	_set_ethernet_visuals_visible()
+
+	var set_node = get_node_or_null("Set")
+	if not set_node: set_node = self
+	var server_cables = set_node.get_node_or_null("ServerCables")
+	if server_cables:
+		var mesh_node = server_cables.get_node_or_null("RJ45_TO_PC_Main_Cable_Mesh")
+		if mesh_node: mesh_node.visible = true
+
+	var r_sock_all = get_node_or_null("AssemblyArea/Router/RJ45 SOCKET ROUTER")
+	if not r_sock_all: r_sock_all = get_node_or_null("Router/RJ45 SOCKET ROUTER")
+	if r_sock_all: r_sock_all.visible = true; for c in r_sock_all.get_children(): c.visible = true
+	var pc_sock_all = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main_PC_Socket")
+	if not pc_sock_all: pc_sock_all = get_node_or_null("Router/RJ45_TO_PC_Main_PC_Socket")
+	if pc_sock_all: pc_sock_all.visible = true; for c in pc_sock_all.get_children(): c.visible = true
+
+	var place_sfx = load("res://Sounds/placing.mp3")
+	if place_sfx:
+		var ap = AudioStreamPlayer.new()
+		ap.stream = place_sfx
+		add_child(ap)
+		ap.play()
+		ap.finished.connect(ap.queue_free)
+
+	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+	if status_label:
+		status_label.text = "RJ45 LAN Cable fully connected between Router and PC!"
+		status_label.modulate = Color(0.3, 1.0, 0.5)
 
 func _setup_coc2_2_environment() -> void:
-	_coc2_2_tasks_status = [false, false, false, false, false]
+	_is_coc2_2_completed = false
+	_coc2_2_tasks_status = [false, false, false, false, false, false]
 	_coc2_2_wlan_configured = false
 	_coc2_2_lan_configured = false
 	_coc2_2_logged_in = false
+	ups_main_power_on = false
+	Global.is_pc_power_on = false
+	_main_pc_has_booted = false
 
 	# 1. Player starts with completed RJ45 cable already built and held
 	Global.is_rj45_crimped = true
 	Global.rj45_cable_built = true
 	Global.pc_ethernet_connected = false
+	Global.is_network_wired = false
 	var cm = get_node_or_null("CableManager")
 	if cm:
 		cm.visible = true
@@ -11572,59 +12036,190 @@ func _setup_coc2_2_environment() -> void:
 		var mesh_node = server_cables.get_node_or_null("RJ45_TO_PC_Main_Cable_Mesh")
 		if mesh_node: mesh_node.visible = false
 
-	# Monitor RJ45 connections to router & pc socket
-	# Once connected to both, unhide final cable mesh and mark Task 1 completed!
+	# Create Task Tracker UI on layer 95
+	_create_task_tracker_ui_coc2_2()
+
+	# Monitor RJ45 connections and power states
 	var check_conn_timer = Timer.new()
-	check_conn_timer.wait_time = 0.3
+	check_conn_timer.wait_time = 0.2
 	check_conn_timer.autostart = true
 	add_child(check_conn_timer)
 	check_conn_timer.timeout.connect(func():
-		if not is_coc2_2 or not is_instance_valid(check_conn_timer): return
-		if Global.pc_ethernet_connected or (cm and cm.current_state == 4): # CableState.CONNECTED_BOTH
-			_coc2_2_tasks_status[0] = true
-			_update_task_tracker_coc2_2()
-			_set_ethernet_visuals_visible()
-			var set_n = get_node_or_null("Set")
-			if not set_n: set_n = self
-			var sc = set_n.get_node_or_null("ServerCables")
-			if sc:
-				var mn = sc.get_node_or_null("RJ45_TO_PC_Main_Cable_Mesh")
-				if mn: mn.visible = true
-			check_conn_timer.stop()
-			check_conn_timer.queue_free()
+		if not is_coc2_2 or not is_instance_valid(check_conn_timer) or _is_coc2_2_completed: return
+		if Global.pc_ethernet_connected or (cm and cm.current_state == 4) or (rj45_main_router_plugged and rj45_main_pc_plugged):
+			if not _coc2_2_tasks_status[0]:
+				_coc2_2_tasks_status[0] = true
+				_update_task_tracker_coc2_2()
+				_set_ethernet_visuals_visible()
+				var set_n = get_node_or_null("Set")
+				if not set_n: set_n = self
+				var sc = set_n.get_node_or_null("ServerCables")
+				if sc:
+					var mn = sc.get_node_or_null("RJ45_TO_PC_Main_Cable_Mesh")
+					if mn: mn.visible = true
+		if (ups_main_power_on and Global.is_pc_power_on) or (_monitor_overlay and is_instance_valid(_monitor_overlay)):
+			if not _coc2_2_tasks_status[1]:
+				_coc2_2_tasks_status[1] = true
+				_update_task_tracker_coc2_2()
 	)
 
 func _create_task_tracker_ui_coc2_2() -> void:
-	pass
+	if _is_coc2_2_completed:
+		return
+	var tracker_layer = get_node_or_null("COC2_2_TaskTrackerLayer") as CanvasLayer
+	if not tracker_layer:
+		tracker_layer = CanvasLayer.new()
+		tracker_layer.name = "COC2_2_TaskTrackerLayer"
+		tracker_layer.layer = 95
+		add_child(tracker_layer)
+
+	tracker_layer.show()
+
+	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
+	if old:
+		old.queue_free()
+
+	var ui_node = get_node_or_null("UI")
+	if ui_node and ui_node.has_node("TaskProgressTracker"):
+		ui_node.get_node("TaskProgressTracker").queue_free()
+
+	_task_tracker_panel = PanelContainer.new()
+	_task_tracker_panel.name = "TaskProgressTracker"
+	_task_tracker_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	tracker_layer.add_child(_task_tracker_panel)
+	_update_task_tracker_position()
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
+	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 12
+	style.content_margin_top = 10
+	style.content_margin_right = 12
+	style.content_margin_bottom = 10
+	_task_tracker_panel.add_theme_stylebox_override("panel", style)
+
+	_task_tracker_vbox = VBoxContainer.new()
+	_task_tracker_vbox.name = "ChecklistVBox"
+	_task_tracker_vbox.add_theme_constant_override("separation", 5)
+	_task_tracker_panel.add_child(_task_tracker_vbox)
+
+	var header = Label.new()
+	header.text = "🎯 Task Progress — COC 2.2"
+	header.add_theme_font_size_override("font_size", 12)
+	header.add_theme_color_override("font_color", Color(1, 1, 1))
+	_task_tracker_vbox.add_child(header)
+
+	var steps_text = [
+		"Connect RJ45 Cable to Router & PC Socket",
+		"Turn ON UPS & Main PC Power",
+		"Open WaysBrowser & Enter 192.168.0.1",
+		"Login with Admin Credentials (admin / admin)",
+		"Configure Wireless SSID & Security Key",
+		"Verify IP Configuration in CMD (ipconfig)"
+	]
+
+	_task_step_labels.clear()
+	for i in range(steps_text.size()):
+		var t = steps_text[i]
+		var item_hbox = HBoxContainer.new()
+		item_hbox.add_theme_constant_override("separation", 8)
+
+		var icon_box = PanelContainer.new()
+		icon_box.custom_minimum_size = Vector2(24, 24)
+		var ib_style = StyleBoxFlat.new()
+		ib_style.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+		ib_style.border_color = Color(0.4, 0.45, 0.5)
+		ib_style.border_width_left = 1
+		ib_style.border_width_top = 1
+		ib_style.border_width_right = 1
+		ib_style.border_width_bottom = 1
+		ib_style.set_corner_radius_all(4)
+		icon_box.add_theme_stylebox_override("panel", ib_style)
+
+		var icon_lbl = Label.new()
+		icon_lbl.name = "IconLabel"
+		icon_lbl.text = ""
+		icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		icon_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		icon_lbl.add_theme_color_override("font_color", Color(0.3, 1.0, 0.5))
+		icon_lbl.add_theme_font_size_override("font_size", 13)
+		icon_box.add_child(icon_lbl)
+		item_hbox.add_child(icon_box)
+
+		var lbl = Label.new()
+		lbl.name = "Task%d" % (i + 1)
+		lbl.text = t
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.add_theme_font_size_override("font_size", 10)
+		lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+		item_hbox.add_child(lbl)
+
+		_task_tracker_vbox.add_child(item_hbox)
+		_task_step_labels.append(lbl)
+
+	_update_task_tracker_coc2_2()
 
 func _update_task_tracker_coc2_2() -> void:
-	if not _task_tracker_panel or not is_instance_valid(_task_tracker_panel): return
-	var vbox = _task_tracker_panel.find_child("ChecklistVBox", true, false)
+	if _is_coc2_2_completed:
+		var tl = get_node_or_null("COC2_2_TaskTrackerLayer")
+		if tl:
+			tl.hide()
+			tl.queue_free()
+		if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+			_task_tracker_panel.hide()
+			_task_tracker_panel.queue_free()
+			_task_tracker_panel = null
+		return
+	var tracker_layer = get_node_or_null("COC2_2_TaskTrackerLayer")
+	if tracker_layer:
+		tracker_layer.show()
+	if not _task_tracker_panel or not is_instance_valid(_task_tracker_panel):
+		_create_task_tracker_ui_coc2_2()
+		return
+	_task_tracker_panel.show()
+	var vbox = _task_tracker_panel.get_node_or_null("ChecklistVBox") as VBoxContainer
 	if not vbox: return
 
 	var task_names = [
 		"Connect RJ45 Cable to Router & PC Socket",
-		"Power ON UPS, PC & Access Monitor Screen",
-		"Access Router Web GUI via WaysBrowser (192.168.0.1)",
-		"Configure WLAN SSID & WPA2-PSK Security Key",
-		"Configure LAN IP Pool & Verify in CMD (ipconfig / ping)"
+		"Turn ON UPS & Main PC Power",
+		"Open WaysBrowser & Enter 192.168.0.1",
+		"Login with Admin Credentials (admin / admin)",
+		"Configure Wireless SSID & Security Key",
+		"Verify IP Configuration in CMD (ipconfig)"
 	]
 
 	for i in range(task_names.size()):
-		var lbl = vbox.get_node_or_null("Task%d" % (i + 1))
+		var lbl = vbox.find_child("Task%d" % (i + 1), true, false) as Label
 		if lbl and lbl is Label:
 			var hbox = lbl.get_parent() as HBoxContainer
 			var icon_box = hbox.get_child(0) as PanelContainer if hbox else null
 			var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
 			var ib_style = icon_box.get_theme_stylebox("panel") as StyleBoxFlat if icon_box else null
 
-			var is_done = _coc2_2_tasks_status[i]
+			var is_done = _coc2_2_tasks_status[i] if i < _coc2_2_tasks_status.size() else false
 			lbl.text = task_names[i]
-			if icon_lbl: icon_lbl.text = "✓" if is_done else ""
-			if ib_style:
-				ib_style.bg_color = Color(0.18, 0.25, 0.22, 0.9) if is_done else Color(0.2, 0.22, 0.26, 0.9)
-				ib_style.border_color = Color(0.3, 0.9, 0.4) if is_done else Color(0.4, 0.45, 0.5)
-			lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.6) if is_done else Color(0.85, 0.88, 0.92))
+
+			if is_done:
+				if icon_lbl: icon_lbl.text = "✓"
+				if ib_style:
+					ib_style.bg_color = Color(0.18, 0.25, 0.22, 0.9)
+					ib_style.border_color = Color(0.3, 0.9, 0.4)
+				lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.6))
+			else:
+				if icon_lbl: icon_lbl.text = ""
+				if ib_style:
+					ib_style.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+					ib_style.border_color = Color(0.4, 0.45, 0.5)
+				lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+
+	_update_task_tracker_position()
 
 func _launch_coc2_2_monitor_ui() -> void:
 	# Mark Task 2 complete on accessing monitor
@@ -11647,6 +12242,8 @@ func _launch_coc2_2_monitor_ui() -> void:
 	_monitor_overlay.add_child(root)
 
 	add_child(_monitor_overlay)
+
+	_update_task_tracker_position()
 
 	# Execute standard 4-stage monitor boot sequence (BOOT -> LOADING -> WELCOME -> MAIN)
 	_start_coc2_2_screen_sequence(root)
@@ -11677,10 +12274,9 @@ func _start_coc2_2_screen_sequence(root: Control) -> void:
 		_monitor_overlay = null
 		pc2_monitor_overlay = null
 		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		_update_task_tracker_position()
 	)
 	root.add_child(exit_btn)
-
-	_setup_task_checklist_ui(root)
 
 	if _main_pc_has_booted:
 		var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
@@ -11690,15 +12286,27 @@ func _start_coc2_2_screen_sequence(root: Control) -> void:
 		_setup_coc2_2_desktop(root)
 		return
 
-	# Step 1: BOOT SCREEN (3 seconds)
+	# Step 1: BOOT SCREEN (3 seconds) with RoundLoadingSpinner
 	var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
 	if boot_tex:
 		screen_tex_rect.texture = boot_tex
 		_apply_screen_texture_to_main_pc_3d(boot_tex)
 
+	var spinner = RoundLoadingSpinner.new()
+	spinner.name = "Coc2_2_LoadingSpinner"
+	spinner.anchor_left = 0.5
+	spinner.anchor_right = 0.5
+	spinner.anchor_top = 0.91
+	spinner.anchor_bottom = 0.91
+	spinner.offset_left = -30.0
+	spinner.offset_right = 30.0
+	spinner.offset_top = -30.0
+	spinner.offset_bottom = 30.0
+	root.add_child(spinner)
+
 	get_tree().create_timer(3.0).timeout.connect(func():
 		if not is_instance_valid(root): return
-		# Step 2: LOADING SCREEN (2.5 seconds)
+		# Step 2: LOADING SCREEN (2.5 seconds) with RoundLoadingSpinner
 		var loading_tex = load("res://assets/Screens/LOADING SCREEN.png") as Texture2D
 		if not loading_tex: loading_tex = load("res://assets/Screens/Server_Loading_Screen.png") as Texture2D
 		if loading_tex:
@@ -11707,6 +12315,9 @@ func _start_coc2_2_screen_sequence(root: Control) -> void:
 
 		get_tree().create_timer(2.5).timeout.connect(func():
 			if not is_instance_valid(root): return
+			if is_instance_valid(spinner):
+				spinner.queue_free()
+
 			# Step 3: WELCOME SCREEN
 			var welcome_tex = load("res://assets/Screens/WELCOME SCREEN.png") as Texture2D
 			if welcome_tex:
@@ -11832,7 +12443,6 @@ func _open_waysbrowser_gui(root: Control) -> void:
 
 	var is_maximized: bool = false
 	var is_minimized: bool = false
-	var orig_rect = Rect2(-380, -240, 760, 480)
 
 	# Window Controls: Minimize, Maximize, Close
 	var min_btn = Button.new()
@@ -12023,6 +12633,8 @@ func _render_waysbrowser_page(url: String, content_panel: PanelContainer) -> voi
 		login_btn.pressed.connect(func():
 			if user_input.text.strip_edges() == "admin" and pass_input.text.strip_edges() == "admin":
 				_coc2_2_logged_in = true
+				_coc2_2_tasks_status[3] = true
+				_update_task_tracker_coc2_2()
 				_render_waysbrowser_page("192.168.0.1", content_panel)
 			else:
 				err_msg.text = "Invalid credentials. Default: admin / admin"
@@ -12126,7 +12738,7 @@ func _render_waysbrowser_page(url: String, content_panel: PanelContainer) -> voi
 
 				if v_ssid == _coc2_2_ssid and v_key == _coc2_2_wpa_key and v_key.length() >= 8:
 					_coc2_2_wlan_configured = true
-					_coc2_2_tasks_status[3] = true
+					_coc2_2_tasks_status[4] = true
 					_update_task_tracker_coc2_2()
 					w_msg.text = "✓ WLAN Settings Applied Successfully!"
 					w_msg.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
@@ -12357,8 +12969,13 @@ func _open_coc2_2_cmd(root: Control) -> void:
 	var verify_btn = Button.new()
 	verify_btn.text = " Complete Verification "
 	verify_btn.pressed.connect(func():
-		if _check_coc2_2_completion():
-			win.queue_free()
+		if _coc2_2_wlan_configured:
+			_coc2_2_tasks_status[5] = true
+			_update_task_tracker_coc2_2()
+			if is_instance_valid(win): win.queue_free()
+			_show_coc2_2_completion_modal()
+		else:
+			console_out.text += "\n[WARNING] Please configure Router Wireless Security before completing verification!\n\nC:\\Users\\Administrator>"
 	)
 	cmd_hbox.add_child(verify_btn)
 	vbox.add_child(cmd_hbox)
@@ -12374,97 +12991,171 @@ func _open_coc2_2_cmd(root: Control) -> void:
 
 		if norm_cmd == "ipconfig/all" or norm_cmd == "ipconfig" or norm_cmd == "ipconfigall":
 			ran_ipconfig = true
-			if _coc2_2_lan_configured:
-				console_out.text += "\nEthernet adapter Ethernet 1:\n   Connection-specific DNS Suffix  . : ways.local\n   IPv4 Address. . . . . . . . . . . : 192.168.0.100(Preferred)\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.0.1\n   DHCP Server . . . . . . . . . . . : 192.168.0.1\n\nC:\\Users\\Administrator>"
+			if _coc2_2_wlan_configured:
+				console_out.text += "\nEthernet adapter Ethernet 1:\n   Connection-specific DNS Suffix  . : ways.local\n   IPv4 Address. . . . . . . . . . . : 192.168.0.100(Preferred)\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.0.1\n   DHCP Server . . . . . . . . . . . : 192.168.0.1\n\n[SUCCESS] Configuration verified successfully! Quest 2.2 completing in 3 seconds...\n\nC:\\Users\\Administrator>"
+				_coc2_2_tasks_status[5] = true
+				_update_task_tracker_coc2_2()
+				cmd_input.editable = false
+				get_tree().create_timer(3.0).timeout.connect(func():
+					if not _is_coc2_2_completed:
+						if is_instance_valid(win): win.queue_free()
+						_show_coc2_2_completion_modal()
+				)
 			else:
-				console_out.text += "\nEthernet adapter Ethernet 1:\n   Autoconfiguration IPv4 Address. . : 169.254.120.44\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : \n\nC:\\Users\\Administrator>"
+				console_out.text += "\nEthernet adapter Ethernet 1:\n   Autoconfiguration IPv4 Address. . : 169.254.120.44\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : \n\n[NOTE] Please configure Wireless Security in WaysBrowser (192.168.0.1) first!\n\nC:\\Users\\Administrator>"
 
 		elif norm_cmd == "ping192.168.0.1":
 			ran_ping = true
-			if _coc2_2_lan_configured:
+			if _coc2_2_wlan_configured:
 				console_out.text += "\nPinging 192.168.0.1 with 32 bytes of data:\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.0.1:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\nC:\\Users\\Administrator>"
+				if not _coc2_2_tasks_status[5]:
+					_coc2_2_tasks_status[5] = true
+					_update_task_tracker_coc2_2()
+					cmd_input.editable = false
+					get_tree().create_timer(3.0).timeout.connect(func():
+						if not _is_coc2_2_completed:
+							if is_instance_valid(win): win.queue_free()
+							_show_coc2_2_completion_modal()
+					)
 			else:
 				console_out.text += "\nPinging 192.168.0.1 with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPing statistics for 192.168.0.1:\n    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)\n\nC:\\Users\\Administrator>"
 		elif norm_cmd == "ping":
 			console_out.text += "\nUsage: ping [-t] [-a] [-n count] [-l size] target_name\nExample: ping 192.168.0.1\n\nC:\\Users\\Administrator>"
 		else:
 			console_out.text += "'%s' is not recognized as an internal or external command.\n\nC:\\Users\\Administrator>" % cmd
-
-		if _coc2_2_wlan_configured and _coc2_2_lan_configured and (ran_ipconfig or ran_ping):
-			_coc2_2_tasks_status[4] = true
-			_update_task_tracker_coc2_2()
 	)
 
 func _check_coc2_2_completion() -> bool:
-	if _coc2_2_tasks_status[0] and _coc2_2_tasks_status[1] and _coc2_2_tasks_status[2] and _coc2_2_wlan_configured and _coc2_2_lan_configured:
-		_coc2_2_tasks_status[3] = true
-		_coc2_2_tasks_status[4] = true
-		_update_task_tracker_coc2_2()
+	if _coc2_2_tasks_status[0] and _coc2_2_tasks_status[1] and _coc2_2_tasks_status[2] and _coc2_2_tasks_status[3] and _coc2_2_tasks_status[4] and _coc2_2_tasks_status[5]:
 		_show_coc2_2_completion_modal()
 		return true
 	return false
 
 func _show_coc2_2_completion_modal() -> void:
+	if _is_coc2_2_completed:
+		return
+	_is_coc2_2_completed = true
 	Global.update_quest_progress(22, 100.0)
 
-	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	# Close monitor overlay if open
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		_monitor_overlay.queue_free()
+		_monitor_overlay = null
+		pc2_monitor_overlay = null
 
-	var modal_layer = CanvasLayer.new()
-	modal_layer.name = "COC2_2_CompletionModalLayer"
-	modal_layer.layer = 150
-	add_child(modal_layer)
+	# Close any open windows
+	var cmd_w = find_child("CMDWindow_COC2_2", true, false)
+	if cmd_w: cmd_w.queue_free()
+	var wb_w = find_child("WaysBrowserWindow", true, false)
+	if wb_w: wb_w.queue_free()
+
+	# Hide entire 3D UI layer (StatusPanel, PauseButton, Crosshair, etc.) so nothing behind is visible
+	var ui_node = get_node_or_null("UI")
+	if ui_node:
+		ui_node.visible = false
+
+	var status_panel = get_node_or_null("UI/StatusPanel")
+	if status_panel:
+		status_panel.hide()
+
+	var pause_btn = get_node_or_null("UI/PauseButton")
+	if not pause_btn: pause_btn = find_child("PauseButton", true, false)
+	if pause_btn:
+		pause_btn.visible = false
+		if pause_btn is BaseButton:
+			pause_btn.disabled = true
+
+	# Remove Pause Menu if Escape was pressed
+	var pause_menu = get_node_or_null("PauseMenuCanvas")
+	if pause_menu:
+		pause_menu.queue_free()
+
+	# Clean up Task Progress Tracker layer
+	var tracker_layer = get_node_or_null("COC2_2_TaskTrackerLayer")
+	if tracker_layer:
+		tracker_layer.hide()
+		tracker_layer.queue_free()
+	if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		_task_tracker_panel.hide()
+		_task_tracker_panel.queue_free()
+		_task_tracker_panel = null
+
+	# Force mouse mode visible
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	# Modal Overlay Layer with full-screen dark backdrop to lock/block background interactions
+	var modal_layer = get_node_or_null("COC2_2_CompletionModalLayer") as CanvasLayer
+	if not modal_layer:
+		modal_layer = CanvasLayer.new()
+		modal_layer.name = "COC2_2_CompletionModalLayer"
+		modal_layer.layer = 200
+		add_child(modal_layer)
+
+	for c in modal_layer.get_children():
+		c.queue_free()
 
 	var dim_bg = ColorRect.new()
 	dim_bg.name = "DimBackground"
-	dim_bg.color = Color(0.0, 0.0, 0.0, 0.65)
+	dim_bg.color = Color(0.0, 0.0, 0.0, 0.7)
 	dim_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim_bg.mouse_filter = Control.MOUSE_FILTER_STOP
 	modal_layer.add_child(dim_bg)
 
+	# Modal Container matching COC 1.1 - 2.1 layout exactly (480x300)
 	var modal = PanelContainer.new()
-	modal.name = "COC2_2_CompletionModal"
-	modal.custom_minimum_size = Vector2(400, 240)
-	modal.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	modal.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	modal.grow_vertical = Control.GROW_DIRECTION_BOTH
+	modal.name = "QuestCompletedWindow"
+	modal.custom_minimum_size = Vector2(480, 300)
+	modal.anchors_preset = Control.PRESET_CENTER
+	modal.anchor_left = 0.5
+	modal.anchor_top = 0.5
+	modal.anchor_right = 0.5
+	modal.anchor_bottom = 0.5
+	modal.offset_left = -240.0
+	modal.offset_top = -150.0
+	modal.offset_right = 240.0
+	modal.offset_bottom = 150.0
+	modal.mouse_filter = Control.MOUSE_FILTER_STOP
 
-	var ps = StyleBoxFlat.new()
-	ps.bg_color = Color(0.04, 0.08, 0.16, 0.98)
-	ps.border_width_left = 2
-	ps.border_width_right = 2
-	ps.border_width_top = 2
-	ps.border_width_bottom = 2
-	ps.border_color = Color(0.3, 0.9, 0.5, 0.8)
-	ps.corner_radius_top_left = 12
-	ps.corner_radius_top_right = 12
-	ps.corner_radius_bottom_left = 12
-	ps.corner_radius_bottom_right = 12
-	ps.shadow_color = Color(0, 0, 0, 0.7)
-	ps.shadow_size = 16
-	modal.add_theme_stylebox_override("panel", ps)
+	var ws = StyleBoxFlat.new()
+	ws.bg_color = Color(0.08, 0.12, 0.18, 0.95)
+	ws.border_width_left = 2
+	ws.border_width_right = 2
+	ws.border_width_top = 2
+	ws.border_width_bottom = 2
+	ws.border_color = Color(0.3, 0.9, 0.4, 0.9)
+	ws.corner_radius_top_left = 12
+	ws.corner_radius_top_right = 12
+	ws.corner_radius_bottom_left = 12
+	ws.corner_radius_bottom_right = 12
+	ws.shadow_color = Color(0, 0, 0, 0.6)
+	ws.shadow_size = 12
+	modal.add_theme_stylebox_override("panel", ws)
 	modal_layer.add_child(modal)
+	_quest_completed_window = modal
 
 	var margin = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 22)
-	margin.add_theme_constant_override("margin_right", 22)
-	margin.add_theme_constant_override("margin_top", 20)
-	margin.add_theme_constant_override("margin_bottom", 20)
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
 	modal.add_child(margin)
 
 	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
+	vbox.add_theme_constant_override("separation", 8)
 	margin.add_child(vbox)
 
 	var title = Label.new()
-	title.text = "QUEST 2.2 COMPLETED!"
+	title.text = "COC 2.2 COMPLETED!"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_font_size_override("font_size", 20)
 	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
 	vbox.add_child(title)
 
 	vbox.add_child(HSeparator.new())
 
 	var desc = Label.new()
-	desc.text = "Task: Configure Router / Wireless Access Point GUI\nStatus: SUCCESS!\n\nRouter Web GUI authenticated, WPA2-PSK wireless security deployed, DHCP IP pool configured, and network connectivity verified via CMD (ipconfig & ping)."
+	desc.text = "Task: Configure Router / Wireless Access Point GUI\nStatus: SUCCESS!\n\nRouter Web GUI authenticated, WPA2-PSK wireless security deployed, DHCP IP pool configured, and network connectivity verified via CMD (ipconfig)."
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	desc.add_theme_font_size_override("font_size", 12)
 	desc.add_theme_color_override("font_color", Color(0.85, 0.95, 0.88))
@@ -12473,7 +13164,7 @@ func _show_coc2_2_completion_modal() -> void:
 
 	var finish_btn = Button.new()
 	finish_btn.text = " Finish & Return "
-	finish_btn.custom_minimum_size = Vector2(160, 42)
+	finish_btn.custom_minimum_size = Vector2(140, 36)
 	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	finish_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
@@ -12484,15 +13175,15 @@ func _show_coc2_2_completion_modal() -> void:
 	eb_norm.corner_radius_bottom_left = 6
 	eb_norm.corner_radius_bottom_right = 6
 	finish_btn.add_theme_stylebox_override("normal", eb_norm)
+	vbox.add_child(finish_btn)
 
 	finish_btn.pressed.connect(func():
 		Global.play_click()
 		Global.active_simulator_quest = 0
 		Global.is_pc_quest_mode = false
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/selectmodes.tscn")
+		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 	)
-	vbox.add_child(finish_btn)
 
 # ==============================================================================
 # COC 2.3 — SET UP WIRELESS SECURITY IMPLEMENTATION

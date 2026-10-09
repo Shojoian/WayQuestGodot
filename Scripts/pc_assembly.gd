@@ -11115,7 +11115,8 @@ func _setup_chairs3_interaction(chairs3_node: Node3D) -> void:
 
 func _disable_collisions_recursive(node: Node) -> void:
 	if node is CollisionShape3D:
-		node.disabled = true
+		if not (node.get_parent() is Area3D):
+			node.disabled = true
 	for child in node.get_children():
 		_disable_collisions_recursive(child)
 
