@@ -1089,7 +1089,7 @@ func _update_coc4_6_held_usb_visual(holding: bool) -> void:
 func _setup_task_checklist_ui(root: Node) -> void:
 	if not root:
 		return
-	if is_coc2_1 or is_coc2_2:
+	if is_coc2_1 or is_coc2_2 or is_coc2_3 or is_coc2_4:
 		return
 	if root.has_node("ChecklistButton"):
 		return
@@ -1321,15 +1321,17 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 			tasks.append({"desc": task_names_coc2_3[i], "done": _coc2_3_tasks_status[i]})
 	elif is_coc2_4:
 		var task_names_coc2_4 = [
+			"Turn on PC_Main",
 			"PC_Main: ipconfig (192.168.0.100)",
 			"PC_Main: ping 192.168.0.1 (Gateway)",
 			"PC_Main: ping 192.168.0.101 (PC_2)",
+			"Turn on PC_2",
 			"PC_2: ipconfig (192.168.0.101)",
 			"PC_2: ping 192.168.0.1 (Gateway)",
 			"PC_2: ping 192.168.0.100 (PC_Main)"
 		]
 		for i in range(task_names_coc2_4.size()):
-			tasks.append({"desc": task_names_coc2_4[i], "done": _coc2_4_tasks_status[i]})
+			tasks.append({"desc": task_names_coc2_4[i], "done": _coc2_4_tasks_status[i] if i < _coc2_4_tasks_status.size() else false})
 	elif is_coc3_1:
 		var task_names_coc3_1 = [
 			"1. Connect LAN Cable & Power ON Server Hardware",
@@ -1600,6 +1602,29 @@ func _update_task_tracker_position() -> void:
 		_task_tracker_panel.offset_right = -15.0
 		_task_tracker_panel.offset_top = 55.0 if is_in_monitor else 100.0
 		_task_tracker_panel.offset_bottom = (95.0 if is_in_monitor else 140.0) if is_collapsed else (305.0 if is_in_monitor else 350.0)
+	elif is_coc2_3:
+		var is_in_monitor = (_monitor_overlay != null and is_instance_valid(_monitor_overlay))
+		_task_tracker_panel.anchor_left = 1.0
+		_task_tracker_panel.anchor_right = 1.0
+		_task_tracker_panel.anchor_top = 0.0
+		_task_tracker_panel.anchor_bottom = 0.0
+		_task_tracker_panel.offset_left = -65.0 if is_collapsed else -350.0
+		_task_tracker_panel.offset_right = -15.0
+		_task_tracker_panel.offset_top = 55.0 if is_in_monitor else 100.0
+		_task_tracker_panel.offset_bottom = (95.0 if is_in_monitor else 140.0) if is_collapsed else (245.0 if is_in_monitor else 290.0)
+	elif is_coc2_4:
+		var is_in_monitor = (_monitor_overlay != null and is_instance_valid(_monitor_overlay))
+		_task_tracker_panel.anchor_left = 1.0
+		_task_tracker_panel.anchor_right = 1.0
+		_task_tracker_panel.anchor_top = 0.0
+		_task_tracker_panel.anchor_bottom = 0.0
+		_task_tracker_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		_task_tracker_panel.grow_vertical = Control.GROW_DIRECTION_END
+		_task_tracker_panel.offset_right = -15.0
+		_task_tracker_panel.offset_top = 55.0 if is_in_monitor else 100.0
+		_task_tracker_panel.offset_left = -15.0
+		_task_tracker_panel.offset_bottom = 55.0 if is_in_monitor else 100.0
+		_task_tracker_panel.reset_size()
 	elif _coc1_1_phase == 2:
 		_task_tracker_panel.anchor_left = 0.0
 		_task_tracker_panel.anchor_right = 0.0
@@ -1782,7 +1807,7 @@ func enter_assembly_mode() -> void:
 			status_label.modulate = Color(0.3, 0.9, 1.0)
 
 func _physics_process(delta: float) -> void:
-	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed):
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed):
 		return
 	super._physics_process(delta)
 
@@ -1811,6 +1836,30 @@ func _process(delta: float) -> void:
 		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
 			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		return
+	if is_coc2_3 and _is_coc2_3_completed:
+		var tl3 = get_node_or_null("COC2_3_TaskTrackerLayer")
+		if tl3:
+			tl3.visible = false
+			tl3.queue_free()
+		if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+			_task_tracker_panel.visible = false
+			_task_tracker_panel.queue_free()
+			_task_tracker_panel = null
+		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		return
+	if is_coc2_4 and _is_coc2_4_completed:
+		var tl4 = get_node_or_null("COC2_4_TaskTrackerLayer")
+		if tl4:
+			tl4.visible = false
+			tl4.queue_free()
+		if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+			_task_tracker_panel.visible = false
+			_task_tracker_panel.queue_free()
+			_task_tracker_panel = null
+		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		return
 	super._process(delta)
 
 	if is_coc2_2 and not _is_coc2_2_completed:
@@ -1818,6 +1867,42 @@ func _process(delta: float) -> void:
 			if not _coc2_2_tasks_status[1]:
 				_coc2_2_tasks_status[1] = true
 				_update_task_tracker_coc2_2()
+
+	if is_coc2_3 and not _is_coc2_3_completed:
+		if _get_ups_power(2) or ups_main_power_on:
+			if not _coc2_3_tasks_status[0]:
+				_coc2_3_tasks_status[0] = true
+				_stop_coc2_3_pc2_flashing()
+				_update_task_tracker_coc2_3()
+			if _coc2_3_pc2_material != null:
+				_stop_coc2_3_pc2_flashing()
+		if (_get_pc_power(2) or Global.is_pc_power_on) and (_monitor_overlay and is_instance_valid(_monitor_overlay)):
+			if not _coc2_3_tasks_status[1]:
+				_coc2_3_tasks_status[1] = true
+				_update_task_tracker_coc2_3()
+
+	if is_coc2_4 and not _is_coc2_4_completed:
+		if ups_main_power_on and Global.is_pc_power_on:
+			if not _coc2_4_tasks_status[0]:
+				_coc2_4_tasks_status[0] = true
+				_stop_coc2_4_pc_main_flashing()
+				_update_task_tracker_coc2_4()
+			if _coc2_4_pc_main_material != null:
+				_stop_coc2_4_pc_main_flashing()
+
+		if _coc2_4_tasks_status[1] and _coc2_4_tasks_status[2] and _coc2_4_tasks_status[3]:
+			if (_monitor_overlay == null or not is_instance_valid(_monitor_overlay)):
+				if not _coc2_4_tasks_status[4] and _coc2_4_pc2_material == null:
+					_start_coc2_4_pc2_flashing()
+
+		if _get_ups_power(2) and _get_pc_power(2):
+			if _coc2_4_tasks_status[1] and _coc2_4_tasks_status[2] and _coc2_4_tasks_status[3]:
+				if not _coc2_4_tasks_status[4]:
+					_coc2_4_tasks_status[4] = true
+					_stop_coc2_4_pc2_flashing()
+					_update_task_tracker_coc2_4()
+				if _coc2_4_pc2_material != null:
+					_stop_coc2_4_pc2_flashing()
 
 	if is_coc1_1:
 		if _coc1_1_power_unplugged and _coc1_1_phase < 5:
@@ -2297,7 +2382,7 @@ func _process(delta: float) -> void:
 
 	if is_coc1_1:
 		_process_coc1_1_disassembly_raycast()
-	elif not is_coc2_3 and not is_coc2_4 and not is_coc3_1 and not is_coc3_5 and not is_coc4_1 and not is_coc4_2 and not is_coc4_3 and not is_coc4_4 and not is_coc4_5:
+	elif not is_coc2_3 and not is_coc3_1 and not is_coc3_5 and not is_coc4_1 and not is_coc4_2 and not is_coc4_3 and not is_coc4_4 and not is_coc4_5:
 		# Ensure monitor interaction is always responsive in COC 1.2 / 1.3
 		if not is_assembly_mode and player_camera:
 			var monitor_node = get_node_or_null("AssemblyArea/Monitor_Screen_Main_PC")
@@ -4921,12 +5006,12 @@ func _handle_interact() -> void:
 			if _is_near_coc2_1_chair or (is_near_rj45 and is_looking_at_rj45):
 				enter_crimping_mode()
 		return
-	if is_coc2_2 and _is_coc2_2_completed:
+	if (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed):
 		return
 	super._handle_interact()
 
 func _input(event: InputEvent) -> void:
-	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed):
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed):
 		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
 			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		if event is InputEventMouseMotion:
@@ -4964,7 +5049,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not event:
 		return
 
-	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed):
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed):
 		get_viewport().set_input_as_handled()
 		return
 
@@ -4998,11 +5083,22 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 
-	if (is_coc1_2 or is_coc1_3 or is_coc1_4 or is_coc3_1 or is_coc4_5) and _monitor_overlay and is_instance_valid(_monitor_overlay):
+	if (is_coc1_2 or is_coc1_3 or is_coc1_4 or is_coc2_4 or is_coc3_1 or is_coc4_5) and _monitor_overlay and is_instance_valid(_monitor_overlay):
 		if event is InputEventKey:
 			var key_evt = event as InputEventKey
 			if key_evt and key_evt.pressed and key_evt.keycode == KEY_ESCAPE:
-				if is_coc1_2:
+				if is_coc2_4:
+					_monitor_overlay.queue_free()
+					_monitor_overlay = null
+					pc2_monitor_overlay = null
+					Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+					_update_task_tracker_position()
+					if _coc2_4_tasks_status[1] and _coc2_4_tasks_status[2] and _coc2_4_tasks_status[3]:
+						if not _coc2_4_tasks_status[4]:
+							_start_coc2_4_pc2_flashing()
+					get_viewport().set_input_as_handled()
+					return
+				elif is_coc1_2:
 					_monitor_overlay.queue_free()
 					_monitor_overlay = null
 					pc2_monitor_overlay = null
@@ -5600,7 +5696,22 @@ func _toggle_ups(ups_name: String, ups_index: int) -> void:
 	super._toggle_ups(ups_name, ups_index)
 	if is_coc2_3 and ups_index == 2 and _get_ups_power(2):
 		_coc2_3_tasks_status[0] = true
+		_stop_coc2_3_pc2_flashing()
+		_update_task_tracker_coc2_3()
 		_refresh_checklist_items_unified_active()
+	elif is_coc2_4 and (ups_index == 2 or ups_name == "UPS2"):
+		var u_on = _get_ups_power(2)
+		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+		if u_on:
+			if status_label:
+				status_label.text = "UPS2 is ON. Turn ON PC 2 Power button next!"
+				status_label.modulate = Color(0.3, 0.9, 1.0)
+		else:
+			_set_pc_power(2, false)
+			_coc2_4_tasks_status[4] = false
+			_update_task_tracker_coc2_4()
+			if _coc2_4_tasks_status[1] and _coc2_4_tasks_status[2] and _coc2_4_tasks_status[3]:
+				_start_coc2_4_pc2_flashing()
 
 func _toggle_ups_main() -> void:
 	if is_coc1_1:
@@ -5614,7 +5725,22 @@ func _toggle_ups_main() -> void:
 		_update_task_tracker_coc1_3()
 	elif is_coc2_3 and ups_main_power_on:
 		_coc2_3_tasks_status[0] = true
+		_stop_coc2_3_pc2_flashing()
+		_update_task_tracker_coc2_3()
 		_refresh_checklist_items_unified_active()
+	elif is_coc2_4:
+		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+		if ups_main_power_on:
+			if status_label:
+				status_label.text = "UPS Main is ON. Turn ON the PC Power button next!"
+				status_label.modulate = Color(0.3, 0.9, 1.0)
+		else:
+			Global.is_pc_power_on = false
+			_set_pc_power_visuals(false)
+			_coc2_4_tasks_status[0] = false
+			_start_coc2_4_pc_main_flashing()
+			_update_task_tracker_coc2_4()
+			_refresh_checklist_items_unified_active()
 
 func _press_power_button() -> void:
 	if is_coc1_1:
@@ -5636,6 +5762,21 @@ func _press_power_button() -> void:
 	elif is_coc1_3 and Global.is_pc_power_on and _coc1_3_step == 2:
 		_coc1_3_step = 3
 		_update_task_tracker_coc1_3()
+	elif is_coc2_4:
+		if Global.is_pc_power_on:
+			_coc2_4_tasks_status[0] = true
+			_stop_coc2_4_pc_main_flashing()
+			_update_task_tracker_coc2_4()
+			_refresh_checklist_items_unified_active()
+			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+			if status_label:
+				status_label.text = "PC_Main is ON! Press [E] to interact with Monitor Screen."
+				status_label.modulate = Color.GREEN
+		else:
+			_coc2_4_tasks_status[0] = false
+			_start_coc2_4_pc_main_flashing()
+			_update_task_tracker_coc2_4()
+			_refresh_checklist_items_unified_active()
 	elif is_coc3_1:
 		_check_coc3_1_task1_completion()
 
@@ -5654,8 +5795,46 @@ func _update_power_button_hover() -> void:
 func _handle_server_room_click() -> bool:
 	if is_coc1_1:
 		return false
+	if is_coc2_4:
+		if hovered_server_button in ["UPS_2", "UPS2", "POWER_BUTTON_UPS2"]:
+			_toggle_ups("UPS2", 2)
+			return true
+		elif hovered_server_button == "PC_2_POWER_BUTTON":
+			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+			if not _get_ups_power(2):
+				if status_label:
+					status_label.text = "⚠️ No Power! Turn ON UPS2 first."
+					status_label.modulate = Color.RED
+				return true
+			var new_pc2_state = not _get_pc_power(2)
+			_set_pc_power(2, new_pc2_state)
+			if new_pc2_state:
+				if _coc2_4_tasks_status[1] and _coc2_4_tasks_status[2] and _coc2_4_tasks_status[3]:
+					_coc2_4_tasks_status[4] = true
+					_stop_coc2_4_pc2_flashing()
+					_update_task_tracker_coc2_4()
+					_refresh_checklist_items_unified_active()
+				if status_label:
+					status_label.text = "PC 2 is ON! Press [E] to access screen."
+					status_label.modulate = Color.GREEN
+			else:
+				_coc2_4_tasks_status[4] = false
+				_update_task_tracker_coc2_4()
+				if _coc2_4_tasks_status[1] and _coc2_4_tasks_status[2] and _coc2_4_tasks_status[3]:
+					_start_coc2_4_pc2_flashing()
+			return true
+		elif hovered_server_button == "PC_2_SCREEN":
+			if not _get_pc_power(2):
+				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+				if status_label:
+					status_label.text = "PC_2 must be turned on first!"
+					status_label.modulate = Color.RED
+				return true
+			_launch_coc2_4_pc2_monitor_ui()
+			return true
 	if (is_coc2_3 or is_coc2_4 or is_coc3_5 or is_coc4_1 or is_coc4_2 or is_coc4_3) and hovered_server_button == "PC_2_SCREEN":
-		if Global.is_pc_power_on or _get_pc_power(2):
+		var pc2_powered = _get_pc_power(2) if is_coc2_4 else (Global.is_pc_power_on or _get_pc_power(2))
+		if pc2_powered:
 			if is_coc3_5 or is_coc4_1 or is_coc4_2 or is_coc4_3:
 				_launch_phase2_monitor_ui()
 				if is_coc3_5 and not _coc3_5_tasks_status[0]:
@@ -13188,22 +13367,211 @@ func _show_coc2_2_completion_modal() -> void:
 # ==============================================================================
 # COC 2.3 — SET UP WIRELESS SECURITY IMPLEMENTATION
 # ==============================================================================
+var _is_coc2_3_completed: bool = false
 var _coc2_3_tasks_status: Array = [false, false, false, false]
 var _coc2_3_wifi_connected: bool = false
+var _coc2_3_pc2_flashing_tween: Tween = null
+var _coc2_3_pc2_material: StandardMaterial3D = null
+
+func _set_coc2_3_pc2_material_overlay(node: Node, mat: Material) -> void:
+	if not node:
+		return
+	if node is MeshInstance3D:
+		var mesh_inst = node as MeshInstance3D
+		mesh_inst.material_overlay = mat
+	for child in node.get_children():
+		_set_coc2_3_pc2_material_overlay(child, mat)
+
+func _start_coc2_3_pc2_flashing() -> void:
+	if not is_coc2_3 or _is_coc2_3_completed:
+		return
+	var pc2_node = get_node_or_null("pc_2")
+	if not pc2_node:
+		pc2_node = find_child("pc_2", true, false)
+	if not pc2_node:
+		call_deferred("_start_coc2_3_pc2_flashing")
+		return
+
+	var ups2_node = get_node_or_null("UPS2")
+	if not ups2_node:
+		ups2_node = find_child("UPS2", true, false)
+
+	_stop_coc2_3_pc2_flashing()
+
+	_coc2_3_pc2_material = StandardMaterial3D.new()
+	_coc2_3_pc2_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_coc2_3_pc2_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_coc2_3_pc2_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_coc2_3_pc2_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_coc2_3_pc2_material.albedo_color = Color(0.12, 0.45, 1.0, 0.05)
+
+	_set_coc2_3_pc2_material_overlay(pc2_node, _coc2_3_pc2_material)
+	if ups2_node:
+		_set_coc2_3_pc2_material_overlay(ups2_node, _coc2_3_pc2_material)
+
+	var pc2_light = OmniLight3D.new()
+	pc2_light.name = "Coc2_3_PC2Light"
+	pc2_light.light_color = Color(0.15, 0.55, 1.0)
+	pc2_light.light_energy = 0.1
+	pc2_light.omni_range = 3.5
+	pc2_light.position = Vector3(0, 0.5, 0)
+	pc2_node.add_child(pc2_light)
+
+	_coc2_3_pc2_flashing_tween = create_tween().set_loops()
+	_coc2_3_pc2_flashing_tween.tween_property(_coc2_3_pc2_material, "albedo_color", Color(0.2, 0.65, 1.0, 0.45), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc2_3_pc2_flashing_tween.parallel().tween_property(pc2_light, "light_energy", 0.65, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	_coc2_3_pc2_flashing_tween.tween_property(_coc2_3_pc2_material, "albedo_color", Color(0.1, 0.4, 1.0, 0.04), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc2_3_pc2_flashing_tween.parallel().tween_property(pc2_light, "light_energy", 0.08, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _stop_coc2_3_pc2_flashing() -> void:
+	if _coc2_3_pc2_flashing_tween and _coc2_3_pc2_flashing_tween.is_valid():
+		_coc2_3_pc2_flashing_tween.kill()
+		_coc2_3_pc2_flashing_tween = null
+	var pc2_node = get_node_or_null("pc_2")
+	if not pc2_node:
+		pc2_node = find_child("pc_2", true, false)
+	if pc2_node:
+		var light = pc2_node.get_node_or_null("Coc2_3_PC2Light")
+		if light:
+			light.queue_free()
+		_set_coc2_3_pc2_material_overlay(pc2_node, null)
+
+	var ups2_node = get_node_or_null("UPS2")
+	if not ups2_node:
+		ups2_node = find_child("UPS2", true, false)
+	if ups2_node:
+		_set_coc2_3_pc2_material_overlay(ups2_node, null)
+
+	_coc2_3_pc2_material = null
 
 func _setup_coc2_3_environment() -> void:
+	_is_coc2_3_completed = false
 	_coc2_3_tasks_status = [false, false, false, false]
 	_coc2_3_wifi_connected = false
 	ups_main_power_on = false
 	Global.is_pc_power_on = false
 	_main_pc_has_booted = false
+	_set_ups_power(2, false)
+	_set_pc_power(2, false)
+
+	# Create Task Tracker UI on layer 95 matching COC 2.2 layout
+	_create_task_tracker_ui_coc2_3()
+
+	# Start flashing PC2 in blue
+	_start_coc2_3_pc2_flashing()
 
 func _create_task_tracker_ui_coc2_3() -> void:
-	pass
+	if _is_coc2_3_completed:
+		return
+	var tracker_layer = get_node_or_null("COC2_3_TaskTrackerLayer") as CanvasLayer
+	if not tracker_layer:
+		tracker_layer = CanvasLayer.new()
+		tracker_layer.name = "COC2_3_TaskTrackerLayer"
+		tracker_layer.layer = 95
+		add_child(tracker_layer)
+
+	tracker_layer.show()
+
+	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
+	if old:
+		old.queue_free()
+
+	var ui_node = get_node_or_null("UI")
+	if ui_node and ui_node.has_node("TaskProgressTracker"):
+		ui_node.get_node("TaskProgressTracker").queue_free()
+
+	_task_tracker_panel = PanelContainer.new()
+	_task_tracker_panel.name = "TaskProgressTracker"
+	_task_tracker_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	tracker_layer.add_child(_task_tracker_panel)
+	_update_task_tracker_position()
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
+	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 12
+	style.content_margin_top = 10
+	style.content_margin_right = 12
+	style.content_margin_bottom = 10
+	_task_tracker_panel.add_theme_stylebox_override("panel", style)
+
+	_task_tracker_vbox = VBoxContainer.new()
+	_task_tracker_vbox.name = "ChecklistVBox"
+	_task_tracker_vbox.add_theme_constant_override("separation", 5)
+	_task_tracker_panel.add_child(_task_tracker_vbox)
+
+	var header = Label.new()
+	header.text = "🎯 Task Progress — COC 2.3"
+	header.add_theme_font_size_override("font_size", 12)
+	header.add_theme_color_override("font_color", Color(1, 1, 1))
+	_task_tracker_vbox.add_child(header)
+
+	var task_names = [
+		"Power ON UPS2",
+		"Power ON PC_2 & Access Screen",
+		"Connect to Wi-Fi: Ways_Assessment_AP",
+		"Verify Wireless Connection in CMD (ipconfig & ping)"
+	]
+
+	_task_step_labels.clear()
+	for i in range(task_names.size()):
+		var t = task_names[i]
+		var item_hbox = HBoxContainer.new()
+		item_hbox.add_theme_constant_override("separation", 8)
+
+		var icon_box = PanelContainer.new()
+		icon_box.custom_minimum_size = Vector2(24, 24)
+		var ib_style = StyleBoxFlat.new()
+		ib_style.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+		ib_style.border_color = Color(0.4, 0.45, 0.5)
+		ib_style.border_width_left = 1
+		ib_style.border_width_top = 1
+		ib_style.border_width_right = 1
+		ib_style.border_width_bottom = 1
+		ib_style.set_corner_radius_all(4)
+		icon_box.add_theme_stylebox_override("panel", ib_style)
+
+		var icon_lbl = Label.new()
+		icon_lbl.name = "IconLabel"
+		icon_lbl.text = ""
+		icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		icon_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		icon_lbl.add_theme_font_size_override("font_size", 14)
+		icon_lbl.add_theme_color_override("font_color", Color(0.3, 0.9, 0.4))
+		icon_box.add_child(icon_lbl)
+		item_hbox.add_child(icon_box)
+
+		var step_lbl = Label.new()
+		step_lbl.name = "Task%d" % (i + 1)
+		step_lbl.text = t
+		step_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		step_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		step_lbl.add_theme_font_size_override("font_size", 11)
+		step_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+		item_hbox.add_child(step_lbl)
+
+		_task_tracker_vbox.add_child(item_hbox)
+		_task_step_labels.append(step_lbl)
+
+	_update_task_tracker_coc2_3()
 
 func _update_task_tracker_coc2_3() -> void:
-	if not _task_tracker_panel or not is_instance_valid(_task_tracker_panel): return
-	var vbox = _task_tracker_panel.find_child("ChecklistVBox", true, false)
+	if _is_coc2_3_completed:
+		return
+	var tracker_layer = get_node_or_null("COC2_3_TaskTrackerLayer") as CanvasLayer
+	if tracker_layer:
+		tracker_layer.show()
+	if not _task_tracker_panel or not is_instance_valid(_task_tracker_panel):
+		_create_task_tracker_ui_coc2_3()
+		return
+	_task_tracker_panel.show()
+	var vbox = _task_tracker_panel.get_node_or_null("ChecklistVBox") as VBoxContainer
 	if not vbox: return
 
 	var task_names = [
@@ -13214,22 +13582,36 @@ func _update_task_tracker_coc2_3() -> void:
 	]
 
 	for i in range(task_names.size()):
-		var lbl = vbox.get_node_or_null("Task%d" % (i + 1))
+		var lbl = vbox.find_child("Task%d" % (i + 1), true, false) as Label
 		if lbl and lbl is Label:
 			var hbox = lbl.get_parent() as HBoxContainer
 			var icon_box = hbox.get_child(0) as PanelContainer if hbox else null
 			var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
 			var ib_style = icon_box.get_theme_stylebox("panel") as StyleBoxFlat if icon_box else null
 
-			var is_done = _coc2_3_tasks_status[i]
+			var is_done = _coc2_3_tasks_status[i] if i < _coc2_3_tasks_status.size() else false
 			lbl.text = task_names[i]
-			if icon_lbl: icon_lbl.text = "✓" if is_done else ""
-			if ib_style:
-				ib_style.bg_color = Color(0.18, 0.25, 0.22, 0.9) if is_done else Color(0.2, 0.22, 0.26, 0.9)
-				ib_style.border_color = Color(0.3, 0.9, 0.4) if is_done else Color(0.4, 0.45, 0.5)
-			lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.6) if is_done else Color(0.85, 0.88, 0.92))
+
+			if is_done:
+				if icon_lbl: icon_lbl.text = "✓"
+				if ib_style:
+					ib_style.bg_color = Color(0.18, 0.25, 0.22, 0.9)
+					ib_style.border_color = Color(0.3, 0.9, 0.4)
+				lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.6))
+			else:
+				if icon_lbl: icon_lbl.text = ""
+				if ib_style:
+					ib_style.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+					ib_style.border_color = Color(0.4, 0.45, 0.5)
+				lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+
+	_update_task_tracker_position()
 
 func _launch_coc2_3_monitor_ui() -> void:
+	# Mark Task 2 complete on accessing monitor
+	_coc2_3_tasks_status[1] = true
+	_update_task_tracker_coc2_3()
+
 	if _monitor_overlay and is_instance_valid(_monitor_overlay):
 		_monitor_overlay.queue_free()
 
@@ -13246,6 +13628,8 @@ func _launch_coc2_3_monitor_ui() -> void:
 	_monitor_overlay.add_child(root)
 
 	add_child(_monitor_overlay)
+
+	_update_task_tracker_position()
 
 	_start_coc2_3_screen_sequence(root)
 
@@ -13274,10 +13658,9 @@ func _start_coc2_3_screen_sequence(root: Control) -> void:
 		_monitor_overlay = null
 		pc2_monitor_overlay = null
 		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		_update_task_tracker_position()
 	)
 	root.add_child(exit_btn)
-
-	_setup_task_checklist_ui(root)
 
 	if _main_pc_has_booted:
 		var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
@@ -13287,23 +13670,38 @@ func _start_coc2_3_screen_sequence(root: Control) -> void:
 		_setup_coc2_3_desktop(root)
 		return
 
-	# Step 1: BOOT SCREEN (3 seconds)
+	# Step 1: BOOT SCREEN (3 seconds) with RoundLoadingSpinner
 	var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
 	if boot_tex:
 		screen_tex_rect.texture = boot_tex
 		_apply_screen_texture_to_main_pc_3d(boot_tex)
 
+	var spinner = RoundLoadingSpinner.new()
+	spinner.name = "Coc2_3_LoadingSpinner"
+	spinner.anchor_left = 0.5
+	spinner.anchor_right = 0.5
+	spinner.anchor_top = 0.91
+	spinner.anchor_bottom = 0.91
+	spinner.offset_left = -30.0
+	spinner.offset_right = 30.0
+	spinner.offset_top = -30.0
+	spinner.offset_bottom = 30.0
+	root.add_child(spinner)
+
 	get_tree().create_timer(3.0).timeout.connect(func():
 		if not is_instance_valid(root): return
-		# Step 2: LOADING SCREEN (2 seconds)
+		# Step 2: LOADING SCREEN (2.5 seconds) with RoundLoadingSpinner
 		var loading_tex = load("res://assets/Screens/LOADING SCREEN.png") as Texture2D
 		if not loading_tex: loading_tex = load("res://assets/Screens/Server_Loading_Screen.png") as Texture2D
 		if loading_tex:
 			screen_tex_rect.texture = loading_tex
 			_apply_screen_texture_to_main_pc_3d(loading_tex)
 
-		get_tree().create_timer(2.0).timeout.connect(func():
+		get_tree().create_timer(2.5).timeout.connect(func():
 			if not is_instance_valid(root): return
+			if is_instance_valid(spinner):
+				spinner.queue_free()
+
 			# Step 3: WELCOME SCREEN with Enter button
 			var welcome_tex = load("res://assets/Screens/WELCOME SCREEN.png") as Texture2D
 			if welcome_tex:
@@ -13348,6 +13746,7 @@ func _start_coc2_3_screen_sequence(root: Control) -> void:
 
 func _setup_coc2_3_desktop(root: Control) -> void:
 	_coc2_3_tasks_status[1] = true
+	_update_task_tracker_coc2_3()
 	_refresh_checklist_items_unified_active()
 
 	var disp_name = "Administrator"
@@ -13721,6 +14120,7 @@ func _open_coc2_3_wifi_drawer(root: Control) -> void:
 			if typed_pass == "Admin@12345":
 				_coc2_3_wifi_connected = true
 				_coc2_3_tasks_status[2] = true
+				_update_task_tracker_coc2_3()
 				_refresh_checklist_items_unified_active()
 				drawer.queue_free()
 
@@ -13853,6 +14253,7 @@ func _open_coc2_3_cmd(root: Control) -> void:
 
 	var trigger_verify_flow = func():
 		_coc2_3_tasks_status[3] = true
+		_update_task_tracker_coc2_3()
 		_refresh_checklist_items_unified_active()
 		_check_coc2_3_completion()
 
@@ -13889,10 +14290,19 @@ func _open_coc2_3_cmd(root: Control) -> void:
 					ran_ping = true
 					console_out.text += "\nPinging 192.168.0.1 with 32 bytes of data:\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.0.1:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\nC:\\Users\\Administrator>"
 					
-					# Immediately mark Task 4 completed [✓] in Task Progress HUD and reveal verification button
+					# Mark Task 4 completed [✓] in Task Progress HUD and reveal verification button
 					_coc2_3_tasks_status[3] = true
+					_update_task_tracker_coc2_3()
 					_refresh_checklist_items_unified_active()
 					verify_btn.visible = true
+					cmd_input.editable = false
+
+					# Auto complete after 3 seconds delay matching COC 2.2 standard
+					get_tree().create_timer(3.0).timeout.connect(func():
+						if not _is_coc2_3_completed:
+							if is_instance_valid(win): win.queue_free()
+							_show_coc2_3_completion_modal()
+					)
 				else:
 					console_out.text += "\nPinging 192.168.0.1 with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPing statistics for 192.168.0.1:\n    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)\n\nC:\\Users\\Administrator>"
 			else:
@@ -13908,58 +14318,127 @@ func _check_coc2_3_completion() -> bool:
 	return false
 
 func _show_coc2_3_completion_modal() -> void:
+	if _is_coc2_3_completed:
+		return
+	_is_coc2_3_completed = true
 	Global.update_quest_progress(23, 100.0)
-	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
-	var modal_layer = CanvasLayer.new()
-	modal_layer.name = "COC2_3_CompletionModalLayer"
-	modal_layer.layer = 150
-	add_child(modal_layer)
+	# Close monitor overlay if open
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		_monitor_overlay.queue_free()
+		_monitor_overlay = null
+		pc2_monitor_overlay = null
+
+	# Close any open windows
+	var cmd_w = find_child("CMDWindow_COC2_3", true, false)
+	if cmd_w: cmd_w.queue_free()
+	var ncpa_w = find_child("NetworkConnectionsWin_COC2_3", true, false)
+	if ncpa_w: ncpa_w.queue_free()
+	var wifi_d = find_child("WifiDrawer_COC2_3", true, false)
+	if wifi_d: wifi_d.queue_free()
+	var sm = find_child("COC2_3_StartMenu", true, false)
+	if sm: sm.queue_free()
+
+	# Hide entire 3D UI layer so nothing behind is visible
+	var ui_node = get_node_or_null("UI")
+	if ui_node:
+		ui_node.visible = false
+
+	var status_panel = get_node_or_null("UI/StatusPanel")
+	if status_panel:
+		status_panel.hide()
+
+	var pause_btn = get_node_or_null("UI/PauseButton")
+	if not pause_btn: pause_btn = find_child("PauseButton", true, false)
+	if pause_btn:
+		pause_btn.visible = false
+		if pause_btn is BaseButton:
+			pause_btn.disabled = true
+
+	# Remove Pause Menu if Escape was pressed
+	var pause_menu = get_node_or_null("PauseMenuCanvas")
+	if pause_menu:
+		pause_menu.queue_free()
+
+	# Clean up Task Progress Tracker layer
+	var tracker_layer = get_node_or_null("COC2_3_TaskTrackerLayer")
+	if tracker_layer:
+		tracker_layer.hide()
+		tracker_layer.queue_free()
+	if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		_task_tracker_panel.hide()
+		_task_tracker_panel.queue_free()
+		_task_tracker_panel = null
+
+	# Force mouse mode visible
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	# Modal Overlay Layer with full-screen dark backdrop to lock/block background interactions
+	var modal_layer = get_node_or_null("COC2_3_CompletionModalLayer") as CanvasLayer
+	if not modal_layer:
+		modal_layer = CanvasLayer.new()
+		modal_layer.name = "COC2_3_CompletionModalLayer"
+		modal_layer.layer = 200
+		add_child(modal_layer)
+
+	for c in modal_layer.get_children():
+		c.queue_free()
 
 	var dim_bg = ColorRect.new()
 	dim_bg.name = "DimBackground"
-	dim_bg.color = Color(0.0, 0.0, 0.0, 0.65)
+	dim_bg.color = Color(0.0, 0.0, 0.0, 0.7)
 	dim_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim_bg.mouse_filter = Control.MOUSE_FILTER_STOP
 	modal_layer.add_child(dim_bg)
 
+	# Modal Container matching COC 1.1 - 2.2 layout exactly (480x300)
 	var modal = PanelContainer.new()
-	modal.name = "COC2_3_CompletionModal"
-	modal.custom_minimum_size = Vector2(400, 240)
-	modal.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	modal.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	modal.grow_vertical = Control.GROW_DIRECTION_BOTH
+	modal.name = "QuestCompletedWindow"
+	modal.custom_minimum_size = Vector2(480, 300)
+	modal.anchors_preset = Control.PRESET_CENTER
+	modal.anchor_left = 0.5
+	modal.anchor_top = 0.5
+	modal.anchor_right = 0.5
+	modal.anchor_bottom = 0.5
+	modal.offset_left = -240.0
+	modal.offset_top = -150.0
+	modal.offset_right = 240.0
+	modal.offset_bottom = 150.0
+	modal.mouse_filter = Control.MOUSE_FILTER_STOP
 
-	var ps = StyleBoxFlat.new()
-	ps.bg_color = Color(0.04, 0.08, 0.16, 0.98)
-	ps.border_width_left = 2
-	ps.border_width_right = 2
-	ps.border_width_top = 2
-	ps.border_width_bottom = 2
-	ps.border_color = Color(0.3, 0.9, 0.5, 0.8)
-	ps.corner_radius_top_left = 12
-	ps.corner_radius_top_right = 12
-	ps.corner_radius_bottom_left = 12
-	ps.corner_radius_bottom_right = 12
-	ps.shadow_color = Color(0, 0, 0, 0.7)
-	ps.shadow_size = 16
-	modal.add_theme_stylebox_override("panel", ps)
+	var ws = StyleBoxFlat.new()
+	ws.bg_color = Color(0.08, 0.12, 0.18, 0.95)
+	ws.border_width_left = 2
+	ws.border_width_right = 2
+	ws.border_width_top = 2
+	ws.border_width_bottom = 2
+	ws.border_color = Color(0.3, 0.9, 0.4, 0.9)
+	ws.corner_radius_top_left = 12
+	ws.corner_radius_top_right = 12
+	ws.corner_radius_bottom_left = 12
+	ws.corner_radius_bottom_right = 12
+	ws.shadow_color = Color(0, 0, 0, 0.6)
+	ws.shadow_size = 12
+	modal.add_theme_stylebox_override("panel", ws)
 	modal_layer.add_child(modal)
+	_quest_completed_window = modal
 
 	var margin = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 22)
-	margin.add_theme_constant_override("margin_right", 22)
-	margin.add_theme_constant_override("margin_top", 20)
-	margin.add_theme_constant_override("margin_bottom", 20)
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
 	modal.add_child(margin)
 
 	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
+	vbox.add_theme_constant_override("separation", 8)
 	margin.add_child(vbox)
 
 	var title = Label.new()
-	title.text = "QUEST 2.3 COMPLETED!"
+	title.text = "COC 2.3 COMPLETED!"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_font_size_override("font_size", 20)
 	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
 	vbox.add_child(title)
 
@@ -13975,7 +14454,7 @@ func _show_coc2_3_completion_modal() -> void:
 
 	var finish_btn = Button.new()
 	finish_btn.text = " Finish & Return "
-	finish_btn.custom_minimum_size = Vector2(160, 42)
+	finish_btn.custom_minimum_size = Vector2(140, 36)
 	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	finish_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
@@ -13986,43 +14465,342 @@ func _show_coc2_3_completion_modal() -> void:
 	eb_norm.corner_radius_bottom_left = 6
 	eb_norm.corner_radius_bottom_right = 6
 	finish_btn.add_theme_stylebox_override("normal", eb_norm)
+	vbox.add_child(finish_btn)
 
 	finish_btn.pressed.connect(func():
 		Global.play_click()
 		Global.active_simulator_quest = 0
 		Global.is_pc_quest_mode = false
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/selectmodes.tscn")
+		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 	)
-	vbox.add_child(finish_btn)
 
 # ==============================================================================
 # COC 2.4 — TEST NETWORK CONNECTIVITY IMPLEMENTATION (ISOLATED SCOPE)
 # ==============================================================================
-var _coc2_4_tasks_status: Array = [false, false, false, false, false, false]
+var _is_coc2_4_completed: bool = false
+var _coc2_4_tasks_status: Array = [false, false, false, false, false, false, false, false]
 var _coc2_4_main_pc_ipconfig_done: bool = false
 var _coc2_4_main_pc_ping_gw_done: bool = false
 var _coc2_4_main_pc_ping_pc2_done: bool = false
 var _coc2_4_pc2_ipconfig_done: bool = false
 var _coc2_4_pc2_ping_gw_done: bool = false
 var _coc2_4_pc2_ping_pcmain_done: bool = false
+var _pc2_has_booted_coc2_4: bool = false
+var _coc2_4_pc_main_material: StandardMaterial3D = null
+var _coc2_4_pc_main_flashing_tween: Tween = null
+var _coc2_4_pc2_material: StandardMaterial3D = null
+var _coc2_4_pc2_flashing_tween: Tween = null
+
+func _set_coc2_4_material_overlay(node: Node, mat: Material) -> void:
+	if not node:
+		return
+	if node is MeshInstance3D:
+		var mesh_inst = node as MeshInstance3D
+		mesh_inst.material_overlay = mat
+	for child in node.get_children():
+		_set_coc2_4_material_overlay(child, mat)
+
+func _start_coc2_4_pc_main_flashing() -> void:
+	if not is_coc2_4 or _is_coc2_4_completed or _coc2_4_tasks_status[0]:
+		return
+	var assembly = get_node_or_null("AssemblyArea")
+	if not assembly:
+		call_deferred("_start_coc2_4_pc_main_flashing")
+		return
+
+	_stop_coc2_4_pc_main_flashing()
+
+	_coc2_4_pc_main_material = StandardMaterial3D.new()
+	_coc2_4_pc_main_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_coc2_4_pc_main_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_coc2_4_pc_main_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_coc2_4_pc_main_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_coc2_4_pc_main_material.albedo_color = Color(0.12, 0.45, 1.0, 0.05)
+
+	var pc_case = assembly.get_node_or_null("Sketchfab_Model")
+	if pc_case:
+		_set_coc2_4_material_overlay(pc_case, _coc2_4_pc_main_material)
+	var pc_monitor = assembly.get_node_or_null("Monitor_Screen_Main_PC")
+	if pc_monitor:
+		_set_coc2_4_material_overlay(pc_monitor, _coc2_4_pc_main_material)
+	var ups_main = get_node_or_null("UPS_Main")
+	if not ups_main: ups_main = find_child("UPS_Main", true, false)
+	if ups_main:
+		_set_coc2_4_material_overlay(ups_main, _coc2_4_pc_main_material)
+
+	var pc_light = OmniLight3D.new()
+	pc_light.name = "Coc2_4_PCMainLight"
+	pc_light.light_color = Color(0.15, 0.55, 1.0)
+	pc_light.light_energy = 0.1
+	pc_light.omni_range = 4.0
+	pc_light.position = Vector3(0, 1.0, 0)
+	assembly.add_child(pc_light)
+
+	_coc2_4_pc_main_flashing_tween = create_tween().set_loops()
+	_coc2_4_pc_main_flashing_tween.tween_property(_coc2_4_pc_main_material, "albedo_color", Color(0.2, 0.65, 1.0, 0.45), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc2_4_pc_main_flashing_tween.parallel().tween_property(pc_light, "light_energy", 0.65, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	_coc2_4_pc_main_flashing_tween.tween_property(_coc2_4_pc_main_material, "albedo_color", Color(0.1, 0.4, 1.0, 0.04), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc2_4_pc_main_flashing_tween.parallel().tween_property(pc_light, "light_energy", 0.08, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _stop_coc2_4_pc_main_flashing() -> void:
+	if _coc2_4_pc_main_flashing_tween and _coc2_4_pc_main_flashing_tween.is_valid():
+		_coc2_4_pc_main_flashing_tween.kill()
+		_coc2_4_pc_main_flashing_tween = null
+	var assembly = get_node_or_null("AssemblyArea")
+	if assembly:
+		var light = assembly.get_node_or_null("Coc2_4_PCMainLight")
+		if light: light.queue_free()
+		var pc_case = assembly.get_node_or_null("Sketchfab_Model")
+		if pc_case: _set_coc2_4_material_overlay(pc_case, null)
+		var pc_monitor = assembly.get_node_or_null("Monitor_Screen_Main_PC")
+		if pc_monitor: _set_coc2_4_material_overlay(pc_monitor, null)
+	var ups_main = get_node_or_null("UPS_Main")
+	if not ups_main: ups_main = find_child("UPS_Main", true, false)
+	if ups_main: _set_coc2_4_material_overlay(ups_main, null)
+	_coc2_4_pc_main_material = null
+
+func _start_coc2_4_pc2_flashing() -> void:
+	if not is_coc2_4 or _is_coc2_4_completed or _coc2_4_tasks_status[4]:
+		return
+	var pc2_node = get_node_or_null("pc_2")
+	if not pc2_node: pc2_node = find_child("pc_2", true, false)
+	if not pc2_node:
+		call_deferred("_start_coc2_4_pc2_flashing")
+		return
+
+	var ups2_node = get_node_or_null("UPS2")
+	if not ups2_node: ups2_node = find_child("UPS2", true, false)
+
+	_stop_coc2_4_pc2_flashing()
+
+	_coc2_4_pc2_material = StandardMaterial3D.new()
+	_coc2_4_pc2_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_coc2_4_pc2_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_coc2_4_pc2_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_coc2_4_pc2_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_coc2_4_pc2_material.albedo_color = Color(0.12, 0.45, 1.0, 0.05)
+
+	_set_coc2_4_material_overlay(pc2_node, _coc2_4_pc2_material)
+	if ups2_node:
+		_set_coc2_4_material_overlay(ups2_node, _coc2_4_pc2_material)
+
+	var pc2_light = OmniLight3D.new()
+	pc2_light.name = "Coc2_4_PC2Light"
+	pc2_light.light_color = Color(0.15, 0.55, 1.0)
+	pc2_light.light_energy = 0.1
+	pc2_light.omni_range = 3.5
+	pc2_light.position = Vector3(0, 0.5, 0)
+	pc2_node.add_child(pc2_light)
+
+	_coc2_4_pc2_flashing_tween = create_tween().set_loops()
+	_coc2_4_pc2_flashing_tween.tween_property(_coc2_4_pc2_material, "albedo_color", Color(0.2, 0.65, 1.0, 0.45), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc2_4_pc2_flashing_tween.parallel().tween_property(pc2_light, "light_energy", 0.65, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	_coc2_4_pc2_flashing_tween.tween_property(_coc2_4_pc2_material, "albedo_color", Color(0.1, 0.4, 1.0, 0.04), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc2_4_pc2_flashing_tween.parallel().tween_property(pc2_light, "light_energy", 0.08, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _stop_coc2_4_pc2_flashing() -> void:
+	if _coc2_4_pc2_flashing_tween and _coc2_4_pc2_flashing_tween.is_valid():
+		_coc2_4_pc2_flashing_tween.kill()
+		_coc2_4_pc2_flashing_tween = null
+	var pc2_node = get_node_or_null("pc_2")
+	if not pc2_node: pc2_node = find_child("pc_2", true, false)
+	if pc2_node:
+		var light = pc2_node.get_node_or_null("Coc2_4_PC2Light")
+		if light: light.queue_free()
+		_set_coc2_4_material_overlay(pc2_node, null)
+
+	var ups2_node = get_node_or_null("UPS2")
+	if not ups2_node: ups2_node = find_child("UPS2", true, false)
+	if ups2_node:
+		_set_coc2_4_material_overlay(ups2_node, null)
+
+	_coc2_4_pc2_material = null
 
 func _setup_coc2_4_environment() -> void:
-	_coc2_4_tasks_status = [false, false, false, false, false, false]
+	_is_coc2_4_completed = false
+	_coc2_4_tasks_status = [false, false, false, false, false, false, false, false]
 	_coc2_4_main_pc_ipconfig_done = false
 	_coc2_4_main_pc_ping_gw_done = false
 	_coc2_4_main_pc_ping_pc2_done = false
 	_coc2_4_pc2_ipconfig_done = false
 	_coc2_4_pc2_ping_gw_done = false
 	_coc2_4_pc2_ping_pcmain_done = false
-	ups_main_power_on = false
-	Global.is_pc_power_on = false
+	_pc2_has_booted_coc2_4 = false
 	_main_pc_has_booted = false
 
-	# Ensure Ethernet cable components are immediately visible for COC 2.4
+	# Power is OFF at start of COC 2.4 so player must turn on PC_Main PSU/Power
+	ups_main_power_on = false
+	Global.is_pc_power_on = false
+	_set_ups_power(2, false)
+	_set_pc_power(2, false)
+
+	# Ensure Ethernet cable components are immediately visible
 	_ensure_main_pc_cables_visible()
 	Global.pc_ethernet_connected = true
 	Global.is_network_wired = true
+
+	# Create modern Task Tracker UI on layer 95 matching COC 2.3 layout
+	_create_task_tracker_ui_coc2_4()
+
+	# Start flashing PC_Main in blue
+	_start_coc2_4_pc_main_flashing()
+
+func _create_task_tracker_ui_coc2_4() -> void:
+	if _is_coc2_4_completed:
+		return
+	var tracker_layer = get_node_or_null("COC2_4_TaskTrackerLayer") as CanvasLayer
+	if not tracker_layer:
+		tracker_layer = CanvasLayer.new()
+		tracker_layer.name = "COC2_4_TaskTrackerLayer"
+		tracker_layer.layer = 95
+		add_child(tracker_layer)
+
+	tracker_layer.show()
+
+	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
+	if old:
+		old.queue_free()
+
+	var ui_node = get_node_or_null("UI")
+	if ui_node and ui_node.has_node("TaskProgressTracker"):
+		ui_node.get_node("TaskProgressTracker").queue_free()
+
+	_task_tracker_panel = PanelContainer.new()
+	_task_tracker_panel.name = "TaskProgressTracker"
+	_task_tracker_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	tracker_layer.add_child(_task_tracker_panel)
+	_update_task_tracker_position()
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
+	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 8
+	style.content_margin_top = 6
+	style.content_margin_right = 8
+	style.content_margin_bottom = 6
+	_task_tracker_panel.add_theme_stylebox_override("panel", style)
+
+	_task_tracker_vbox = VBoxContainer.new()
+	_task_tracker_vbox.name = "ChecklistVBox"
+	_task_tracker_vbox.add_theme_constant_override("separation", 3)
+	_task_tracker_panel.add_child(_task_tracker_vbox)
+
+	var header = Label.new()
+	header.text = "🎯 Task Progress — COC 2.4"
+	header.add_theme_font_size_override("font_size", 12)
+	header.add_theme_color_override("font_color", Color(1, 1, 1))
+	_task_tracker_vbox.add_child(header)
+
+	var task_names = [
+		"Turn on PC_Main",
+		"PC_Main: ipconfig (192.168.0.100)",
+		"PC_Main: ping 192.168.0.1 (Gateway)",
+		"PC_Main: ping 192.168.0.101 (PC_2)",
+		"Turn on PC_2",
+		"PC_2: ipconfig (192.168.0.101)",
+		"PC_2: ping 192.168.0.1 (Gateway)",
+		"PC_2: ping 192.168.0.100 (PC_Main)"
+	]
+
+	_task_step_labels.clear()
+	for i in range(task_names.size()):
+		var t = task_names[i]
+		var item_hbox = HBoxContainer.new()
+		item_hbox.add_theme_constant_override("separation", 6)
+
+		var icon_box = PanelContainer.new()
+		icon_box.custom_minimum_size = Vector2(20, 20)
+		var ib_style = StyleBoxFlat.new()
+		ib_style.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+		ib_style.border_color = Color(0.4, 0.45, 0.5)
+		ib_style.border_width_left = 1
+		ib_style.border_width_top = 1
+		ib_style.border_width_right = 1
+		ib_style.border_width_bottom = 1
+		ib_style.set_corner_radius_all(3)
+		icon_box.add_theme_stylebox_override("panel", ib_style)
+
+		var icon_lbl = Label.new()
+		icon_lbl.name = "IconLabel"
+		icon_lbl.text = ""
+		icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		icon_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		icon_lbl.add_theme_font_size_override("font_size", 12)
+		icon_lbl.add_theme_color_override("font_color", Color(0.3, 0.9, 0.4))
+		icon_box.add_child(icon_lbl)
+		item_hbox.add_child(icon_box)
+
+		var step_lbl = Label.new()
+		step_lbl.name = "Task%d" % (i + 1)
+		step_lbl.text = t
+		step_lbl.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		step_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		step_lbl.add_theme_font_size_override("font_size", 11)
+		step_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+		item_hbox.add_child(step_lbl)
+
+		_task_tracker_vbox.add_child(item_hbox)
+		_task_step_labels.append(step_lbl)
+
+	_update_task_tracker_coc2_4()
+
+func _update_task_tracker_coc2_4() -> void:
+	if _is_coc2_4_completed:
+		return
+	var tracker_layer = get_node_or_null("COC2_4_TaskTrackerLayer") as CanvasLayer
+	if tracker_layer:
+		tracker_layer.show()
+	if not _task_tracker_panel or not is_instance_valid(_task_tracker_panel):
+		_create_task_tracker_ui_coc2_4()
+		return
+	_task_tracker_panel.show()
+	var vbox = _task_tracker_panel.get_node_or_null("ChecklistVBox") as VBoxContainer
+	if not vbox: return
+
+	var task_names = [
+		"Turn on PC_Main",
+		"PC_Main: ipconfig (192.168.0.100)",
+		"PC_Main: ping 192.168.0.1 (Gateway)",
+		"PC_Main: ping 192.168.0.101 (PC_2)",
+		"Turn on PC_2",
+		"PC_2: ipconfig (192.168.0.101)",
+		"PC_2: ping 192.168.0.1 (Gateway)",
+		"PC_2: ping 192.168.0.100 (PC_Main)"
+	]
+
+	for i in range(task_names.size()):
+		var lbl = vbox.find_child("Task%d" % (i + 1), true, false) as Label
+		if lbl and lbl is Label:
+			var hbox = lbl.get_parent() as HBoxContainer
+			var icon_box = hbox.get_child(0) as PanelContainer if hbox else null
+			var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
+			var ib_style = icon_box.get_theme_stylebox("panel") as StyleBoxFlat if icon_box else null
+
+			var is_done = _coc2_4_tasks_status[i] if i < _coc2_4_tasks_status.size() else false
+			lbl.text = task_names[i]
+
+			if is_done:
+				if icon_lbl: icon_lbl.text = "✓"
+				if ib_style:
+					ib_style.bg_color = Color(0.18, 0.25, 0.22, 0.9)
+					ib_style.border_color = Color(0.3, 0.9, 0.4)
+				lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.6))
+			else:
+				if icon_lbl: icon_lbl.text = ""
+				if ib_style:
+					ib_style.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+					ib_style.border_color = Color(0.4, 0.45, 0.5)
+				lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+
+	_update_task_tracker_position()
 
 func _ensure_main_pc_cables_visible() -> void:
 	var rj45_cable = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main")
@@ -14045,10 +14823,366 @@ func _ensure_main_pc_cables_visible() -> void:
 		if mesh_node: mesh_node.visible = true
 
 func _launch_coc2_4_main_pc_monitor_ui() -> void:
-	_launch_phase2_monitor_ui()
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		_monitor_overlay.queue_free()
+
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	_monitor_overlay = CanvasLayer.new()
+	_monitor_overlay.name = "Phase2MonitorOverlay"
+	_monitor_overlay.layer = 90
+	pc2_monitor_overlay = _monitor_overlay
+
+	var root = Control.new()
+	root.name = "PCMainMonitorRoot"
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_monitor_overlay.add_child(root)
+
+	add_child(_monitor_overlay)
+
+	_update_task_tracker_position()
+
+	_start_coc2_4_main_pc_screen_sequence(root)
+
+func _start_coc2_4_main_pc_screen_sequence(root: Control) -> void:
+	var screen_tex_rect = TextureRect.new()
+	screen_tex_rect.name = "ScreenTexture"
+	screen_tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	screen_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	screen_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	root.add_child(screen_tex_rect)
+
+	var exit_btn = Button.new()
+	exit_btn.name = "ExitMonitorBtn"
+	exit_btn.text = " Exit Monitor [ESC] "
+	exit_btn.anchor_left = 1.0
+	exit_btn.anchor_top = 0.0
+	exit_btn.anchor_right = 1.0
+	exit_btn.anchor_bottom = 0.0
+	exit_btn.offset_left = -160.0
+	exit_btn.offset_top = 10.0
+	exit_btn.offset_right = -10.0
+	exit_btn.offset_bottom = 40.0
+	exit_btn.pressed.connect(func():
+		if _monitor_overlay and is_instance_valid(_monitor_overlay):
+			_monitor_overlay.queue_free()
+		_monitor_overlay = null
+		pc2_monitor_overlay = null
+		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		_update_task_tracker_position()
+		if _coc2_4_tasks_status[1] and _coc2_4_tasks_status[2] and _coc2_4_tasks_status[3]:
+			if not _coc2_4_tasks_status[4]:
+				_start_coc2_4_pc2_flashing()
+	)
+	root.add_child(exit_btn)
+
+	if _main_pc_has_booted:
+		var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+		if main_tex:
+			screen_tex_rect.texture = main_tex
+			_apply_screen_texture_to_main_pc_3d(main_tex)
+		_setup_coc2_4_main_pc_desktop(root)
+		return
+
+	# Step 1: BOOT SCREEN (3 seconds) with RoundLoadingSpinner
+	var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
+	if boot_tex:
+		screen_tex_rect.texture = boot_tex
+		_apply_screen_texture_to_main_pc_3d(boot_tex)
+
+	var spinner = RoundLoadingSpinner.new()
+	spinner.name = "Coc2_4_MainPC_LoadingSpinner"
+	spinner.anchor_left = 0.5
+	spinner.anchor_right = 0.5
+	spinner.anchor_top = 0.91
+	spinner.anchor_bottom = 0.91
+	spinner.offset_left = -30.0
+	spinner.offset_right = 30.0
+	spinner.offset_top = -30.0
+	spinner.offset_bottom = 30.0
+	root.add_child(spinner)
+
+	get_tree().create_timer(3.0).timeout.connect(func():
+		if not is_instance_valid(root): return
+		# Step 2: LOADING SCREEN (2.5 seconds) with RoundLoadingSpinner
+		var loading_tex = load("res://assets/Screens/LOADING SCREEN.png") as Texture2D
+		if not loading_tex: loading_tex = load("res://assets/Screens/Server_Loading_Screen.png") as Texture2D
+		if loading_tex:
+			screen_tex_rect.texture = loading_tex
+			_apply_screen_texture_to_main_pc_3d(loading_tex)
+
+		get_tree().create_timer(2.5).timeout.connect(func():
+			if not is_instance_valid(root): return
+			if is_instance_valid(spinner):
+				spinner.queue_free()
+
+			# Step 3: WELCOME SCREEN with Enter Desktop button
+			var welcome_tex = load("res://assets/Screens/WELCOME SCREEN.png") as Texture2D
+			if welcome_tex:
+				screen_tex_rect.texture = welcome_tex
+				_apply_screen_texture_to_main_pc_3d(welcome_tex)
+
+			var welcome_box = VBoxContainer.new()
+			welcome_box.anchor_left = 0.5
+			welcome_box.anchor_top = 0.5
+			welcome_box.anchor_right = 0.5
+			welcome_box.anchor_bottom = 0.5
+			welcome_box.offset_left = -150.0
+			welcome_box.offset_top = 40.0
+			welcome_box.offset_right = 150.0
+			welcome_box.offset_bottom = 140.0
+			welcome_box.alignment = BoxContainer.ALIGNMENT_CENTER
+
+			var user_lbl = Label.new()
+			user_lbl.text = "Assembly PC"
+			user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			user_lbl.add_theme_font_size_override("font_size", 28)
+			welcome_box.add_child(user_lbl)
+
+			var enter_btn = Button.new()
+			enter_btn.text = "Enter Desktop"
+			enter_btn.custom_minimum_size = Vector2(140, 36)
+			enter_btn.add_theme_font_size_override("font_size", 16)
+			enter_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			enter_btn.pressed.connect(func():
+				welcome_box.queue_free()
+				_main_pc_has_booted = true
+				var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+				if main_tex:
+					screen_tex_rect.texture = main_tex
+					_apply_screen_texture_to_main_pc_3d(main_tex)
+				_setup_coc2_4_main_pc_desktop(root)
+			)
+			welcome_box.add_child(enter_btn)
+			root.add_child(welcome_box)
+		)
+	)
+
+func _setup_coc2_4_main_pc_desktop(root: Control) -> void:
+	_update_task_tracker_coc2_4()
+
+	var disp_name = "Administrator"
+	var user_lbl = Label.new()
+	user_lbl.text = "Logged in: " + disp_name
+	user_lbl.anchor_left = 1.0
+	user_lbl.anchor_top = 1.0
+	user_lbl.anchor_right = 1.0
+	user_lbl.anchor_bottom = 1.0
+	user_lbl.offset_left = -250.0
+	user_lbl.offset_top = -30.0
+	user_lbl.offset_right = -10.0
+	user_lbl.offset_bottom = -10.0
+	user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	user_lbl.add_theme_font_size_override("font_size", 12)
+	user_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	root.add_child(user_lbl)
+
+	var icons_container = VBoxContainer.new()
+	icons_container.name = "DesktopIconsContainer_MainPC"
+	icons_container.offset_left = 30
+	icons_container.offset_top = 60
+	icons_container.add_theme_constant_override("separation", 24)
+	root.add_child(icons_container)
+
+	var cmd_icon = _create_pc2_desktop_icon("Command Prompt", "res://assets/terminal_icon.png")
+	icons_container.add_child(cmd_icon)
+	cmd_icon.pressed.connect(func():
+		_open_coc2_4_main_pc_cmd(root)
+	)
+
+	var start_btn = Button.new()
+	start_btn.flat = true
+	start_btn.anchor_left = 0.0
+	start_btn.anchor_top = 1.0
+	start_btn.anchor_right = 0.0
+	start_btn.anchor_bottom = 1.0
+	start_btn.offset_left = 10.0
+	start_btn.offset_top = -45.0
+	start_btn.offset_right = 55.0
+	start_btn.offset_bottom = -5.0
+	start_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	start_btn.pressed.connect(func():
+		Global.play_click()
+		_open_coc2_4_main_pc_cmd(root)
+	)
+	root.add_child(start_btn)
 
 func _launch_coc2_4_pc2_monitor_ui() -> void:
-	_launch_coc2_3_monitor_ui()
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		_monitor_overlay.queue_free()
+
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	_monitor_overlay = CanvasLayer.new()
+	_monitor_overlay.name = "Phase2MonitorOverlay"
+	_monitor_overlay.layer = 90
+	pc2_monitor_overlay = _monitor_overlay
+
+	var root = Control.new()
+	root.name = "PC2MonitorRoot"
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_monitor_overlay.add_child(root)
+
+	add_child(_monitor_overlay)
+
+	_update_task_tracker_position()
+
+	_start_coc2_4_pc2_screen_sequence(root)
+
+func _start_coc2_4_pc2_screen_sequence(root: Control) -> void:
+	var screen_tex_rect = TextureRect.new()
+	screen_tex_rect.name = "ScreenTexture"
+	screen_tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	screen_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	screen_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	root.add_child(screen_tex_rect)
+
+	var exit_btn = Button.new()
+	exit_btn.name = "ExitMonitorBtn"
+	exit_btn.text = " Exit Monitor [ESC] "
+	exit_btn.anchor_left = 1.0
+	exit_btn.anchor_top = 0.0
+	exit_btn.anchor_right = 1.0
+	exit_btn.anchor_bottom = 0.0
+	exit_btn.offset_left = -160.0
+	exit_btn.offset_top = 10.0
+	exit_btn.offset_right = -10.0
+	exit_btn.offset_bottom = 40.0
+	exit_btn.pressed.connect(func():
+		if _monitor_overlay and is_instance_valid(_monitor_overlay):
+			_monitor_overlay.queue_free()
+		_monitor_overlay = null
+		pc2_monitor_overlay = null
+		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		_update_task_tracker_position()
+	)
+	root.add_child(exit_btn)
+
+	if _pc2_has_booted_coc2_4:
+		var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+		if main_tex:
+			screen_tex_rect.texture = main_tex
+		_setup_coc2_4_pc2_desktop(root)
+		return
+
+	# Step 1: BOOT SCREEN (3 seconds) with RoundLoadingSpinner
+	var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
+	if boot_tex:
+		screen_tex_rect.texture = boot_tex
+
+	var spinner = RoundLoadingSpinner.new()
+	spinner.name = "Coc2_4_PC2_LoadingSpinner"
+	spinner.anchor_left = 0.5
+	spinner.anchor_right = 0.5
+	spinner.anchor_top = 0.91
+	spinner.anchor_bottom = 0.91
+	spinner.offset_left = -30.0
+	spinner.offset_right = 30.0
+	spinner.offset_top = -30.0
+	spinner.offset_bottom = 30.0
+	root.add_child(spinner)
+
+	get_tree().create_timer(3.0).timeout.connect(func():
+		if not is_instance_valid(root): return
+		# Step 2: LOADING SCREEN (2.5 seconds) with RoundLoadingSpinner
+		var loading_tex = load("res://assets/Screens/LOADING SCREEN.png") as Texture2D
+		if not loading_tex: loading_tex = load("res://assets/Screens/Server_Loading_Screen.png") as Texture2D
+		if loading_tex:
+			screen_tex_rect.texture = loading_tex
+
+		get_tree().create_timer(2.5).timeout.connect(func():
+			if not is_instance_valid(root): return
+			if is_instance_valid(spinner):
+				spinner.queue_free()
+
+			# Step 3: WELCOME SCREEN with Enter button
+			var welcome_tex = load("res://assets/Screens/WELCOME SCREEN.png") as Texture2D
+			if welcome_tex:
+				screen_tex_rect.texture = welcome_tex
+
+			var welcome_box = VBoxContainer.new()
+			welcome_box.anchor_left = 0.5
+			welcome_box.anchor_top = 0.5
+			welcome_box.anchor_right = 0.5
+			welcome_box.anchor_bottom = 0.5
+			welcome_box.offset_left = -150.0
+			welcome_box.offset_top = 40.0
+			welcome_box.offset_right = 150.0
+			welcome_box.offset_bottom = 140.0
+			welcome_box.alignment = BoxContainer.ALIGNMENT_CENTER
+
+			var user_lbl = Label.new()
+			user_lbl.text = "PC_2"
+			user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			user_lbl.add_theme_font_size_override("font_size", 28)
+			welcome_box.add_child(user_lbl)
+
+			var enter_btn = Button.new()
+			enter_btn.text = "Enter"
+			enter_btn.custom_minimum_size = Vector2(120, 36)
+			enter_btn.add_theme_font_size_override("font_size", 16)
+			enter_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			enter_btn.pressed.connect(func():
+				welcome_box.queue_free()
+				_pc2_has_booted_coc2_4 = true
+				var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+				if main_tex:
+					screen_tex_rect.texture = main_tex
+				_setup_coc2_4_pc2_desktop(root)
+			)
+			welcome_box.add_child(enter_btn)
+			root.add_child(welcome_box)
+		)
+	)
+
+func _setup_coc2_4_pc2_desktop(root: Control) -> void:
+	_update_task_tracker_coc2_4()
+
+	var disp_name = "Administrator"
+	var user_lbl = Label.new()
+	user_lbl.text = "Logged in: " + disp_name
+	user_lbl.anchor_left = 1.0
+	user_lbl.anchor_top = 1.0
+	user_lbl.anchor_right = 1.0
+	user_lbl.anchor_bottom = 1.0
+	user_lbl.offset_left = -250.0
+	user_lbl.offset_top = -30.0
+	user_lbl.offset_right = -10.0
+	user_lbl.offset_bottom = -10.0
+	user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	user_lbl.add_theme_font_size_override("font_size", 12)
+	user_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	root.add_child(user_lbl)
+
+	var icons_container = VBoxContainer.new()
+	icons_container.name = "DesktopIconsContainer_PC2"
+	icons_container.offset_left = 30
+	icons_container.offset_top = 60
+	icons_container.add_theme_constant_override("separation", 24)
+	root.add_child(icons_container)
+
+	var cmd_icon = _create_pc2_desktop_icon("Command Prompt", "res://assets/terminal_icon.png")
+	icons_container.add_child(cmd_icon)
+	cmd_icon.pressed.connect(func():
+		_open_coc2_4_pc2_cmd(root)
+	)
+
+	var start_btn = Button.new()
+	start_btn.flat = true
+	start_btn.anchor_left = 0.0
+	start_btn.anchor_top = 1.0
+	start_btn.anchor_right = 0.0
+	start_btn.anchor_bottom = 1.0
+	start_btn.offset_left = 10.0
+	start_btn.offset_top = -45.0
+	start_btn.offset_right = 55.0
+	start_btn.offset_bottom = -5.0
+	start_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	start_btn.pressed.connect(func():
+		Global.play_click()
+		_open_coc2_4_pc2_cmd(root)
+	)
+	root.add_child(start_btn)
 
 func _open_coc2_4_main_pc_cmd(root: Control) -> void:
 	var existing = root.get_node_or_null("CMDWindow_COC2_4_MainPC")
@@ -14058,39 +15192,46 @@ func _open_coc2_4_main_pc_cmd(root: Control) -> void:
 
 	var win = PanelContainer.new()
 	win.name = "CMDWindow_COC2_4_MainPC"
-	win.custom_minimum_size = Vector2(720, 440)
+	win.custom_minimum_size = Vector2(620, 380)
 	win.anchor_left = 0.5
 	win.anchor_top = 0.5
 	win.anchor_right = 0.5
 	win.anchor_bottom = 0.5
-	win.offset_left = -360
-	win.offset_top = -220
-	win.offset_right = 360
-	win.offset_bottom = 220
+	win.offset_left = -310
+	win.offset_top = -190
+	win.offset_right = 310
+	win.offset_bottom = 190
 
-	var sb = StyleBoxFlat.new()
-	sb.bg_color = Color(0.04, 0.05, 0.08, 0.98)
-	sb.border_width_left = 2
-	sb.border_width_right = 2
-	sb.border_width_top = 2
-	sb.border_width_bottom = 2
-	sb.border_color = Color(0.3, 0.4, 0.6, 0.9)
-	sb.corner_radius_top_left = 8
-	sb.corner_radius_top_right = 8
-	sb.corner_radius_bottom_left = 8
-	sb.corner_radius_bottom_right = 8
-	win.add_theme_stylebox_override("panel", sb)
+	var c_sb = StyleBoxFlat.new()
+	c_sb.bg_color = Color(0.04, 0.05, 0.08, 0.98)
+	c_sb.border_width_left = 2
+	c_sb.border_width_right = 2
+	c_sb.border_width_top = 2
+	c_sb.border_width_bottom = 2
+	c_sb.border_color = Color(0.2, 0.4, 0.6, 0.9)
+	c_sb.corner_radius_top_left = 8
+	c_sb.corner_radius_top_right = 8
+	c_sb.corner_radius_bottom_left = 8
+	c_sb.corner_radius_bottom_right = 8
+	win.add_theme_stylebox_override("panel", c_sb)
 	root.add_child(win)
 
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	win.add_child(margin)
+
 	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 6)
-	win.add_child(vbox)
+	vbox.add_theme_constant_override("separation", 8)
+	margin.add_child(vbox)
 
 	var title_bar = HBoxContainer.new()
-	title_bar.custom_minimum_size.y = 32
+	title_bar.custom_minimum_size.y = 28
 	var t_lbl = Label.new()
 	t_lbl.text = " Command Prompt (PC_Main Administrator) "
-	t_lbl.add_theme_font_size_override("font_size", 12)
+	t_lbl.add_theme_font_size_override("font_size", 13)
 	t_lbl.add_theme_color_override("font_color", Color(0.8, 0.85, 0.9))
 	t_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_bar.add_child(t_lbl)
@@ -14100,119 +15241,8 @@ func _open_coc2_4_main_pc_cmd(root: Control) -> void:
 	close_btn.custom_minimum_size = Vector2(28, 24)
 	close_btn.pressed.connect(func(): win.queue_free())
 	title_bar.add_child(close_btn)
+	vbox.add_child(title_bar)
 
-	var tb_panel = PanelContainer.new()
-	var tb_sb = StyleBoxFlat.new()
-	tb_sb.bg_color = Color(0.02, 0.03, 0.05, 1.0)
-	tb_panel.add_theme_stylebox_override("panel", tb_sb)
-	tb_panel.add_child(title_bar)
-	vbox.add_child(tb_panel)
-	vbox.add_child(HSeparator.new())
-
-	var console_out = TextEdit.new()
-	console_out.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	console_out.editable = false
-	console_out.text = "WaysOS Command Processor [Version 10.0.19045.3803]\n(c) Ways Corporation. All rights reserved.\n\nC:\\Users\\Administrator>"
-	console_out.add_theme_color_override("font_color", Color(0.85, 0.9, 0.95))
-	vbox.add_child(console_out)
-
-	var cmd_hbox = HBoxContainer.new()
-	var prompt_lbl = Label.new()
-	prompt_lbl.text = "C:\\Users\\Administrator> "
-	cmd_hbox.add_child(prompt_lbl)
-
-	var cmd_input = LineEdit.new()
-	cmd_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cmd_hbox.add_child(cmd_input)
-	vbox.add_child(cmd_hbox)
-
-	cmd_input.text_submitted.connect(func(text: String):
-		var cmd = text.strip_edges()
-		var norm_cmd = cmd.to_lower().replace(" ", "")
-		cmd_input.clear()
-		console_out.text += cmd + "\n"
-
-		if norm_cmd in ["ipconfig/all", "ipconfig", "ipconfigall"]:
-			_coc2_4_main_pc_ipconfig_done = true
-			_coc2_4_tasks_status[0] = true
-			_refresh_checklist_items_unified_active()
-			console_out.text += "\nEthernet adapter Ethernet:\n   Connection-specific DNS Suffix  . : ways.local\n   IPv4 Address. . . . . . . . . . . : 192.168.0.100\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.0.1\n\nC:\\Users\\Administrator>"
-
-		elif norm_cmd.begins_with("ping"):
-			var target = cmd.replace("ping", "").strip_edges()
-			if target == "192.168.0.1":
-				_coc2_4_main_pc_ping_gw_done = true
-				_coc2_4_tasks_status[1] = true
-				_refresh_checklist_items_unified_active()
-				console_out.text += "\nPinging 192.168.0.1 with 32 bytes of data:\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.0.1:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\nC:\\Users\\Administrator>"
-			elif target == "192.168.0.101":
-				_coc2_4_main_pc_ping_pc2_done = true
-				_coc2_4_tasks_status[2] = true
-				_refresh_checklist_items_unified_active()
-				console_out.text += "\nPinging 192.168.0.101 with 32 bytes of data:\nReply from 192.168.0.101: bytes=32 time<1ms TTL=64\nReply from 192.168.0.101: bytes=32 time<1ms TTL=64\nReply from 192.168.0.101: bytes=32 time<1ms TTL=64\nReply from 192.168.0.101: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.0.101:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\nC:\\Users\\Administrator>"
-			else:
-				console_out.text += "\nPinging %s with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPing statistics for %s:\n    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)\n\nC:\\Users\\Administrator>" % [target, target]
-		else:
-			console_out.text += "'%s' is not recognized as an internal or external command.\n\nC:\\Users\\Administrator>" % cmd
-	)
-
-func _open_coc2_4_pc2_cmd(root: Control) -> void:
-	var existing = root.get_node_or_null("CMDWindow_COC2_4_PC2")
-	if existing and is_instance_valid(existing):
-		root.move_child(existing, root.get_child_count() - 1)
-		return
-
-	var win = PanelContainer.new()
-	win.name = "CMDWindow_COC2_4_PC2"
-	win.custom_minimum_size = Vector2(720, 440)
-	win.anchor_left = 0.5
-	win.anchor_top = 0.5
-	win.anchor_right = 0.5
-	win.anchor_bottom = 0.5
-	win.offset_left = -360
-	win.offset_top = -220
-	win.offset_right = 360
-	win.offset_bottom = 220
-
-	var sb = StyleBoxFlat.new()
-	sb.bg_color = Color(0.04, 0.05, 0.08, 0.98)
-	sb.border_width_left = 2
-	sb.border_width_right = 2
-	sb.border_width_top = 2
-	sb.border_width_bottom = 2
-	sb.border_color = Color(0.3, 0.4, 0.6, 0.9)
-	sb.corner_radius_top_left = 8
-	sb.corner_radius_top_right = 8
-	sb.corner_radius_bottom_left = 8
-	sb.corner_radius_bottom_right = 8
-	win.add_theme_stylebox_override("panel", sb)
-	root.add_child(win)
-
-	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 6)
-	win.add_child(vbox)
-
-	var title_bar = HBoxContainer.new()
-	title_bar.custom_minimum_size.y = 32
-	var t_lbl = Label.new()
-	t_lbl.text = " Command Prompt (PC_2 Administrator) "
-	t_lbl.add_theme_font_size_override("font_size", 12)
-	t_lbl.add_theme_color_override("font_color", Color(0.8, 0.85, 0.9))
-	t_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_bar.add_child(t_lbl)
-
-	var close_btn = Button.new()
-	close_btn.text = " ✕ "
-	close_btn.custom_minimum_size = Vector2(28, 24)
-	close_btn.pressed.connect(func(): win.queue_free())
-	title_bar.add_child(close_btn)
-
-	var tb_panel = PanelContainer.new()
-	var tb_sb = StyleBoxFlat.new()
-	tb_sb.bg_color = Color(0.02, 0.03, 0.05, 1.0)
-	tb_panel.add_theme_stylebox_override("panel", tb_sb)
-	tb_panel.add_child(title_bar)
-	vbox.add_child(tb_panel)
 	vbox.add_child(HSeparator.new())
 
 	var console_out = TextEdit.new()
@@ -14242,7 +15272,159 @@ func _open_coc2_4_pc2_cmd(root: Control) -> void:
 	v_sb.corner_radius_bottom_right = 6
 	verify_btn.add_theme_stylebox_override("normal", v_sb)
 	verify_btn.add_theme_color_override("font_color", Color(0.9, 1.0, 0.9))
+	verify_bar.add_child(verify_btn)
+	vbox.add_child(verify_bar)
 
+	var cmd_hbox = HBoxContainer.new()
+	var prompt_lbl = Label.new()
+	prompt_lbl.text = "C:\\Users\\Administrator> "
+	cmd_hbox.add_child(prompt_lbl)
+
+	var cmd_input = LineEdit.new()
+	cmd_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cmd_hbox.add_child(cmd_input)
+	vbox.add_child(cmd_hbox)
+
+	verify_btn.pressed.connect(func():
+		win.queue_free()
+		_check_coc2_4_completion()
+	)
+
+	cmd_input.text_submitted.connect(func(text: String):
+		var cmd = text.strip_edges()
+		var norm_cmd = cmd.to_lower().replace(" ", "")
+		cmd_input.clear()
+		console_out.text += cmd + "\n"
+
+		if norm_cmd in ["ipconfig/all", "ipconfig", "ipconfigall"]:
+			_coc2_4_main_pc_ipconfig_done = true
+			_coc2_4_tasks_status[1] = true
+			_update_task_tracker_coc2_4()
+			_refresh_checklist_items_unified_active()
+			console_out.text += "\nEthernet adapter Ethernet:\n   Connection-specific DNS Suffix  . : ways.local\n   IPv4 Address. . . . . . . . . . . : 192.168.0.100\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.0.1\n\nC:\\Users\\Administrator>"
+
+		elif norm_cmd.begins_with("ping"):
+			var target = cmd.replace("ping", "").strip_edges()
+			if target == "192.168.0.1":
+				_coc2_4_main_pc_ping_gw_done = true
+				_coc2_4_tasks_status[2] = true
+				_update_task_tracker_coc2_4()
+				_refresh_checklist_items_unified_active()
+				console_out.text += "\nPinging 192.168.0.1 with 32 bytes of data:\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.0.1:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\nC:\\Users\\Administrator>"
+			elif target == "192.168.0.101":
+				_coc2_4_main_pc_ping_pc2_done = true
+				_coc2_4_tasks_status[3] = true
+				_update_task_tracker_coc2_4()
+				_refresh_checklist_items_unified_active()
+				console_out.text += "\nPinging 192.168.0.101 with 32 bytes of data:\nReply from 192.168.0.101: bytes=32 time<1ms TTL=64\nReply from 192.168.0.101: bytes=32 time<1ms TTL=64\nReply from 192.168.0.101: bytes=32 time<1ms TTL=64\nReply from 192.168.0.101: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.0.101:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\nC:\\Users\\Administrator>"
+			else:
+				console_out.text += "\nPinging %s with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPing statistics for %s:\n    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)\n\nC:\\Users\\Administrator>" % [target, target]
+		else:
+			console_out.text += "'%s' is not recognized as an internal or external command.\n\nC:\\Users\\Administrator>" % cmd
+
+		var all_tasks_done = true
+		for s in _coc2_4_tasks_status:
+			if not s:
+				all_tasks_done = false
+				break
+		if all_tasks_done:
+			verify_btn.visible = true
+			cmd_input.editable = false
+			get_tree().create_timer(3.0).timeout.connect(func():
+				if not _is_coc2_4_completed:
+					if is_instance_valid(win): win.queue_free()
+					_show_coc2_4_completion_modal()
+			)
+	)
+
+func _open_coc2_4_pc2_cmd(root: Control) -> void:
+	var existing = root.get_node_or_null("CMDWindow_COC2_4_PC2")
+	if existing and is_instance_valid(existing):
+		root.move_child(existing, root.get_child_count() - 1)
+		return
+
+	var win = PanelContainer.new()
+	win.name = "CMDWindow_COC2_4_PC2"
+	win.custom_minimum_size = Vector2(620, 380)
+	win.anchor_left = 0.5
+	win.anchor_top = 0.5
+	win.anchor_right = 0.5
+	win.anchor_bottom = 0.5
+	win.offset_left = -310
+	win.offset_top = -190
+	win.offset_right = 310
+	win.offset_bottom = 190
+
+	var sb = StyleBoxFlat.new()
+	sb.bg_color = Color(0.04, 0.05, 0.08, 0.98)
+	sb.border_width_left = 2
+	sb.border_width_right = 2
+	sb.border_width_top = 2
+	sb.border_width_bottom = 2
+	sb.border_color = Color(0.3, 0.4, 0.6, 0.9)
+	sb.corner_radius_top_left = 8
+	sb.corner_radius_top_right = 8
+	sb.corner_radius_bottom_left = 8
+	sb.corner_radius_bottom_right = 8
+	win.add_theme_stylebox_override("panel", sb)
+	root.add_child(win)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	win.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	margin.add_child(vbox)
+
+	var title_bar = HBoxContainer.new()
+	title_bar.custom_minimum_size.y = 28
+	var t_lbl = Label.new()
+	t_lbl.text = " Command Prompt (PC_2 Administrator) "
+	t_lbl.add_theme_font_size_override("font_size", 13)
+	t_lbl.add_theme_color_override("font_color", Color(0.8, 0.85, 0.9))
+	t_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_bar.add_child(t_lbl)
+
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.custom_minimum_size = Vector2(28, 24)
+	close_btn.pressed.connect(func(): win.queue_free())
+	title_bar.add_child(close_btn)
+	vbox.add_child(title_bar)
+
+	vbox.add_child(HSeparator.new())
+
+	var console_out = TextEdit.new()
+	console_out.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	console_out.editable = false
+	console_out.text = "WaysOS Command Processor [Version 10.0.19045.3803]\n(c) Ways Corporation. All rights reserved.\n\nC:\\Users\\Administrator>"
+	console_out.add_theme_color_override("font_color", Color(0.85, 0.9, 0.95))
+	vbox.add_child(console_out)
+
+	var verify_bar = HBoxContainer.new()
+	verify_bar.name = "VerifyBar"
+	verify_bar.custom_minimum_size.y = 36
+	verify_bar.alignment = BoxContainer.ALIGNMENT_END
+
+	var verify_btn = Button.new()
+	verify_btn.name = "CompleteVerifyBtn"
+	verify_btn.text = " [Complete Verification] "
+	verify_btn.custom_minimum_size = Vector2(180, 32)
+	verify_btn.visible = false
+	verify_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+	var v_sb = StyleBoxFlat.new()
+	v_sb.bg_color = Color(0.12, 0.45, 0.25, 0.95)
+	v_sb.corner_radius_top_left = 6
+	v_sb.corner_radius_top_right = 6
+	v_sb.corner_radius_bottom_left = 6
+	v_sb.corner_radius_bottom_right = 6
+	verify_btn.add_theme_stylebox_override("normal", v_sb)
+	verify_btn.add_theme_color_override("font_color", Color(0.9, 1.0, 0.9))
 	verify_bar.add_child(verify_btn)
 	vbox.add_child(verify_bar)
 
@@ -14269,7 +15451,8 @@ func _open_coc2_4_pc2_cmd(root: Control) -> void:
 
 		if norm_cmd in ["ipconfig/all", "ipconfig", "ipconfigall"]:
 			_coc2_4_pc2_ipconfig_done = true
-			_coc2_4_tasks_status[3] = true
+			_coc2_4_tasks_status[5] = true
+			_update_task_tracker_coc2_4()
 			_refresh_checklist_items_unified_active()
 			console_out.text += "\nWireless LAN adapter Wi-Fi:\n   Connection-specific DNS Suffix  . : ways.local\n   IPv4 Address. . . . . . . . . . . : 192.168.0.101\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.0.1\n\nC:\\Users\\Administrator>"
 
@@ -14277,12 +15460,14 @@ func _open_coc2_4_pc2_cmd(root: Control) -> void:
 			var target = cmd.replace("ping", "").strip_edges()
 			if target == "192.168.0.1":
 				_coc2_4_pc2_ping_gw_done = true
-				_coc2_4_tasks_status[4] = true
+				_coc2_4_tasks_status[6] = true
+				_update_task_tracker_coc2_4()
 				_refresh_checklist_items_unified_active()
 				console_out.text += "\nPinging 192.168.0.1 with 32 bytes of data:\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.0.1:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\nC:\\Users\\Administrator>"
 			elif target == "192.168.0.100":
 				_coc2_4_pc2_ping_pcmain_done = true
-				_coc2_4_tasks_status[5] = true
+				_coc2_4_tasks_status[7] = true
+				_update_task_tracker_coc2_4()
 				_refresh_checklist_items_unified_active()
 				console_out.text += "\nPinging 192.168.0.100 with 32 bytes of data:\nReply from 192.168.0.100: bytes=32 time<1ms TTL=64\nReply from 192.168.0.100: bytes=32 time<1ms TTL=64\nReply from 192.168.0.100: bytes=32 time<1ms TTL=64\nReply from 192.168.0.100: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.0.100:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\nC:\\Users\\Administrator>"
 			else:
@@ -14290,69 +15475,146 @@ func _open_coc2_4_pc2_cmd(root: Control) -> void:
 		else:
 			console_out.text += "'%s' is not recognized as an internal or external command.\n\nC:\\Users\\Administrator>" % cmd
 
-		if _coc2_4_pc2_ipconfig_done and _coc2_4_pc2_ping_gw_done and _coc2_4_pc2_ping_pcmain_done:
+		var all_tasks_done = true
+		for s in _coc2_4_tasks_status:
+			if not s:
+				all_tasks_done = false
+				break
+		if all_tasks_done:
 			verify_btn.visible = true
+			cmd_input.editable = false
+			get_tree().create_timer(3.0).timeout.connect(func():
+				if not _is_coc2_4_completed:
+					if is_instance_valid(win): win.queue_free()
+					_show_coc2_4_completion_modal()
+			)
 	)
 
 func _check_coc2_4_completion() -> bool:
-	if _coc2_4_tasks_status[0] and _coc2_4_tasks_status[1] and _coc2_4_tasks_status[2] and _coc2_4_tasks_status[3] and _coc2_4_tasks_status[4] and _coc2_4_tasks_status[5]:
-		_show_coc2_4_completion_modal()
-		return true
-	return false
+	for s in _coc2_4_tasks_status:
+		if not s:
+			return false
+	_show_coc2_4_completion_modal()
+	return true
 
 func _show_coc2_4_completion_modal() -> void:
+	if _is_coc2_4_completed:
+		return
+	_is_coc2_4_completed = true
 	Global.update_quest_progress(24, 100.0)
-	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
-	var modal_layer = CanvasLayer.new()
-	modal_layer.name = "COC2_4_CompletionModalLayer"
-	modal_layer.layer = 150
-	add_child(modal_layer)
+	# Close monitor overlay if open
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		_monitor_overlay.queue_free()
+		_monitor_overlay = null
+		pc2_monitor_overlay = null
+
+	# Close any open windows
+	var cmd_w1 = find_child("CMDWindow_COC2_4_MainPC", true, false)
+	if cmd_w1: cmd_w1.queue_free()
+	var cmd_w2 = find_child("CMDWindow_COC2_4_PC2", true, false)
+	if cmd_w2: cmd_w2.queue_free()
+
+	# Hide entire 3D UI layer so nothing behind is visible
+	var ui_node = get_node_or_null("UI")
+	if ui_node:
+		ui_node.visible = false
+
+	var status_panel = get_node_or_null("UI/StatusPanel")
+	if status_panel:
+		status_panel.hide()
+
+	var pause_btn = get_node_or_null("UI/PauseButton")
+	if not pause_btn: pause_btn = find_child("PauseButton", true, false)
+	if pause_btn:
+		pause_btn.visible = false
+		if pause_btn is BaseButton:
+			pause_btn.disabled = true
+
+	# Remove Pause Menu if Escape was pressed
+	var pause_menu = get_node_or_null("PauseMenuCanvas")
+	if pause_menu:
+		pause_menu.queue_free()
+
+	# Clean up Task Progress Tracker layer
+	var tracker_layer = get_node_or_null("COC2_4_TaskTrackerLayer")
+	if tracker_layer:
+		tracker_layer.hide()
+		tracker_layer.queue_free()
+	if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		_task_tracker_panel.hide()
+		_task_tracker_panel.queue_free()
+		_task_tracker_panel = null
+
+	# Force mouse mode visible
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	# Modal Overlay Layer with full-screen dark backdrop to lock/block background interactions
+	var modal_layer = get_node_or_null("COC2_4_CompletionModalLayer") as CanvasLayer
+	if not modal_layer:
+		modal_layer = CanvasLayer.new()
+		modal_layer.name = "COC2_4_CompletionModalLayer"
+		modal_layer.layer = 200
+		add_child(modal_layer)
+
+	for c in modal_layer.get_children():
+		c.queue_free()
 
 	var dim_bg = ColorRect.new()
 	dim_bg.name = "DimBackground"
-	dim_bg.color = Color(0.0, 0.0, 0.0, 0.65)
+	dim_bg.color = Color(0.0, 0.0, 0.0, 0.7)
 	dim_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim_bg.mouse_filter = Control.MOUSE_FILTER_STOP
 	modal_layer.add_child(dim_bg)
 
+	# Modal Container matching COC 1.1 - 2.3 layout exactly (480x300)
 	var modal = PanelContainer.new()
-	modal.name = "COC2_4_CompletionModal"
-	modal.custom_minimum_size = Vector2(420, 260)
-	modal.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	modal.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	modal.grow_vertical = Control.GROW_DIRECTION_BOTH
+	modal.name = "QuestCompletedWindow"
+	modal.custom_minimum_size = Vector2(480, 300)
+	modal.anchors_preset = Control.PRESET_CENTER
+	modal.anchor_left = 0.5
+	modal.anchor_top = 0.5
+	modal.anchor_right = 0.5
+	modal.anchor_bottom = 0.5
+	modal.offset_left = -240.0
+	modal.offset_top = -150.0
+	modal.offset_right = 240.0
+	modal.offset_bottom = 150.0
+	modal.mouse_filter = Control.MOUSE_FILTER_STOP
 
-	var ps = StyleBoxFlat.new()
-	ps.bg_color = Color(0.04, 0.08, 0.16, 0.98)
-	ps.border_width_left = 2
-	ps.border_width_right = 2
-	ps.border_width_top = 2
-	ps.border_width_bottom = 2
-	ps.border_color = Color(0.3, 0.9, 0.5, 0.8)
-	ps.corner_radius_top_left = 12
-	ps.corner_radius_top_right = 12
-	ps.corner_radius_bottom_left = 12
-	ps.corner_radius_bottom_right = 12
-	ps.shadow_color = Color(0, 0, 0, 0.7)
-	ps.shadow_size = 16
-	modal.add_theme_stylebox_override("panel", ps)
+	var ws = StyleBoxFlat.new()
+	ws.bg_color = Color(0.08, 0.12, 0.18, 0.95)
+	ws.border_width_left = 2
+	ws.border_width_right = 2
+	ws.border_width_top = 2
+	ws.border_width_bottom = 2
+	ws.border_color = Color(0.3, 0.9, 0.4, 0.9)
+	ws.corner_radius_top_left = 12
+	ws.corner_radius_top_right = 12
+	ws.corner_radius_bottom_left = 12
+	ws.corner_radius_bottom_right = 12
+	ws.shadow_color = Color(0, 0, 0, 0.6)
+	ws.shadow_size = 12
+	modal.add_theme_stylebox_override("panel", ws)
 	modal_layer.add_child(modal)
+	_quest_completed_window = modal
 
 	var margin = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 22)
-	margin.add_theme_constant_override("margin_right", 22)
-	margin.add_theme_constant_override("margin_top", 20)
-	margin.add_theme_constant_override("margin_bottom", 20)
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
 	modal.add_child(margin)
 
 	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
+	vbox.add_theme_constant_override("separation", 8)
 	margin.add_child(vbox)
 
 	var title = Label.new()
-	title.text = "QUEST 2.4 COMPLETED!"
+	title.text = "COC 2.4 COMPLETED!"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_font_size_override("font_size", 20)
 	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
 	vbox.add_child(title)
 
@@ -14368,7 +15630,7 @@ func _show_coc2_4_completion_modal() -> void:
 
 	var finish_btn = Button.new()
 	finish_btn.text = " Finish & Return "
-	finish_btn.custom_minimum_size = Vector2(160, 42)
+	finish_btn.custom_minimum_size = Vector2(140, 36)
 	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	finish_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
@@ -14379,15 +15641,15 @@ func _show_coc2_4_completion_modal() -> void:
 	eb_norm.corner_radius_bottom_left = 6
 	eb_norm.corner_radius_bottom_right = 6
 	finish_btn.add_theme_stylebox_override("normal", eb_norm)
+	vbox.add_child(finish_btn)
 
 	finish_btn.pressed.connect(func():
 		Global.play_click()
 		Global.active_simulator_quest = 0
 		Global.is_pc_quest_mode = false
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/selectmodes.tscn")
+		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 	)
-	vbox.add_child(finish_btn)
 
 # ==============================================================================
 # COC 3.1 — SET STATIC IP ADDRESS ON PC 1 IMPLEMENTATION
