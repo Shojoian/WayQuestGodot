@@ -148,6 +148,7 @@ var _coc1_4_oobe_username: String = ""
 var _coc1_4_oobe_password: String = ""
 var _coc1_4_is_installing: bool = false
 var _coc1_4_install_tween: Tween = null
+var _coc1_4_welcome_enter_cb: Callable = Callable()
 
 # --- COC 1.5 State Variables ---
 var is_coc1_5: bool = false
@@ -4926,6 +4927,16 @@ func _unhandled_input(event: InputEvent) -> void:
 					get_viewport().set_input_as_handled()
 					return
 
+	if is_coc1_4 and _coc1_4_welcome_enter_cb.is_valid() and event is InputEventKey:
+		var key_evt = event as InputEventKey
+		if key_evt and key_evt.pressed and not key_evt.echo:
+			if key_evt.keycode == KEY_ENTER or key_evt.keycode == KEY_KP_ENTER:
+				var cb = _coc1_4_welcome_enter_cb
+				_coc1_4_welcome_enter_cb = Callable()
+				get_viewport().set_input_as_handled()
+				cb.call()
+				return
+
 	if is_coc1_3 and _coc1_3_awaiting_reboot and event is InputEventKey:
 		var key_evt = event as InputEventKey
 		if key_evt and key_evt.pressed and not key_evt.echo:
@@ -6157,16 +6168,20 @@ func _start_pc2_style_screen_sequence(root: Control) -> void:
 			if is_instance_valid(screen_tex_rect): screen_tex_rect.texture = loading_tex
 			_apply_screen_texture_to_main_pc_3d(loading_tex)
 
-		spinner_label.visible = true
-		var spin_chars = ["|", "/", "-", "\\"]
-		var spin_idx = 0
-		var spin_tween = create_tween().set_loops(30)
-		spin_tween.tween_callback(func():
-			if is_instance_valid(spinner_label):
-				spin_idx = (spin_idx + 1) % spin_chars.size()
-				spinner_label.text = spin_chars[spin_idx]
-		)
-		spin_tween.tween_interval(0.1)
+		spinner_label.visible = false
+		spinner_label.text = ""
+
+		var round_spinner = RoundLoadingSpinner.new()
+		round_spinner.name = "Coc1_4_RoundSpinner"
+		round_spinner.anchor_left = 0.5
+		round_spinner.anchor_right = 0.5
+		round_spinner.anchor_top = 0.91
+		round_spinner.anchor_bottom = 0.91
+		round_spinner.offset_left = -30.0
+		round_spinner.offset_right = 30.0
+		round_spinner.offset_top = -30.0
+		round_spinner.offset_bottom = 30.0
+		root.add_child(round_spinner)
 
 		var load_status_lbl = Label.new()
 		load_status_lbl.name = "Coc14LoadStatusLabel"
@@ -6187,7 +6202,7 @@ func _start_pc2_style_screen_sequence(root: Control) -> void:
 		var timer_load = get_tree().create_timer(2.5)
 		timer_load.timeout.connect(func():
 			if not is_instance_valid(root): return
-			if is_instance_valid(spin_tween): spin_tween.kill()
+			if is_instance_valid(round_spinner): round_spinner.queue_free()
 			if is_instance_valid(spinner_label): spinner_label.visible = false
 			if is_instance_valid(load_status_lbl): load_status_lbl.queue_free()
 
@@ -8963,6 +8978,10 @@ func _create_wizard_field(text: String) -> Label:
 
 # STEP 2: Language & Preferences
 func _start_coc1_4_wizard_step2(root: Control) -> void:
+	for child in root.get_children():
+		if child is RoundLoadingSpinner or child.name == "Coc1_4_RoundSpinner":
+			child.queue_free()
+
 	_create_coc1_4_wizard_window(root, "WaysOS 10 Setup")
 
 	var vbox = _get_coc1_4_wizard_vbox()
@@ -9520,32 +9539,21 @@ func _start_coc1_4_second_boot_step7(root: Control) -> void:
 		_apply_screen_texture_to_main_pc_3d(loading_tex)
 
 	var spinner_label = root.get_node_or_null("LoadingSpinner") as Label
-	if not spinner_label:
-		spinner_label = Label.new()
-		spinner_label.name = "LoadingSpinner"
-		spinner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		spinner_label.anchor_left = 0.5
-		spinner_label.anchor_top = 0.92
-		spinner_label.anchor_right = 0.5
-		spinner_label.anchor_bottom = 0.92
-		spinner_label.offset_left = -50.0
-		spinner_label.offset_top = -20.0
-		spinner_label.offset_right = 50.0
-		spinner_label.offset_bottom = 20.0
-		spinner_label.add_theme_font_size_override("font_size", 28)
-		spinner_label.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
-		root.add_child(spinner_label)
+	if spinner_label and is_instance_valid(spinner_label):
+		spinner_label.visible = false
+		spinner_label.text = ""
 
-	spinner_label.visible = true
-	var spin_chars = ["|", "/", "-", "\\"]
-	var spin_idx = 0
-	var spin_tween = create_tween().set_loops(30)
-	spin_tween.tween_callback(func():
-		if is_instance_valid(spinner_label):
-			spin_idx = (spin_idx + 1) % spin_chars.size()
-			spinner_label.text = spin_chars[spin_idx]
-	)
-	spin_tween.tween_interval(0.1)
+	var round_spinner = RoundLoadingSpinner.new()
+	round_spinner.name = "Coc1_4_Step7_RoundSpinner"
+	round_spinner.anchor_left = 0.5
+	round_spinner.anchor_right = 0.5
+	round_spinner.anchor_top = 0.91
+	round_spinner.anchor_bottom = 0.91
+	round_spinner.offset_left = -30.0
+	round_spinner.offset_right = 30.0
+	round_spinner.offset_top = -30.0
+	round_spinner.offset_bottom = 30.0
+	root.add_child(round_spinner)
 
 	var load_status_lbl = Label.new()
 	load_status_lbl.name = "SecondBootStatusLabel"
@@ -9566,7 +9574,7 @@ func _start_coc1_4_second_boot_step7(root: Control) -> void:
 	var timer = get_tree().create_timer(3.0)
 	timer.timeout.connect(func():
 		if not is_instance_valid(root): return
-		if is_instance_valid(spin_tween): spin_tween.kill()
+		if is_instance_valid(round_spinner): round_spinner.queue_free()
 		if is_instance_valid(spinner_label): spinner_label.visible = false
 		if is_instance_valid(load_status_lbl): load_status_lbl.queue_free()
 
@@ -9686,20 +9694,7 @@ func _start_coc1_4_oobe_step8b(root: Control) -> void:
 		if _coc1_4_wizard_window and is_instance_valid(_coc1_4_wizard_window):
 			_coc1_4_wizard_window.queue_free()
 
-		_main_pc_has_booted = true
-		var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
-		if main_tex:
-			var screen_tex_rect = root.get_node_or_null("ScreenTexture") as TextureRect
-			if screen_tex_rect and is_instance_valid(screen_tex_rect):
-				screen_tex_rect.texture = main_tex
-			_apply_screen_texture_to_main_pc_3d(main_tex)
-
-		_setup_pc2_style_desktop_ui(root)
-
-		_coc1_4_step = 8
-		_update_task_tracker_coc1_4()
-
-		_show_quest_1_4_completion_popup()
+		_start_coc1_4_post_privacy_reboot_sequence(root)
 	)
 
 func _create_privacy_check(text_lbl: String, is_on: bool) -> CheckBox:
@@ -9709,16 +9704,198 @@ func _create_privacy_check(text_lbl: String, is_on: bool) -> CheckBox:
 	chk.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
 	return chk
 
+# COC 1.4 POST-PRIVACY REBOOT SEQUENCE
+# 1) Boot screen with RoundLoadingSpinner for 3 seconds
+# 2) Loading screen with RoundLoadingSpinner for 5 seconds
+# 3) Welcome Screen with Enter button
+# 4) On Enter -> Fade to black + "Hello" in center -> Fade transition to Desktop
+# 5) 3 seconds on Desktop -> Quest Completed
+func _start_coc1_4_post_privacy_reboot_sequence(root: Control) -> void:
+	if not root or not is_instance_valid(root):
+		return
+
+	var screen_tex_rect = root.get_node_or_null("ScreenTexture") as TextureRect
+
+	var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
+	var loading_tex = load("res://assets/Screens/LOADING SCREEN.png") as Texture2D
+	if not loading_tex:
+		loading_tex = load("res://assets/Screens/Server_Loading_Screen.png") as Texture2D
+	var welcome_tex = load("res://assets/Screens/WELCOME SCREEN.png") as Texture2D
+	var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+
+	# 1. Boot Screen with Round Spinner for 3 seconds
+	if boot_tex:
+		if screen_tex_rect and is_instance_valid(screen_tex_rect):
+			screen_tex_rect.texture = boot_tex
+		_apply_screen_texture_to_main_pc_3d(boot_tex)
+
+	var spinner = RoundLoadingSpinner.new()
+	spinner.name = "Coc1_4_PostRebootSpinner"
+	spinner.anchor_left = 0.5
+	spinner.anchor_right = 0.5
+	spinner.anchor_top = 0.91
+	spinner.anchor_bottom = 0.91
+	spinner.offset_left = -30.0
+	spinner.offset_right = 30.0
+	spinner.offset_top = -30.0
+	spinner.offset_bottom = 30.0
+	root.add_child(spinner)
+
+	get_tree().create_timer(3.0).timeout.connect(func():
+		if not is_instance_valid(root): return
+
+		# 2. Loading Screen with Round Spinner for 5 seconds
+		if loading_tex:
+			if screen_tex_rect and is_instance_valid(screen_tex_rect):
+				screen_tex_rect.texture = loading_tex
+			_apply_screen_texture_to_main_pc_3d(loading_tex)
+
+		get_tree().create_timer(5.0).timeout.connect(func():
+			if not is_instance_valid(root): return
+
+			# Remove spinner
+			if is_instance_valid(spinner):
+				spinner.queue_free()
+
+			# 3. Welcome Screen with user profile and Enter button
+			if welcome_tex:
+				if screen_tex_rect and is_instance_valid(screen_tex_rect):
+					screen_tex_rect.texture = welcome_tex
+				_apply_screen_texture_to_main_pc_3d(welcome_tex)
+
+			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+			var welcome_box = VBoxContainer.new()
+			welcome_box.name = "Coc1_4_WelcomeBox"
+			welcome_box.anchor_left = 0.5
+			welcome_box.anchor_top = 0.5
+			welcome_box.anchor_right = 0.5
+			welcome_box.anchor_bottom = 0.5
+			welcome_box.offset_left = -200.0
+			welcome_box.offset_top = 35.0
+			welcome_box.offset_right = 200.0
+			welcome_box.offset_bottom = 150.0
+			welcome_box.alignment = BoxContainer.ALIGNMENT_CENTER
+			root.add_child(welcome_box)
+
+			var user_lbl = Label.new()
+			user_lbl.text = _coc1_4_oobe_username if _coc1_4_oobe_username != "" else "Assembly PC"
+			user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			user_lbl.add_theme_font_size_override("font_size", 28)
+			user_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+			welcome_box.add_child(user_lbl)
+
+			var enter_btn = Button.new()
+			enter_btn.name = "Coc1_4_EnterBtn"
+			enter_btn.text = "Enter"
+			enter_btn.custom_minimum_size = Vector2(120, 36)
+			enter_btn.add_theme_font_size_override("font_size", 16)
+			enter_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			welcome_box.add_child(enter_btn)
+
+			var enter_action_fired = false
+			var do_enter_transition = func():
+				if enter_action_fired: return
+				enter_action_fired = true
+				_coc1_4_welcome_enter_cb = Callable()
+
+				if is_instance_valid(welcome_box):
+					welcome_box.queue_free()
+
+				# 4. Fade to black + "HELLO" in the center + Fade transition to Desktop
+				var fade_overlay = ColorRect.new()
+				fade_overlay.name = "Coc1_4_FadeOverlay"
+				fade_overlay.anchor_left = 0.0
+				fade_overlay.anchor_top = 0.0
+				fade_overlay.anchor_right = 1.0
+				fade_overlay.anchor_bottom = 1.0
+				fade_overlay.color = Color(0, 0, 0, 0.0)
+				root.add_child(fade_overlay)
+
+				var hello_lbl = Label.new()
+				hello_lbl.name = "Coc1_4_HelloLabel"
+				hello_lbl.text = "HELLO"
+				hello_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				hello_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				hello_lbl.anchor_left = 0.5
+				hello_lbl.anchor_top = 0.5
+				hello_lbl.anchor_right = 0.5
+				hello_lbl.anchor_bottom = 0.5
+				hello_lbl.offset_left = -200.0
+				hello_lbl.offset_top = -60.0
+				hello_lbl.offset_right = 200.0
+				hello_lbl.offset_bottom = 60.0
+				hello_lbl.add_theme_font_size_override("font_size", 48)
+				hello_lbl.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0))
+				hello_lbl.modulate = Color(1, 1, 1, 0)
+				fade_overlay.add_child(hello_lbl)
+
+				var fade_tween = root.create_tween()
+				fade_tween.tween_property(fade_overlay, "color:a", 1.0, 0.7).from(0.0)
+				fade_tween.tween_property(hello_lbl, "modulate:a", 1.0, 0.8).from(0.0)
+				fade_tween.tween_interval(2.0)
+				fade_tween.tween_callback(func():
+					if main_tex:
+						if screen_tex_rect and is_instance_valid(screen_tex_rect):
+							screen_tex_rect.texture = main_tex
+						_apply_screen_texture_to_main_pc_3d(main_tex)
+					_main_pc_has_booted = true
+					_setup_pc2_style_desktop_ui(root)
+					_coc1_4_step = 8
+
+					# Remove task progress tracker after HELLO transition
+					if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+						_task_tracker_panel.visible = false
+						_task_tracker_panel.queue_free()
+						_task_tracker_panel = null
+					var tracker_in_root = root.get_node_or_null("TaskProgressTracker")
+					if tracker_in_root and is_instance_valid(tracker_in_root):
+						tracker_in_root.visible = false
+						tracker_in_root.queue_free()
+					var ui_tracker = get_node_or_null("UI/TaskProgressTracker")
+					if ui_tracker and is_instance_valid(ui_tracker):
+						ui_tracker.visible = false
+						ui_tracker.queue_free()
+
+					if is_instance_valid(fade_overlay):
+						root.move_child(fade_overlay, -1)
+				)
+				fade_tween.tween_property(hello_lbl, "modulate:a", 0.0, 0.5)
+				fade_tween.tween_property(fade_overlay, "color:a", 0.0, 0.8)
+				fade_tween.tween_callback(func():
+					if is_instance_valid(fade_overlay):
+						fade_overlay.queue_free()
+
+					# 5. Wait 3 seconds on Desktop -> complete quest
+					var timer_comp = root.get_tree().create_timer(3.0)
+					timer_comp.timeout.connect(func():
+						_show_quest_1_4_completion_popup()
+					)
+				)
+
+			_coc1_4_welcome_enter_cb = do_enter_transition
+			enter_btn.pressed.connect(do_enter_transition)
+			enter_btn.grab_focus()
+		)
+	)
+
 # QUEST 1.4 COMPLETION POPUP
 func _show_quest_1_4_completion_popup() -> void:
 	if _quest_completed_window and is_instance_valid(_quest_completed_window):
 		return
 
-	if _monitor_overlay:
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
 		var tracker = _monitor_overlay.get_node_or_null("PC2MonitorRoot/TaskProgressTracker")
 		if tracker: tracker.visible = false
+		for btn in _monitor_overlay.find_children("", "Button", true, false):
+			if btn.text.contains("Exit Monitor") or btn.name.begins_with("ExitMonitor"):
+				btn.visible = false
+				btn.queue_free()
+
 	var ui_tracker = get_node_or_null("UI/TaskProgressTracker")
 	if ui_tracker: ui_tracker.visible = false
+
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 	_quest_completed_window = PanelContainer.new()
 	_quest_completed_window.name = "QuestCompletedWindow"
@@ -9792,8 +9969,8 @@ func _show_quest_1_4_completion_popup() -> void:
 	vbox.add_child(desc)
 
 	var finish_btn = Button.new()
-	finish_btn.text = " Finish & Return "
-	finish_btn.custom_minimum_size = Vector2(140, 36)
+	finish_btn.text = " Return to Main Menu "
+	finish_btn.custom_minimum_size = Vector2(180, 36)
 	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	finish_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	vbox.add_child(finish_btn)
@@ -9801,7 +9978,8 @@ func _show_quest_1_4_completion_popup() -> void:
 	Global.update_quest_progress(14, 100.0)
 
 	finish_btn.pressed.connect(func():
-		if _monitor_overlay:
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		if _monitor_overlay and is_instance_valid(_monitor_overlay):
 			_monitor_overlay.queue_free()
 		Global.reset_mode_states()
 		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
