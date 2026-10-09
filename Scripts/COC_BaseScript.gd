@@ -80,6 +80,8 @@ var _targeted_assembly_part: String = ""
 
 # --- COC 1.2 State Variables ---
 var _coc1_2_step: int = 0 # 0: Insert USB, 1: Turn ON UPS_Main, 2: Turn ON Power_Button, 3: PC Powered On (Interact Monitor)
+var _coc1_2_usb_flashing_tween: Tween = null
+var _coc1_2_usb_material: StandardMaterial3D = null
 
 # Monitor Phase 2 UI elements
 var _monitor_overlay: CanvasLayer = null
@@ -533,6 +535,75 @@ func _setup_coc1_2_environment() -> void:
 
 	# Ethernet visuals
 	_set_ethernet_visuals_visible()
+
+	# Initialize Task Progress tracker under Pause button for COC 1.2
+	_create_task_tracker_ui_coc1_2()
+	_update_task_tracker_coc1_2()
+
+	# Start flashing USB on desk in white
+	_start_coc1_2_usb_flashing()
+
+func _set_usb_material_overlay(node: Node, mat: Material) -> void:
+	if not node:
+		return
+	if node is MeshInstance3D:
+		var mesh_inst = node as MeshInstance3D
+		mesh_inst.material_override = null
+		mesh_inst.material_overlay = mat
+	for child in node.get_children():
+		_set_usb_material_overlay(child, mat)
+
+func _start_coc1_2_usb_flashing() -> void:
+	if not is_coc1_2:
+		return
+	var usb_desk = get_node_or_null("AssemblyArea/USB_Desk")
+	if not usb_desk:
+		usb_desk = find_child("USB_Desk", true, false)
+	if not usb_desk:
+		call_deferred("_start_coc1_2_usb_flashing")
+		return
+
+	_stop_coc1_2_usb_flashing()
+
+	# Translucent additive overlay so original model colors/textures remain visible
+	_coc1_2_usb_material = StandardMaterial3D.new()
+	_coc1_2_usb_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_coc1_2_usb_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_coc1_2_usb_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_coc1_2_usb_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_coc1_2_usb_material.albedo_color = Color(1.0, 1.0, 1.0, 0.05)
+
+	_set_usb_material_overlay(usb_desk, _coc1_2_usb_material)
+
+	# Gentle soft light to hint player without washing out the desk
+	var usb_light = OmniLight3D.new()
+	usb_light.name = "Coc1_2_UsbLight"
+	usb_light.light_color = Color(1.0, 1.0, 1.0)
+	usb_light.light_energy = 0.08
+	usb_light.omni_range = 0.5
+	usb_light.position = Vector3(0, 0.05, 0)
+	usb_desk.add_child(usb_light)
+
+	_coc1_2_usb_flashing_tween = create_tween().set_loops()
+	_coc1_2_usb_flashing_tween.tween_property(_coc1_2_usb_material, "albedo_color", Color(1.0, 1.0, 1.0, 0.35), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc1_2_usb_flashing_tween.parallel().tween_property(usb_light, "light_energy", 0.35, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	_coc1_2_usb_flashing_tween.tween_property(_coc1_2_usb_material, "albedo_color", Color(1.0, 1.0, 1.0, 0.03), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc1_2_usb_flashing_tween.parallel().tween_property(usb_light, "light_energy", 0.05, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _stop_coc1_2_usb_flashing() -> void:
+	if _coc1_2_usb_flashing_tween and _coc1_2_usb_flashing_tween.is_valid():
+		_coc1_2_usb_flashing_tween.kill()
+		_coc1_2_usb_flashing_tween = null
+	var usb_desk = get_node_or_null("AssemblyArea/USB_Desk")
+	if not usb_desk:
+		usb_desk = find_child("USB_Desk", true, false)
+	if usb_desk:
+		var light = usb_desk.get_node_or_null("Coc1_2_UsbLight")
+		if light:
+			light.queue_free()
+		_set_usb_material_overlay(usb_desk, null)
+	_coc1_2_usb_material = null
 
 func _set_ethernet_visuals_visible() -> void:
 	var router_socket = get_node_or_null("AssemblyArea/Router/RJ45 SOCKET ROUTER")
@@ -1487,6 +1558,17 @@ func _update_task_tracker_position() -> void:
 		_task_tracker_panel.offset_right = -15.0
 		_task_tracker_panel.offset_top = 100.0
 		_task_tracker_panel.offset_bottom = 140.0 if is_collapsed else 350.0
+	elif is_coc1_2:
+		# Directly below Pause button in 3D world (top: 100), or below Exit Monitor inside monitor (top: 55)
+		var is_in_monitor = (_task_tracker_panel.get_parent() != get_node_or_null("UI"))
+		_task_tracker_panel.anchor_left = 1.0
+		_task_tracker_panel.anchor_right = 1.0
+		_task_tracker_panel.anchor_top = 0.0
+		_task_tracker_panel.anchor_bottom = 0.0
+		_task_tracker_panel.offset_left = -65.0 if is_collapsed else -350.0
+		_task_tracker_panel.offset_right = -15.0
+		_task_tracker_panel.offset_top = 55.0 if is_in_monitor else 100.0
+		_task_tracker_panel.offset_bottom = (95.0 if is_in_monitor else 140.0) if is_collapsed else (365.0 if is_in_monitor else 410.0)
 	elif _coc1_1_phase == 2:
 		_task_tracker_panel.anchor_left = 0.0
 		_task_tracker_panel.anchor_right = 0.0
@@ -1559,14 +1641,8 @@ func _create_task_tracker_ui_coc1_2(parent: Node = null) -> void:
 
 	_task_tracker_panel = PanelContainer.new()
 	_task_tracker_panel.name = "TaskProgressTracker"
-	_task_tracker_panel.anchor_left = 1.0
-	_task_tracker_panel.anchor_right = 1.0
-	_task_tracker_panel.anchor_top = 0.0
-	_task_tracker_panel.anchor_bottom = 0.0
-	_task_tracker_panel.offset_left = -350.0
-	_task_tracker_panel.offset_right = -15.0
-	_task_tracker_panel.offset_top = 55.0 if parent != null else 15.0
-	_task_tracker_panel.offset_bottom = 275.0 if parent != null else 235.0
+	target_parent.add_child(_task_tracker_panel)
+	_update_task_tracker_position()
 
 	var style = StyleBoxFlat.new()
 	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
@@ -1581,7 +1657,6 @@ func _create_task_tracker_ui_coc1_2(parent: Node = null) -> void:
 	style.content_margin_right = 12
 	style.content_margin_bottom = 12
 	_task_tracker_panel.add_theme_stylebox_override("panel", style)
-	target_parent.add_child(_task_tracker_panel)
 
 	_task_tracker_vbox = VBoxContainer.new()
 	_task_tracker_vbox.add_theme_constant_override("separation", 8)
@@ -1643,6 +1718,7 @@ func _create_task_tracker_ui_coc1_2(parent: Node = null) -> void:
 	_update_task_tracker_coc1_2()
 
 func _update_task_tracker_coc1_2() -> void:
+	_update_task_tracker_position()
 	for i in range(_task_step_labels.size()):
 		var lbl = _task_step_labels[i]
 		if not is_instance_valid(lbl):
@@ -4771,6 +4847,12 @@ func _input(event: InputEvent) -> void:
 			if event is InputEventMouseButton:
 				# Consume background click so pc_assembly._input does not capture mouse
 				return
+	elif is_coc1_2:
+		if _coc1_2_step >= 6 or (_quest_completed_window and is_instance_valid(_quest_completed_window)):
+			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			if event is InputEventMouseButton:
+				return
 	super._input(event)
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -4802,11 +4884,19 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 
-	if (is_coc1_4 or is_coc3_1 or is_coc4_5) and _monitor_overlay and is_instance_valid(_monitor_overlay):
+	if (is_coc1_2 or is_coc1_4 or is_coc3_1 or is_coc4_5) and _monitor_overlay and is_instance_valid(_monitor_overlay):
 		if event is InputEventKey:
 			var key_evt = event as InputEventKey
 			if key_evt and key_evt.pressed and key_evt.keycode == KEY_ESCAPE:
-				if is_coc4_5:
+				if is_coc1_2:
+					_monitor_overlay.queue_free()
+					_monitor_overlay = null
+					pc2_monitor_overlay = null
+					Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+					_create_task_tracker_ui_coc1_2()
+					get_viewport().set_input_as_handled()
+					return
+				elif is_coc4_5:
 					if _coc4_5_tasks_status[4]:
 						get_viewport().set_input_as_handled()
 						return
@@ -5316,6 +5406,8 @@ func _show_coc1_1_completion_popup() -> void:
 # ------------------------------------------------------------------------------
 func _pickup_usb_desk() -> void:
 	super._pickup_usb_desk()
+	if is_coc1_2:
+		_stop_coc1_2_usb_flashing()
 
 func _pickup_usb_pc() -> void:
 	super._pickup_usb_pc()
@@ -5330,9 +5422,11 @@ func _insert_usb() -> void:
 			status_label.modulate = Color.RED
 		return
 	super._insert_usb()
-	if is_coc1_2 and usb_quest_state == USBQuestState.INSERTED and _coc1_2_step == 0:
-		_coc1_2_step = 1
-		_update_task_tracker_coc1_2()
+	if is_coc1_2:
+		_stop_coc1_2_usb_flashing()
+		if usb_quest_state == USBQuestState.INSERTED and _coc1_2_step == 0:
+			_coc1_2_step = 1
+			_update_task_tracker_coc1_2()
 	elif is_coc1_3 and usb_quest_state == USBQuestState.INSERTED and _coc1_3_step == 0:
 		_coc1_3_step = 1
 		_update_task_tracker_coc1_3()
@@ -5981,6 +6075,8 @@ func _start_pc2_style_screen_sequence(root: Control) -> void:
 		_monitor_overlay = null
 		pc2_monitor_overlay = null
 		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		if is_coc1_2:
+			_create_task_tracker_ui_coc1_2()
 	)
 	root.add_child(exit_btn)
 
@@ -6067,16 +6163,33 @@ func _start_pc2_style_screen_sequence(root: Control) -> void:
 		return
 
 	# Step 1: BOOT SCREEN for 5 seconds (COC 1.3) or 3 seconds (COC 1.2)
-	spinner_label.visible = true
-	var spin_chars = ["|", "/", "-", "\\"]
-	var spin_idx = 0
-	var spin_tween = create_tween().set_loops(50)
-	spin_tween.tween_callback(func():
-		if is_instance_valid(spinner_label):
-			spin_idx = (spin_idx + 1) % spin_chars.size()
-			spinner_label.text = spin_chars[spin_idx]
-	)
-	spin_tween.tween_interval(0.1)
+	var round_spinner: RoundLoadingSpinner = null
+	var spin_tween: Tween = null
+	if is_coc1_2:
+		spinner_label.visible = false
+		spinner_label.text = ""
+		round_spinner = RoundLoadingSpinner.new()
+		round_spinner.name = "Coc1_2_RoundSpinner"
+		round_spinner.anchor_left = 0.5
+		round_spinner.anchor_right = 0.5
+		round_spinner.anchor_top = 0.91
+		round_spinner.anchor_bottom = 0.91
+		round_spinner.offset_left = -30.0
+		round_spinner.offset_right = 30.0
+		round_spinner.offset_top = -30.0
+		round_spinner.offset_bottom = 30.0
+		root.add_child(round_spinner)
+	else:
+		spinner_label.visible = true
+		var spin_chars = ["|", "/", "-", "\\"]
+		var spin_idx = 0
+		spin_tween = create_tween().set_loops(50)
+		spin_tween.tween_callback(func():
+			if is_instance_valid(spinner_label):
+				spin_idx = (spin_idx + 1) % spin_chars.size()
+				spinner_label.text = spin_chars[spin_idx]
+		)
+		spin_tween.tween_interval(0.1)
 
 	boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
 	if boot_tex:
@@ -6142,6 +6255,7 @@ func _start_pc2_style_screen_sequence(root: Control) -> void:
 			# Step 3: WELCOME SCREEN with centered Assembly PC text and Enter button
 			if is_instance_valid(spin_tween): spin_tween.kill()
 			if is_instance_valid(spinner_label): spinner_label.visible = false
+			if is_instance_valid(round_spinner): round_spinner.queue_free()
 			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 			var welcome_tex = load("res://assets/Screens/WELCOME SCREEN.png") as Texture2D
@@ -7610,14 +7724,17 @@ func _show_quest_1_2_completion_popup() -> void:
 	vbox.add_child(check3)
 
 	var finish_btn = Button.new()
-	finish_btn.text = " Finish & Return "
-	finish_btn.custom_minimum_size = Vector2(140, 36)
+	finish_btn.text = "Return to Main Menu"
+	finish_btn.custom_minimum_size = Vector2(180, 40)
 	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	vbox.add_child(finish_btn)
 
 	Global.update_quest_progress(12, 100.0)
 
 	finish_btn.pressed.connect(func():
+		Global.play_click()
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		if _monitor_overlay:
 			_monitor_overlay.queue_free()
 		Global.reset_mode_states()
