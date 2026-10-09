@@ -4937,15 +4937,23 @@ func _unhandled_input(event: InputEvent) -> void:
 				cb.call()
 				return
 
-	if is_coc1_3 and _coc1_3_awaiting_reboot and event is InputEventKey:
-		var key_evt = event as InputEventKey
-		if key_evt and key_evt.pressed and not key_evt.echo:
-			if key_evt.keycode == KEY_ESCAPE:
+	if is_coc1_3 and _coc1_3_awaiting_reboot:
+		if event is InputEventKey:
+			var key_evt = event as InputEventKey
+			if key_evt and key_evt.pressed and not key_evt.echo:
+				if key_evt.keycode == KEY_ESCAPE:
+					return
+				_coc1_3_awaiting_reboot = false
+				get_viewport().set_input_as_handled()
+				_reboot_coc1_3_post_screen()
 				return
-			_coc1_3_awaiting_reboot = false
-			get_viewport().set_input_as_handled()
-			_reboot_coc1_3_post_screen()
-			return
+		elif event is InputEventMouseButton:
+			var mb_evt = event as InputEventMouseButton
+			if mb_evt and mb_evt.pressed:
+				_coc1_3_awaiting_reboot = false
+				get_viewport().set_input_as_handled()
+				_reboot_coc1_3_post_screen()
+				return
 
 	if _is_post_listening and event is InputEventKey:
 		var key_evt = event as InputEventKey
@@ -5373,10 +5381,10 @@ func _show_coc1_1_completion_popup() -> void:
 	_quest_completed_window.anchor_right = 0.5
 	_quest_completed_window.anchor_top = 0.5
 	_quest_completed_window.anchor_bottom = 0.5
-	_quest_completed_window.offset_left = -230
-	_quest_completed_window.offset_right = 230
-	_quest_completed_window.offset_top = -100
-	_quest_completed_window.offset_bottom = 100
+	_quest_completed_window.offset_left = -240
+	_quest_completed_window.offset_right = 240
+	_quest_completed_window.offset_top = -150
+	_quest_completed_window.offset_bottom = 150
 
 	var ws = StyleBoxFlat.new()
 	ws.bg_color = Color(0.06, 0.16, 0.1, 0.98)
@@ -5402,28 +5410,31 @@ func _show_coc1_1_completion_popup() -> void:
 	_quest_completed_window.add_child(margin)
 
 	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
+	vbox.add_theme_constant_override("separation", 8)
 	margin.add_child(vbox)
 
 	var title = Label.new()
-	title.text = "🎉 COC 1.1 COMPLETED!"
+	title.text = "COC 1.1 COMPLETED!"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 16)
-	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
 	vbox.add_child(title)
 
+	vbox.add_child(HSeparator.new())
+
 	var desc = Label.new()
-	desc.text = "Desktop Hardware Disassembled & Reassembled Successfully!"
+	desc.text = "Task: Disassemble & Reassemble Desktop Hardware\nStatus: SUCCESS!\n\nAll internal components disassembled, inspected, reassembled, and verified successfully on the workbench."
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	desc.add_theme_font_size_override("font_size", 13)
+	desc.add_theme_font_size_override("font_size", 12)
 	desc.add_theme_color_override("font_color", Color(0.85, 0.95, 0.88))
 	vbox.add_child(desc)
 
 	var finish_btn = Button.new()
-	finish_btn.text = "Return to Main Menu"
-	finish_btn.custom_minimum_size = Vector2(180, 40)
+	finish_btn.text = " Return to Main Menu "
+	finish_btn.custom_minimum_size = Vector2(180, 36)
 	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	finish_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	vbox.add_child(finish_btn)
 
 	Global.update_quest_progress(11, 100.0)
@@ -7706,10 +7717,10 @@ func _show_quest_1_2_completion_popup() -> void:
 	_quest_completed_window.anchor_right = 0.5
 	_quest_completed_window.anchor_top = 0.5
 	_quest_completed_window.anchor_bottom = 0.5
-	_quest_completed_window.offset_left = -230
-	_quest_completed_window.offset_right = 230
-	_quest_completed_window.offset_top = -140
-	_quest_completed_window.offset_bottom = 140
+	_quest_completed_window.offset_left = -240
+	_quest_completed_window.offset_right = 240
+	_quest_completed_window.offset_top = -150
+	_quest_completed_window.offset_bottom = 150
 
 	var ws = StyleBoxFlat.new()
 	ws.bg_color = Color(0.06, 0.16, 0.1, 0.98)
@@ -7739,55 +7750,27 @@ func _show_quest_1_2_completion_popup() -> void:
 	margin.add_child(vbox)
 
 	var title = Label.new()
-	title.text = "===================================================="
+	title.text = "COC 1.2 COMPLETED!"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 10)
-	title.add_theme_color_override("font_color", Color(0.4, 0.8, 0.5))
+	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
 	vbox.add_child(title)
 
-	var header_lbl = Label.new()
-	header_lbl.text = "COC 1.2 COMPLETED!"
-	header_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	header_lbl.add_theme_font_size_override("font_size", 16)
-	header_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
-	vbox.add_child(header_lbl)
-
-	var sep = Label.new()
-	sep.text = "===================================================="
-	sep.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sep.add_theme_font_size_override("font_size", 10)
-	sep.add_theme_color_override("font_color", Color(0.4, 0.8, 0.5))
-	vbox.add_child(sep)
+	vbox.add_child(HSeparator.new())
 
 	var desc = Label.new()
-	desc.text = "Task: Prepare Portable Bootable USB Device\nStatus: SUCCESS!"
+	desc.text = "Task: Prepare Portable Bootable USB Device\nStatus: SUCCESS!\n\nVerified USB Storage (Drive E:), ISO flashed via MBR / NTFS partition scheme, and boot sector written successfully."
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	desc.add_theme_font_size_override("font_size", 13)
+	desc.add_theme_font_size_override("font_size", 12)
 	desc.add_theme_color_override("font_color", Color(0.85, 0.95, 0.88))
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(desc)
 
-	var check1 = Label.new()
-	check1.text = "[✓] Verified USB Storage (Drive E:)"
-	check1.add_theme_font_size_override("font_size", 12)
-	check1.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
-	vbox.add_child(check1)
-
-	var check2 = Label.new()
-	check2.text = "[✓] ISO Flashed via MBR / NTFS Scheme"
-	check2.add_theme_font_size_override("font_size", 12)
-	check2.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
-	vbox.add_child(check2)
-
-	var check3 = Label.new()
-	check3.text = "[✓] Boot Sector Written Successfully"
-	check3.add_theme_font_size_override("font_size", 12)
-	check3.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
-	vbox.add_child(check3)
-
 	var finish_btn = Button.new()
-	finish_btn.text = "Return to Main Menu"
-	finish_btn.custom_minimum_size = Vector2(180, 40)
+	finish_btn.text = " Return to Main Menu "
+	finish_btn.custom_minimum_size = Vector2(180, 36)
 	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	finish_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	vbox.add_child(finish_btn)
 
 	Global.update_quest_progress(12, 100.0)
@@ -8066,11 +8049,19 @@ func _show_coc1_3_no_bootable_device_screen(root: Control) -> void:
 	overlay.name = "NoBootDeviceOverlay"
 	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	overlay.color = Color.BLACK
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	overlay.gui_input.connect(func(evt: InputEvent):
+		if not _coc1_3_awaiting_reboot: return
+		if evt is InputEventMouseButton and (evt as InputEventMouseButton).pressed:
+			_coc1_3_awaiting_reboot = false
+			_reboot_coc1_3_post_screen()
+	)
 	root.add_child(overlay)
 
 	var text_lbl = Label.new()
 	text_lbl.name = "NoBootDeviceLabel"
-	text_lbl.text = "No bootable device found. Press any key to reboot..."
+	text_lbl.text = "No bootable device found. Press any key or click to reboot..."
 	text_lbl.anchor_left = 0.05
 	text_lbl.anchor_top = 0.06
 	text_lbl.anchor_right = 0.95
@@ -8079,6 +8070,7 @@ func _show_coc1_3_no_bootable_device_screen(root: Control) -> void:
 	text_lbl.add_theme_color_override("font_color", Color(0.92, 0.92, 0.92))
 	overlay.add_child(text_lbl)
 
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_coc1_3_awaiting_reboot = true
 
 func _reboot_coc1_3_post_screen() -> void:
@@ -8667,10 +8659,10 @@ func _show_quest_1_3_completion_popup() -> void:
 	_quest_completed_window.anchor_right = 0.5
 	_quest_completed_window.anchor_top = 0.5
 	_quest_completed_window.anchor_bottom = 0.5
-	_quest_completed_window.offset_left = -230
-	_quest_completed_window.offset_right = 230
-	_quest_completed_window.offset_top = -140
-	_quest_completed_window.offset_bottom = 140
+	_quest_completed_window.offset_left = -240
+	_quest_completed_window.offset_right = 240
+	_quest_completed_window.offset_top = -150
+	_quest_completed_window.offset_bottom = 150
 
 	var ws = StyleBoxFlat.new()
 	ws.bg_color = Color(0.06, 0.16, 0.1, 0.98)
@@ -8700,55 +8692,27 @@ func _show_quest_1_3_completion_popup() -> void:
 	margin.add_child(vbox)
 
 	var title = Label.new()
-	title.text = "===================================================="
+	title.text = "COC 1.3 COMPLETED!"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 10)
-	title.add_theme_color_override("font_color", Color(0.4, 0.8, 0.5))
+	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
 	vbox.add_child(title)
 
-	var header_lbl = Label.new()
-	header_lbl.text = "COC 1.3 COMPLETED!"
-	header_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	header_lbl.add_theme_font_size_override("font_size", 16)
-	header_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
-	vbox.add_child(header_lbl)
-
-	var sep = Label.new()
-	sep.text = "===================================================="
-	sep.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sep.add_theme_font_size_override("font_size", 10)
-	sep.add_theme_color_override("font_color", Color(0.4, 0.8, 0.5))
-	vbox.add_child(sep)
+	vbox.add_child(HSeparator.new())
 
 	var desc = Label.new()
-	desc.text = "Task: Configure BIOS Settings\nStatus: SUCCESS!"
+	desc.text = "Task: Configure BIOS Settings\nStatus: SUCCESS!\n\nBoot mode set to Legacy / UEFI-CSM, 1st boot device set to USB: WaysOS_BOOT (16GB), and Secure Boot disabled."
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	desc.add_theme_font_size_override("font_size", 13)
+	desc.add_theme_font_size_override("font_size", 12)
 	desc.add_theme_color_override("font_color", Color(0.85, 0.95, 0.88))
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(desc)
 
-	var check1 = Label.new()
-	check1.text = "[✓] Boot Mode Set to Legacy / UEFI-CSM"
-	check1.add_theme_font_size_override("font_size", 12)
-	check1.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
-	vbox.add_child(check1)
-
-	var check2 = Label.new()
-	check2.text = "[✓] 1st Boot Device Set to USB: WaysOS_BOOT (16GB)"
-	check2.add_theme_font_size_override("font_size", 12)
-	check2.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
-	vbox.add_child(check2)
-
-	var check3 = Label.new()
-	check3.text = "[✓] Secure Boot Disabled & Configuration Saved"
-	check3.add_theme_font_size_override("font_size", 12)
-	check3.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
-	vbox.add_child(check3)
-
 	var finish_btn = Button.new()
-	finish_btn.text = "Return to Main Menu"
-	finish_btn.custom_minimum_size = Vector2(180, 40)
+	finish_btn.text = " Return to Main Menu "
+	finish_btn.custom_minimum_size = Vector2(180, 36)
 	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	finish_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	vbox.add_child(finish_btn)
 
 	Global.update_quest_progress(13, 100.0)
@@ -9903,10 +9867,10 @@ func _show_quest_1_4_completion_popup() -> void:
 	_quest_completed_window.anchor_right = 0.5
 	_quest_completed_window.anchor_top = 0.5
 	_quest_completed_window.anchor_bottom = 0.5
-	_quest_completed_window.offset_left = -250
-	_quest_completed_window.offset_right = 250
-	_quest_completed_window.offset_top = -140
-	_quest_completed_window.offset_bottom = 140
+	_quest_completed_window.offset_left = -240
+	_quest_completed_window.offset_right = 240
+	_quest_completed_window.offset_top = -150
+	_quest_completed_window.offset_bottom = 150
 
 	var ws = StyleBoxFlat.new()
 	ws.bg_color = Color(0.06, 0.16, 0.1, 0.98)
@@ -9939,13 +9903,6 @@ func _show_quest_1_4_completion_popup() -> void:
 	vbox.add_theme_constant_override("separation", 8)
 	margin.add_child(vbox)
 
-	var header_lbl = Label.new()
-	header_lbl.text = "===================================================="
-	header_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	header_lbl.add_theme_font_size_override("font_size", 10)
-	header_lbl.add_theme_color_override("font_color", Color(0.4, 0.8, 0.5))
-	vbox.add_child(header_lbl)
-
 	var title = Label.new()
 	title.text = "COC 1.4 COMPLETED!"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -9953,17 +9910,12 @@ func _show_quest_1_4_completion_popup() -> void:
 	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
 	vbox.add_child(title)
 
-	var sep = Label.new()
-	sep.text = "===================================================="
-	sep.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sep.add_theme_font_size_override("font_size", 10)
-	sep.add_theme_color_override("font_color", Color(0.4, 0.8, 0.5))
-	vbox.add_child(sep)
+	vbox.add_child(HSeparator.new())
 
 	var desc = Label.new()
 	desc.text = "Task: Install Operating System\nStatus: SUCCESS!\n\nWaysOS 10 Pro (64-bit) has been successfully deployed and configured on Assembly PC."
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	desc.add_theme_font_size_override("font_size", 13)
+	desc.add_theme_font_size_override("font_size", 12)
 	desc.add_theme_color_override("font_color", Color(0.85, 0.95, 0.88))
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(desc)
