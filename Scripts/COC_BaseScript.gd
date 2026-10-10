@@ -189,7 +189,9 @@ var _coc3_1_switch_flashing_tween: Tween = null
 var _coc3_1_ups1_material: StandardMaterial3D = null
 var _coc3_1_ups1_flashing_tween: Tween = null
 var is_coc3_2: bool = false
+var _is_coc3_2_completed: bool = false
 var _coc3_2_tasks_status: Array[bool] = [false, false, false, false, false]
+var _coc3_2_logged_in_as_admin: bool = false
 var is_coc3_3: bool = false
 var _coc3_3_tasks_status: Array[bool] = [false, false, false, false, false]
 var is_coc3_4: bool = false
@@ -1095,7 +1097,7 @@ func _update_coc4_6_held_usb_visual(holding: bool) -> void:
 func _setup_task_checklist_ui(root: Node) -> void:
 	if not root:
 		return
-	if is_coc2_1 or is_coc2_2 or is_coc2_3 or is_coc2_4 or is_coc3_1:
+	if is_coc2_1 or is_coc2_2 or is_coc2_3 or is_coc2_4 or is_coc3_1 or is_coc3_2:
 		return
 	if root.has_node("ChecklistButton"):
 		return
@@ -1624,7 +1626,7 @@ func _update_task_tracker_position() -> void:
 		_task_tracker_panel.offset_right = -15.0
 		_task_tracker_panel.offset_top = 55.0 if is_in_monitor else 100.0
 		_task_tracker_panel.offset_bottom = (95.0 if is_in_monitor else 140.0) if is_collapsed else (245.0 if is_in_monitor else 290.0)
-	elif is_coc2_4 or is_coc3_1:
+	elif is_coc2_4 or is_coc3_1 or is_coc3_2:
 		var is_in_monitor = (pc1_monitor_overlay != null and is_instance_valid(pc1_monitor_overlay)) or (_monitor_overlay != null and is_instance_valid(_monitor_overlay))
 		_task_tracker_panel.anchor_left = 1.0
 		_task_tracker_panel.anchor_right = 1.0
@@ -1819,7 +1821,7 @@ func enter_assembly_mode() -> void:
 			status_label.modulate = Color(0.3, 0.9, 1.0)
 
 func _physics_process(delta: float) -> void:
-	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed):
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed):
 		return
 	super._physics_process(delta)
 
@@ -1877,6 +1879,18 @@ func _process(delta: float) -> void:
 		if tl5:
 			tl5.visible = false
 			tl5.queue_free()
+		if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+			_task_tracker_panel.visible = false
+			_task_tracker_panel.queue_free()
+			_task_tracker_panel = null
+		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		return
+	if is_coc3_2 and _is_coc3_2_completed:
+		var tl6 = get_node_or_null("COC3_2_TaskTrackerLayer")
+		if tl6:
+			tl6.visible = false
+			tl6.queue_free()
 		if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
 			_task_tracker_panel.visible = false
 			_task_tracker_panel.queue_free()
@@ -5089,12 +5103,12 @@ func _handle_interact() -> void:
 			if _is_near_coc2_1_chair or (is_near_rj45 and is_looking_at_rj45):
 				enter_crimping_mode()
 		return
-	if (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed):
+	if (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed):
 		return
 	super._handle_interact()
 
 func _input(event: InputEvent) -> void:
-	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed):
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed):
 		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
 			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		if event is InputEventMouseMotion:
@@ -5132,7 +5146,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not event:
 		return
 
-	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed):
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed):
 		get_viewport().set_input_as_handled()
 		return
 
@@ -6168,6 +6182,8 @@ func _interact_main_pc_monitor() -> void:
 		_launch_coc2_4_main_pc_monitor_ui()
 	elif is_coc3_1:
 		_launch_coc3_1_pc1_monitor_ui()
+	elif is_coc3_2:
+		_launch_coc3_2_pc1_monitor_ui()
 	elif is_coc4_5:
 		_launch_coc4_5_monitor_ui()
 	elif is_coc4_6:
@@ -6970,7 +6986,11 @@ func _setup_pc2_style_desktop_ui(root: Control) -> void:
 		_setup_coc3_1_desktop(root)
 		return
 
-	if is_coc3_2 or is_coc3_3 or is_coc3_4 or is_coc3_5:
+	if is_coc3_2:
+		_setup_coc3_2_desktop(root)
+		return
+
+	if is_coc3_3 or is_coc3_4 or is_coc3_5:
 		_setup_task_checklist_ui(root)
 		var existing_panel = root.get_node_or_null("ChecklistOverlayPanel")
 		if existing_panel and is_instance_valid(existing_panel):
@@ -16032,6 +16052,9 @@ func _setup_coc3_1_environment() -> void:
 	_start_coc3_1_pc1_flashing()
 
 func _setup_coc3_2_environment() -> void:
+	_coc3_2_tasks_status = [false, false, false, false, false]
+	_coc3_2_logged_in_as_admin = false
+	_is_coc3_2_completed = false
 	ups_main_power_on = true
 	server_switch_power_on = true
 	Global.is_pc_power_on = true
@@ -16056,11 +16079,36 @@ func _setup_coc3_2_environment() -> void:
 		var cable1 = server_cables.get_node_or_null("RJ45_TO_PC1_Cable_Mesh")
 		if cable1: cable1.visible = true
 
+	# Clean any old checklist panel or button from UI (remove left-side task progress)
+	var ui_node = get_node_or_null("UI")
+	if ui_node:
+		var p = ui_node.get_node_or_null("Panel")
+		if p: p.visible = false
+		var sc = ui_node.get_node_or_null("ScrollContainer")
+		if sc: sc.visible = false
+		var old_panel = ui_node.get_node_or_null("ChecklistOverlayPanel")
+		if old_panel: old_panel.queue_free()
+		var old_btn = ui_node.get_node_or_null("ChecklistButton")
+		if old_btn: old_btn.queue_free()
+		for c in ui_node.get_children():
+			if c.name in ["ChecklistOverlayPanel", "ChecklistButton", "Panel", "ScrollContainer"]:
+				c.visible = false
+				if c.name in ["ChecklistOverlayPanel", "ChecklistButton"]:
+					c.queue_free()
+
+	var crosshair = get_node_or_null("UI/Crosshair")
+	if not crosshair:
+		crosshair = find_child("Crosshair", true, false)
+	if crosshair:
+		crosshair.visible = false
+
+	# Create modern Task Progress Tracker UI (CanvasLayer layer = 95)
+	_create_task_tracker_ui_coc3_2()
+
 	# Direct WayOS PC 1 Monitor Launch for COC 3.2
 	_main_pc_has_booted = true
 	get_tree().create_timer(0.05).timeout.connect(func():
-		_start_pc1_screen_sequence()
-		_advance_pc1_screen_to_main()
+		_launch_coc3_2_pc1_monitor_ui()
 	)
 
 func _setup_coc3_3_environment() -> void:
@@ -16282,36 +16330,53 @@ func _check_coc3_4_task5_hook(activate_now: bool) -> void:
 func _check_coc3_2_task1_hook() -> void:
 	if is_coc3_2 and not _coc3_2_tasks_status[0]:
 		_coc3_2_tasks_status[0] = true
+		_update_task_tracker_coc3_2()
 		_refresh_checklist_items_unified_active()
 
 func _check_coc3_2_task2_hook() -> void:
 	if is_coc3_2 and not _coc3_2_tasks_status[1] and Global.pc1_ad_ds_installed:
 		_coc3_2_tasks_status[1] = true
+		_update_task_tracker_coc3_2()
 		_refresh_checklist_items_unified_active()
 
 func _check_coc3_2_task3_hook(domain_name: String) -> void:
 	if is_coc3_2 and not _coc3_2_tasks_status[2] and domain_name.strip_edges().to_lower() == "circuit.local":
 		_coc3_2_tasks_status[2] = true
+		_update_task_tracker_coc3_2()
 		_refresh_checklist_items_unified_active()
 
 func _check_coc3_2_task4_hook() -> void:
 	if is_coc3_2 and not _coc3_2_tasks_status[3]:
 		_coc3_2_tasks_status[3] = true
+		_update_task_tracker_coc3_2()
 		_refresh_checklist_items_unified_active()
 
 func _check_coc3_2_task5_hook() -> void:
-	if is_coc3_2 and not _coc3_2_tasks_status[4] and Global.pc1_domain_controller_promoted:
-		_coc3_2_tasks_status[4] = true
-		_refresh_checklist_items_unified_active()
-		get_tree().create_timer(3.0).timeout.connect(func():
-			if is_coc3_2:
-				var root = null
-				if _monitor_overlay and is_instance_valid(_monitor_overlay):
-					root = _monitor_overlay.get_node_or_null("PC2MonitorRoot")
-				if not root and pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
-					root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
-				_show_coc3_2_completion_modal(root)
-		)
+	if not is_coc3_2:
+		return
+	if _coc3_2_tasks_status[4]:
+		return
+	# Strictly gate: Must be promoted, logged into CIRCUIT\Administrator post-reboot,
+	# and Server Manager must be open and visible to view the configured AD DS tile.
+	if not Global.pc1_domain_controller_promoted:
+		return
+	if not _coc3_2_logged_in_as_admin:
+		return
+	if not pc1_server_manager_window or not is_instance_valid(pc1_server_manager_window) or not pc1_server_manager_window.visible:
+		return
+
+	_coc3_2_tasks_status[4] = true
+	_update_task_tracker_coc3_2()
+	_refresh_checklist_items_unified_active()
+	get_tree().create_timer(3.0).timeout.connect(func():
+		if is_coc3_2:
+			var root = null
+			if _monitor_overlay and is_instance_valid(_monitor_overlay):
+				root = _monitor_overlay.get_node_or_null("PC2MonitorRoot")
+			if not root and pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+				root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+			_show_coc3_2_completion_modal(root)
+	)
 
 func _check_coc3_3_task1_hook() -> void:
 	if is_coc3_3 and not _coc3_3_tasks_status[0]:
@@ -16668,6 +16733,154 @@ func _update_task_tracker_coc3_1() -> void:
 
 	_update_task_tracker_position()
 
+func _create_task_tracker_ui_coc3_2() -> void:
+	if _is_coc3_2_completed:
+		return
+	var tracker_layer = get_node_or_null("COC3_2_TaskTrackerLayer") as CanvasLayer
+	if not tracker_layer:
+		tracker_layer = CanvasLayer.new()
+		tracker_layer.name = "COC3_2_TaskTrackerLayer"
+		tracker_layer.layer = 105
+		add_child(tracker_layer)
+
+	tracker_layer.show()
+
+	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
+	if old:
+		old.queue_free()
+
+	var ui_node = get_node_or_null("UI")
+	if ui_node and ui_node.has_node("TaskProgressTracker"):
+		ui_node.get_node("TaskProgressTracker").queue_free()
+
+	_task_tracker_panel = PanelContainer.new()
+	_task_tracker_panel.name = "TaskProgressTracker"
+	_task_tracker_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	tracker_layer.add_child(_task_tracker_panel)
+	_update_task_tracker_position()
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
+	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 8
+	style.content_margin_top = 6
+	style.content_margin_right = 8
+	style.content_margin_bottom = 6
+	_task_tracker_panel.add_theme_stylebox_override("panel", style)
+
+	_task_tracker_vbox = VBoxContainer.new()
+	_task_tracker_vbox.name = "ChecklistVBox"
+	_task_tracker_vbox.add_theme_constant_override("separation", 3)
+	_task_tracker_panel.add_child(_task_tracker_vbox)
+
+	var header = Label.new()
+	header.text = "🎯 Task Progress — COC 3.2"
+	header.add_theme_font_size_override("font_size", 12)
+	header.add_theme_color_override("font_color", Color(1, 1, 1))
+	_task_tracker_vbox.add_child(header)
+
+	var task_names = [
+		"Open Server Manager & Add Roles Wizard",
+		"Install Active Directory Domain Services (AD-DS)",
+		"Configure New Forest Root Domain (circuit.local)",
+		"Set DSRM Password & Complete Promotion",
+		"Verify Domain Controller Installation"
+	]
+
+	_task_step_labels.clear()
+	for i in range(task_names.size()):
+		var t = task_names[i]
+		var item_hbox = HBoxContainer.new()
+		item_hbox.add_theme_constant_override("separation", 6)
+
+		var icon_box = PanelContainer.new()
+		icon_box.custom_minimum_size = Vector2(20, 20)
+		var ib_style = StyleBoxFlat.new()
+		ib_style.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+		ib_style.border_color = Color(0.4, 0.45, 0.5)
+		ib_style.border_width_left = 1
+		ib_style.border_width_top = 1
+		ib_style.border_width_right = 1
+		ib_style.border_width_bottom = 1
+		ib_style.set_corner_radius_all(3)
+		icon_box.add_theme_stylebox_override("panel", ib_style)
+
+		var icon_lbl = Label.new()
+		icon_lbl.name = "IconLabel"
+		icon_lbl.text = ""
+		icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		icon_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		icon_lbl.add_theme_font_size_override("font_size", 12)
+		icon_lbl.add_theme_color_override("font_color", Color(0.3, 0.9, 0.4))
+		icon_box.add_child(icon_lbl)
+		item_hbox.add_child(icon_box)
+
+		var step_lbl = Label.new()
+		step_lbl.name = "Task%d" % (i + 1)
+		step_lbl.text = t
+		step_lbl.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		step_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		step_lbl.add_theme_font_size_override("font_size", 11)
+		step_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+		item_hbox.add_child(step_lbl)
+
+		_task_tracker_vbox.add_child(item_hbox)
+		_task_step_labels.append(step_lbl)
+
+	_update_task_tracker_coc3_2()
+
+func _update_task_tracker_coc3_2() -> void:
+	if _is_coc3_2_completed:
+		return
+	var tracker_layer = get_node_or_null("COC3_2_TaskTrackerLayer") as CanvasLayer
+	if tracker_layer:
+		tracker_layer.show()
+	if not _task_tracker_panel or not is_instance_valid(_task_tracker_panel):
+		_create_task_tracker_ui_coc3_2()
+		return
+	_task_tracker_panel.show()
+	var vbox = _task_tracker_panel.get_node_or_null("ChecklistVBox") as VBoxContainer
+	if not vbox: return
+
+	var task_names = [
+		"Open Server Manager & Add Roles Wizard",
+		"Install Active Directory Domain Services (AD-DS)",
+		"Configure New Forest Root Domain (circuit.local)",
+		"Set DSRM Password & Complete Promotion",
+		"Verify Domain Controller Installation"
+	]
+
+	for i in range(task_names.size()):
+		var lbl = vbox.find_child("Task%d" % (i + 1), true, false) as Label
+		if lbl and lbl is Label:
+			var hbox = lbl.get_parent() as HBoxContainer
+			var icon_box = hbox.get_child(0) as PanelContainer if hbox else null
+			var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
+			var ib_style = icon_box.get_theme_stylebox("panel") as StyleBoxFlat if icon_box else null
+
+			var is_done = _coc3_2_tasks_status[i] if i < _coc3_2_tasks_status.size() else false
+			lbl.text = task_names[i]
+
+			if is_done:
+				if icon_lbl: icon_lbl.text = "✓"
+				if ib_style:
+					ib_style.bg_color = Color(0.18, 0.25, 0.22, 0.9)
+					ib_style.border_color = Color(0.3, 0.9, 0.4)
+				lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.6))
+			else:
+				if icon_lbl: icon_lbl.text = ""
+				if ib_style:
+					ib_style.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+					ib_style.border_color = Color(0.4, 0.45, 0.5)
+				lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+
+	_update_task_tracker_position()
+
 func _check_coc3_1_task1_completion() -> void:
 	if connected_pc1_side and not _coc3_1_tasks_status[0]:
 		_coc3_1_tasks_status[0] = true
@@ -16714,6 +16927,68 @@ func _check_coc3_1_task4_hook() -> void:
 
 func _launch_coc3_1_pc1_monitor_ui() -> void:
 	_start_coc3_1_pc1_screen_sequence()
+
+func _launch_coc3_2_pc1_monitor_ui() -> void:
+	if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+		pc1_monitor_overlay.queue_free()
+		pc1_monitor_overlay = null
+
+	var crosshair = get_node_or_null("UI/Crosshair")
+	if not crosshair: crosshair = find_child("Crosshair", true, false)
+	if crosshair: crosshair.visible = false
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	pc1_monitor_overlay = CanvasLayer.new()
+	pc1_monitor_overlay.layer = 90
+	add_child(pc1_monitor_overlay)
+
+	var root = Control.new()
+	root.name = "PC1MonitorRoot"
+	root.anchor_right = 1.0
+	root.anchor_bottom = 1.0
+	pc1_monitor_overlay.add_child(root)
+
+	var screen_tex_rect = TextureRect.new()
+	screen_tex_rect.name = "ScreenTexture"
+	screen_tex_rect.anchor_right = 1.0
+	screen_tex_rect.anchor_bottom = 1.0
+	screen_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	screen_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	root.add_child(screen_tex_rect)
+
+	pc1_screen_stage = PC1ScreenStage.MAIN
+	pc1_has_booted = true
+	_main_pc_has_booted = true
+
+	var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+	if main_tex:
+		screen_tex_rect.texture = main_tex
+		_apply_screen_texture_to_pc1_3d(main_tex)
+
+	_setup_coc3_2_desktop(root)
+	_update_task_tracker_coc3_2()
+
+func _start_pc1_screen_sequence() -> void:
+	if is_coc3_2:
+		super._start_pc1_screen_sequence()
+		if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+			pc1_monitor_overlay.layer = 90
+		_update_task_tracker_coc3_2()
+		return
+	super._start_pc1_screen_sequence()
+
+func _advance_pc1_screen_to_main() -> void:
+	if is_coc3_2:
+		super._advance_pc1_screen_to_main()
+		if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+			pc1_monitor_overlay.layer = 90
+			var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+			if root:
+				_setup_coc3_2_desktop(root)
+		_update_task_tracker_coc3_2()
+		return
+	super._advance_pc1_screen_to_main()
 
 func _start_coc3_1_pc1_screen_sequence() -> void:
 	if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
@@ -16949,6 +17224,1409 @@ func _setup_coc3_1_desktop(root: Control) -> void:
 	)
 	icons_container.add_child(cmd_btn)
 
+func _create_coc3_2_desktop_icon(label_text: String, icon_path: String) -> Button:
+	var btn = Button.new()
+	btn.custom_minimum_size = Vector2(96, 92)
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.flat = true
+
+	var vbox = VBoxContainer.new()
+	vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 4)
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var tex = TextureRect.new()
+	tex.custom_minimum_size = Vector2(44, 44)
+	tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var img = load(icon_path) as Texture2D
+	if img:
+		tex.texture = img
+	vbox.add_child(tex)
+
+	var lbl = Label.new()
+	lbl.text = label_text
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_color_override("font_color", Color.WHITE)
+	lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	lbl.add_theme_constant_override("outline_size", 4)
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(lbl)
+
+	btn.add_child(vbox)
+
+	var sb_norm = StyleBoxEmpty.new()
+	btn.add_theme_stylebox_override("normal", sb_norm)
+
+	var sb_hover = StyleBoxFlat.new()
+	sb_hover.bg_color = Color(0.2, 0.5, 0.9, 0.25)
+	sb_hover.border_color = Color(0.35, 0.7, 1.0, 0.7)
+	sb_hover.set_border_width_all(1)
+	sb_hover.set_corner_radius_all(4)
+	btn.add_theme_stylebox_override("hover", sb_hover)
+
+	var sb_pressed = StyleBoxFlat.new()
+	sb_pressed.bg_color = Color(0.15, 0.45, 0.85, 0.45)
+	sb_pressed.border_color = Color(0.4, 0.75, 1.0, 0.9)
+	sb_pressed.set_border_width_all(1)
+	sb_pressed.set_corner_radius_all(4)
+	btn.add_theme_stylebox_override("pressed", sb_pressed)
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+
+	return btn
+
+func _setup_coc3_2_desktop(root: Control) -> void:
+	# Clean up any existing COC3_2 desktop icons
+	var existing = root.get_node_or_null("COC3_2_DesktopIcons")
+	if existing and is_instance_valid(existing):
+		existing.queue_free()
+
+	var existing_checklist = root.get_node_or_null("ChecklistOverlayPanel")
+	if existing_checklist and is_instance_valid(existing_checklist):
+		existing_checklist.queue_free()
+
+	var icons_container = VBoxContainer.new()
+	icons_container.name = "COC3_2_DesktopIcons"
+	icons_container.anchor_left = 0.0
+	icons_container.anchor_top = 0.0
+	icons_container.offset_left = 28
+	icons_container.offset_top = 28
+	icons_container.add_theme_constant_override("separation", 18)
+	root.add_child(icons_container)
+
+	# 1. Server Manager Desktop Icon
+	var sm_btn = _create_coc3_2_desktop_icon("Server Manager", "res://assets/server_icon.png")
+	sm_btn.pressed.connect(func():
+		Global.play_click()
+		_open_pc1_server_manager_window()
+	)
+	icons_container.add_child(sm_btn)
+
+	# 2. Network Connections Desktop Icon
+	var ncpa_btn = _create_coc3_2_desktop_icon("Network Connections\n(ncpa.cpl)", "res://assets/network_icon.png")
+	ncpa_btn.pressed.connect(func():
+		Global.play_click()
+		_open_pc1_ncpa_window()
+	)
+	icons_container.add_child(ncpa_btn)
+
+	# 3. Command Prompt (CMD) Desktop Icon
+	var cmd_btn = _create_coc3_2_desktop_icon("Command Prompt\n(cmd.exe)", "res://assets/terminal_icon.png")
+	cmd_btn.pressed.connect(func():
+		Global.play_click()
+		_open_pc1_cmd_window()
+	)
+	icons_container.add_child(cmd_btn)
+
+	# Taskbar and Start button
+	_setup_pc1_desktop_ui(root)
+
+	# Remove any legacy checklist panel if spawned by pc1 desktop ui
+	var chk = root.get_node_or_null("ChecklistOverlayPanel")
+	if chk and is_instance_valid(chk):
+		chk.queue_free()
+
+	_update_task_tracker_coc3_2()
+
+# --- Unified Dark UI Theme Helpers (Shared between COC 3.1 & COC 3.2) ---
+func _get_unified_dark_window_style() -> StyleBoxFlat:
+	var sb = StyleBoxFlat.new()
+	sb.bg_color = Color(0.12, 0.13, 0.16, 0.98)
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.border_width_top = 1
+	sb.border_width_bottom = 1
+	sb.border_color = Color(0.28, 0.35, 0.45, 0.95)
+	sb.set_corner_radius_all(6)
+	sb.shadow_color = Color(0, 0, 0, 0.55)
+	sb.shadow_size = 12
+	return sb
+
+func _get_unified_dark_title_bar_style() -> StyleBoxFlat:
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.10, 0.11, 0.14, 1.0)
+	tb_style.corner_radius_top_left = 6
+	tb_style.corner_radius_top_right = 6
+	tb_style.content_margin_left = 12
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	return tb_style
+
+func _create_unified_close_button(on_close: Callable) -> Button:
+	var btn = Button.new()
+	btn.text = " ✕ "
+	btn.flat = true
+	btn.add_theme_font_size_override("font_size", 11)
+	btn.add_theme_color_override("font_color", Color(0.88, 0.88, 0.88))
+	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.35, 0.35))
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var hover_sb = StyleBoxFlat.new()
+	hover_sb.bg_color = Color(0.85, 0.2, 0.2, 0.35)
+	hover_sb.set_corner_radius_all(3)
+	btn.add_theme_stylebox_override("hover", hover_sb)
+	btn.pressed.connect(on_close)
+	return btn
+
+func _style_unified_primary_button(btn: Button) -> void:
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var sb_norm = StyleBoxFlat.new()
+	sb_norm.bg_color = Color(0.0, 0.47, 0.83, 1.0)
+	sb_norm.set_corner_radius_all(4)
+	btn.add_theme_stylebox_override("normal", sb_norm)
+
+	var sb_hover = StyleBoxFlat.new()
+	sb_hover.bg_color = Color(0.1, 0.55, 0.95, 1.0)
+	sb_hover.set_corner_radius_all(4)
+	btn.add_theme_stylebox_override("hover", sb_hover)
+
+	var sb_pressed = StyleBoxFlat.new()
+	sb_pressed.bg_color = Color(0.0, 0.40, 0.75, 1.0)
+	sb_pressed.set_corner_radius_all(4)
+	btn.add_theme_stylebox_override("pressed", sb_pressed)
+
+	var sb_disabled = StyleBoxFlat.new()
+	sb_disabled.bg_color = Color(0.2, 0.23, 0.28, 0.7)
+	sb_disabled.set_corner_radius_all(4)
+	btn.add_theme_stylebox_override("disabled", sb_disabled)
+
+	btn.add_theme_color_override("font_color", Color.WHITE)
+	btn.add_theme_color_override("font_disabled_color", Color(0.5, 0.54, 0.6))
+
+func _style_unified_secondary_button(btn: Button) -> void:
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var sb_norm = StyleBoxFlat.new()
+	sb_norm.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	sb_norm.border_color = Color(0.32, 0.4, 0.52)
+	sb_norm.set_border_width_all(1)
+	sb_norm.set_corner_radius_all(4)
+	btn.add_theme_stylebox_override("normal", sb_norm)
+
+	var sb_hover = StyleBoxFlat.new()
+	sb_hover.bg_color = Color(0.24, 0.28, 0.36, 1.0)
+	sb_hover.border_color = Color(0.4, 0.5, 0.65)
+	sb_hover.set_border_width_all(1)
+	sb_hover.set_corner_radius_all(4)
+	btn.add_theme_stylebox_override("hover", sb_hover)
+
+	var sb_pressed = StyleBoxFlat.new()
+	sb_pressed.bg_color = Color(0.14, 0.17, 0.22, 1.0)
+	sb_pressed.border_color = Color(0.28, 0.35, 0.45)
+	sb_pressed.set_border_width_all(1)
+	sb_pressed.set_corner_radius_all(4)
+	btn.add_theme_stylebox_override("pressed", sb_pressed)
+
+	btn.add_theme_color_override("font_color", Color(0.88, 0.9, 0.95))
+
+func _style_unified_line_edit(edit: LineEdit) -> void:
+	var sb_norm = StyleBoxFlat.new()
+	sb_norm.bg_color = Color(0.18, 0.20, 0.25, 1.0)
+	sb_norm.border_color = Color(0.3, 0.38, 0.5)
+	sb_norm.set_border_width_all(1)
+	sb_norm.set_corner_radius_all(4)
+	sb_norm.content_margin_left = 8
+	sb_norm.content_margin_right = 8
+	sb_norm.content_margin_top = 4
+	sb_norm.content_margin_bottom = 4
+	edit.add_theme_stylebox_override("normal", sb_norm)
+
+	var sb_focus = StyleBoxFlat.new()
+	sb_focus.bg_color = Color(0.20, 0.23, 0.30, 1.0)
+	sb_focus.border_color = Color(0.0, 0.47, 0.83)
+	sb_focus.set_border_width_all(1)
+	sb_focus.set_corner_radius_all(4)
+	sb_focus.content_margin_left = 8
+	sb_focus.content_margin_right = 8
+	sb_focus.content_margin_top = 4
+	sb_focus.content_margin_bottom = 4
+	edit.add_theme_stylebox_override("focus", sb_focus)
+
+	edit.add_theme_color_override("font_color", Color(0.95, 0.95, 0.95))
+	edit.add_theme_color_override("font_placeholder_color", Color(0.5, 0.55, 0.62))
+
+func _style_unified_checkbox(chk: CheckBox) -> void:
+	chk.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	chk.add_theme_color_override("font_color", Color(0.88, 0.9, 0.95))
+	chk.add_theme_color_override("font_pressed_color", Color(0.88, 0.9, 0.95))
+	chk.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
+	chk.add_theme_color_override("font_hover_pressed_color", Color(1.0, 1.0, 1.0))
+
+func _open_pc1_server_manager_window() -> void:
+	if not is_coc3_2:
+		super._open_pc1_server_manager_window()
+		return
+
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+
+	if pc1_server_manager_window and is_instance_valid(pc1_server_manager_window):
+		pc1_server_manager_window.visible = true
+		root.move_child(pc1_server_manager_window, root.get_child_count() - 1)
+		_update_server_manager_header_icons()
+		_refresh_coc3_2_server_manager_cards()
+		if Global.pc1_domain_controller_promoted and not _coc3_2_tasks_status[4]:
+			_check_coc3_2_task5_hook()
+		return
+
+	pc1_server_manager_window = PanelContainer.new()
+	pc1_server_manager_window.name = "ServerManagerWindow"
+	pc1_server_manager_window.anchor_left = 0.5
+	pc1_server_manager_window.anchor_top = 0.5
+	pc1_server_manager_window.anchor_right = 0.5
+	pc1_server_manager_window.anchor_bottom = 0.5
+	pc1_server_manager_window.offset_left = -340.0
+	pc1_server_manager_window.offset_top = -225.0
+	pc1_server_manager_window.offset_right = 340.0
+	pc1_server_manager_window.offset_bottom = 225.0
+	pc1_server_manager_window.add_theme_stylebox_override("panel", _get_unified_dark_window_style())
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	pc1_server_manager_window.add_child(vbox)
+
+	var title_bar = PanelContainer.new()
+	title_bar.add_theme_stylebox_override("panel", _get_unified_dark_title_bar_style())
+
+	var tb_hbox = HBoxContainer.new()
+	tb_hbox.add_theme_constant_override("separation", 12)
+
+	var title_lbl = Label.new()
+	title_lbl.text = "🖳 Server Manager - PC_1"
+	title_lbl.add_theme_color_override("font_color", Color(0.92, 0.94, 0.96))
+	title_lbl.add_theme_font_size_override("font_size", 13)
+	tb_hbox.add_child(title_lbl)
+
+	var tb_spacer = Control.new()
+	tb_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(tb_spacer)
+
+	var tools_btn = Button.new()
+	tools_btn.name = "ToolsBtn"
+	tools_btn.text = " Tools ▾ "
+	tools_btn.flat = true
+	tools_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	tools_btn.add_theme_color_override("font_color", Color(0.85, 0.9, 0.96))
+	tools_btn.add_theme_color_override("font_hover_color", Color(1, 1, 1))
+	tools_btn.add_theme_font_size_override("font_size", 12)
+	tools_btn.pressed.connect(_toggle_pc1_tools_menu)
+	tb_hbox.add_child(tools_btn)
+
+	var flag_btn = Button.new()
+	flag_btn.name = "WarningFlagBtn"
+	flag_btn.text = " ⚠️ "
+	flag_btn.flat = true
+	flag_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	flag_btn.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	flag_btn.pressed.connect(_toggle_pc1_flag_popup)
+	var show_ad_flag = (Global.pc1_ad_ds_installed and not Global.pc1_domain_controller_promoted)
+	flag_btn.visible = show_ad_flag
+	tb_hbox.add_child(flag_btn)
+
+	var close_btn = _create_unified_close_button(func(): pc1_server_manager_window.visible = false)
+	tb_hbox.add_child(close_btn)
+
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, pc1_server_manager_window)
+
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 16)
+	body_margin.add_theme_constant_override("margin_right", 16)
+	body_margin.add_theme_constant_override("margin_top", 16)
+	body_margin.add_theme_constant_override("margin_bottom", 16)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 14)
+
+	var welcome_panel = PanelContainer.new()
+	var wp_style = StyleBoxFlat.new()
+	wp_style.bg_color = Color(0.15, 0.22, 0.32, 1.0)
+	wp_style.border_color = Color(0.25, 0.38, 0.55)
+	wp_style.set_border_width_all(1)
+	wp_style.set_corner_radius_all(6)
+	wp_style.content_margin_left = 14
+	wp_style.content_margin_top = 12
+	wp_style.content_margin_right = 14
+	wp_style.content_margin_bottom = 12
+	welcome_panel.add_theme_stylebox_override("panel", wp_style)
+
+	var wp_vbox = VBoxContainer.new()
+	wp_vbox.add_theme_constant_override("separation", 6)
+
+	var w_lbl = Label.new()
+	w_lbl.text = "WELCOME TO SERVER MANAGER"
+	w_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	w_lbl.add_theme_font_size_override("font_size", 15)
+	wp_vbox.add_child(w_lbl)
+
+	var link_add_roles = Button.new()
+	link_add_roles.text = "  1. Add roles and features"
+	link_add_roles.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	link_add_roles.flat = true
+	link_add_roles.add_theme_color_override("font_color", Color(0.4, 0.75, 1.0))
+	link_add_roles.add_theme_color_override("font_hover_color", Color(0.65, 0.85, 1.0))
+	link_add_roles.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	link_add_roles.pressed.connect(func():
+		_open_pc1_add_roles_wizard()
+		_check_coc3_2_task1_hook()
+	)
+	wp_vbox.add_child(link_add_roles)
+
+	var link_local = Label.new()
+	link_local.text = "  2. Configure this local server"
+	link_local.add_theme_color_override("font_color", Color(0.75, 0.82, 0.9))
+	link_local.add_theme_font_size_override("font_size", 12)
+	wp_vbox.add_child(link_local)
+
+	welcome_panel.add_child(wp_vbox)
+	body_vbox.add_child(welcome_panel)
+
+	var cards_grid = GridContainer.new()
+	cards_grid.name = "CardsGrid"
+	cards_grid.columns = 3
+	cards_grid.add_theme_constant_override("h_separation", 12)
+	cards_grid.add_theme_constant_override("v_separation", 12)
+	cards_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var card_adds = _create_coc3_2_server_manager_card("AD DS", "Active Directory Domain Services")
+	cards_grid.add_child(card_adds)
+
+	var card_local = _create_coc3_2_server_manager_card("Local Server", "PC_1 (WayOS)")
+	var loc_vbox = card_local.get_child(0) as VBoxContainer
+	if loc_vbox:
+		var ip_lbl = Label.new()
+		ip_lbl.text = "IP: 192.168.2.2"
+		ip_lbl.add_theme_font_size_override("font_size", 11)
+		ip_lbl.add_theme_color_override("font_color", Color(0.35, 0.9, 0.5))
+		loc_vbox.add_child(ip_lbl)
+	cards_grid.add_child(card_local)
+
+	body_vbox.add_child(cards_grid)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+
+	root.add_child(pc1_server_manager_window)
+	_refresh_coc3_2_server_manager_cards()
+
+	if Global.pc1_domain_controller_promoted and not _coc3_2_tasks_status[4]:
+		_check_coc3_2_task5_hook()
+
+func _create_coc3_2_server_manager_card(title: String, subtitle: String) -> PanelContainer:
+	var card = PanelContainer.new()
+	card.name = title
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.16, 0.18, 0.22, 1.0)
+	style.border_color = Color(0.28, 0.35, 0.45)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 12
+	style.content_margin_top = 10
+	style.content_margin_right = 12
+	style.content_margin_bottom = 10
+	card.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 4)
+
+	var t_lbl = Label.new()
+	t_lbl.text = title
+	t_lbl.add_theme_font_size_override("font_size", 14)
+	t_lbl.add_theme_color_override("font_color", Color(0.95, 0.95, 0.95))
+	vbox.add_child(t_lbl)
+
+	var sub_lbl = Label.new()
+	sub_lbl.text = subtitle
+	sub_lbl.add_theme_font_size_override("font_size", 11)
+	sub_lbl.add_theme_color_override("font_color", Color(0.72, 0.76, 0.84))
+	vbox.add_child(sub_lbl)
+
+	card.add_child(vbox)
+	return card
+
+func _refresh_coc3_2_server_manager_cards() -> void:
+	if not pc1_server_manager_window or not is_instance_valid(pc1_server_manager_window):
+		return
+	var card_adds = pc1_server_manager_window.find_child("AD DS", true, false)
+	if card_adds and card_adds is PanelContainer:
+		var vbox = card_adds.get_child(0) as VBoxContainer
+		if vbox:
+			var st_lbl = vbox.get_node_or_null("StatusLabel") as Label
+			if not st_lbl:
+				st_lbl = Label.new()
+				st_lbl.name = "StatusLabel"
+				st_lbl.add_theme_font_size_override("font_size", 11)
+				vbox.add_child(st_lbl)
+
+			if Global.pc1_domain_controller_promoted:
+				st_lbl.text = "Online / Healthy (circuit.local)"
+				st_lbl.add_theme_color_override("font_color", Color(0.35, 0.9, 0.5))
+			elif Global.pc1_ad_ds_installed:
+				st_lbl.text = "Installed (Pending Promotion)"
+				st_lbl.add_theme_color_override("font_color", Color(1.0, 0.75, 0.3))
+			else:
+				st_lbl.text = "Not Installed"
+				st_lbl.add_theme_color_override("font_color", Color(0.65, 0.68, 0.75))
+
+func _toggle_pc1_flag_popup() -> void:
+	if not is_coc3_2:
+		super._toggle_pc1_flag_popup()
+		return
+	if not pc1_server_manager_window or not is_instance_valid(pc1_server_manager_window):
+		return
+	if pc1_flag_popup and is_instance_valid(pc1_flag_popup):
+		pc1_flag_popup.visible = not pc1_flag_popup.visible
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot") if (pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay)) else null
+	if not root:
+		return
+
+	pc1_flag_popup = PanelContainer.new()
+	pc1_flag_popup.name = "FlagPopup"
+	pc1_flag_popup.anchor_left = 0.5
+	pc1_flag_popup.anchor_top = 0.5
+	pc1_flag_popup.anchor_right = 0.5
+	pc1_flag_popup.anchor_bottom = 0.5
+	pc1_flag_popup.offset_left = 40.0
+	pc1_flag_popup.offset_top = -180.0
+	pc1_flag_popup.offset_right = 330.0
+	pc1_flag_popup.offset_bottom = -70.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.12, 0.14, 0.18, 0.98)
+	style.border_color = Color(0.95, 0.75, 0.2, 0.95)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(6)
+	style.shadow_size = 12
+	style.shadow_color = Color(0, 0, 0, 0.55)
+	style.content_margin_left = 12
+	style.content_margin_top = 10
+	style.content_margin_right = 12
+	style.content_margin_bottom = 10
+	pc1_flag_popup.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+
+	var h_lbl = Label.new()
+	h_lbl.text = "⚠️ Post-deployment Configuration"
+	h_lbl.add_theme_font_size_override("font_size", 13)
+	h_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
+	vbox.add_child(h_lbl)
+
+	if Global.pc1_ad_ds_installed and not Global.pc1_domain_controller_promoted:
+		var promo_btn = Button.new()
+		promo_btn.text = "Promote this server to a domain controller"
+		promo_btn.flat = true
+		promo_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		promo_btn.add_theme_color_override("font_color", Color(0.4, 0.75, 1.0))
+		promo_btn.add_theme_color_override("font_hover_color", Color(0.65, 0.85, 1.0))
+		promo_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		promo_btn.pressed.connect(func():
+			pc1_flag_popup.visible = false
+			_open_pc1_dc_promotion_wizard()
+		)
+		vbox.add_child(promo_btn)
+
+	pc1_flag_popup.add_child(vbox)
+	root.add_child(pc1_flag_popup)
+
+func _open_pc1_ncpa_window() -> void:
+	if is_coc3_1 or is_coc3_2:
+		if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+			return
+		var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+		if not root:
+			return
+		_open_coc3_1_ncpa(root)
+		return
+	super._open_pc1_ncpa_window()
+
+func _open_pc1_cmd_window() -> void:
+	if is_coc3_1 or is_coc3_2:
+		if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+			return
+		var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+		if not root:
+			return
+		_open_coc3_1_cmd(root)
+		return
+	super._open_pc1_cmd_window()
+
+func _open_pc1_add_roles_wizard() -> void:
+	if not is_coc3_2:
+		super._open_pc1_add_roles_wizard()
+		return
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+
+	var old_wizard = root.get_node_or_null("AddRolesWizard")
+	if old_wizard and is_instance_valid(old_wizard):
+		old_wizard.queue_free()
+	if pc1_add_roles_wizard and is_instance_valid(pc1_add_roles_wizard):
+		pc1_add_roles_wizard.queue_free()
+		pc1_add_roles_wizard = null
+
+	pc1_add_roles_wizard = PanelContainer.new()
+	pc1_add_roles_wizard.name = "AddRolesWizard"
+	pc1_add_roles_wizard.anchor_left = 0.5
+	pc1_add_roles_wizard.anchor_top = 0.5
+	pc1_add_roles_wizard.anchor_right = 0.5
+	pc1_add_roles_wizard.anchor_bottom = 0.5
+	pc1_add_roles_wizard.offset_left = -290.0
+	pc1_add_roles_wizard.offset_top = -215.0
+	pc1_add_roles_wizard.offset_right = 290.0
+	pc1_add_roles_wizard.offset_bottom = 215.0
+	pc1_add_roles_wizard.add_theme_stylebox_override("panel", _get_unified_dark_window_style())
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	pc1_add_roles_wizard.add_child(vbox)
+
+	var title_bar = PanelContainer.new()
+	title_bar.add_theme_stylebox_override("panel", _get_unified_dark_title_bar_style())
+
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Add Roles and Features Wizard"
+	title_lbl.add_theme_color_override("font_color", Color(0.92, 0.94, 0.96))
+	title_lbl.add_theme_font_size_override("font_size", 13)
+	tb_hbox.add_child(title_lbl)
+
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+
+	var close_btn = _create_unified_close_button(func():
+		if pc1_add_roles_wizard and is_instance_valid(pc1_add_roles_wizard):
+			pc1_add_roles_wizard.queue_free()
+			pc1_add_roles_wizard = null
+	)
+	tb_hbox.add_child(close_btn)
+
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, pc1_add_roles_wizard)
+
+	var body_hbox = HBoxContainer.new()
+	body_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var left_panel = PanelContainer.new()
+	left_panel.custom_minimum_size = Vector2(150, 0)
+	var lp_style = StyleBoxFlat.new()
+	lp_style.bg_color = Color(0.10, 0.11, 0.14, 1.0)
+	lp_style.content_margin_left = 12
+	lp_style.content_margin_top = 12
+	lp_style.content_margin_right = 10
+	lp_style.content_margin_bottom = 12
+	left_panel.add_theme_stylebox_override("panel", lp_style)
+
+	var steps_vbox = VBoxContainer.new()
+	steps_vbox.name = "StepsVBox"
+	steps_vbox.add_theme_constant_override("separation", 8)
+	var steps = ["Before You Begin", "Installation Type", "Server Selection", "Server Roles", "Features", "AD DS", "Confirmation", "Results"]
+	for i in range(steps.size()):
+		var sl = Label.new()
+		sl.name = "Step_%d" % i
+		sl.text = "• " + steps[i]
+		sl.add_theme_font_size_override("font_size", 11)
+		sl.add_theme_color_override("font_color", Color(0.65, 0.7, 0.78))
+		steps_vbox.add_child(sl)
+	left_panel.add_child(steps_vbox)
+	body_hbox.add_child(left_panel)
+
+	var content_margin = MarginContainer.new()
+	content_margin.add_theme_constant_override("margin_left", 14)
+	content_margin.add_theme_constant_override("margin_right", 14)
+	content_margin.add_theme_constant_override("margin_top", 14)
+	content_margin.add_theme_constant_override("margin_bottom", 14)
+	content_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var right_vbox = VBoxContainer.new()
+	right_vbox.add_theme_constant_override("separation", 10)
+	content_margin.add_child(right_vbox)
+	body_hbox.add_child(content_margin)
+	vbox.add_child(body_hbox)
+
+	var page_state = {"current_page": 0, "adds_checked": false}
+	_render_add_roles_wizard_page(right_vbox, page_state, pc1_add_roles_wizard)
+	root.add_child(pc1_add_roles_wizard)
+
+func _render_add_roles_wizard_page(container: VBoxContainer, state: Dictionary, dialog: Control) -> void:
+	if not is_coc3_2:
+		super._render_add_roles_wizard_page(container, state, dialog)
+		return
+
+	for child in container.get_children():
+		child.queue_free()
+
+	var page_idx = state["current_page"]
+
+	# Highlight current step in left panel
+	var steps_vbox = dialog.find_child("StepsVBox", true, false)
+	if steps_vbox:
+		for i in range(steps_vbox.get_child_count()):
+			var sl = steps_vbox.get_child(i) as Label
+			if sl:
+				if i == page_idx:
+					sl.add_theme_color_override("font_color", Color(0.4, 0.75, 1.0))
+				else:
+					sl.add_theme_color_override("font_color", Color(0.65, 0.7, 0.78))
+
+	var p_title = Label.new()
+	p_title.add_theme_font_size_override("font_size", 14)
+	p_title.add_theme_color_override("font_color", Color(0.95, 0.95, 0.95))
+	container.add_child(p_title)
+
+	var next_btn: Button = null
+	if page_idx < 6:
+		next_btn = Button.new()
+		next_btn.text = "Next >"
+		next_btn.custom_minimum_size = Vector2(75, 28)
+		_style_unified_primary_button(next_btn)
+		if page_idx == 3:
+			next_btn.disabled = not state.get("adds_checked", false)
+		next_btn.pressed.connect(func():
+			state["current_page"] += 1
+			_render_add_roles_wizard_page(container, state, dialog)
+		)
+
+	match page_idx:
+		0:
+			p_title.text = "Before You Begin"
+			var lbl = Label.new()
+			lbl.text = "This wizard helps you install roles, role services, or features. You determine which roles to install based on the computing needs of your organization."
+			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.94))
+			lbl.add_theme_font_size_override("font_size", 12)
+			container.add_child(lbl)
+		1:
+			p_title.text = "Select Installation Type"
+			var r1 = CheckBox.new()
+			r1.text = "Role-based or feature-based installation"
+			r1.button_pressed = true
+			_style_unified_checkbox(r1)
+			container.add_child(r1)
+		2:
+			p_title.text = "Select Destination Server"
+			var r2 = CheckBox.new()
+			r2.text = "Select a server from the server pool"
+			r2.button_pressed = true
+			_style_unified_checkbox(r2)
+			container.add_child(r2)
+			var s_lbl = Label.new()
+			s_lbl.text = "Server Pool:  PC_1  |  192.168.2.2  |  WayOS"
+			s_lbl.add_theme_color_override("font_color", Color(0.4, 0.75, 1.0))
+			s_lbl.add_theme_font_size_override("font_size", 12)
+			container.add_child(s_lbl)
+		3:
+			p_title.text = "Select Server Roles"
+			var chk_adds = CheckBox.new()
+			chk_adds.text = "Active Directory Domain Services"
+			chk_adds.button_pressed = state.get("adds_checked", false)
+			_style_unified_checkbox(chk_adds)
+			chk_adds.toggled.connect(func(pressed: bool):
+				state["adds_checked"] = pressed
+				if next_btn and is_instance_valid(next_btn):
+					next_btn.disabled = not pressed
+			)
+			container.add_child(chk_adds)
+
+			var chk_dhcp = CheckBox.new()
+			chk_dhcp.text = "DHCP Server"
+			chk_dhcp.button_pressed = false
+			_style_unified_checkbox(chk_dhcp)
+			container.add_child(chk_dhcp)
+
+			var chk_dns = CheckBox.new()
+			chk_dns.text = "DNS Server"
+			_style_unified_checkbox(chk_dns)
+			container.add_child(chk_dns)
+		4:
+			p_title.text = "Select Features"
+			var f_lbl = Label.new()
+			f_lbl.text = "Group Policy Management, Remote Server Administration Tools (selected automatically)."
+			f_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			f_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.94))
+			f_lbl.add_theme_font_size_override("font_size", 12)
+			container.add_child(f_lbl)
+		5:
+			p_title.text = "Active Directory Domain Services (AD DS)"
+			var ds_lbl = Label.new()
+			ds_lbl.text = "AD DS stores information about objects on the network and makes this information easy for administrators and users to find and use."
+			ds_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			ds_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.94))
+			ds_lbl.add_theme_font_size_override("font_size", 12)
+			container.add_child(ds_lbl)
+		6:
+			p_title.text = "Confirm Installation Selections"
+			var conf_lbl = Label.new()
+			conf_lbl.text = "Roles to install:\n  • Active Directory Domain Services\n  • Remote Server Administration Tools"
+			conf_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.94))
+			conf_lbl.add_theme_font_size_override("font_size", 12)
+			container.add_child(conf_lbl)
+		7:
+			p_title.text = "Installation Progress"
+			var p_bar = ProgressBar.new()
+			p_bar.custom_minimum_size = Vector2(0, 24)
+			p_bar.value = 0
+
+			var pb_bg = StyleBoxFlat.new()
+			pb_bg.bg_color = Color(0.18, 0.20, 0.25, 1.0)
+			pb_bg.set_corner_radius_all(4)
+			p_bar.add_theme_stylebox_override("background", pb_bg)
+
+			var pb_fill = StyleBoxFlat.new()
+			pb_fill.bg_color = Color(0.0, 0.47, 0.83, 1.0)
+			pb_fill.set_corner_radius_all(4)
+			p_bar.add_theme_stylebox_override("fill", pb_fill)
+
+			container.add_child(p_bar)
+
+			var res_lbl = Label.new()
+			res_lbl.text = "Installing features..."
+			res_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.94))
+			res_lbl.add_theme_font_size_override("font_size", 12)
+			container.add_child(res_lbl)
+
+			var t = get_tree().create_tween()
+			t.tween_property(p_bar, "value", 100.0, 2.0)
+			t.finished.connect(func():
+				if state.get("adds_checked", false):
+					Global.pc1_ad_ds_installed = true
+				res_lbl.text = "Installation succeeded on PC_1. Feature installation: Active Directory Domain Services."
+				res_lbl.add_theme_color_override("font_color", Color(0.35, 0.9, 0.5))
+				_update_server_manager_header_icons()
+			)
+
+	var spacer = Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	container.add_child(spacer)
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+
+	if page_idx > 0 and page_idx < 7:
+		var back_btn = Button.new()
+		back_btn.text = "< Back"
+		back_btn.custom_minimum_size = Vector2(75, 28)
+		_style_unified_secondary_button(back_btn)
+		back_btn.pressed.connect(func():
+			state["current_page"] -= 1
+			_render_add_roles_wizard_page(container, state, dialog)
+		)
+		btn_hbox.add_child(back_btn)
+
+	if page_idx < 6 and next_btn:
+		btn_hbox.add_child(next_btn)
+	elif page_idx == 6:
+		var inst_btn = Button.new()
+		inst_btn.text = "Install"
+		inst_btn.custom_minimum_size = Vector2(75, 28)
+		_style_unified_primary_button(inst_btn)
+		inst_btn.pressed.connect(func():
+			state["current_page"] = 7
+			_render_add_roles_wizard_page(container, state, dialog)
+		)
+		btn_hbox.add_child(inst_btn)
+	elif page_idx == 7:
+		var close_btn = Button.new()
+		close_btn.text = "Close"
+		close_btn.custom_minimum_size = Vector2(75, 28)
+		_style_unified_primary_button(close_btn)
+		close_btn.pressed.connect(func():
+			dialog.queue_free()
+			pc1_add_roles_wizard = null
+			_check_coc3_2_task2_hook()
+			_update_server_manager_header_icons()
+		)
+		btn_hbox.add_child(close_btn)
+
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(75, 28)
+	_style_unified_secondary_button(cancel_btn)
+	cancel_btn.pressed.connect(func():
+		dialog.queue_free()
+		pc1_add_roles_wizard = null
+	)
+	if page_idx < 7: btn_hbox.add_child(cancel_btn)
+
+	container.add_child(btn_hbox)
+
+func _open_pc1_dc_promotion_wizard() -> void:
+	if not is_coc3_2:
+		super._open_pc1_dc_promotion_wizard()
+		return
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+
+	var old_promo = root.get_node_or_null("DCPromoWizard")
+	if old_promo and is_instance_valid(old_promo):
+		old_promo.queue_free()
+	if pc1_dc_promo_wizard and is_instance_valid(pc1_dc_promo_wizard):
+		pc1_dc_promo_wizard.queue_free()
+		pc1_dc_promo_wizard = null
+
+	pc1_dc_promo_wizard = PanelContainer.new()
+	pc1_dc_promo_wizard.name = "DCPromoWizard"
+	pc1_dc_promo_wizard.anchor_left = 0.5
+	pc1_dc_promo_wizard.anchor_top = 0.5
+	pc1_dc_promo_wizard.anchor_right = 0.5
+	pc1_dc_promo_wizard.anchor_bottom = 0.5
+	pc1_dc_promo_wizard.offset_left = -310.0
+	pc1_dc_promo_wizard.offset_top = -230.0
+	pc1_dc_promo_wizard.offset_right = 310.0
+	pc1_dc_promo_wizard.offset_bottom = 230.0
+	pc1_dc_promo_wizard.add_theme_stylebox_override("panel", _get_unified_dark_window_style())
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	pc1_dc_promo_wizard.add_child(vbox)
+
+	var title_bar = PanelContainer.new()
+	title_bar.add_theme_stylebox_override("panel", _get_unified_dark_title_bar_style())
+
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Active Directory Domain Services Configuration Wizard"
+	title_lbl.add_theme_color_override("font_color", Color(0.92, 0.94, 0.96))
+	title_lbl.add_theme_font_size_override("font_size", 13)
+	tb_hbox.add_child(title_lbl)
+
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+
+	var close_btn = _create_unified_close_button(func():
+		if pc1_dc_promo_wizard and is_instance_valid(pc1_dc_promo_wizard):
+			pc1_dc_promo_wizard.queue_free()
+			pc1_dc_promo_wizard = null
+	)
+	tb_hbox.add_child(close_btn)
+
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, pc1_dc_promo_wizard)
+
+	var body_hbox = HBoxContainer.new()
+	body_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var left_panel = PanelContainer.new()
+	left_panel.custom_minimum_size = Vector2(165, 0)
+	var lp_style = StyleBoxFlat.new()
+	lp_style.bg_color = Color(0.10, 0.11, 0.14, 1.0)
+	lp_style.content_margin_left = 12
+	lp_style.content_margin_top = 12
+	lp_style.content_margin_right = 10
+	lp_style.content_margin_bottom = 12
+	left_panel.add_theme_stylebox_override("panel", lp_style)
+
+	var steps_vbox = VBoxContainer.new()
+	steps_vbox.name = "StepsVBox"
+	steps_vbox.add_theme_constant_override("separation", 8)
+	var steps = ["Deployment Configuration", "Domain Controller Options", "DNS Options", "Additional Options", "Paths", "Review Options", "Prerequisites Check"]
+	for i in range(steps.size()):
+		var sl = Label.new()
+		sl.name = "Step_%d" % i
+		sl.text = "• " + steps[i]
+		sl.add_theme_font_size_override("font_size", 11)
+		sl.add_theme_color_override("font_color", Color(0.65, 0.7, 0.78))
+		steps_vbox.add_child(sl)
+	left_panel.add_child(steps_vbox)
+	body_hbox.add_child(left_panel)
+
+	var content_margin = MarginContainer.new()
+	content_margin.add_theme_constant_override("margin_left", 14)
+	content_margin.add_theme_constant_override("margin_right", 14)
+	content_margin.add_theme_constant_override("margin_top", 14)
+	content_margin.add_theme_constant_override("margin_bottom", 14)
+	content_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var right_vbox = VBoxContainer.new()
+	right_vbox.add_theme_constant_override("separation", 10)
+	content_margin.add_child(right_vbox)
+	body_hbox.add_child(content_margin)
+	vbox.add_child(body_hbox)
+
+	var promo_state = {"page": 0, "deployment_type": "existing_dc", "domain_name": "", "password": "", "confirm_password": ""}
+	_render_dc_promo_wizard_page(right_vbox, promo_state, pc1_dc_promo_wizard)
+	root.add_child(pc1_dc_promo_wizard)
+
+func _render_dc_promo_wizard_page(container: VBoxContainer, state: Dictionary, dialog: Control) -> void:
+	if not is_coc3_2:
+		super._render_dc_promo_wizard_page(container, state, dialog)
+		return
+
+	for child in container.get_children():
+		child.queue_free()
+
+	var page_idx = state["page"]
+
+	# Highlight current step in left panel
+	var steps_vbox = dialog.find_child("StepsVBox", true, false)
+	if steps_vbox:
+		for i in range(steps_vbox.get_child_count()):
+			var sl = steps_vbox.get_child(i) as Label
+			if sl:
+				if i == page_idx:
+					sl.add_theme_color_override("font_color", Color(0.4, 0.75, 1.0))
+				else:
+					sl.add_theme_color_override("font_color", Color(0.65, 0.7, 0.78))
+
+	var p_title = Label.new()
+	p_title.add_theme_font_size_override("font_size", 14)
+	p_title.add_theme_color_override("font_color", Color(0.95, 0.95, 0.95))
+	container.add_child(p_title)
+
+	var next_btn: Button = null
+	if page_idx < 4:
+		next_btn = Button.new()
+		next_btn.text = "Next >"
+		next_btn.custom_minimum_size = Vector2(75, 28)
+		_style_unified_primary_button(next_btn)
+		if page_idx == 0:
+			var is_new_forest = (state.get("deployment_type", "existing_dc") == "new_forest")
+			var dom_text = state.get("domain_name", "").strip_edges().to_lower()
+			next_btn.disabled = not (is_new_forest and dom_text == "circuit.local")
+		elif page_idx == 1:
+			var pw1 = state.get("password", "").strip_edges()
+			var pw2 = state.get("confirm_password", "").strip_edges()
+			next_btn.disabled = not (pw1 != "" and pw2 != "" and pw1 == pw2)
+
+		next_btn.pressed.connect(func():
+			if page_idx == 0:
+				var is_new_forest = (state.get("deployment_type", "existing_dc") == "new_forest")
+				var dom = state.get("domain_name", "").strip_edges()
+				if not (is_new_forest and dom.to_lower() == "circuit.local"):
+					next_btn.disabled = true
+					return
+				_check_coc3_2_task3_hook(dom)
+			elif page_idx == 1:
+				var pw1 = state.get("password", "").strip_edges()
+				var pw2 = state.get("confirm_password", "").strip_edges()
+				if not (pw1 != "" and pw2 != "" and pw1 == pw2):
+					next_btn.disabled = true
+					return
+			next_btn.disabled = true
+			next_btn.text = "Verifying..."
+			await get_tree().create_timer(0.4).timeout
+			state["page"] += 1
+			_render_dc_promo_wizard_page(container, state, dialog)
+		)
+
+	match page_idx:
+		0:
+			p_title.text = "Deployment Configuration"
+			var radio_group = ButtonGroup.new()
+
+			var r1 = CheckBox.new()
+			r1.text = "Add a domain controller to an existing domain"
+			r1.button_group = radio_group
+			r1.button_pressed = (state.get("deployment_type", "existing_dc") == "existing_dc")
+			_style_unified_checkbox(r1)
+			container.add_child(r1)
+
+			var r2 = CheckBox.new()
+			r2.text = "Add a new domain to an existing forest"
+			r2.button_group = radio_group
+			r2.button_pressed = (state.get("deployment_type", "existing_dc") == "existing_forest")
+			_style_unified_checkbox(r2)
+			container.add_child(r2)
+
+			var r3 = CheckBox.new()
+			r3.text = "Add a new forest"
+			r3.button_group = radio_group
+			r3.button_pressed = (state.get("deployment_type", "existing_dc") == "new_forest")
+			_style_unified_checkbox(r3)
+			container.add_child(r3)
+
+			var grid = GridContainer.new()
+			grid.columns = 2
+			grid.add_theme_constant_override("h_separation", 8)
+			var d_lbl = Label.new()
+			d_lbl.text = "Root domain name:"
+			d_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.94))
+			grid.add_child(d_lbl)
+
+			var d_edit = LineEdit.new()
+			d_edit.text = state.get("domain_name", "")
+			d_edit.placeholder_text = "e.g. circuit.local"
+			d_edit.custom_minimum_size = Vector2(200, 30)
+			_style_unified_line_edit(d_edit)
+			grid.add_child(d_edit)
+			container.add_child(grid)
+
+			var update_deployment_next = func():
+				var is_new_forest = (state.get("deployment_type", "") == "new_forest")
+				var dom_text = state.get("domain_name", "").strip_edges().to_lower()
+				var is_valid = is_new_forest and (dom_text == "circuit.local")
+				if next_btn and is_instance_valid(next_btn):
+					next_btn.disabled = not is_valid
+
+			r1.toggled.connect(func(pressed: bool):
+				if pressed:
+					state["deployment_type"] = "existing_dc"
+					update_deployment_next.call()
+			)
+			r2.toggled.connect(func(pressed: bool):
+				if pressed:
+					state["deployment_type"] = "existing_forest"
+					update_deployment_next.call()
+			)
+			r3.toggled.connect(func(pressed: bool):
+				if pressed:
+					state["deployment_type"] = "new_forest"
+					update_deployment_next.call()
+			)
+			d_edit.text_changed.connect(func(new_text: String):
+				state["domain_name"] = new_text
+				update_deployment_next.call()
+			)
+			update_deployment_next.call()
+		1:
+			p_title.text = "Domain Controller Options"
+			var info_lbl = Label.new()
+			info_lbl.text = "Type the Directory Services Restore Mode (DSRM) password:"
+			info_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.94))
+			container.add_child(info_lbl)
+
+			var grid = GridContainer.new()
+			grid.columns = 3
+			grid.add_theme_constant_override("h_separation", 8)
+			grid.add_theme_constant_override("v_separation", 6)
+
+			var p1_lbl = Label.new()
+			p1_lbl.text = "Password:"
+			p1_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.94))
+			grid.add_child(p1_lbl)
+			var p1_edit = LineEdit.new()
+			p1_edit.secret = true
+			p1_edit.text = state.get("password", "")
+			p1_edit.placeholder_text = "DSRM Password"
+			p1_edit.custom_minimum_size = Vector2(240, 30)
+			_style_unified_line_edit(p1_edit)
+			grid.add_child(p1_edit)
+			var eye1_btn = Button.new()
+			eye1_btn.text = "👁️"
+			eye1_btn.custom_minimum_size = Vector2(30, 30)
+			_style_unified_secondary_button(eye1_btn)
+			eye1_btn.pressed.connect(func(): p1_edit.secret = not p1_edit.secret)
+			grid.add_child(eye1_btn)
+
+			var p2_lbl = Label.new()
+			p2_lbl.text = "Confirm password:"
+			p2_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.94))
+			grid.add_child(p2_lbl)
+			var p2_edit = LineEdit.new()
+			p2_edit.secret = true
+			p2_edit.text = state.get("confirm_password", "")
+			p2_edit.placeholder_text = "Confirm DSRM Password"
+			p2_edit.custom_minimum_size = Vector2(240, 30)
+			_style_unified_line_edit(p2_edit)
+			grid.add_child(p2_edit)
+			var eye2_btn = Button.new()
+			eye2_btn.text = "👁️"
+			eye2_btn.custom_minimum_size = Vector2(30, 30)
+			_style_unified_secondary_button(eye2_btn)
+			eye2_btn.pressed.connect(func(): p2_edit.secret = not p2_edit.secret)
+			grid.add_child(eye2_btn)
+
+			var check_dsrm_match = func():
+				var pw1 = state.get("password", "").strip_edges()
+				var pw2 = state.get("confirm_password", "").strip_edges()
+				var is_ok = (pw1 != "" and pw2 != "" and pw1 == pw2)
+				if next_btn and is_instance_valid(next_btn):
+					next_btn.disabled = not is_ok
+
+			p1_edit.text_changed.connect(func(t: String):
+				state["password"] = t
+				check_dsrm_match.call()
+			)
+			p2_edit.text_changed.connect(func(t: String):
+				state["confirm_password"] = t
+				check_dsrm_match.call()
+			)
+			check_dsrm_match.call()
+			container.add_child(grid)
+		2:
+			p_title.text = "DNS Options"
+			var d_opt = Label.new()
+			d_opt.text = "DNS delegation options configured automatically for root zone."
+			d_opt.add_theme_color_override("font_color", Color(0.85, 0.88, 0.94))
+			container.add_child(d_opt)
+		3:
+			p_title.text = "Additional Options"
+			var netbios = Label.new()
+			netbios.text = "The NetBIOS domain name is: CIRCUIT"
+			netbios.add_theme_color_override("font_color", Color(0.4, 0.75, 1.0))
+			container.add_child(netbios)
+		4:
+			p_title.text = "Prerequisites Check"
+			var p_lbl = Label.new()
+			p_lbl.text = "All prerequisite checks passed successfully. Click 'Install' to begin installation."
+			p_lbl.add_theme_color_override("font_color", Color(0.35, 0.9, 0.5))
+			container.add_child(p_lbl)
+
+	var spacer = Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	container.add_child(spacer)
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+
+	if page_idx > 0 and page_idx < 4:
+		var back_btn = Button.new()
+		back_btn.text = "< Back"
+		back_btn.custom_minimum_size = Vector2(75, 28)
+		_style_unified_secondary_button(back_btn)
+		back_btn.pressed.connect(func():
+			state["page"] -= 1
+			_render_dc_promo_wizard_page(container, state, dialog)
+		)
+		btn_hbox.add_child(back_btn)
+
+	if page_idx < 4 and next_btn:
+		btn_hbox.add_child(next_btn)
+	elif page_idx == 4:
+		var inst_btn = Button.new()
+		inst_btn.text = "Install"
+		inst_btn.custom_minimum_size = Vector2(75, 28)
+		_style_unified_primary_button(inst_btn)
+		inst_btn.pressed.connect(func():
+			dialog.queue_free()
+			pc1_dc_promo_wizard = null
+			_check_coc3_2_task4_hook()
+			_trigger_pc1_dc_restart_sequence()
+		)
+		btn_hbox.add_child(inst_btn)
+
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(75, 28)
+	_style_unified_secondary_button(cancel_btn)
+	cancel_btn.pressed.connect(func():
+		dialog.queue_free()
+		pc1_dc_promo_wizard = null
+	)
+	btn_hbox.add_child(cancel_btn)
+
+	container.add_child(btn_hbox)
+
+func _run_pc1_restart_cutscene() -> void:
+	if not is_coc3_2:
+		super._run_pc1_restart_cutscene()
+		return
+
+	Global.pc1_domain_controller_promoted = true
+	Global.pc1_domain_name = "circuit.local"
+
+	if pc1_server_manager_window and is_instance_valid(pc1_server_manager_window):
+		pc1_server_manager_window.queue_free()
+		pc1_server_manager_window = null
+
+	var restart_overlay = CanvasLayer.new()
+	restart_overlay.name = "Coc3_2_RestartOverlay"
+	restart_overlay.layer = 200
+	add_child(restart_overlay)
+
+	var bg = ColorRect.new()
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.06, 0.08, 0.12, 1.0)
+	restart_overlay.add_child(bg)
+
+	var vbox = VBoxContainer.new()
+	vbox.anchor_left = 0.5
+	vbox.anchor_top = 0.5
+	vbox.anchor_right = 0.5
+	vbox.anchor_bottom = 0.5
+	vbox.offset_left = -260.0
+	vbox.offset_top = -80.0
+	vbox.offset_right = 260.0
+	vbox.offset_bottom = 80.0
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 14)
+
+	var spinner = RoundLoadingSpinner.new()
+	spinner.name = "RestartSpinner"
+	spinner.custom_minimum_size = Vector2(56, 56)
+	spinner.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	vbox.add_child(spinner)
+
+	var r_lbl = Label.new()
+	r_lbl.text = "Restarting Server..."
+	r_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	r_lbl.add_theme_font_size_override("font_size", 22)
+	r_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	vbox.add_child(r_lbl)
+
+	var sub_lbl = Label.new()
+	sub_lbl.text = "Configuring Active Directory Domain Services for circuit.local"
+	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub_lbl.add_theme_font_size_override("font_size", 12)
+	sub_lbl.add_theme_color_override("font_color", Color(0.4, 0.8, 1.0))
+	vbox.add_child(sub_lbl)
+
+	bg.add_child(vbox)
+
+	await get_tree().create_timer(3.5).timeout
+	if is_instance_valid(restart_overlay):
+		restart_overlay.queue_free()
+
+	pc1_has_booted = false
+	_start_coc3_2_post_promotion_boot_sequence()
+
+func _start_coc3_2_post_promotion_boot_sequence() -> void:
+	if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+		pc1_monitor_overlay.queue_free()
+		pc1_monitor_overlay = null
+
+	var crosshair = get_node_or_null("UI/Crosshair")
+	if not crosshair: crosshair = find_child("Crosshair", true, false)
+	if crosshair: crosshair.visible = false
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	pc1_monitor_overlay = CanvasLayer.new()
+	pc1_monitor_overlay.layer = 90
+	add_child(pc1_monitor_overlay)
+
+	var root = Control.new()
+	root.name = "PC1MonitorRoot"
+	root.anchor_right = 1.0
+	root.anchor_bottom = 1.0
+	pc1_monitor_overlay.add_child(root)
+
+	var screen_tex_rect = TextureRect.new()
+	screen_tex_rect.name = "ScreenTexture"
+	screen_tex_rect.anchor_right = 1.0
+	screen_tex_rect.anchor_bottom = 1.0
+	screen_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	screen_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	root.add_child(screen_tex_rect)
+
+	# Step 1: BOOT SCREEN for 2.5 seconds with RoundLoadingSpinner
+	var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
+	if boot_tex:
+		screen_tex_rect.texture = boot_tex
+		_apply_screen_texture_to_pc1_3d(boot_tex)
+
+	var boot_spinner = RoundLoadingSpinner.new()
+	boot_spinner.name = "Coc3_2_BootSpinner"
+	boot_spinner.anchor_left = 0.5
+	boot_spinner.anchor_right = 0.5
+	boot_spinner.anchor_top = 0.91
+	boot_spinner.anchor_bottom = 0.91
+	boot_spinner.offset_left = -25.0
+	boot_spinner.offset_right = 25.0
+	boot_spinner.offset_top = -25.0
+	boot_spinner.offset_bottom = 25.0
+	root.add_child(boot_spinner)
+
+	await get_tree().create_timer(2.5).timeout
+	if not is_instance_valid(pc1_monitor_overlay) or not is_instance_valid(root):
+		return
+	if is_instance_valid(boot_spinner):
+		boot_spinner.queue_free()
+
+	# Step 2: LOADING SCREEN for 2.0 seconds with RoundLoadingSpinner
+	var loading_tex = load("res://assets/Screens/Server_Loading_Screen.png") as Texture2D
+	if loading_tex:
+		screen_tex_rect.texture = loading_tex
+		_apply_screen_texture_to_pc1_3d(loading_tex)
+
+	var load_spinner = RoundLoadingSpinner.new()
+	load_spinner.name = "Coc3_2_LoadSpinner"
+	load_spinner.anchor_left = 0.5
+	load_spinner.anchor_right = 0.5
+	load_spinner.anchor_top = 0.91
+	load_spinner.anchor_bottom = 0.91
+	load_spinner.offset_left = -25.0
+	load_spinner.offset_right = 25.0
+	load_spinner.offset_top = -25.0
+	load_spinner.offset_bottom = 25.0
+	root.add_child(load_spinner)
+
+	await get_tree().create_timer(2.0).timeout
+	if not is_instance_valid(pc1_monitor_overlay) or not is_instance_valid(root):
+		return
+	if is_instance_valid(load_spinner):
+		load_spinner.queue_free()
+
+	# Step 3: WELCOME SCREEN with CIRCUIT\Administrator
+	var welcome_tex = load("res://assets/Screens/WELCOME SCREEN.png") as Texture2D
+	if welcome_tex:
+		screen_tex_rect.texture = welcome_tex
+		_apply_screen_texture_to_pc1_3d(welcome_tex)
+
+	var welcome_box = VBoxContainer.new()
+	welcome_box.name = "WelcomeBox"
+	welcome_box.anchor_left = 0.5
+	welcome_box.anchor_top = 0.5
+	welcome_box.anchor_right = 0.5
+	welcome_box.anchor_bottom = 0.5
+	welcome_box.offset_left = -200.0
+	welcome_box.offset_top = 35.0
+	welcome_box.offset_right = 200.0
+	welcome_box.offset_bottom = 150.0
+	welcome_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	welcome_box.add_theme_constant_override("separation", 14)
+	root.add_child(welcome_box)
+
+	var admin_lbl = Label.new()
+	admin_lbl.text = "CIRCUIT\\Administrator"
+	admin_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	admin_lbl.add_theme_font_size_override("font_size", 34)
+	admin_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 1))
+	admin_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	admin_lbl.add_theme_constant_override("outline_size", 6)
+	welcome_box.add_child(admin_lbl)
+
+	var enter_btn = Button.new()
+	enter_btn.text = "Enter"
+	enter_btn.custom_minimum_size = Vector2(140, 42)
+	enter_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	enter_btn.add_theme_font_size_override("font_size", 18)
+	enter_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	enter_btn.pressed.connect(func():
+		Global.play_click()
+		welcome_box.visible = false
+		pc1_has_booted = true
+		_coc3_2_logged_in_as_admin = true
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+		if main_tex:
+			screen_tex_rect.texture = main_tex
+			_apply_screen_texture_to_pc1_3d(main_tex)
+		_setup_coc3_2_desktop(root)
+		_update_task_tracker_coc3_2()
+	)
+	welcome_box.add_child(enter_btn)
+	_update_task_tracker_coc3_2()
+
 func _open_coc3_1_ncpa(root: Control) -> void:
 	# Task 6: Opening ncpa.cpl completes Task 6 (index 5)
 	if not _coc3_1_tasks_status[5]:
@@ -17175,21 +18853,37 @@ func _open_coc3_1_ncpa(root: Control) -> void:
 	)
 	ac_hbox.add_child(props_btn)
 
-func _show_coc3_1_ip_warning(root: Control) -> void:
+func _is_valid_ipv4_octet_range(ip_str: String) -> bool:
+	var trimmed = ip_str.strip_edges()
+	if trimmed.is_empty():
+		return false
+	var parts = trimmed.split(".")
+	if parts.size() != 4:
+		return false
+	for p in parts:
+		var p_clean = p.strip_edges()
+		if p_clean.is_empty() or not p_clean.is_valid_int():
+			return false
+		var val = p_clean.to_int()
+		if val < 0 or val > 255:
+			return false
+	return true
+
+func _show_coc3_1_ip_warning(root: Control, custom_msg: String = "") -> void:
 	var old = root.get_node_or_null("IPv4WarningDialog_COC3_1")
 	if old and is_instance_valid(old):
 		old.queue_free()
 
 	var warn_win = PanelContainer.new()
 	warn_win.name = "IPv4WarningDialog_COC3_1"
-	warn_win.custom_minimum_size = Vector2(440, 160)
+	warn_win.custom_minimum_size = Vector2(460, 160)
 	warn_win.anchor_left = 0.5
 	warn_win.anchor_top = 0.5
 	warn_win.anchor_right = 0.5
 	warn_win.anchor_bottom = 0.5
-	warn_win.offset_left = -220
+	warn_win.offset_left = -230
 	warn_win.offset_top = -80
-	warn_win.offset_right = 220
+	warn_win.offset_right = 230
 	warn_win.offset_bottom = 80
 
 	var ws = StyleBoxFlat.new()
@@ -17216,7 +18910,7 @@ func _show_coc3_1_ip_warning(root: Control) -> void:
 	w_margin.add_child(w_vbox)
 
 	var w_title = Label.new()
-	w_title.text = "⚠️ Microsoft TCP/IP"
+	w_title.text = "⚠️ Microsoft TCP/IP - Invalid IP Configuration"
 	w_title.add_theme_font_size_override("font_size", 13)
 	w_title.add_theme_color_override("font_color", Color(1.0, 0.75, 0.3))
 	w_vbox.add_child(w_title)
@@ -17224,7 +18918,7 @@ func _show_coc3_1_ip_warning(root: Control) -> void:
 	w_vbox.add_child(HSeparator.new())
 
 	var w_msg = Label.new()
-	w_msg.text = "Invalid IP Configuration. Please check your IP Address, Subnet Mask, and Gateway."
+	w_msg.text = custom_msg if custom_msg != "" else "Invalid IP Configuration. Please check your IP Address, Subnet Mask, and Gateway. Fields cannot be left blank and numbers must be between 0 and 255."
 	w_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	w_msg.add_theme_font_size_override("font_size", 11)
 	w_msg.add_theme_color_override("font_color", Color(0.95, 0.95, 0.95))
@@ -17537,8 +19231,26 @@ func _open_coc3_1_ipv4_properties(root: Control) -> void:
 		var typed_gw = input_gw.text.strip_edges()
 		var typed_dns = input_dns.text.strip_edges()
 
-		# Check required configuration: IP: 192.168.2.2, Subnet: 255.255.255.0, Gateway: 192.168.2.1
-		if radio_static.button_pressed and typed_ip == "192.168.2.2" and typed_sub == "255.255.255.0" and typed_gw == "192.168.2.1":
+		var is_static = radio_static.button_pressed
+		var has_blank = (typed_ip.is_empty() or typed_sub.is_empty() or typed_gw.is_empty())
+		var valid_ip_octets = _is_valid_ipv4_octet_range(typed_ip)
+		var valid_sub_octets = _is_valid_ipv4_octet_range(typed_sub)
+		var valid_gw_octets = _is_valid_ipv4_octet_range(typed_gw)
+		var valid_dns_octets = (typed_dns.is_empty() or _is_valid_ipv4_octet_range(typed_dns))
+
+		var is_correct = (
+			is_static
+			and not has_blank
+			and valid_ip_octets
+			and valid_sub_octets
+			and valid_gw_octets
+			and valid_dns_octets
+			and typed_ip == "192.168.2.2"
+			and typed_sub == "255.255.255.0"
+			and typed_gw == "192.168.2.1"
+		)
+
+		if is_correct:
 			_coc3_1_ip = typed_ip
 			_coc3_1_subnet = typed_sub
 			_coc3_1_gateway = typed_gw
@@ -17554,9 +19266,21 @@ func _open_coc3_1_ipv4_properties(root: Control) -> void:
 
 			win.queue_free()
 		else:
-			# If input is empty, incomplete, or contains incorrect values:
-			# Display warning dialog, keep task 6 unchecked, and keep dialog open
-			_show_coc3_1_ip_warning(root)
+			# Keep Task 6 unchecked and display "Invalid IP Configuration" warning dialog
+			_coc3_1_tasks_status[6] = false
+			_coc3_1_ip = ""
+			_update_task_tracker_coc3_1()
+			_refresh_checklist_items_unified_active()
+
+			var warning_text = "Invalid IP Configuration. Please check your IP Address, Subnet Mask, and Gateway."
+			if has_blank or not is_static:
+				warning_text = "Invalid IP Configuration: Required fields cannot be left blank. Please specify an IP address, subnet mask, and default gateway."
+			elif not valid_ip_octets or not valid_sub_octets or not valid_gw_octets or not valid_dns_octets:
+				warning_text = "Invalid IP Configuration: IP addresses must contain 4 numbers separated by dots, with each number between 0 and 255."
+			elif typed_ip != "192.168.2.2" or typed_sub != "255.255.255.0" or typed_gw != "192.168.2.1":
+				warning_text = "Invalid IP Configuration: The required static IP configuration is IP 192.168.2.2, Subnet 255.255.255.0, Gateway 192.168.2.1."
+
+			_show_coc3_1_ip_warning(root, warning_text)
 	)
 	btn_hbox.add_child(ok_btn)
 
@@ -17686,23 +19410,28 @@ func _open_coc3_1_cmd(root: Control) -> void:
 	input_line.text_submitted.connect(func(cmd_text: String):
 		var clean_cmd = cmd_text.strip_edges()
 		input_line.text = ""
-		console_out.append_text("C:\\Windows\\system32> %s\n" % clean_cmd)
+		if clean_cmd.is_empty():
+			console_out.append_text("C:\\Windows\\system32>\n")
+			return
 
-		if clean_cmd == "ipconfig":
-			if _coc3_1_ip == "192.168.2.2":
+		console_out.append_text("C:\\Windows\\system32> %s\n" % clean_cmd)
+		var lower_cmd = clean_cmd.to_lower()
+
+		if lower_cmd == "ipconfig" or lower_cmd == "ipconfig /all":
+			if _coc3_1_tasks_status[6] and _coc3_1_ip == "192.168.2.2":
 				console_out.append_text("\nWindows IP Configuration\n\nEthernet adapter Ethernet:\n\n   Connection-specific DNS Suffix  . : \n   IPv4 Address. . . . . . . . . . . : 192.168.2.2\n   Subnet Mask . . . . . . . . . . . : %s\n   Default Gateway . . . . . . . . . : %s\n\n" % [_coc3_1_subnet, _coc3_1_gateway])
 				_coc3_1_pc1_ipconfig_done = true
 			else:
-				var current_ip = _coc3_1_ip if _coc3_1_ip != "" else "0.0.0.0"
-				var current_sub = _coc3_1_subnet if _coc3_1_subnet != "" else "0.0.0.0"
-				var current_gw = _coc3_1_gateway if _coc3_1_gateway != "" else "0.0.0.0"
+				var current_ip = _coc3_1_ip if (_coc3_1_ip != "" and _coc3_1_tasks_status[6]) else "0.0.0.0"
+				var current_sub = _coc3_1_subnet if (_coc3_1_subnet != "" and _coc3_1_tasks_status[6]) else "0.0.0.0"
+				var current_gw = _coc3_1_gateway if (_coc3_1_gateway != "" and _coc3_1_tasks_status[6]) else "0.0.0.0"
 				console_out.append_text("\nWindows IP Configuration\n\nEthernet adapter Ethernet:\n\n   Connection-specific DNS Suffix  . : \n   IPv4 Address. . . . . . . . . . . : %s\n   Subnet Mask . . . . . . . . . . . : %s\n   Default Gateway . . . . . . . . . : %s\n\n" % [current_ip, current_sub, current_gw])
 
-		elif clean_cmd.begins_with("ping"):
+		elif lower_cmd == "ping" or lower_cmd.begins_with("ping "):
 			var target_ip = clean_cmd.substr(4).strip_edges()
 			if target_ip == "":
 				console_out.append_text("\nUsage: ping [-t] [-a] [-n count] [-l size] target_name\n\n")
-			elif _coc3_1_ip == "192.168.2.2" and (target_ip == "192.168.2.1" or target_ip == "192.168.2.2"):
+			elif _coc3_1_tasks_status[6] and _coc3_1_ip == "192.168.2.2" and (target_ip == "192.168.2.1" or target_ip == "192.168.2.2"):
 				var ping_reply = "Pinging %s with 32 bytes of data:\nReply from %s: bytes=32 time=1ms TTL=128\nReply from %s: bytes=32 time=1ms TTL=128\nReply from %s: bytes=32 time=1ms TTL=128\nReply from %s: bytes=32 time=1ms TTL=128\n\nPing statistics for %s:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0%% loss),\nApproximate round trip times in milli-seconds:\n    Minimum = 1ms, Maximum = 1ms, Average = 1ms\n\n[SUCCESS] Network configuration verified!\n\n" % [target_ip, target_ip, target_ip, target_ip, target_ip, target_ip]
 				console_out.append_text("\n" + ping_reply)
 				_coc3_1_pc1_ping_done = true
@@ -17718,8 +19447,11 @@ func _open_coc3_1_cmd(root: Control) -> void:
 			else:
 				var ping_fail = "Pinging %s with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPing statistics for %s:\n    Packets: Sent = 4, Received = 0, Lost = 4 (100%% loss),\n\n" % [target_ip, target_ip]
 				console_out.append_text("\n" + ping_fail)
+				_coc3_1_tasks_status[7] = false
+				_update_task_tracker_coc3_1()
+				_refresh_checklist_items_unified_active()
 
-		elif clean_cmd == "cls":
+		elif lower_cmd == "cls":
 			console_out.clear()
 		else:
 			console_out.append_text("'%s' is not recognized as an internal or external command, operable program or batch file.\n\n" % clean_cmd)
@@ -17893,53 +19625,118 @@ func _show_coc3_1_completion_modal(_target_container: Control = null) -> void:
 	)
 
 func _show_coc3_2_completion_modal(target_container: Control = null) -> void:
-	var parent_node: Node = target_container
-	if not parent_node or not is_instance_valid(parent_node):
-		parent_node = get_node_or_null("UI")
-	if not parent_node: parent_node = self
+	_is_coc3_2_completed = true
 
-	var existing = parent_node.get_node_or_null("COC3_2_CompletionModal")
-	if existing: return
+	# Close Server Manager window if open
+	if pc1_server_manager_window and is_instance_valid(pc1_server_manager_window):
+		pc1_server_manager_window.queue_free()
 
+	# Hide entire 3D UI layer so nothing behind is visible
+	var ui_node = get_node_or_null("UI")
+	if ui_node:
+		ui_node.visible = false
+
+	var crosshair = get_node_or_null("UI/Crosshair")
+	if not crosshair:
+		crosshair = find_child("Crosshair", true, false)
+	if crosshair:
+		crosshair.visible = false
+
+	var status_panel = get_node_or_null("UI/StatusPanel")
+	if status_panel:
+		status_panel.hide()
+
+	var pause_btn = get_node_or_null("UI/PauseButton")
+	if not pause_btn: pause_btn = find_child("PauseButton", true, false)
+	if pause_btn:
+		pause_btn.visible = false
+		if pause_btn is BaseButton:
+			pause_btn.disabled = true
+
+	# Remove Pause Menu if Escape was pressed
+	var pause_menu = get_node_or_null("PauseMenuCanvas")
+	if pause_menu:
+		pause_menu.queue_free()
+
+	# Remove Task Progress Tracker layer and panel completely
+	var tracker_layer = get_node_or_null("COC3_2_TaskTrackerLayer")
+	if tracker_layer:
+		tracker_layer.hide()
+		tracker_layer.queue_free()
+	if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		_task_tracker_panel.hide()
+		_task_tracker_panel.queue_free()
+		_task_tracker_panel = null
+
+	# Force mouse mode visible
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	# Modal Overlay Layer with full-screen dark backdrop to lock/block background interactions
+	var modal_layer = get_node_or_null("COC3_2_CompletionModalLayer") as CanvasLayer
+	if not modal_layer:
+		modal_layer = CanvasLayer.new()
+		modal_layer.name = "COC3_2_CompletionModalLayer"
+		modal_layer.layer = 200
+		add_child(modal_layer)
+
+	for c in modal_layer.get_children():
+		c.queue_free()
+
+	var dim_bg = ColorRect.new()
+	dim_bg.name = "DimBackground"
+	dim_bg.color = Color(0.0, 0.0, 0.0, 0.7)
+	dim_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim_bg.mouse_filter = Control.MOUSE_FILTER_STOP
+	modal_layer.add_child(dim_bg)
+
+	# Modal Container matching COC 1.1 - 2.4 and COC 3.1 layout exactly (480x300)
 	var modal = PanelContainer.new()
-	modal.name = "COC3_2_CompletionModal"
+	modal.name = "QuestCompletedWindow"
+	modal.custom_minimum_size = Vector2(480, 300)
+	modal.anchors_preset = Control.PRESET_CENTER
 	modal.anchor_left = 0.5
 	modal.anchor_top = 0.5
 	modal.anchor_right = 0.5
 	modal.anchor_bottom = 0.5
-	modal.offset_left = -260
-	modal.offset_top = -140
-	modal.offset_right = 260
-	modal.offset_bottom = 140
+	modal.offset_left = -240.0
+	modal.offset_top = -150.0
+	modal.offset_right = 240.0
+	modal.offset_bottom = 150.0
+	modal.mouse_filter = Control.MOUSE_FILTER_STOP
 
-	var ps = StyleBoxFlat.new()
-	ps.bg_color = Color(0.08, 0.12, 0.18, 0.96)
-	ps.border_width_left = 2
-	ps.border_width_top = 2
-	ps.border_width_right = 2
-	ps.border_width_bottom = 2
-	ps.border_color = Color(0.3, 0.9, 0.5, 0.8)
-	ps.set_corner_radius_all(12)
-	ps.shadow_color = Color(0, 0, 0, 0.7)
-	ps.shadow_size = 16
-	modal.add_theme_stylebox_override("panel", ps)
-	parent_node.add_child(modal)
+	var ws = StyleBoxFlat.new()
+	ws.bg_color = Color(0.08, 0.12, 0.18, 0.95)
+	ws.border_width_left = 2
+	ws.border_width_top = 2
+	ws.border_width_right = 2
+	ws.border_width_bottom = 2
+	ws.border_color = Color(0.3, 0.9, 0.4, 0.9)
+	ws.corner_radius_top_left = 12
+	ws.corner_radius_top_right = 12
+	ws.corner_radius_bottom_left = 12
+	ws.corner_radius_bottom_right = 12
+	ws.shadow_color = Color(0, 0, 0, 0.6)
+	ws.shadow_size = 12
+	modal.add_theme_stylebox_override("panel", ws)
+	modal_layer.add_child(modal)
+	_quest_completed_window = modal
 
 	var margin = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 22)
-	margin.add_theme_constant_override("margin_right", 22)
-	margin.add_theme_constant_override("margin_top", 20)
-	margin.add_theme_constant_override("margin_bottom", 20)
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
 	modal.add_child(margin)
 
 	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
+	vbox.add_theme_constant_override("separation", 8)
 	margin.add_child(vbox)
 
 	var title = Label.new()
-	title.text = "QUEST 3.2 COMPLETED!"
+	title.text = "COC 3.2 COMPLETED!"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_font_size_override("font_size", 20)
 	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
 	vbox.add_child(title)
 
@@ -17954,24 +19751,27 @@ func _show_coc3_2_completion_modal(target_container: Control = null) -> void:
 	vbox.add_child(desc)
 
 	var finish_btn = Button.new()
-	finish_btn.text = " Finish & Return "
-	finish_btn.custom_minimum_size = Vector2(160, 42)
+	finish_btn.text = " Return to Main Menu "
+	finish_btn.custom_minimum_size = Vector2(260, 42)
 	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	finish_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 	var eb_norm = StyleBoxFlat.new()
 	eb_norm.bg_color = Color(0.12, 0.50, 0.28, 0.95)
-	eb_norm.set_corner_radius_all(6)
+	eb_norm.corner_radius_top_left = 6
+	eb_norm.corner_radius_top_right = 6
+	eb_norm.corner_radius_bottom_left = 6
+	eb_norm.corner_radius_bottom_right = 6
 	finish_btn.add_theme_stylebox_override("normal", eb_norm)
+	vbox.add_child(finish_btn)
 
 	finish_btn.pressed.connect(func():
 		Global.play_click()
 		Global.active_simulator_quest = 0
 		Global.is_pc_quest_mode = false
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/selectmodes.tscn")
+		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 	)
-	vbox.add_child(finish_btn)
 
 func _show_coc3_3_completion_modal(target_container: Control = null) -> void:
 	var parent_node: Node = target_container
