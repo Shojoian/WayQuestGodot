@@ -173,7 +173,8 @@ var is_coc2_2: bool = false
 var is_coc2_3: bool = false
 var is_coc2_4: bool = false
 var is_coc3_1: bool = false
-var _coc3_1_tasks_status: Array[bool] = [false, false, false, false]
+var _is_coc3_1_completed: bool = false
+var _coc3_1_tasks_status: Array[bool] = [false, false, false, false, false, false, false, false]
 var _coc3_1_pc1_ipconfig_done: bool = false
 var _coc3_1_pc1_ping_done: bool = false
 var _coc3_1_ncpa_opened: bool = false
@@ -181,6 +182,12 @@ var _coc3_1_ip: String = ""
 var _coc3_1_subnet: String = ""
 var _coc3_1_gateway: String = ""
 var _coc3_1_dns: String = ""
+var _coc3_1_pc1_material: StandardMaterial3D = null
+var _coc3_1_pc1_flashing_tween: Tween = null
+var _coc3_1_switch_material: StandardMaterial3D = null
+var _coc3_1_switch_flashing_tween: Tween = null
+var _coc3_1_ups1_material: StandardMaterial3D = null
+var _coc3_1_ups1_flashing_tween: Tween = null
 var is_coc3_2: bool = false
 var _coc3_2_tasks_status: Array[bool] = [false, false, false, false, false]
 var is_coc3_3: bool = false
@@ -372,7 +379,6 @@ func _ready() -> void:
 		if ui_node: _setup_task_checklist_ui(ui_node)
 	elif is_coc3_1:
 		_setup_coc3_1_environment()
-		if ui_node: _setup_task_checklist_ui(ui_node)
 	elif is_coc3_2:
 		_setup_coc3_2_environment()
 	elif is_coc3_3:
@@ -1089,7 +1095,7 @@ func _update_coc4_6_held_usb_visual(holding: bool) -> void:
 func _setup_task_checklist_ui(root: Node) -> void:
 	if not root:
 		return
-	if is_coc2_1 or is_coc2_2 or is_coc2_3 or is_coc2_4:
+	if is_coc2_1 or is_coc2_2 or is_coc2_3 or is_coc2_4 or is_coc3_1:
 		return
 	if root.has_node("ChecklistButton"):
 		return
@@ -1128,6 +1134,8 @@ func _setup_task_checklist_ui(root: Node) -> void:
 	_toggle_task_checklist_overlay(root)
 
 func _toggle_task_checklist_overlay(root: Node) -> void:
+	if is_coc3_1:
+		return
 	var existing = root.get_node_or_null("ChecklistOverlayPanel")
 	if existing:
 		if existing.visible:
@@ -1334,13 +1342,17 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 			tasks.append({"desc": task_names_coc2_4[i], "done": _coc2_4_tasks_status[i] if i < _coc2_4_tasks_status.size() else false})
 	elif is_coc3_1:
 		var task_names_coc3_1 = [
-			"1. Connect LAN Cable & Power ON Server Hardware",
-			"2. Open Network Connections (ncpa.cpl)",
-			"3. Assign Static IP Configuration (192.168.2.2)",
-			"4. Verify Local IP & Ping in CMD"
+			"Connect LAN Cable to PC 1",
+			"Connect LAN Cable to Server Switch",
+			"Turn on Server Switch",
+			"Turn on UPS 1",
+			"Turn on PC 1",
+			"Open Network Connections (ncpa.cpl)",
+			"Assign Static IP (192.168.2.2)",
+			"Verify in CMD (ipconfig & ping)"
 		]
 		for i in range(task_names_coc3_1.size()):
-			tasks.append({"desc": task_names_coc3_1[i], "done": _coc3_1_tasks_status[i]})
+			tasks.append({"desc": task_names_coc3_1[i], "done": _coc3_1_tasks_status[i] if i < _coc3_1_tasks_status.size() else false})
 	elif is_coc3_2:
 		var task_names_coc3_2 = [
 			"1. Open Server Manager & Launch Add Roles Wizard",
@@ -1612,8 +1624,8 @@ func _update_task_tracker_position() -> void:
 		_task_tracker_panel.offset_right = -15.0
 		_task_tracker_panel.offset_top = 55.0 if is_in_monitor else 100.0
 		_task_tracker_panel.offset_bottom = (95.0 if is_in_monitor else 140.0) if is_collapsed else (245.0 if is_in_monitor else 290.0)
-	elif is_coc2_4:
-		var is_in_monitor = (_monitor_overlay != null and is_instance_valid(_monitor_overlay))
+	elif is_coc2_4 or is_coc3_1:
+		var is_in_monitor = (pc1_monitor_overlay != null and is_instance_valid(pc1_monitor_overlay)) or (_monitor_overlay != null and is_instance_valid(_monitor_overlay))
 		_task_tracker_panel.anchor_left = 1.0
 		_task_tracker_panel.anchor_right = 1.0
 		_task_tracker_panel.anchor_top = 0.0
@@ -1807,7 +1819,7 @@ func enter_assembly_mode() -> void:
 			status_label.modulate = Color(0.3, 0.9, 1.0)
 
 func _physics_process(delta: float) -> void:
-	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed):
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed):
 		return
 	super._physics_process(delta)
 
@@ -1853,6 +1865,18 @@ func _process(delta: float) -> void:
 		if tl4:
 			tl4.visible = false
 			tl4.queue_free()
+		if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+			_task_tracker_panel.visible = false
+			_task_tracker_panel.queue_free()
+			_task_tracker_panel = null
+		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
+			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		return
+	if is_coc3_1 and _is_coc3_1_completed:
+		var tl5 = get_node_or_null("COC3_1_TaskTrackerLayer")
+		if tl5:
+			tl5.visible = false
+			tl5.queue_free()
 		if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
 			_task_tracker_panel.visible = false
 			_task_tracker_panel.queue_free()
@@ -2347,6 +2371,65 @@ func _process(delta: float) -> void:
 					status_label.modulate = Color.GREEN
 				else:
 					status_label.text = ""
+			elif is_coc3_1 and hovered_server_button in ["PC1_LAN_CABLE_INSERT", "LANCABLE_INSERT_TO_PC1"]:
+				if hovered_server_button == "PC1_LAN_CABLE_INSERT":
+					if not connected_pc1_side:
+						status_label.text = "Press [E] to Connect LAN Cable to PC 1"
+						status_label.modulate = Color(0.3, 0.9, 1.0)
+					else:
+						status_label.text = "PC 1 LAN Port Connected"
+						status_label.modulate = Color.GREEN
+				elif hovered_server_button == "LANCABLE_INSERT_TO_PC1":
+					if not connected_pc1_side:
+						status_label.text = "Connect LAN Cable to PC 1 first!"
+						status_label.modulate = Color.RED
+					elif not inserted_switch_pc1:
+						status_label.text = "Press [E] to Connect LAN Cable to Server Switch"
+						status_label.modulate = Color(0.3, 0.9, 1.0)
+					else:
+						status_label.text = "Server Switch Port Connected"
+						status_label.modulate = Color.GREEN
+			elif is_coc3_1 and hovered_server_button == "SERVER_POWER_BUTTON":
+				if server_switch_power_on:
+					status_label.text = "Server Switch is turned ON"
+					status_label.modulate = Color.GREEN
+				else:
+					if not inserted_switch_pc1:
+						status_label.text = "Connect LAN Cable to Server Switch first!"
+						status_label.modulate = Color.RED
+					else:
+						status_label.text = "Press [E] to Power ON Server Switch"
+						status_label.modulate = Color(0.3, 0.9, 1.0)
+			elif is_coc3_1 and hovered_server_button in ["POWER_BUTTON_UPS1", "UPS1"]:
+				if not server_switch_power_on:
+					status_label.text = "Turn ON Server Switch first!"
+					status_label.modulate = Color.RED
+				elif not ups1_power_on:
+					status_label.text = "Press [E] to Power ON UPS 1"
+					status_label.modulate = Color(0.3, 0.9, 1.0)
+				else:
+					status_label.text = "UPS 1 is turned ON"
+					status_label.modulate = Color.GREEN
+			elif is_coc3_1 and hovered_server_button in ["PC_1_POWER_BUTTON", "POWER_BUTTON_PC1", "PC1_POWER_BUTTON"]:
+				if not server_switch_power_on:
+					status_label.text = "Turn ON Server Switch first!"
+					status_label.modulate = Color.RED
+				elif not ups1_power_on:
+					status_label.text = "Turn ON UPS 1 first!"
+					status_label.modulate = Color.RED
+				elif not _get_pc_power(1):
+					status_label.text = "Press [E] to Power ON PC 1"
+					status_label.modulate = Color(0.3, 0.9, 1.0)
+				else:
+					status_label.text = "PC 1 is turned ON"
+					status_label.modulate = Color.GREEN
+			elif is_coc3_1 and hovered_server_button == "PC_1_SCREEN":
+				if _get_pc_power(1):
+					status_label.text = "Press [E] to Access PC 1 Screen"
+					status_label.modulate = Color.GREEN
+				else:
+					status_label.text = "PC 1 must be turned on first!"
+					status_label.modulate = Color.RED
 			elif hovered_server_button in ["LANCABLE_INSERT_TO_PC1", "PC1_LAN_CABLE_INSERT"]:
 				status_label.text = "Press [E] to Connect RJ45 LAN Cable" if not connected_cable_pc1 else "LAN Cable Connected"
 				status_label.modulate = Color(0.3, 0.9, 1.0)
@@ -5006,12 +5089,12 @@ func _handle_interact() -> void:
 			if _is_near_coc2_1_chair or (is_near_rj45 and is_looking_at_rj45):
 				enter_crimping_mode()
 		return
-	if (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed):
+	if (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed):
 		return
 	super._handle_interact()
 
 func _input(event: InputEvent) -> void:
-	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed):
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed):
 		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
 			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		if event is InputEventMouseMotion:
@@ -5049,7 +5132,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not event:
 		return
 
-	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed):
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed):
 		get_viewport().set_input_as_handled()
 		return
 
@@ -5121,10 +5204,40 @@ func _unhandled_input(event: InputEvent) -> void:
 					_close_coc4_5_monitor_overlay()
 					get_viewport().set_input_as_handled()
 					return
-				elif is_coc3_1 and _monitor_overlay.has_node("PC2MonitorRoot") and _monitor_overlay.get_node("PC2MonitorRoot").has_node("COC3_1_CompletionModal"):
+				elif is_coc3_1:
+					var root = _monitor_overlay.get_node_or_null("PC2MonitorRoot")
+					if root and root.has_node("COC3_1_CompletionModal"):
+						get_viewport().set_input_as_handled()
+						return
+					_monitor_overlay.queue_free()
+					_monitor_overlay = null
+					Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+					_update_task_tracker_coc3_1()
 					get_viewport().set_input_as_handled()
 					return
 				elif is_coc1_4:
+					get_viewport().set_input_as_handled()
+					return
+
+	if is_coc3_1:
+		if _is_coc3_1_completed:
+			if event is InputEventKey and (event as InputEventKey).pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
+				get_viewport().set_input_as_handled()
+				return
+		if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+			if event is InputEventKey:
+				var key_evt = event as InputEventKey
+				if key_evt and key_evt.pressed and key_evt.keycode == KEY_ESCAPE:
+					var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+					if _is_coc3_1_completed or (root and (root.has_node("COC3_1_CompletionModal") or root.has_node("ModalInputBlocker"))):
+						get_viewport().set_input_as_handled()
+						return
+					_close_pc1_monitor_overlay()
+					if not _is_coc3_1_completed:
+						var ch = get_node_or_null("UI/Crosshair")
+						if not ch: ch = find_child("Crosshair", true, false)
+						if ch: ch.visible = true
+					_update_task_tracker_coc3_1()
 					get_viewport().set_input_as_handled()
 					return
 
@@ -5795,6 +5908,182 @@ func _update_power_button_hover() -> void:
 func _handle_server_room_click() -> bool:
 	if is_coc1_1:
 		return false
+	if is_coc3_1:
+		if hovered_server_button in ["PC1_LAN_CABLE_INSERT", "LANCABLE_INSERT_TO_PC1"]:
+			if hovered_server_button == "PC1_LAN_CABLE_INSERT":
+				if not connected_pc1_side:
+					connected_pc1_side = true
+					_set_node_hierarchy_visible("pc_1/RJ45_TO_PC1", true)
+					active_cable_pair_index = 1
+					_coc3_1_tasks_status[0] = true
+					_stop_coc3_1_pc1_flashing()
+					_start_coc3_1_switch_flashing()
+					_update_task_tracker_coc3_1()
+					_refresh_checklist_items_unified_active()
+					var plug_sfx = load("res://Sounds/pickupitem.mp3")
+					if plug_sfx:
+						var ap = AudioStreamPlayer.new()
+						ap.stream = plug_sfx
+						add_child(ap)
+						ap.play()
+						ap.finished.connect(ap.queue_free)
+					var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+					if status_label:
+						status_label.text = "LAN Cable connected to PC 1! Now connect to Server Switch."
+						status_label.modulate = Color(0.3, 0.9, 1.0)
+					return true
+				else:
+					return true
+			elif hovered_server_button == "LANCABLE_INSERT_TO_PC1":
+				if not connected_pc1_side:
+					var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+					if status_label:
+						status_label.text = "Connect LAN Cable to PC 1 first!"
+						status_label.modulate = Color.RED
+					return true
+				if not inserted_switch_pc1:
+					inserted_switch_pc1 = true
+					connected_cable_pc1 = true
+					_set_node_hierarchy_visible("SERVER_SWITCH/RJ45_TO_PC1", true)
+					_show_full_blue_cable("RJ45_TO_PC1_Cable_Mesh")
+					_remove_stub_wire("SERVER_SWITCH/RJ45_TO_PC1", "SwitchPC1_StubWire")
+					_remove_stub_wire("pc_1/RJ45_TO_PC1", "PC1_StubWire")
+					if _held_lan_cable_mesh: _held_lan_cable_mesh.visible = false
+					if _active_intermediate_cable_mesh: _active_intermediate_cable_mesh.visible = false
+					is_holding_lan_cable = false
+					active_cable_pair_index = 0
+					_coc3_1_tasks_status[1] = true
+					_stop_coc3_1_switch_flashing()
+					_update_task_tracker_coc3_1()
+					_refresh_checklist_items_unified_active()
+					var plug_sfx = load("res://Sounds/pickupitem.mp3")
+					if plug_sfx:
+						var ap = AudioStreamPlayer.new()
+						ap.stream = plug_sfx
+						add_child(ap)
+						ap.play()
+						ap.finished.connect(ap.queue_free)
+					var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+					if status_label:
+						status_label.text = "LAN Cable connected to Server Switch! Now turn on Server Switch."
+						status_label.modulate = Color.GREEN
+					return true
+				else:
+					return true
+		elif hovered_server_button == "SERVER_POWER_BUTTON":
+			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+			if not inserted_switch_pc1:
+				if status_label:
+					status_label.text = "Connect LAN Cable to Server Switch first!"
+					status_label.modulate = Color.RED
+				return true
+			if server_switch_power_on:
+				if status_label:
+					status_label.text = "Server Switch is turned ON"
+					status_label.modulate = Color.GREEN
+				return true
+			server_switch_power_on = true
+			_coc3_1_tasks_status[2] = true
+			_update_task_tracker_coc3_1()
+			_refresh_checklist_items_unified_active()
+			_start_coc3_1_ups1_flashing()
+			var switch_sfx = load("res://Sounds/switch.mp3")
+			if switch_sfx:
+				var ap = AudioStreamPlayer.new()
+				ap.stream = switch_sfx
+				add_child(ap)
+				ap.play()
+				ap.finished.connect(ap.queue_free)
+			if status_label:
+				status_label.text = "Server Switch is ON! Now turn on UPS 1."
+				status_label.modulate = Color.GREEN
+			return true
+		elif hovered_server_button in ["POWER_BUTTON_UPS1", "UPS1"]:
+			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+			if not server_switch_power_on:
+				if status_label:
+					status_label.text = "Turn ON Server Switch first!"
+					status_label.modulate = Color.RED
+				return true
+			if ups1_power_on:
+				if status_label:
+					status_label.text = "UPS 1 is turned ON"
+					status_label.modulate = Color.GREEN
+				return true
+			ups1_power_on = true
+			_set_ups_power(1, true)
+			_stop_coc3_1_ups1_flashing()
+			var ups_parent = get_node_or_null("UPS1")
+			if not ups_parent: ups_parent = find_child("UPS1", true, false)
+			if ups_parent:
+				var yellow_node = _find_node_recursive(ups_parent, "LIGHT_YELLOW_UPS1")
+				var green_node = _find_node_recursive(ups_parent, "LIGHT_GREEN_UPS1")
+				if yellow_node: yellow_node.visible = false
+				if green_node: green_node.visible = true
+			var pc_parent = get_node_or_null("pc_1")
+			if not pc_parent: pc_parent = find_child("pc_1", true, false)
+			if pc_parent:
+				var indicator = _find_node_recursive(pc_parent, "PC_1_LIGHT_INDECATOR")
+				if indicator:
+					_set_pc_indicator_color(indicator, Color(1.0, 0.1, 0.1))
+					indicator.visible = true
+			_coc3_1_tasks_status[3] = true
+			_update_task_tracker_coc3_1()
+			_refresh_checklist_items_unified_active()
+			var ups_sfx = load("res://Sounds/switch.mp3")
+			if ups_sfx:
+				var ap = AudioStreamPlayer.new()
+				ap.stream = ups_sfx
+				add_child(ap)
+				ap.play()
+				ap.finished.connect(ap.queue_free)
+			if status_label:
+				status_label.text = "UPS 1 is ON! Now turn on PC 1."
+				status_label.modulate = Color.GREEN
+			return true
+		elif hovered_server_button in ["PC_1_POWER_BUTTON", "POWER_BUTTON_PC1", "PC1_POWER_BUTTON"]:
+			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+			if not server_switch_power_on:
+				if status_label:
+					status_label.text = "Turn ON Server Switch first!"
+					status_label.modulate = Color.RED
+				return true
+			if not ups1_power_on:
+				if status_label:
+					status_label.text = "Turn ON UPS 1 first!"
+					status_label.modulate = Color.RED
+				return true
+			if _get_pc_power(1):
+				if status_label:
+					status_label.text = "PC 1 is turned ON. Press [E] on screen to access."
+					status_label.modulate = Color.GREEN
+				return true
+			_set_pc_power(1, true)
+			var pc_parent = get_node_or_null("pc_1")
+			if pc_parent:
+				var indicator = _find_node_recursive(pc_parent, "PC_1_LIGHT_INDECATOR")
+				if indicator:
+					_set_pc_indicator_color(indicator, Color(0.0, 1.0, 0.0))
+					indicator.visible = true
+				var screen_node = _find_node_recursive(pc_parent, "PC_1_SCREEN")
+				if screen_node:
+					_apply_boot_screen_to_node(screen_node)
+			_coc3_1_tasks_status[4] = true
+			_update_task_tracker_coc3_1()
+			_refresh_checklist_items_unified_active()
+			if status_label:
+				status_label.text = "PC 1 is ON! Press [E] to access PC 1 screen."
+				status_label.modulate = Color.GREEN
+			return true
+		elif hovered_server_button == "PC_1_SCREEN":
+			if not _get_pc_power(1):
+				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+				if status_label:
+					status_label.text = "PC 1 must be turned on first!"
+					status_label.modulate = Color.RED
+				return true
+			_start_coc3_1_pc1_screen_sequence()
+			return true
 	if is_coc2_4:
 		if hovered_server_button in ["UPS_2", "UPS2", "POWER_BUTTON_UPS2"]:
 			_toggle_ups("UPS2", 2)
@@ -6677,14 +6966,16 @@ func _setup_pc2_style_desktop_ui(root: Control) -> void:
 		_setup_coc4_3_desktop_ui(root)
 		return
 
-	if is_coc3_1 or is_coc3_2 or is_coc3_3 or is_coc3_4 or is_coc3_5:
+	if is_coc3_1:
+		_setup_coc3_1_desktop(root)
+		return
+
+	if is_coc3_2 or is_coc3_3 or is_coc3_4 or is_coc3_5:
 		_setup_task_checklist_ui(root)
 		var existing_panel = root.get_node_or_null("ChecklistOverlayPanel")
 		if existing_panel and is_instance_valid(existing_panel):
 			root.move_child(existing_panel, root.get_child_count() - 1)
 		_setup_pc1_desktop_ui(root)
-		if is_coc3_1:
-			_setup_coc3_1_desktop(root)
 		return
 
 	if is_coc1_2:
@@ -15656,7 +15947,8 @@ func _show_coc2_4_completion_modal() -> void:
 # ==============================================================================
 
 func _setup_coc3_1_environment() -> void:
-	_coc3_1_tasks_status = [false, false, false, false]
+	_coc3_1_tasks_status = [false, false, false, false, false, false, false, false]
+	_is_coc3_1_completed = false
 	_coc3_1_pc1_ipconfig_done = false
 	_coc3_1_pc1_ping_done = false
 	_coc3_1_ncpa_opened = false
@@ -15665,8 +15957,29 @@ func _setup_coc3_1_environment() -> void:
 	_coc3_1_gateway = ""
 	_coc3_1_dns = ""
 	ups_main_power_on = false
+	ups1_power_on = false
+	server_switch_power_on = false
 	Global.is_pc_power_on = false
+	pc1_power_on = false
+	pc1_has_booted = false
 	_main_pc_has_booted = false
+	_set_ups_power(1, false)
+	_set_pc_power(1, false)
+
+	# Initial UPS 1 and PC 1 light states: UPS 1 shows Yellow light, PC 1 indicator is OFF
+	var init_ups = get_node_or_null("UPS1")
+	if not init_ups: init_ups = find_child("UPS1", true, false)
+	if init_ups:
+		var yellow_node = _find_node_recursive(init_ups, "LIGHT_YELLOW_UPS1")
+		var green_node = _find_node_recursive(init_ups, "LIGHT_GREEN_UPS1")
+		if yellow_node: yellow_node.visible = true
+		if green_node: green_node.visible = false
+
+	var init_pc1 = get_node_or_null("pc_1")
+	if not init_pc1: init_pc1 = find_child("pc_1", true, false)
+	if init_pc1:
+		var indicator = _find_node_recursive(init_pc1, "PC_1_LIGHT_INDECATOR")
+		if indicator: indicator.visible = false
 
 	# 1. Initial Cable State: Hide PC1 and PC2 RJ45 cables and corresponding mesh objects
 	_set_node_hierarchy_visible("SERVER_SWITCH/RJ45_TO_PC1", false)
@@ -15695,10 +16008,28 @@ func _setup_coc3_1_environment() -> void:
 			_held_lan_cable_mesh.visible = true
 	)
 
-	# Ensure Task Progress Checklist is displayed immediately on room start UI
+	# Clean any old checklist panel or button from UI (remove left-side task progress)
 	var ui_node = get_node_or_null("UI")
 	if ui_node:
-		_setup_task_checklist_ui(ui_node)
+		var p = ui_node.get_node_or_null("Panel")
+		if p: p.visible = false
+		var sc = ui_node.get_node_or_null("ScrollContainer")
+		if sc: sc.visible = false
+		var old_panel = ui_node.get_node_or_null("ChecklistOverlayPanel")
+		if old_panel: old_panel.queue_free()
+		var old_btn = ui_node.get_node_or_null("ChecklistButton")
+		if old_btn: old_btn.queue_free()
+		for c in ui_node.get_children():
+			if c.name in ["ChecklistOverlayPanel", "ChecklistButton", "Panel", "ScrollContainer"]:
+				c.visible = false
+				if c.name in ["ChecklistOverlayPanel", "ChecklistButton"]:
+					c.queue_free()
+
+	# Create modern Task Progress Tracker UI (CanvasLayer layer = 95)
+	_create_task_tracker_ui_coc3_1()
+
+	# Start blinking PC 1 in blue
+	_start_coc3_1_pc1_flashing()
 
 func _setup_coc3_2_environment() -> void:
 	ups_main_power_on = true
@@ -16024,45 +16355,568 @@ func _check_coc3_3_task5_hook() -> void:
 					_show_coc3_3_completion_modal(root)
 			)
 
+# ------------------------------------------------------------------------------
+# COC 3.1 FLASHING & TASK TRACKER SYSTEM
+# ------------------------------------------------------------------------------
+
+func _set_coc3_1_material_overlay(node: Node, mat: Material) -> void:
+	if not node: return
+	if node is MeshInstance3D:
+		var mesh_inst = node as MeshInstance3D
+		mesh_inst.material_overlay = mat
+	for child in node.get_children():
+		_set_coc3_1_material_overlay(child, mat)
+
+func _start_coc3_1_pc1_flashing() -> void:
+	if not is_coc3_1 or _is_coc3_1_completed:
+		return
+	var pc1_node = get_node_or_null("pc_1")
+	if not pc1_node:
+		pc1_node = find_child("pc_1", true, false)
+	if not pc1_node:
+		call_deferred("_start_coc3_1_pc1_flashing")
+		return
+
+	_stop_coc3_1_pc1_flashing()
+
+	_coc3_1_pc1_material = StandardMaterial3D.new()
+	_coc3_1_pc1_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_coc3_1_pc1_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_coc3_1_pc1_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_coc3_1_pc1_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_coc3_1_pc1_material.albedo_color = Color(0.12, 0.45, 1.0, 0.05)
+
+	_set_coc3_1_material_overlay(pc1_node, _coc3_1_pc1_material)
+
+	var pc1_light = OmniLight3D.new()
+	pc1_light.name = "Coc3_1_PC1Light"
+	pc1_light.light_color = Color(0.15, 0.55, 1.0)
+	pc1_light.light_energy = 0.1
+	pc1_light.omni_range = 3.5
+	pc1_light.position = Vector3(0, 0.5, 0)
+	pc1_node.add_child(pc1_light)
+
+	_coc3_1_pc1_flashing_tween = create_tween().set_loops()
+	_coc3_1_pc1_flashing_tween.tween_property(_coc3_1_pc1_material, "albedo_color", Color(0.2, 0.65, 1.0, 0.45), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc3_1_pc1_flashing_tween.parallel().tween_property(pc1_light, "light_energy", 0.65, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	_coc3_1_pc1_flashing_tween.tween_property(_coc3_1_pc1_material, "albedo_color", Color(0.1, 0.4, 1.0, 0.04), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc3_1_pc1_flashing_tween.parallel().tween_property(pc1_light, "light_energy", 0.08, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _stop_coc3_1_pc1_flashing() -> void:
+	if _coc3_1_pc1_flashing_tween and _coc3_1_pc1_flashing_tween.is_valid():
+		_coc3_1_pc1_flashing_tween.kill()
+		_coc3_1_pc1_flashing_tween = null
+	var pc1_node = get_node_or_null("pc_1")
+	if not pc1_node:
+		pc1_node = find_child("pc_1", true, false)
+	if pc1_node:
+		var light = pc1_node.get_node_or_null("Coc3_1_PC1Light")
+		if light:
+			light.queue_free()
+		_set_coc3_1_material_overlay(pc1_node, null)
+
+func _start_coc3_1_switch_flashing() -> void:
+	if not is_coc3_1 or _is_coc3_1_completed:
+		return
+	var switch_node = get_node_or_null("SERVER_SWITCH")
+	if not switch_node:
+		switch_node = find_child("SERVER_SWITCH", true, false)
+	if not switch_node:
+		call_deferred("_start_coc3_1_switch_flashing")
+		return
+
+	_stop_coc3_1_switch_flashing()
+
+	_coc3_1_switch_material = StandardMaterial3D.new()
+	_coc3_1_switch_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_coc3_1_switch_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_coc3_1_switch_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_coc3_1_switch_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_coc3_1_switch_material.albedo_color = Color(0.12, 0.45, 1.0, 0.05)
+
+	_set_coc3_1_material_overlay(switch_node, _coc3_1_switch_material)
+
+	var switch_light = OmniLight3D.new()
+	switch_light.name = "Coc3_1_SwitchLight"
+	switch_light.light_color = Color(0.15, 0.55, 1.0)
+	switch_light.light_energy = 0.1
+	switch_light.omni_range = 3.5
+	switch_light.position = Vector3(0, 0.3, 0)
+	switch_node.add_child(switch_light)
+
+	_coc3_1_switch_flashing_tween = create_tween().set_loops()
+	_coc3_1_switch_flashing_tween.tween_property(_coc3_1_switch_material, "albedo_color", Color(0.2, 0.65, 1.0, 0.45), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc3_1_switch_flashing_tween.parallel().tween_property(switch_light, "light_energy", 0.65, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	_coc3_1_switch_flashing_tween.tween_property(_coc3_1_switch_material, "albedo_color", Color(0.1, 0.4, 1.0, 0.04), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc3_1_switch_flashing_tween.parallel().tween_property(switch_light, "light_energy", 0.08, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _stop_coc3_1_switch_flashing() -> void:
+	if _coc3_1_switch_flashing_tween and _coc3_1_switch_flashing_tween.is_valid():
+		_coc3_1_switch_flashing_tween.kill()
+		_coc3_1_switch_flashing_tween = null
+	var switch_node = get_node_or_null("SERVER_SWITCH")
+	if not switch_node:
+		switch_node = find_child("SERVER_SWITCH", true, false)
+	if switch_node:
+		var light = switch_node.get_node_or_null("Coc3_1_SwitchLight")
+		if light:
+			light.queue_free()
+		_set_coc3_1_material_overlay(switch_node, null)
+
+func _start_coc3_1_ups1_flashing() -> void:
+	if not is_coc3_1 or _is_coc3_1_completed:
+		return
+	var ups_node = get_node_or_null("UPS1")
+	if not ups_node:
+		ups_node = find_child("UPS1", true, false)
+	if not ups_node:
+		call_deferred("_start_coc3_1_ups1_flashing")
+		return
+
+	_stop_coc3_1_ups1_flashing()
+
+	_coc3_1_ups1_material = StandardMaterial3D.new()
+	_coc3_1_ups1_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_coc3_1_ups1_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_coc3_1_ups1_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_coc3_1_ups1_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_coc3_1_ups1_material.albedo_color = Color(0.12, 0.45, 1.0, 0.05)
+
+	_set_coc3_1_material_overlay(ups_node, _coc3_1_ups1_material)
+
+	var ups_light = OmniLight3D.new()
+	ups_light.name = "Coc3_1_UPS1Light"
+	ups_light.light_color = Color(0.15, 0.55, 1.0)
+	ups_light.light_energy = 0.1
+	ups_light.omni_range = 3.5
+	ups_light.position = Vector3(0, 0.3, 0)
+	ups_node.add_child(ups_light)
+
+	_coc3_1_ups1_flashing_tween = create_tween().set_loops()
+	_coc3_1_ups1_flashing_tween.tween_property(_coc3_1_ups1_material, "albedo_color", Color(0.2, 0.65, 1.0, 0.45), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc3_1_ups1_flashing_tween.parallel().tween_property(ups_light, "light_energy", 0.65, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	_coc3_1_ups1_flashing_tween.tween_property(_coc3_1_ups1_material, "albedo_color", Color(0.1, 0.4, 1.0, 0.04), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc3_1_ups1_flashing_tween.parallel().tween_property(ups_light, "light_energy", 0.08, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _stop_coc3_1_ups1_flashing() -> void:
+	if _coc3_1_ups1_flashing_tween and _coc3_1_ups1_flashing_tween.is_valid():
+		_coc3_1_ups1_flashing_tween.kill()
+		_coc3_1_ups1_flashing_tween = null
+	var ups_node = get_node_or_null("UPS1")
+	if not ups_node:
+		ups_node = find_child("UPS1", true, false)
+	if ups_node:
+		var light = ups_node.get_node_or_null("Coc3_1_UPS1Light")
+		if light:
+			light.queue_free()
+		_set_coc3_1_material_overlay(ups_node, null)
+
+func _create_task_tracker_ui_coc3_1() -> void:
+	if _is_coc3_1_completed:
+		return
+	var tracker_layer = get_node_or_null("COC3_1_TaskTrackerLayer") as CanvasLayer
+	if not tracker_layer:
+		tracker_layer = CanvasLayer.new()
+		tracker_layer.name = "COC3_1_TaskTrackerLayer"
+		tracker_layer.layer = 95
+		add_child(tracker_layer)
+
+	tracker_layer.show()
+
+	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
+	if old:
+		old.queue_free()
+
+	var ui_node = get_node_or_null("UI")
+	if ui_node and ui_node.has_node("TaskProgressTracker"):
+		ui_node.get_node("TaskProgressTracker").queue_free()
+
+	_task_tracker_panel = PanelContainer.new()
+	_task_tracker_panel.name = "TaskProgressTracker"
+	_task_tracker_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	tracker_layer.add_child(_task_tracker_panel)
+	_update_task_tracker_position()
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
+	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 8
+	style.content_margin_top = 6
+	style.content_margin_right = 8
+	style.content_margin_bottom = 6
+	_task_tracker_panel.add_theme_stylebox_override("panel", style)
+
+	_task_tracker_vbox = VBoxContainer.new()
+	_task_tracker_vbox.name = "ChecklistVBox"
+	_task_tracker_vbox.add_theme_constant_override("separation", 3)
+	_task_tracker_panel.add_child(_task_tracker_vbox)
+
+	var header = Label.new()
+	header.text = "🎯 Task Progress — COC 3.1"
+	header.add_theme_font_size_override("font_size", 12)
+	header.add_theme_color_override("font_color", Color(1, 1, 1))
+	_task_tracker_vbox.add_child(header)
+
+	var task_names = [
+		"Connect LAN Cable to PC 1",
+		"Connect LAN Cable to Server Switch",
+		"Turn on Server Switch",
+		"Turn on UPS 1",
+		"Turn on PC 1",
+		"Open Network Connections (ncpa.cpl)",
+		"Assign Static IP (192.168.2.2)",
+		"Verify in CMD (ipconfig & ping)"
+	]
+
+	_task_step_labels.clear()
+	for i in range(task_names.size()):
+		var t = task_names[i]
+		var item_hbox = HBoxContainer.new()
+		item_hbox.add_theme_constant_override("separation", 6)
+
+		var icon_box = PanelContainer.new()
+		icon_box.custom_minimum_size = Vector2(20, 20)
+		var ib_style = StyleBoxFlat.new()
+		ib_style.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+		ib_style.border_color = Color(0.4, 0.45, 0.5)
+		ib_style.border_width_left = 1
+		ib_style.border_width_top = 1
+		ib_style.border_width_right = 1
+		ib_style.border_width_bottom = 1
+		ib_style.set_corner_radius_all(3)
+		icon_box.add_theme_stylebox_override("panel", ib_style)
+
+		var icon_lbl = Label.new()
+		icon_lbl.name = "IconLabel"
+		icon_lbl.text = ""
+		icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		icon_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		icon_lbl.add_theme_font_size_override("font_size", 12)
+		icon_lbl.add_theme_color_override("font_color", Color(0.3, 0.9, 0.4))
+		icon_box.add_child(icon_lbl)
+		item_hbox.add_child(icon_box)
+
+		var step_lbl = Label.new()
+		step_lbl.name = "Task%d" % (i + 1)
+		step_lbl.text = t
+		step_lbl.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		step_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		step_lbl.add_theme_font_size_override("font_size", 11)
+		step_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+		item_hbox.add_child(step_lbl)
+
+		_task_tracker_vbox.add_child(item_hbox)
+		_task_step_labels.append(step_lbl)
+
+	_update_task_tracker_coc3_1()
+
+func _update_task_tracker_coc3_1() -> void:
+	if _is_coc3_1_completed:
+		return
+	var tracker_layer = get_node_or_null("COC3_1_TaskTrackerLayer") as CanvasLayer
+	if tracker_layer:
+		tracker_layer.show()
+	if not _task_tracker_panel or not is_instance_valid(_task_tracker_panel):
+		_create_task_tracker_ui_coc3_1()
+		return
+	_task_tracker_panel.show()
+	var vbox = _task_tracker_panel.get_node_or_null("ChecklistVBox") as VBoxContainer
+	if not vbox: return
+
+	var task_names = [
+		"Connect LAN Cable to PC 1",
+		"Connect LAN Cable to Server Switch",
+		"Turn on Server Switch",
+		"Turn on UPS 1",
+		"Turn on PC 1",
+		"Open Network Connections (ncpa.cpl)",
+		"Assign Static IP (192.168.2.2)",
+		"Verify in CMD (ipconfig & ping)"
+	]
+
+	for i in range(task_names.size()):
+		var lbl = vbox.find_child("Task%d" % (i + 1), true, false) as Label
+		if lbl and lbl is Label:
+			var hbox = lbl.get_parent() as HBoxContainer
+			var icon_box = hbox.get_child(0) as PanelContainer if hbox else null
+			var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
+			var ib_style = icon_box.get_theme_stylebox("panel") as StyleBoxFlat if icon_box else null
+
+			var is_done = _coc3_1_tasks_status[i] if i < _coc3_1_tasks_status.size() else false
+			lbl.text = task_names[i]
+
+			if is_done:
+				if icon_lbl: icon_lbl.text = "✓"
+				if ib_style:
+					ib_style.bg_color = Color(0.18, 0.25, 0.22, 0.9)
+					ib_style.border_color = Color(0.3, 0.9, 0.4)
+				lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.6))
+			else:
+				if icon_lbl: icon_lbl.text = ""
+				if ib_style:
+					ib_style.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+					ib_style.border_color = Color(0.4, 0.45, 0.5)
+				lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+
+	_update_task_tracker_position()
+
 func _check_coc3_1_task1_completion() -> void:
-	if not _coc3_1_tasks_status[0]:
-		if connected_cable_pc1 and server_switch_power_on:
-			_coc3_1_tasks_status[0] = true
-			_refresh_checklist_items_unified_active()
-			_check_coc3_1_overall_completion()
+	if connected_pc1_side and not _coc3_1_tasks_status[0]:
+		_coc3_1_tasks_status[0] = true
+		_stop_coc3_1_pc1_flashing()
+		_start_coc3_1_switch_flashing()
+	if inserted_switch_pc1 and not _coc3_1_tasks_status[1]:
+		_coc3_1_tasks_status[1] = true
+		_stop_coc3_1_switch_flashing()
+	_update_task_tracker_coc3_1()
+	_refresh_checklist_items_unified_active()
 
 func _check_coc3_1_task2_hook() -> void:
-	if is_coc3_1 and not _coc3_1_tasks_status[1]:
-		_coc3_1_tasks_status[1] = true
+	if is_coc3_1 and not _coc3_1_tasks_status[5]:
+		_coc3_1_tasks_status[5] = true
 		_coc3_1_ncpa_opened = true
+		_update_task_tracker_coc3_1()
 		_refresh_checklist_items_unified_active()
 
 func _check_coc3_1_task3_hook(ip: String, sub: String, gw: String, dns: String) -> void:
-	if is_coc3_1 and not _coc3_1_tasks_status[2]:
+	if is_coc3_1 and not _coc3_1_tasks_status[6]:
 		_coc3_1_ip = ip
 		_coc3_1_subnet = sub
 		_coc3_1_gateway = gw
 		_coc3_1_dns = dns
 		if _coc3_1_ip == "192.168.2.2" and _coc3_1_subnet == "255.255.255.0" and _coc3_1_gateway == "192.168.2.1" and _coc3_1_dns == "192.168.2.2":
-			_coc3_1_tasks_status[2] = true
+			_coc3_1_tasks_status[6] = true
+			_update_task_tracker_coc3_1()
 			_refresh_checklist_items_unified_active()
 
 func _check_coc3_1_task4_hook() -> void:
-	if is_coc3_1 and not _coc3_1_tasks_status[3]:
-		_coc3_1_tasks_status[3] = true
+	if is_coc3_1 and not _coc3_1_tasks_status[7]:
+		_coc3_1_tasks_status[7] = true
+		_update_task_tracker_coc3_1()
 		_refresh_checklist_items_unified_active()
 		get_tree().create_timer(3.0).timeout.connect(func():
 			if is_coc3_1:
 				var root = null
-				if _monitor_overlay and is_instance_valid(_monitor_overlay):
-					root = _monitor_overlay.get_node_or_null("PC2MonitorRoot")
-				if not root and pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+				if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
 					root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+				if not root and _monitor_overlay and is_instance_valid(_monitor_overlay):
+					root = _monitor_overlay.get_node_or_null("PC2MonitorRoot")
 				_show_coc3_1_completion_modal(root)
 		)
 
 func _launch_coc3_1_pc1_monitor_ui() -> void:
-	_launch_phase2_monitor_ui()
+	_start_coc3_1_pc1_screen_sequence()
+
+func _start_coc3_1_pc1_screen_sequence() -> void:
+	if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+		pc1_monitor_overlay.queue_free()
+		pc1_monitor_overlay = null
+
+	var crosshair = get_node_or_null("UI/Crosshair")
+	if not crosshair: crosshair = find_child("Crosshair", true, false)
+	if crosshair: crosshair.visible = false
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	pc1_monitor_overlay = CanvasLayer.new()
+	pc1_monitor_overlay.layer = 90
+	add_child(pc1_monitor_overlay)
+
+	var root = Control.new()
+	root.name = "PC1MonitorRoot"
+	root.anchor_right = 1.0
+	root.anchor_bottom = 1.0
+	pc1_monitor_overlay.add_child(root)
+
+	var screen_tex_rect = TextureRect.new()
+	screen_tex_rect.name = "ScreenTexture"
+	screen_tex_rect.anchor_right = 1.0
+	screen_tex_rect.anchor_bottom = 1.0
+	screen_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	screen_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	root.add_child(screen_tex_rect)
+
+	var welcome_box = VBoxContainer.new()
+	welcome_box.name = "WelcomeBox"
+	welcome_box.anchor_left = 0.5
+	welcome_box.anchor_top = 0.5
+	welcome_box.anchor_right = 0.5
+	welcome_box.anchor_bottom = 0.5
+	welcome_box.offset_left = -200.0
+	welcome_box.offset_top = 35.0
+	welcome_box.offset_right = 200.0
+	welcome_box.offset_bottom = 150.0
+	welcome_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	welcome_box.add_theme_constant_override("separation", 14)
+	welcome_box.visible = false
+	root.add_child(welcome_box)
+
+	var pc_name_label = Label.new()
+	pc_name_label.text = "PC_1"
+	pc_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pc_name_label.add_theme_font_size_override("font_size", 36)
+	pc_name_label.add_theme_color_override("font_color", Color(1, 1, 1, 1))
+	pc_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	pc_name_label.add_theme_constant_override("outline_size", 8)
+	welcome_box.add_child(pc_name_label)
+
+	var enter_button = Button.new()
+	enter_button.text = "Enter"
+	enter_button.custom_minimum_size = Vector2(140, 44)
+	enter_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	enter_button.add_theme_font_size_override("font_size", 20)
+	enter_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	enter_button.pressed.connect(func():
+		Global.play_click()
+		welcome_box.visible = false
+		pc1_has_booted = true
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+		if main_tex:
+			screen_tex_rect.texture = main_tex
+			_apply_screen_texture_to_pc1_3d(main_tex)
+		_setup_coc3_1_desktop(root)
+		_update_task_tracker_coc3_1()
+	)
+	welcome_box.add_child(enter_button)
+
+	var exit_btn = Button.new()
+	exit_btn.name = "ExitMonitorButton"
+	exit_btn.text = "Exit Monitor [ESC]"
+	exit_btn.anchor_left = 1.0
+	exit_btn.anchor_right = 1.0
+	exit_btn.offset_left = -160.0
+	exit_btn.offset_top = 10.0
+	exit_btn.offset_right = -20.0
+	exit_btn.offset_bottom = 40.0
+	exit_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	exit_btn.pressed.connect(func():
+		Global.play_click()
+		_close_pc1_monitor_overlay()
+		if not _is_coc3_1_completed:
+			var ch = get_node_or_null("UI/Crosshair")
+			if not ch: ch = find_child("Crosshair", true, false)
+			if ch: ch.visible = true
+		_update_task_tracker_coc3_1()
+	)
+	root.add_child(exit_btn)
+
+	_update_task_tracker_coc3_1()
+
+	if pc1_has_booted:
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+		if main_tex:
+			screen_tex_rect.texture = main_tex
+			_apply_screen_texture_to_pc1_3d(main_tex)
+		_setup_coc3_1_desktop(root)
+		return
+
+	# Step 1: BOOT SCREEN for 3.0 seconds with RoundLoadingSpinner
+	var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
+	if boot_tex:
+		screen_tex_rect.texture = boot_tex
+		_apply_screen_texture_to_pc1_3d(boot_tex)
+
+	var round_spinner = RoundLoadingSpinner.new()
+	round_spinner.name = "Coc3_1_BootSpinner"
+	round_spinner.anchor_left = 0.5
+	round_spinner.anchor_right = 0.5
+	round_spinner.anchor_top = 0.91
+	round_spinner.anchor_bottom = 0.91
+	round_spinner.offset_left = -30.0
+	round_spinner.offset_right = 30.0
+	round_spinner.offset_top = -30.0
+	round_spinner.offset_bottom = 30.0
+	root.add_child(round_spinner)
+
+	await get_tree().create_timer(3.0).timeout
+	if not is_instance_valid(pc1_monitor_overlay) or not is_instance_valid(root):
+		return
+
+	# Step 2: LOADING SCREEN for 2.5 seconds with RoundLoadingSpinner
+	var loading_tex = load("res://assets/Screens/Server_Loading_Screen.png") as Texture2D
+	if loading_tex:
+		screen_tex_rect.texture = loading_tex
+		_apply_screen_texture_to_pc1_3d(loading_tex)
+
+	await get_tree().create_timer(2.5).timeout
+	if not is_instance_valid(pc1_monitor_overlay) or not is_instance_valid(root):
+		return
+
+	if is_instance_valid(round_spinner):
+		round_spinner.queue_free()
+
+	# Step 3: WELCOME SCREEN
+	var welcome_tex = load("res://assets/Screens/WELCOME SCREEN.png") as Texture2D
+	if welcome_tex:
+		screen_tex_rect.texture = welcome_tex
+		_apply_screen_texture_to_pc1_3d(welcome_tex)
+	welcome_box.visible = true
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+func _create_coc3_1_desktop_icon(label_text: String, icon_path: String) -> Button:
+	var btn = Button.new()
+	btn.custom_minimum_size = Vector2(96, 92)
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.flat = true
+
+	var vbox = VBoxContainer.new()
+	vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 4)
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var tex = TextureRect.new()
+	tex.custom_minimum_size = Vector2(44, 44)
+	tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var img = load(icon_path) as Texture2D
+	if img:
+		tex.texture = img
+	vbox.add_child(tex)
+
+	var lbl = Label.new()
+	lbl.text = label_text
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_color_override("font_color", Color.WHITE)
+	lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	lbl.add_theme_constant_override("outline_size", 4)
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(lbl)
+
+	btn.add_child(vbox)
+
+	var sb_norm = StyleBoxEmpty.new()
+	btn.add_theme_stylebox_override("normal", sb_norm)
+
+	var sb_hover = StyleBoxFlat.new()
+	sb_hover.bg_color = Color(0.2, 0.5, 0.9, 0.25)
+	sb_hover.border_color = Color(0.35, 0.7, 1.0, 0.7)
+	sb_hover.set_border_width_all(1)
+	sb_hover.set_corner_radius_all(4)
+	btn.add_theme_stylebox_override("hover", sb_hover)
+
+	var sb_pressed = StyleBoxFlat.new()
+	sb_pressed.bg_color = Color(0.15, 0.45, 0.85, 0.45)
+	sb_pressed.border_color = Color(0.4, 0.75, 1.0, 0.9)
+	sb_pressed.set_border_width_all(1)
+	sb_pressed.set_corner_radius_all(4)
+	btn.add_theme_stylebox_override("pressed", sb_pressed)
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+
+	return btn
 
 func _setup_coc3_1_desktop(root: Control) -> void:
 	# Clean up any existing COC3_1 desktop icons
@@ -16074,27 +16928,21 @@ func _setup_coc3_1_desktop(root: Control) -> void:
 	icons_container.name = "COC3_1_DesktopIcons"
 	icons_container.anchor_left = 0.0
 	icons_container.anchor_top = 0.0
-	icons_container.offset_left = 30
-	icons_container.offset_top = 30
-	icons_container.add_theme_constant_override("separation", 20)
+	icons_container.offset_left = 28
+	icons_container.offset_top = 28
+	icons_container.add_theme_constant_override("separation", 18)
 	root.add_child(icons_container)
 
-	# 1. Network Connections (ncpa.cpl) Icon
-	var ncpa_btn = Button.new()
-	ncpa_btn.text = "🌐 Network Connections\n(ncpa.cpl)"
-	ncpa_btn.custom_minimum_size = Vector2(130, 80)
-	ncpa_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	# 1. Network Connections (ncpa.cpl) Desktop Icon
+	var ncpa_btn = _create_coc3_1_desktop_icon("Network Connections\n(ncpa.cpl)", "res://assets/network_icon.png")
 	ncpa_btn.pressed.connect(func():
 		Global.play_click()
 		_open_coc3_1_ncpa(root)
 	)
 	icons_container.add_child(ncpa_btn)
 
-	# 2. Command Prompt (CMD) Icon
-	var cmd_btn = Button.new()
-	cmd_btn.text = "💻 Command Prompt\n(CMD)"
-	cmd_btn.custom_minimum_size = Vector2(130, 80)
-	cmd_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	# 2. Command Prompt (CMD) Desktop Icon
+	var cmd_btn = _create_coc3_1_desktop_icon("Command Prompt\n(cmd.exe)", "res://assets/terminal_icon.png")
 	cmd_btn.pressed.connect(func():
 		Global.play_click()
 		_open_coc3_1_cmd(root)
@@ -16102,12 +16950,12 @@ func _setup_coc3_1_desktop(root: Control) -> void:
 	icons_container.add_child(cmd_btn)
 
 func _open_coc3_1_ncpa(root: Control) -> void:
-	# Task 2: Opening ncpa.cpl completes Task 2
-	if not _coc3_1_tasks_status[1]:
-		_coc3_1_tasks_status[1] = true
+	# Task 6: Opening ncpa.cpl completes Task 6 (index 5)
+	if not _coc3_1_tasks_status[5]:
+		_coc3_1_tasks_status[5] = true
 		_coc3_1_ncpa_opened = true
+		_update_task_tracker_coc3_1()
 		_refresh_checklist_items_unified_active()
-		_check_coc3_1_overall_completion()
 
 	var existing = root.get_node_or_null("NCPAWindow_COC3_1")
 	if existing and is_instance_valid(existing):
@@ -16116,94 +16964,291 @@ func _open_coc3_1_ncpa(root: Control) -> void:
 
 	var win = PanelContainer.new()
 	win.name = "NCPAWindow_COC3_1"
-	win.custom_minimum_size = Vector2(650, 420)
+	win.custom_minimum_size = Vector2(680, 430)
 	win.anchor_left = 0.5
 	win.anchor_top = 0.5
 	win.anchor_right = 0.5
 	win.anchor_bottom = 0.5
-	win.offset_left = -325
-	win.offset_top = -210
-	win.offset_right = 325
-	win.offset_bottom = 210
+	win.offset_left = -340
+	win.offset_top = -215
+	win.offset_right = 340
+	win.offset_bottom = 215
 
 	var sb = StyleBoxFlat.new()
-	sb.bg_color = Color(0.1, 0.12, 0.16, 0.98)
-	sb.border_width_left = 2
-	sb.border_width_right = 2
-	sb.border_width_top = 2
-	sb.border_width_bottom = 2
-	sb.border_color = Color(0.3, 0.5, 0.8, 0.9)
-	sb.set_corner_radius_all(8)
+	sb.bg_color = Color(0.12, 0.13, 0.16, 0.98)
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.border_width_top = 1
+	sb.border_width_bottom = 1
+	sb.border_color = Color(0.28, 0.35, 0.45, 0.95)
+	sb.set_corner_radius_all(6)
+	sb.shadow_color = Color(0, 0, 0, 0.55)
+	sb.shadow_size = 12
 	win.add_theme_stylebox_override("panel", sb)
 	root.add_child(win)
 
 	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
+	vbox.add_theme_constant_override("separation", 0)
 	win.add_child(vbox)
 
-	# Title Bar
+	# --- Title Bar ---
+	var title_panel = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.10, 0.11, 0.14, 1.0)
+	tb_style.corner_radius_top_left = 6
+	tb_style.corner_radius_top_right = 6
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_panel.add_theme_stylebox_override("panel", tb_style)
+	vbox.add_child(title_panel)
+
 	var title_bar = HBoxContainer.new()
+	title_bar.add_theme_constant_override("separation", 8)
+	title_panel.add_child(title_bar)
+
+	var title_icon = TextureRect.new()
+	title_icon.custom_minimum_size = Vector2(18, 18)
+	title_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	title_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	var net_img = load("res://assets/network_icon.png") as Texture2D
+	if net_img: title_icon.texture = net_img
+	title_bar.add_child(title_icon)
+
 	var title_lbl = Label.new()
-	title_lbl.text = "🌐 Network Connections (ncpa.cpl)"
+	title_lbl.text = "Network Connections"
 	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_lbl.add_theme_font_size_override("font_size", 14)
-	title_lbl.add_theme_color_override("font_color", Color(0.4, 0.8, 1.0))
+	title_lbl.add_theme_font_size_override("font_size", 12)
+	title_lbl.add_theme_color_override("font_color", Color(0.92, 0.94, 0.96))
 	title_bar.add_child(title_lbl)
+
+	var min_btn = Button.new()
+	min_btn.text = " — "
+	min_btn.flat = true
+	min_btn.add_theme_font_size_override("font_size", 11)
+	title_bar.add_child(min_btn)
+
+	var max_btn = Button.new()
+	max_btn.text = " ▢ "
+	max_btn.flat = true
+	max_btn.add_theme_font_size_override("font_size", 11)
+	title_bar.add_child(max_btn)
 
 	var close_btn = Button.new()
 	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_font_size_override("font_size", 11)
+	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
 	close_btn.pressed.connect(func():
 		Global.play_click()
 		win.queue_free()
 	)
 	title_bar.add_child(close_btn)
-	vbox.add_child(title_bar)
-	vbox.add_child(HSeparator.new())
 
-	# Adapter Item
+	# --- Breadcrumb Address Bar ---
+	var address_panel = PanelContainer.new()
+	var ap_style = StyleBoxFlat.new()
+	ap_style.bg_color = Color(0.15, 0.17, 0.21, 1.0)
+	ap_style.border_width_bottom = 1
+	ap_style.border_color = Color(0.22, 0.25, 0.32)
+	ap_style.content_margin_left = 10
+	ap_style.content_margin_right = 10
+	ap_style.content_margin_top = 4
+	ap_style.content_margin_bottom = 4
+	address_panel.add_theme_stylebox_override("panel", ap_style)
+	vbox.add_child(address_panel)
+
+	var address_hbox = HBoxContainer.new()
+	address_hbox.add_theme_constant_override("separation", 10)
+	address_panel.add_child(address_hbox)
+
+	var path_lbl = Label.new()
+	path_lbl.text = "Control Panel  ›  Network and Internet  ›  Network Connections"
+	path_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	path_lbl.add_theme_font_size_override("font_size", 11)
+	path_lbl.add_theme_color_override("font_color", Color(0.8, 0.85, 0.9))
+	address_hbox.add_child(path_lbl)
+
+	var search_lbl = Label.new()
+	search_lbl.text = "Search Network Connections"
+	search_lbl.add_theme_font_size_override("font_size", 10)
+	search_lbl.add_theme_color_override("font_color", Color(0.55, 0.6, 0.68))
+	address_hbox.add_child(search_lbl)
+
+	# --- Toolbar ---
+	var toolbar_panel = PanelContainer.new()
+	var tp_style = StyleBoxFlat.new()
+	tp_style.bg_color = Color(0.13, 0.15, 0.18, 1.0)
+	tp_style.border_width_bottom = 1
+	tp_style.border_color = Color(0.2, 0.23, 0.28)
+	tp_style.content_margin_left = 12
+	tp_style.content_margin_right = 12
+	tp_style.content_margin_top = 4
+	tp_style.content_margin_bottom = 4
+	toolbar_panel.add_theme_stylebox_override("panel", tp_style)
+	vbox.add_child(toolbar_panel)
+
+	var toolbar_lbl = Label.new()
+	toolbar_lbl.text = "Organize  |  Disable this network device  |  Diagnose this connection  |  Change settings of this connection"
+	toolbar_lbl.add_theme_font_size_override("font_size", 10)
+	toolbar_lbl.add_theme_color_override("font_color", Color(0.65, 0.72, 0.8))
+	toolbar_panel.add_child(toolbar_lbl)
+
+	# --- Content Area (Ethernet Adapter Card) ---
+	var content_margin = MarginContainer.new()
+	content_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content_margin.add_theme_constant_override("margin_left", 16)
+	content_margin.add_theme_constant_override("margin_top", 16)
+	content_margin.add_theme_constant_override("margin_right", 16)
+	content_margin.add_theme_constant_override("margin_bottom", 16)
+	vbox.add_child(content_margin)
+
 	var adapter_card = PanelContainer.new()
+	adapter_card.custom_minimum_size = Vector2(0, 85)
 	var ac_sb = StyleBoxFlat.new()
-	ac_sb.bg_color = Color(0.15, 0.18, 0.24, 0.9)
-	ac_sb.border_color = Color(0.3, 0.4, 0.6)
+	ac_sb.bg_color = Color(0.16, 0.18, 0.24, 0.95)
+	ac_sb.border_color = Color(0.28, 0.38, 0.52)
 	ac_sb.border_width_left = 1
 	ac_sb.border_width_top = 1
 	ac_sb.border_width_right = 1
 	ac_sb.border_width_bottom = 1
 	ac_sb.set_corner_radius_all(6)
+	ac_sb.content_margin_left = 14
+	ac_sb.content_margin_right = 14
+	ac_sb.content_margin_top = 10
+	ac_sb.content_margin_bottom = 10
 	adapter_card.add_theme_stylebox_override("panel", ac_sb)
-	vbox.add_child(adapter_card)
+	content_margin.add_child(adapter_card)
 
 	var ac_hbox = HBoxContainer.new()
-	ac_hbox.add_theme_constant_override("separation", 15)
+	ac_hbox.add_theme_constant_override("separation", 16)
+	ac_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	adapter_card.add_child(ac_hbox)
 
-	var icon_lbl = Label.new()
-	icon_lbl.text = "🖧"
-	icon_lbl.add_theme_font_size_override("font_size", 28)
-	ac_hbox.add_child(icon_lbl)
+	var card_icon = TextureRect.new()
+	card_icon.custom_minimum_size = Vector2(48, 48)
+	card_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	card_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	if net_img: card_icon.texture = net_img
+	ac_hbox.add_child(card_icon)
 
 	var info_vbox = VBoxContainer.new()
 	info_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	info_vbox.add_theme_constant_override("separation", 3)
+
 	var name_lbl = Label.new()
-	name_lbl.text = "Ethernet (LAN Adapter)"
+	name_lbl.text = "Ethernet"
 	name_lbl.add_theme_font_size_override("font_size", 14)
+	name_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
 	info_vbox.add_child(name_lbl)
 
 	var status_lbl = Label.new()
-	status_lbl.text = "Network Cable Connected • Realtek PCIe GbE Controller"
-	status_lbl.add_theme_color_override("font_color", Color(0.6, 0.8, 0.6))
+	status_lbl.text = "Network cable connected"
+	status_lbl.add_theme_color_override("font_color", Color(0.35, 0.9, 0.5))
 	status_lbl.add_theme_font_size_override("font_size", 11)
 	info_vbox.add_child(status_lbl)
+
+	var device_lbl = Label.new()
+	device_lbl.text = "Realtek PCIe GbE Family Controller"
+	device_lbl.add_theme_color_override("font_color", Color(0.65, 0.7, 0.78))
+	device_lbl.add_theme_font_size_override("font_size", 10.5)
+	info_vbox.add_child(device_lbl)
+
 	ac_hbox.add_child(info_vbox)
 
 	var props_btn = Button.new()
 	props_btn.text = " Properties "
+	props_btn.custom_minimum_size = Vector2(110, 34)
+	props_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	props_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var pb_style = StyleBoxFlat.new()
+	pb_style.bg_color = Color(0.2, 0.24, 0.32, 1.0)
+	pb_style.border_color = Color(0.35, 0.45, 0.6)
+	pb_style.set_border_width_all(1)
+	pb_style.set_corner_radius_all(4)
+	props_btn.add_theme_stylebox_override("normal", pb_style)
 	props_btn.pressed.connect(func():
 		Global.play_click()
 		_open_coc3_1_ipv4_properties(root)
 	)
 	ac_hbox.add_child(props_btn)
-	adapter_card.add_child(ac_hbox)
+
+func _show_coc3_1_ip_warning(root: Control) -> void:
+	var old = root.get_node_or_null("IPv4WarningDialog_COC3_1")
+	if old and is_instance_valid(old):
+		old.queue_free()
+
+	var warn_win = PanelContainer.new()
+	warn_win.name = "IPv4WarningDialog_COC3_1"
+	warn_win.custom_minimum_size = Vector2(440, 160)
+	warn_win.anchor_left = 0.5
+	warn_win.anchor_top = 0.5
+	warn_win.anchor_right = 0.5
+	warn_win.anchor_bottom = 0.5
+	warn_win.offset_left = -220
+	warn_win.offset_top = -80
+	warn_win.offset_right = 220
+	warn_win.offset_bottom = 80
+
+	var ws = StyleBoxFlat.new()
+	ws.bg_color = Color(0.12, 0.14, 0.18, 0.98)
+	ws.border_width_left = 2
+	ws.border_width_top = 2
+	ws.border_width_right = 2
+	ws.border_width_bottom = 2
+	ws.border_color = Color(0.9, 0.45, 0.2, 0.95)
+	ws.set_corner_radius_all(6)
+	ws.shadow_color = Color(0, 0, 0, 0.6)
+	ws.shadow_size = 8
+	warn_win.add_theme_stylebox_override("panel", ws)
+
+	var w_margin = MarginContainer.new()
+	w_margin.add_theme_constant_override("margin_left", 16)
+	w_margin.add_theme_constant_override("margin_right", 16)
+	w_margin.add_theme_constant_override("margin_top", 12)
+	w_margin.add_theme_constant_override("margin_bottom", 12)
+	warn_win.add_child(w_margin)
+
+	var w_vbox = VBoxContainer.new()
+	w_vbox.add_theme_constant_override("separation", 10)
+	w_margin.add_child(w_vbox)
+
+	var w_title = Label.new()
+	w_title.text = "⚠️ Microsoft TCP/IP"
+	w_title.add_theme_font_size_override("font_size", 13)
+	w_title.add_theme_color_override("font_color", Color(1.0, 0.75, 0.3))
+	w_vbox.add_child(w_title)
+
+	w_vbox.add_child(HSeparator.new())
+
+	var w_msg = Label.new()
+	w_msg.text = "Invalid IP Configuration. Please check your IP Address, Subnet Mask, and Gateway."
+	w_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	w_msg.add_theme_font_size_override("font_size", 11)
+	w_msg.add_theme_color_override("font_color", Color(0.95, 0.95, 0.95))
+	w_vbox.add_child(w_msg)
+
+	var w_btn_hbox = HBoxContainer.new()
+	w_btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	w_vbox.add_child(w_btn_hbox)
+
+	var ok_b = Button.new()
+	ok_b.text = "  OK  "
+	ok_b.custom_minimum_size = Vector2(70, 26)
+	ok_b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var ok_s = StyleBoxFlat.new()
+	ok_s.bg_color = Color(0.0, 0.47, 0.83, 1.0)
+	ok_s.set_corner_radius_all(4)
+	ok_b.add_theme_stylebox_override("normal", ok_s)
+	ok_b.pressed.connect(func():
+		Global.play_click()
+		warn_win.queue_free()
+	)
+	w_btn_hbox.add_child(ok_b)
+
+	root.add_child(warn_win)
 
 func _open_coc3_1_ipv4_properties(root: Control) -> void:
 	var existing = root.get_node_or_null("IPv4PropertiesWindow_COC3_1")
@@ -16213,105 +17258,265 @@ func _open_coc3_1_ipv4_properties(root: Control) -> void:
 
 	var win = PanelContainer.new()
 	win.name = "IPv4PropertiesWindow_COC3_1"
-	win.custom_minimum_size = Vector2(480, 420)
+	win.custom_minimum_size = Vector2(460, 510)
 	win.anchor_left = 0.5
 	win.anchor_top = 0.5
 	win.anchor_right = 0.5
 	win.anchor_bottom = 0.5
-	win.offset_left = -240
-	win.offset_top = -210
-	win.offset_right = 240
-	win.offset_bottom = 210
+	win.offset_left = -230
+	win.offset_top = -255
+	win.offset_right = 230
+	win.offset_bottom = 255
 
 	var sb = StyleBoxFlat.new()
-	sb.bg_color = Color(0.12, 0.14, 0.18, 0.98)
-	sb.border_width_left = 2
-	sb.border_width_right = 2
-	sb.border_width_top = 2
-	sb.border_width_bottom = 2
-	sb.border_color = Color(0.4, 0.6, 0.9, 0.9)
-	sb.set_corner_radius_all(8)
+	sb.bg_color = Color(0.14, 0.15, 0.18, 0.99)
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.border_width_top = 1
+	sb.border_width_bottom = 1
+	sb.border_color = Color(0.32, 0.45, 0.65, 0.95)
+	sb.set_corner_radius_all(6)
+	sb.shadow_color = Color(0, 0, 0, 0.65)
+	sb.shadow_size = 14
 	win.add_theme_stylebox_override("panel", sb)
 	root.add_child(win)
 
 	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
+	vbox.add_theme_constant_override("separation", 8)
 	win.add_child(vbox)
 
-	# Title Bar
+	# --- Title Bar ---
+	var title_panel = PanelContainer.new()
+	var tp_sb = StyleBoxFlat.new()
+	tp_sb.bg_color = Color(0.11, 0.12, 0.15, 1.0)
+	tp_sb.corner_radius_top_left = 6
+	tp_sb.corner_radius_top_right = 6
+	tp_sb.content_margin_left = 10
+	tp_sb.content_margin_right = 8
+	tp_sb.content_margin_top = 6
+	tp_sb.content_margin_bottom = 6
+	title_panel.add_theme_stylebox_override("panel", tp_sb)
+	vbox.add_child(title_panel)
+
 	var title_bar = HBoxContainer.new()
+	title_panel.add_child(title_bar)
+
 	var title_lbl = Label.new()
 	title_lbl.text = "Internet Protocol Version 4 (TCP/IPv4) Properties"
 	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_lbl.add_theme_font_size_override("font_size", 13)
-	title_lbl.add_theme_color_override("font_color", Color(0.9, 0.9, 1.0))
+	title_lbl.add_theme_font_size_override("font_size", 12)
+	title_lbl.add_theme_color_override("font_color", Color(0.95, 0.95, 0.95))
 	title_bar.add_child(title_lbl)
 
 	var close_btn = Button.new()
 	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.add_theme_font_size_override("font_size", 11)
 	close_btn.pressed.connect(func():
 		Global.play_click()
 		win.queue_free()
 	)
 	title_bar.add_child(close_btn)
-	vbox.add_child(title_bar)
-	vbox.add_child(HSeparator.new())
+
+	# --- Tab Strip ---
+	var tab_bar = HBoxContainer.new()
+	tab_bar.add_theme_constant_override("separation", 2)
+	vbox.add_child(tab_bar)
+
+	var tab_btn = Button.new()
+	tab_btn.text = "  General  "
+	tab_btn.flat = false
+	var tab_sb = StyleBoxFlat.new()
+	tab_sb.bg_color = Color(0.18, 0.20, 0.25, 1.0)
+	tab_sb.border_width_bottom = 2
+	tab_sb.border_color = Color(0.0, 0.47, 0.83)
+	tab_btn.add_theme_stylebox_override("normal", tab_sb)
+	tab_bar.add_child(tab_btn)
+
+	# --- Margin Body ---
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 14)
+	body_margin.add_theme_constant_override("margin_right", 14)
+	body_margin.add_theme_constant_override("margin_top", 4)
+	body_margin.add_theme_constant_override("margin_bottom", 12)
+	vbox.add_child(body_margin)
+
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 8)
+	body_margin.add_child(body_vbox)
+
+	var desc_lbl = Label.new()
+	desc_lbl.text = "You can get IP settings assigned automatically if your network supports this capability. Otherwise, you need to ask your network administrator for the appropriate IP settings."
+	desc_lbl.add_theme_font_size_override("font_size", 10)
+	desc_lbl.add_theme_color_override("font_color", Color(0.75, 0.78, 0.84))
+	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body_vbox.add_child(desc_lbl)
+
+	# Radio Group for IP
+	var ip_group = ButtonGroup.new()
+	var is_static_init = (_coc3_1_ip != "")
+
+	var radio_auto = CheckBox.new()
+	radio_auto.text = "Obtain an IP address automatically"
+	radio_auto.button_group = ip_group
+	radio_auto.button_pressed = not is_static_init
+	radio_auto.add_theme_font_size_override("font_size", 11)
+	radio_auto.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	body_vbox.add_child(radio_auto)
+
+	var radio_static = CheckBox.new()
+	radio_static.text = "Use the following IP address:"
+	radio_static.button_group = ip_group
+	radio_static.button_pressed = is_static_init
+	radio_static.add_theme_font_size_override("font_size", 11)
+	radio_static.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	body_vbox.add_child(radio_static)
+
+	# Indented IP Grid
+	var ip_margin = MarginContainer.new()
+	ip_margin.add_theme_constant_override("margin_left", 20)
+	body_vbox.add_child(ip_margin)
 
 	var grid = GridContainer.new()
 	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 8)
-	vbox.add_child(grid)
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 6)
+	ip_margin.add_child(grid)
 
 	# 1. IP Address
 	var lbl1 = Label.new()
-	lbl1.text = "IP Address:"
-	lbl1.add_theme_font_size_override("font_size", 12)
+	lbl1.text = "IP address:"
+	lbl1.add_theme_font_size_override("font_size", 11)
 	grid.add_child(lbl1)
 
 	var input_ip = LineEdit.new()
-	input_ip.text = _coc3_1_ip
-	input_ip.placeholder_text = "192.168.2.2"
-	input_ip.custom_minimum_size = Vector2(240, 32)
+	input_ip.text = ""
+	input_ip.placeholder_text = ""
+	input_ip.custom_minimum_size = Vector2(200, 26)
+	input_ip.editable = is_static_init
 	grid.add_child(input_ip)
 
 	# 2. Subnet Mask
 	var lbl2 = Label.new()
-	lbl2.text = "Subnet Mask:"
-	lbl2.add_theme_font_size_override("font_size", 12)
+	lbl2.text = "Subnet mask:"
+	lbl2.add_theme_font_size_override("font_size", 11)
 	grid.add_child(lbl2)
 
 	var input_sub = LineEdit.new()
-	input_sub.text = _coc3_1_subnet
-	input_sub.placeholder_text = "255.255.255.0"
-	input_sub.custom_minimum_size = Vector2(240, 32)
+	input_sub.text = ""
+	input_sub.placeholder_text = ""
+	input_sub.custom_minimum_size = Vector2(200, 26)
+	input_sub.editable = is_static_init
 	grid.add_child(input_sub)
 
 	# 3. Default Gateway
 	var lbl3 = Label.new()
-	lbl3.text = "Default Gateway:"
-	lbl3.add_theme_font_size_override("font_size", 12)
+	lbl3.text = "Default gateway:"
+	lbl3.add_theme_font_size_override("font_size", 11)
 	grid.add_child(lbl3)
 
 	var input_gw = LineEdit.new()
-	input_gw.text = _coc3_1_gateway
-	input_gw.placeholder_text = "192.168.2.1"
-	input_gw.custom_minimum_size = Vector2(240, 32)
+	input_gw.text = ""
+	input_gw.placeholder_text = ""
+	input_gw.custom_minimum_size = Vector2(200, 26)
+	input_gw.editable = is_static_init
 	grid.add_child(input_gw)
+
+	body_vbox.add_child(HSeparator.new())
+
+	# DNS Radios
+	var dns_group = ButtonGroup.new()
+
+	var radio_dns_auto = CheckBox.new()
+	radio_dns_auto.text = "Obtain DNS server address automatically"
+	radio_dns_auto.button_group = dns_group
+	radio_dns_auto.button_pressed = not is_static_init
+	radio_dns_auto.add_theme_font_size_override("font_size", 11)
+	radio_dns_auto.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	body_vbox.add_child(radio_dns_auto)
+
+	var radio_dns_static = CheckBox.new()
+	radio_dns_static.text = "Use the following DNS server addresses:"
+	radio_dns_static.button_group = dns_group
+	radio_dns_static.button_pressed = is_static_init
+	radio_dns_static.add_theme_font_size_override("font_size", 11)
+	radio_dns_static.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	body_vbox.add_child(radio_dns_static)
+
+	# Indented DNS Grid
+	var dns_margin = MarginContainer.new()
+	dns_margin.add_theme_constant_override("margin_left", 20)
+	body_vbox.add_child(dns_margin)
+
+	var grid_dns = GridContainer.new()
+	grid_dns.columns = 2
+	grid_dns.add_theme_constant_override("h_separation", 10)
+	grid_dns.add_theme_constant_override("v_separation", 6)
+	dns_margin.add_child(grid_dns)
 
 	# 4. Preferred DNS Server
 	var lbl4 = Label.new()
-	lbl4.text = "Preferred DNS Server:"
-	lbl4.add_theme_font_size_override("font_size", 12)
-	grid.add_child(lbl4)
+	lbl4.text = "Preferred DNS server:"
+	lbl4.add_theme_font_size_override("font_size", 11)
+	grid_dns.add_child(lbl4)
 
 	var input_dns = LineEdit.new()
-	input_dns.text = _coc3_1_dns
-	input_dns.placeholder_text = "192.168.2.2"
-	input_dns.custom_minimum_size = Vector2(240, 32)
-	grid.add_child(input_dns)
+	input_dns.text = ""
+	input_dns.placeholder_text = ""
+	input_dns.custom_minimum_size = Vector2(200, 26)
+	input_dns.editable = is_static_init
+	grid_dns.add_child(input_dns)
 
-	vbox.add_child(HSeparator.new())
+	var lbl5 = Label.new()
+	lbl5.text = "Alternate DNS server:"
+	lbl5.add_theme_font_size_override("font_size", 11)
+	grid_dns.add_child(lbl5)
+
+	var input_alt = LineEdit.new()
+	input_alt.text = ""
+	input_alt.placeholder_text = ""
+	input_alt.custom_minimum_size = Vector2(200, 26)
+	input_alt.editable = is_static_init
+	grid_dns.add_child(input_alt)
+
+	# Radio Toggles
+	radio_auto.toggled.connect(func(pressed: bool):
+		if pressed:
+			input_ip.editable = false
+			input_sub.editable = false
+			input_gw.editable = false
+			input_ip.text = ""
+			input_sub.text = ""
+			input_gw.text = ""
+	)
+	radio_static.toggled.connect(func(pressed: bool):
+		if pressed:
+			input_ip.editable = true
+			input_sub.editable = true
+			input_gw.editable = true
+			radio_dns_static.button_pressed = true
+			input_ip.text = ""
+			input_sub.text = ""
+			input_gw.text = ""
+			input_dns.text = ""
+			input_alt.text = ""
+	)
+	radio_dns_auto.toggled.connect(func(pressed: bool):
+		if pressed:
+			input_dns.editable = false
+			input_alt.editable = false
+			input_dns.text = ""
+			input_alt.text = ""
+	)
+	radio_dns_static.toggled.connect(func(pressed: bool):
+		if pressed:
+			input_dns.editable = true
+			input_alt.editable = true
+			input_dns.text = ""
+			input_alt.text = ""
+	)
+
+	body_vbox.add_child(HSeparator.new())
 
 	var btn_hbox = HBoxContainer.new()
 	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
@@ -16319,37 +17524,52 @@ func _open_coc3_1_ipv4_properties(root: Control) -> void:
 
 	var ok_btn = Button.new()
 	ok_btn.text = "  OK  "
+	ok_btn.custom_minimum_size = Vector2(75, 28)
 	ok_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var ok_sb = StyleBoxFlat.new()
+	ok_sb.bg_color = Color(0.0, 0.47, 0.83, 1.0)
+	ok_sb.set_corner_radius_all(4)
+	ok_btn.add_theme_stylebox_override("normal", ok_sb)
 	ok_btn.pressed.connect(func():
 		Global.play_click()
-		_coc3_1_ip = input_ip.text.strip_edges()
-		_coc3_1_subnet = input_sub.text.strip_edges()
-		_coc3_1_gateway = input_gw.text.strip_edges()
-		_coc3_1_dns = input_dns.text.strip_edges()
+		var typed_ip = input_ip.text.strip_edges()
+		var typed_sub = input_sub.text.strip_edges()
+		var typed_gw = input_gw.text.strip_edges()
+		var typed_dns = input_dns.text.strip_edges()
 
-		# Task 3 check: IP = 192.168.2.2, Subnet = 255.255.255.0, Gateway = 192.168.2.1, DNS = 192.168.2.2
-		if _coc3_1_ip == "192.168.2.2" and _coc3_1_subnet == "255.255.255.0" and _coc3_1_gateway == "192.168.2.1" and _coc3_1_dns == "192.168.2.2":
-			_coc3_1_tasks_status[2] = true
+		# Check required configuration: IP: 192.168.2.2, Subnet: 255.255.255.0, Gateway: 192.168.2.1
+		if radio_static.button_pressed and typed_ip == "192.168.2.2" and typed_sub == "255.255.255.0" and typed_gw == "192.168.2.1":
+			_coc3_1_ip = typed_ip
+			_coc3_1_subnet = typed_sub
+			_coc3_1_gateway = typed_gw
+			_coc3_1_dns = typed_dns
+			_coc3_1_tasks_status[6] = true
+			_update_task_tracker_coc3_1()
 			_refresh_checklist_items_unified_active()
-			_check_coc3_1_overall_completion()
 
-			# Auto-close the ncpa.cpl window if open
+			# Auto-close the ncpa.cpl window smoothly on that single click
 			var ncpa_win = root.get_node_or_null("NCPAWindow_COC3_1")
 			if ncpa_win and is_instance_valid(ncpa_win):
 				ncpa_win.queue_free()
 
-		win.queue_free()
+			win.queue_free()
+		else:
+			# If input is empty, incomplete, or contains incorrect values:
+			# Display warning dialog, keep task 6 unchecked, and keep dialog open
+			_show_coc3_1_ip_warning(root)
 	)
 	btn_hbox.add_child(ok_btn)
 
 	var cancel_btn = Button.new()
 	cancel_btn.text = " Cancel "
+	cancel_btn.custom_minimum_size = Vector2(75, 28)
+	cancel_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	cancel_btn.pressed.connect(func():
 		Global.play_click()
 		win.queue_free()
 	)
 	btn_hbox.add_child(cancel_btn)
-	vbox.add_child(btn_hbox)
+	body_vbox.add_child(btn_hbox)
 
 func _open_coc3_1_cmd(root: Control) -> void:
 	var existing = root.get_node_or_null("CMDWindow_COC3_1")
@@ -16370,40 +17590,72 @@ func _open_coc3_1_cmd(root: Control) -> void:
 	win.offset_bottom = 220
 
 	var sb = StyleBoxFlat.new()
-	sb.bg_color = Color(0.04, 0.05, 0.08, 0.98)
-	sb.border_width_left = 2
-	sb.border_width_right = 2
-	sb.border_width_top = 2
-	sb.border_width_bottom = 2
-	sb.border_color = Color(0.3, 0.4, 0.6, 0.9)
-	sb.set_corner_radius_all(8)
+	sb.bg_color = Color(0.04, 0.05, 0.08, 0.99)
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.border_width_top = 1
+	sb.border_width_bottom = 1
+	sb.border_color = Color(0.3, 0.4, 0.55, 0.95)
+	sb.set_corner_radius_all(6)
 	win.add_theme_stylebox_override("panel", sb)
 	root.add_child(win)
 
 	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 6)
+	vbox.add_theme_constant_override("separation", 4)
 	win.add_child(vbox)
 
-	# Title Bar
+	# --- Title Bar ---
+	var title_panel = PanelContainer.new()
+	var tp_sb = StyleBoxFlat.new()
+	tp_sb.bg_color = Color(0.12, 0.14, 0.18, 1.0)
+	tp_sb.corner_radius_top_left = 6
+	tp_sb.corner_radius_top_right = 6
+	tp_sb.content_margin_left = 10
+	tp_sb.content_margin_right = 8
+	tp_sb.content_margin_top = 4
+	tp_sb.content_margin_bottom = 4
+	title_panel.add_theme_stylebox_override("panel", tp_sb)
+	vbox.add_child(title_panel)
+
 	var title_bar = HBoxContainer.new()
+	title_bar.add_theme_constant_override("separation", 8)
+	title_panel.add_child(title_bar)
+
+	var title_icon = TextureRect.new()
+	title_icon.custom_minimum_size = Vector2(16, 16)
+	title_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	title_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	var term_img = load("res://assets/terminal_icon.png") as Texture2D
+	if term_img: title_icon.texture = term_img
+	title_bar.add_child(title_icon)
+
 	var title_lbl = Label.new()
-	title_lbl.text = " C:\\Windows\\System32\\cmd.exe — PC 1 "
+	title_lbl.text = "Administrator: Command Prompt"
 	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_lbl.add_theme_font_size_override("font_size", 12)
-	title_lbl.add_theme_color_override("font_color", Color(0.8, 0.8, 0.8))
+	title_lbl.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
 	title_bar.add_child(title_lbl)
+
+	var min_btn = Button.new()
+	min_btn.text = " — "
+	min_btn.flat = true
+	title_bar.add_child(min_btn)
+
+	var max_btn = Button.new()
+	max_btn.text = " ▢ "
+	max_btn.flat = true
+	title_bar.add_child(max_btn)
 
 	var close_btn = Button.new()
 	close_btn.text = " ✕ "
+	close_btn.flat = true
 	close_btn.pressed.connect(func():
 		Global.play_click()
 		win.queue_free()
 	)
 	title_bar.add_child(close_btn)
-	vbox.add_child(title_bar)
-	vbox.add_child(HSeparator.new())
 
-	# CMD Output Scroll
+	# --- CMD Console Output Scroll ---
 	var scroll = ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_child(scroll)
@@ -16417,12 +17669,12 @@ func _open_coc3_1_cmd(root: Control) -> void:
 
 	console_out.append_text("Microsoft Windows [Version 10.0.19045.3803]\n(c) Microsoft Corporation. All rights reserved.\n\n")
 
-	# Input Prompt HBox
+	# --- Input Prompt HBox ---
 	var input_hbox = HBoxContainer.new()
 	var prompt_lbl = Label.new()
-	prompt_lbl.text = "C:\\Users\\Administrator>"
+	prompt_lbl.text = "C:\\Windows\\system32>"
 	prompt_lbl.add_theme_font_size_override("font_size", 13)
-	prompt_lbl.add_theme_color_override("font_color", Color(0.3, 0.9, 0.4))
+	prompt_lbl.add_theme_color_override("font_color", Color(0.85, 0.9, 0.95))
 	input_hbox.add_child(prompt_lbl)
 
 	var input_line = LineEdit.new()
@@ -16434,24 +17686,29 @@ func _open_coc3_1_cmd(root: Control) -> void:
 	input_line.text_submitted.connect(func(cmd_text: String):
 		var clean_cmd = cmd_text.strip_edges()
 		input_line.text = ""
-		console_out.append_text("C:\\Users\\Administrator> %s\n" % clean_cmd)
+		console_out.append_text("C:\\Windows\\system32> %s\n" % clean_cmd)
 
 		if clean_cmd == "ipconfig":
 			if _coc3_1_ip == "192.168.2.2":
-				console_out.append_text("\nEthernet adapter Ethernet:\n\n   Connection-specific DNS Suffix  . : \n   IPv4 Address. . . . . . . . . . . : 192.168.2.2\n   Subnet Mask . . . . . . . . . . . : %s\n   Default Gateway . . . . . . . . . : %s\n\n" % [_coc3_1_subnet, _coc3_1_gateway])
+				console_out.append_text("\nWindows IP Configuration\n\nEthernet adapter Ethernet:\n\n   Connection-specific DNS Suffix  . : \n   IPv4 Address. . . . . . . . . . . : 192.168.2.2\n   Subnet Mask . . . . . . . . . . . : %s\n   Default Gateway . . . . . . . . . : %s\n\n" % [_coc3_1_subnet, _coc3_1_gateway])
 				_coc3_1_pc1_ipconfig_done = true
 			else:
 				var current_ip = _coc3_1_ip if _coc3_1_ip != "" else "0.0.0.0"
 				var current_sub = _coc3_1_subnet if _coc3_1_subnet != "" else "0.0.0.0"
 				var current_gw = _coc3_1_gateway if _coc3_1_gateway != "" else "0.0.0.0"
-				console_out.append_text("\nEthernet adapter Ethernet:\n\n   Connection-specific DNS Suffix  . : \n   IPv4 Address. . . . . . . . . . . : %s\n   Subnet Mask . . . . . . . . . . . : %s\n   Default Gateway . . . . . . . . . : %s\n\n" % [current_ip, current_sub, current_gw])
+				console_out.append_text("\nWindows IP Configuration\n\nEthernet adapter Ethernet:\n\n   Connection-specific DNS Suffix  . : \n   IPv4 Address. . . . . . . . . . . : %s\n   Subnet Mask . . . . . . . . . . . : %s\n   Default Gateway . . . . . . . . . : %s\n\n" % [current_ip, current_sub, current_gw])
 
-		elif clean_cmd == "ping 192.168.2.2":
-			if _coc3_1_ip == "192.168.2.2":
-				console_out.append_text("\nPinging 192.168.2.2 with 32 bytes of data:\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\nReply from 192.168.2.2: bytes=32 time<1ms TTL=128\n\nPing statistics for 192.168.2.2:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss),\nApproximate round trip times in milli-seconds:\n    Minimum = 0ms, Maximum = 0ms, Average = 0ms\n\n")
+		elif clean_cmd.begins_with("ping"):
+			var target_ip = clean_cmd.substr(4).strip_edges()
+			if target_ip == "":
+				console_out.append_text("\nUsage: ping [-t] [-a] [-n count] [-l size] target_name\n\n")
+			elif _coc3_1_ip == "192.168.2.2" and (target_ip == "192.168.2.1" or target_ip == "192.168.2.2"):
+				var ping_reply = "Pinging %s with 32 bytes of data:\nReply from %s: bytes=32 time=1ms TTL=128\nReply from %s: bytes=32 time=1ms TTL=128\nReply from %s: bytes=32 time=1ms TTL=128\nReply from %s: bytes=32 time=1ms TTL=128\n\nPing statistics for %s:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0%% loss),\nApproximate round trip times in milli-seconds:\n    Minimum = 1ms, Maximum = 1ms, Average = 1ms\n\n[SUCCESS] Network configuration verified!\n\n" % [target_ip, target_ip, target_ip, target_ip, target_ip, target_ip]
+				console_out.append_text("\n" + ping_reply)
 				_coc3_1_pc1_ping_done = true
-				if not _coc3_1_tasks_status[3]:
-					_coc3_1_tasks_status[3] = true
+				if not _coc3_1_tasks_status[7]:
+					_coc3_1_tasks_status[7] = true
+					_update_task_tracker_coc3_1()
 					_refresh_checklist_items_unified_active()
 					# Keep CMD output visible for 3.0 seconds, then display completion modal over monitor
 					get_tree().create_timer(3.0).timeout.connect(func():
@@ -16459,7 +17716,8 @@ func _open_coc3_1_cmd(root: Control) -> void:
 							_show_coc3_1_completion_modal(root)
 					)
 			else:
-				console_out.append_text("\nPinging 192.168.2.2 with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPing statistics for 192.168.2.2:\n    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss),\n\n")
+				var ping_fail = "Pinging %s with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPing statistics for %s:\n    Packets: Sent = 4, Received = 0, Lost = 4 (100%% loss),\n\n" % [target_ip, target_ip]
+				console_out.append_text("\n" + ping_fail)
 
 		elif clean_cmd == "cls":
 			console_out.clear()
@@ -16468,64 +17726,143 @@ func _open_coc3_1_cmd(root: Control) -> void:
 	)
 
 func _check_coc3_1_overall_completion() -> void:
-	# Handled via 4-second delay on ping 192.168.2.2 completion in CMD
 	pass
 
-func _show_coc3_1_completion_modal(target_container: Control = null) -> void:
-	var parent_node: Node = target_container
-	if not parent_node or not is_instance_valid(parent_node):
-		parent_node = get_node_or_null("UI")
-	if not parent_node: parent_node = self
+func _show_coc3_1_completion_modal(_target_container: Control = null) -> void:
+	if _is_coc3_1_completed:
+		return
+	_is_coc3_1_completed = true
+	Global.update_quest_progress(31, 100.0)
 
-	var existing = parent_node.get_node_or_null("COC3_1_CompletionModal")
-	if existing: return
+	# Close monitor overlays if open
+	if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+		pc1_monitor_overlay.queue_free()
+		pc1_monitor_overlay = null
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		_monitor_overlay.queue_free()
+		_monitor_overlay = null
 
+	# Close any open windows
+	var cmd_w = find_child("CMDWindow_COC3_1", true, false)
+	if cmd_w: cmd_w.queue_free()
+	var ncpa_w = find_child("NCPAWindow_COC3_1", true, false)
+	if ncpa_w: ncpa_w.queue_free()
+	var ip_w = find_child("IPv4PropertiesWindow_COC3_1", true, false)
+	if ip_w: ip_w.queue_free()
+
+	# Hide entire 3D UI layer so nothing behind is visible
+	var ui_node = get_node_or_null("UI")
+	if ui_node:
+		ui_node.visible = false
+
+	var crosshair = get_node_or_null("UI/Crosshair")
+	if not crosshair:
+		crosshair = find_child("Crosshair", true, false)
+	if crosshair:
+		crosshair.visible = false
+
+	var status_panel = get_node_or_null("UI/StatusPanel")
+	if status_panel:
+		status_panel.hide()
+
+	var pause_btn = get_node_or_null("UI/PauseButton")
+	if not pause_btn: pause_btn = find_child("PauseButton", true, false)
+	if pause_btn:
+		pause_btn.visible = false
+		if pause_btn is BaseButton:
+			pause_btn.disabled = true
+
+	# Remove Pause Menu if Escape was pressed
+	var pause_menu = get_node_or_null("PauseMenuCanvas")
+	if pause_menu:
+		pause_menu.queue_free()
+
+	# Remove Task Progress Tracker layer and panel completely
+	var tracker_layer = get_node_or_null("COC3_1_TaskTrackerLayer")
+	if tracker_layer:
+		tracker_layer.hide()
+		tracker_layer.queue_free()
+	if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		_task_tracker_panel.hide()
+		_task_tracker_panel.queue_free()
+		_task_tracker_panel = null
+
+	# Force mouse mode visible
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	# Modal Overlay Layer with full-screen dark backdrop to lock/block background interactions
+	var modal_layer = get_node_or_null("COC3_1_CompletionModalLayer") as CanvasLayer
+	if not modal_layer:
+		modal_layer = CanvasLayer.new()
+		modal_layer.name = "COC3_1_CompletionModalLayer"
+		modal_layer.layer = 200
+		add_child(modal_layer)
+
+	for c in modal_layer.get_children():
+		c.queue_free()
+
+	var dim_bg = ColorRect.new()
+	dim_bg.name = "DimBackground"
+	dim_bg.color = Color(0.0, 0.0, 0.0, 0.7)
+	dim_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim_bg.mouse_filter = Control.MOUSE_FILTER_STOP
+	modal_layer.add_child(dim_bg)
+
+	# Modal Container matching COC 1.1 - 2.4 layout exactly (480x300)
 	var modal = PanelContainer.new()
-	modal.name = "COC3_1_CompletionModal"
+	modal.name = "QuestCompletedWindow"
+	modal.custom_minimum_size = Vector2(480, 300)
+	modal.anchors_preset = Control.PRESET_CENTER
 	modal.anchor_left = 0.5
 	modal.anchor_top = 0.5
 	modal.anchor_right = 0.5
 	modal.anchor_bottom = 0.5
-	modal.offset_left = -260
-	modal.offset_top = -140
-	modal.offset_right = 260
-	modal.offset_bottom = 140
+	modal.offset_left = -240.0
+	modal.offset_top = -150.0
+	modal.offset_right = 240.0
+	modal.offset_bottom = 150.0
+	modal.mouse_filter = Control.MOUSE_FILTER_STOP
 
-	var ps = StyleBoxFlat.new()
-	ps.bg_color = Color(0.08, 0.12, 0.18, 0.96)
-	ps.border_width_left = 2
-	ps.border_width_top = 2
-	ps.border_width_right = 2
-	ps.border_width_bottom = 2
-	ps.border_color = Color(0.3, 0.9, 0.5, 0.8)
-	ps.set_corner_radius_all(12)
-	ps.shadow_color = Color(0, 0, 0, 0.7)
-	ps.shadow_size = 16
-	modal.add_theme_stylebox_override("panel", ps)
-	parent_node.add_child(modal)
+	var ws = StyleBoxFlat.new()
+	ws.bg_color = Color(0.08, 0.12, 0.18, 0.95)
+	ws.border_width_left = 2
+	ws.border_width_top = 2
+	ws.border_width_right = 2
+	ws.border_width_bottom = 2
+	ws.border_color = Color(0.3, 0.9, 0.4, 0.9)
+	ws.corner_radius_top_left = 12
+	ws.corner_radius_top_right = 12
+	ws.corner_radius_bottom_left = 12
+	ws.corner_radius_bottom_right = 12
+	ws.shadow_color = Color(0, 0, 0, 0.6)
+	ws.shadow_size = 12
+	modal.add_theme_stylebox_override("panel", ws)
+	modal_layer.add_child(modal)
+	_quest_completed_window = modal
 
 	var margin = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 22)
-	margin.add_theme_constant_override("margin_right", 22)
-	margin.add_theme_constant_override("margin_top", 20)
-	margin.add_theme_constant_override("margin_bottom", 20)
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
 	modal.add_child(margin)
 
 	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
+	vbox.add_theme_constant_override("separation", 8)
 	margin.add_child(vbox)
 
 	var title = Label.new()
-	title.text = "QUEST 3.1 COMPLETED!"
+	title.text = "COC 3.1 COMPLETED!"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_font_size_override("font_size", 20)
 	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
 	vbox.add_child(title)
 
 	vbox.add_child(HSeparator.new())
 
 	var desc = Label.new()
-	desc.text = "Task: Set Static IP Address on PC 1\nStatus: SUCCESS!\n\nSuccessfully connected PC 1 LAN cable, powered on server hardware, configured static IP 192.168.2.2 in ncpa.cpl, and verified network configuration via ipconfig and ping."
+	desc.text = "Task: Set Static IP Address on PC 1\nStatus: SUCCESS!\n\nSuccessfully connected PC 1 LAN cable, powered on server switch & UPS, configured static IP 192.168.2.2 in ncpa.cpl, and verified network configuration via ipconfig and ping."
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	desc.add_theme_font_size_override("font_size", 12)
 	desc.add_theme_color_override("font_color", Color(0.85, 0.95, 0.88))
@@ -16533,24 +17870,27 @@ func _show_coc3_1_completion_modal(target_container: Control = null) -> void:
 	vbox.add_child(desc)
 
 	var finish_btn = Button.new()
-	finish_btn.text = " Finish & Return "
-	finish_btn.custom_minimum_size = Vector2(160, 42)
+	finish_btn.text = " Return to Main Menu "
+	finish_btn.custom_minimum_size = Vector2(260, 42)
 	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	finish_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 	var eb_norm = StyleBoxFlat.new()
 	eb_norm.bg_color = Color(0.12, 0.50, 0.28, 0.95)
-	eb_norm.set_corner_radius_all(6)
+	eb_norm.corner_radius_top_left = 6
+	eb_norm.corner_radius_top_right = 6
+	eb_norm.corner_radius_bottom_left = 6
+	eb_norm.corner_radius_bottom_right = 6
 	finish_btn.add_theme_stylebox_override("normal", eb_norm)
+	vbox.add_child(finish_btn)
 
 	finish_btn.pressed.connect(func():
 		Global.play_click()
 		Global.active_simulator_quest = 0
 		Global.is_pc_quest_mode = false
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/selectmodes.tscn")
+		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 	)
-	vbox.add_child(finish_btn)
 
 func _show_coc3_2_completion_modal(target_container: Control = null) -> void:
 	var parent_node: Node = target_container
