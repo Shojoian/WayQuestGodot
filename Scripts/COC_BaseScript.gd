@@ -197,7 +197,10 @@ var _is_coc3_3_completed: bool = false
 var _coc3_3_tasks_status: Array[bool] = [false, false, false, false, false]
 var _coc3_3_opened_from_tools: bool = false
 var is_coc3_4: bool = false
+var _is_coc3_4_completed: bool = false
 var _coc3_4_tasks_status: Array[bool] = [false, false, false, false, false]
+var _coc3_4_opened_from_tools: bool = false
+var _coc3_4_ipv4_selected: bool = false
 var is_coc3_5: bool = false
 var _coc3_5_tasks_status: Array[bool] = [false, false, false, false, false]
 var is_coc4_1: bool = false
@@ -1641,7 +1644,7 @@ func _update_task_tracker_position() -> void:
 		_task_tracker_panel.offset_right = -15.0
 		_task_tracker_panel.offset_top = 55.0 if is_in_monitor else 100.0
 		_task_tracker_panel.offset_bottom = (95.0 if is_in_monitor else 140.0) if is_collapsed else (245.0 if is_in_monitor else 290.0)
-	elif is_coc3_3:
+	elif is_coc3_1 or is_coc3_2 or is_coc3_3 or is_coc3_4 or is_coc3_5:
 		_task_tracker_panel.anchor_left = 1.0
 		_task_tracker_panel.anchor_right = 1.0
 		_task_tracker_panel.anchor_top = 0.0
@@ -1649,8 +1652,8 @@ func _update_task_tracker_position() -> void:
 		_task_tracker_panel.offset_left = -350.0
 		_task_tracker_panel.offset_right = -15.0
 		_task_tracker_panel.offset_top = 15.0
-		_task_tracker_panel.offset_bottom = 180.0
-	elif is_coc2_4 or is_coc3_1 or is_coc3_2:
+		_task_tracker_panel.offset_bottom = 220.0 if is_coc3_1 else 180.0
+	elif is_coc2_4:
 		var is_in_monitor = (pc1_monitor_overlay != null and is_instance_valid(pc1_monitor_overlay)) or (_monitor_overlay != null and is_instance_valid(_monitor_overlay))
 		_task_tracker_panel.anchor_left = 1.0
 		_task_tracker_panel.anchor_right = 1.0
@@ -1681,6 +1684,66 @@ func _update_task_tracker_position() -> void:
 		_task_tracker_panel.offset_right = -15.0
 		_task_tracker_panel.offset_top = 55.0
 		_task_tracker_panel.offset_bottom = 95.0 if is_collapsed else 295.0
+
+func _place_task_tracker_behind_windows(target_root: Control = null) -> void:
+	var root: Control = target_root
+	if not root or not is_instance_valid(root):
+		if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+			root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+		if not root and _monitor_overlay and is_instance_valid(_monitor_overlay):
+			root = _monitor_overlay.get_node_or_null("PC2MonitorRoot")
+			if not root: root = _monitor_overlay.get_node_or_null("PC1MonitorRoot")
+			if not root: root = _monitor_overlay.get_node_or_null("MonitorRoot")
+	if not root or not is_instance_valid(root):
+		return
+
+	var panels_to_place: Array[Control] = []
+	if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		panels_to_place.append(_task_tracker_panel)
+	var chk_overlay = root.get_node_or_null("ChecklistOverlayPanel") as Control
+	if chk_overlay and is_instance_valid(chk_overlay) and not panels_to_place.has(chk_overlay):
+		panels_to_place.append(chk_overlay)
+
+	if panels_to_place.is_empty():
+		return
+
+	for p in panels_to_place:
+		# If currently on a separate CanvasLayer (layer 95/105) or another parent, reparent to monitor root
+		if p.get_parent() != root:
+			var old_p = p.get_parent()
+			if old_p:
+				old_p.remove_child(p)
+			root.add_child(p)
+
+		# Find the index of the first window so tracker is placed behind all open windows
+		var lowest_window_idx = -1
+		for i in range(root.get_child_count()):
+			var ch = root.get_child(i)
+			if panels_to_place.has(ch): continue
+			var cname = ch.name.to_lower()
+			if cname.ends_with("window") or cname.begins_with("dhcp") or cname.begins_with("servermanager") or cname.begins_with("aduc") or cname.begins_with("ncpa") or cname.begins_with("cmd") or cname.begins_with("newscope") or cname.begins_with("addroles") or cname.begins_with("sysdm") or cname.begins_with("systemproperties") or (ch is PanelContainer and ch.custom_minimum_size.x >= 400):
+				lowest_window_idx = i
+				break
+
+		if lowest_window_idx != -1:
+			root.move_child(p, lowest_window_idx)
+		else:
+			# Place right after desktop icons/taskbar, before any windows
+			var icons = root.get_node_or_null("COC3_4_DesktopIcons")
+			if not icons: icons = root.get_node_or_null("COC3_3_DesktopIcons")
+			if not icons: icons = root.get_node_or_null("COC3_2_DesktopIcons")
+			if not icons: icons = root.get_node_or_null("COC3_1_DesktopIcons")
+			if not icons: icons = root.get_node_or_null("DesktopIcons")
+			if icons:
+				root.move_child(p, min(icons.get_index() + 1, root.get_child_count() - 1))
+
+	# Hide floating CanvasLayers for COC 3.x so they do not overlap
+	for l_name in ["COC3_1_TaskTrackerLayer", "COC3_2_TaskTrackerLayer", "COC3_3_TaskTrackerLayer", "COC3_4_TaskTrackerLayer", "COC3_5_TaskTrackerLayer"]:
+		var cl = get_node_or_null(l_name) as CanvasLayer
+		if cl and is_instance_valid(cl):
+			cl.hide()
+
+	_update_task_tracker_position()
 
 func _update_task_tracker_coc1_1() -> void:
 	_update_task_tracker_position()
@@ -7031,12 +7094,15 @@ func _setup_pc2_style_desktop_ui(root: Control) -> void:
 		_update_task_tracker_coc3_3()
 		return
 
-	if is_coc3_4 or is_coc3_5:
+	if is_coc3_4:
+		_setup_coc3_4_desktop(root)
+		_update_task_tracker_coc3_4()
+		return
+
+	if is_coc3_5:
 		_setup_task_checklist_ui(root)
-		var existing_panel = root.get_node_or_null("ChecklistOverlayPanel")
-		if existing_panel and is_instance_valid(existing_panel):
-			root.move_child(existing_panel, root.get_child_count() - 1)
 		_setup_pc1_desktop_ui(root)
+		_place_task_tracker_behind_windows(root)
 		return
 
 	if is_coc1_2:
@@ -16206,6 +16272,13 @@ func _setup_coc3_3_environment() -> void:
 	)
 
 func _setup_coc3_4_environment() -> void:
+	_coc3_4_tasks_status = [false, false, false, false, false]
+	_coc3_4_opened_from_tools = false
+	_coc3_4_ipv4_selected = false
+	Global.pc1_dhcp_scopes.clear()
+	_is_coc3_4_completed = false
+	pc1_has_booted = false
+	_main_pc_has_booted = false
 	ups_main_power_on = true
 	server_switch_power_on = true
 	Global.is_pc_power_on = true
@@ -16235,11 +16308,25 @@ func _setup_coc3_4_environment() -> void:
 		var cable1 = server_cables.get_node_or_null("RJ45_TO_PC1_Cable_Mesh")
 		if cable1: cable1.visible = true
 
-	# Direct WayOS PC 1 Monitor Launch logged in as CIRCUIT\Administrator
-	_main_pc_has_booted = true
+	# Clean up any leftover task tracker or panel
+	var tracker_layer = get_node_or_null("COC3_4_TaskTrackerLayer")
+	if tracker_layer:
+		tracker_layer.queue_free()
+	if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		_task_tracker_panel.queue_free()
+		_task_tracker_panel = null
+
+	var ui_node = get_node_or_null("UI")
+	if ui_node:
+		var old_panel = ui_node.get_node_or_null("ChecklistOverlayPanel")
+		if old_panel: old_panel.queue_free()
+
+	# Create modern Task Progress Tracker UI (CanvasLayer layer = 105)
+	_create_task_tracker_ui_coc3_4()
+
+	# Launch WayOS PC 1 Monitor UI with authentic boot, loading & welcome sequence for COC 3.4
 	get_tree().create_timer(0.05).timeout.connect(func():
-		_start_pc1_screen_sequence()
-		_advance_pc1_screen_to_main()
+		_launch_coc3_4_pc1_monitor_ui()
 	)
 
 func _setup_coc3_5_environment() -> void:
@@ -16348,20 +16435,24 @@ func _check_coc3_5_task5_hook(username: String, password: String) -> void:
 			)
 
 func _check_coc3_4_task1_hook() -> void:
-	if is_coc3_4 and not _coc3_4_tasks_status[0]:
-		_coc3_4_tasks_status[0] = true
-		_refresh_checklist_items_unified_active()
-
-func _check_coc3_4_task2_hook(scope_name: String) -> void:
-	if is_coc3_4 and not _coc3_4_tasks_status[1]:
-		if scope_name.strip_edges().to_lower() == "scope1":
-			_coc3_4_tasks_status[1] = true
+	if is_coc3_4:
+		_coc3_4_opened_from_tools = true
+		if not _coc3_4_tasks_status[0]:
+			_coc3_4_tasks_status[0] = true
+			_update_task_tracker_coc3_4()
 			_refresh_checklist_items_unified_active()
+
+func _check_coc3_4_task2_hook(_scope_name: String = "") -> void:
+	if is_coc3_4 and not _coc3_4_tasks_status[1]:
+		_coc3_4_tasks_status[1] = true
+		_update_task_tracker_coc3_4()
+		_refresh_checklist_items_unified_active()
 
 func _check_coc3_4_task3_hook(start_ip: String, end_ip: String, _prefix: String, subnet: String) -> void:
 	if is_coc3_4 and not _coc3_4_tasks_status[2]:
 		if start_ip == "192.168.2.10" and end_ip == "192.168.2.50" and subnet == "255.255.255.0":
 			_coc3_4_tasks_status[2] = true
+			_update_task_tracker_coc3_4()
 			_refresh_checklist_items_unified_active()
 
 func _check_coc3_4_task4_hook(gateway: String, domain: String, dns_list: Array) -> void:
@@ -16369,6 +16460,7 @@ func _check_coc3_4_task4_hook(gateway: String, domain: String, dns_list: Array) 
 		var has_dns = ("192.168.2.2" in dns_list) or (Global.pc1_dns == "192.168.2.2")
 		if gateway == "192.168.2.1" and domain.to_lower() == "circuit.local" and has_dns:
 			_coc3_4_tasks_status[3] = true
+			_update_task_tracker_coc3_4()
 			_refresh_checklist_items_unified_active()
 
 func _check_coc3_4_task5_hook(activate_now: bool) -> void:
@@ -16377,6 +16469,7 @@ func _check_coc3_4_task5_hook(activate_now: bool) -> void:
 			Global.pc1_dhcp_scope_configured = true
 			Global.pc1_dhcp_scope_activated = true
 			_coc3_4_tasks_status[4] = true
+			_update_task_tracker_coc3_4()
 			_refresh_checklist_items_unified_active()
 			get_tree().create_timer(2.0).timeout.connect(func():
 				if is_coc3_4:
@@ -16806,7 +16899,7 @@ func _update_task_tracker_coc3_1() -> void:
 					ib_style.border_color = Color(0.4, 0.45, 0.5)
 				lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
 
-	_update_task_tracker_position()
+	_place_task_tracker_behind_windows()
 
 func _create_task_tracker_ui_coc3_2() -> void:
 	if _is_coc3_2_completed:
@@ -16954,7 +17047,7 @@ func _update_task_tracker_coc3_2() -> void:
 					ib_style.border_color = Color(0.4, 0.45, 0.5)
 				lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
 
-	_update_task_tracker_position()
+	_place_task_tracker_behind_windows()
 
 func _create_task_tracker_ui_coc3_3() -> void:
 	if _is_coc3_3_completed:
@@ -17127,7 +17220,180 @@ func _update_task_tracker_coc3_3() -> void:
 				lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
 			lbl.queue_redraw()
 
+	_place_task_tracker_behind_windows()
+
+func _create_task_tracker_ui_coc3_4() -> void:
+	if _is_coc3_4_completed:
+		return
+	var tracker_layer = get_node_or_null("COC3_4_TaskTrackerLayer") as CanvasLayer
+	if not tracker_layer:
+		tracker_layer = CanvasLayer.new()
+		tracker_layer.name = "COC3_4_TaskTrackerLayer"
+		tracker_layer.layer = 105
+		add_child(tracker_layer)
+
+	tracker_layer.show()
+
+	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
+	if old:
+		old.queue_free()
+
+	var ui_node = get_node_or_null("UI")
+	if ui_node and ui_node.has_node("TaskProgressTracker"):
+		ui_node.get_node("TaskProgressTracker").queue_free()
+
+	_task_tracker_panel = PanelContainer.new()
+	_task_tracker_panel.name = "TaskProgressTracker"
+	_task_tracker_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	tracker_layer.add_child(_task_tracker_panel)
 	_update_task_tracker_position()
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
+	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 8
+	style.content_margin_top = 6
+	style.content_margin_right = 8
+	style.content_margin_bottom = 6
+	_task_tracker_panel.add_theme_stylebox_override("panel", style)
+
+	_task_tracker_vbox = VBoxContainer.new()
+	_task_tracker_vbox.name = "ChecklistVBox"
+	_task_tracker_vbox.add_theme_constant_override("separation", 3)
+	_task_tracker_panel.add_child(_task_tracker_vbox)
+
+	var header = Label.new()
+	header.text = "🎯 Task Progress — COC 3.4"
+	header.add_theme_font_size_override("font_size", 12)
+	header.add_theme_color_override("font_color", Color(1, 1, 1))
+	_task_tracker_vbox.add_child(header)
+
+	var task_names = [
+		"Open DHCP Manager via Server Manager Tools",
+		"Launch New Scope Wizard under IPv4 (Scope1)",
+		"Define IP Pool Range (192.168.2.10 – 192.168.2.50)",
+		"Configure Gateway (192.168.2.1) & DNS (192.168.2.2)",
+		"Activate DHCP Scope & Verify Status"
+	]
+
+	_task_step_labels.clear()
+	for i in range(task_names.size()):
+		var t = task_names[i]
+		var item_hbox = HBoxContainer.new()
+		item_hbox.add_theme_constant_override("separation", 6)
+
+		var icon_box = PanelContainer.new()
+		icon_box.custom_minimum_size = Vector2(20, 20)
+		var ib_style = StyleBoxFlat.new()
+		ib_style.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+		ib_style.border_color = Color(0.4, 0.45, 0.5)
+		ib_style.border_width_left = 1
+		ib_style.border_width_top = 1
+		ib_style.border_width_right = 1
+		ib_style.border_width_bottom = 1
+		ib_style.set_corner_radius_all(3)
+		icon_box.add_theme_stylebox_override("panel", ib_style)
+
+		var icon_lbl = Label.new()
+		icon_lbl.name = "IconLabel"
+		icon_lbl.text = ""
+		icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		icon_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		icon_lbl.add_theme_font_size_override("font_size", 12)
+		icon_lbl.add_theme_color_override("font_color", Color(0.3, 0.9, 0.4))
+		icon_box.add_child(icon_lbl)
+		item_hbox.add_child(icon_box)
+
+		var step_lbl = Label.new()
+		step_lbl.name = "Task%d" % (i + 1)
+		step_lbl.text = t
+		step_lbl.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		step_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		step_lbl.add_theme_font_size_override("font_size", 11)
+		step_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+		item_hbox.add_child(step_lbl)
+
+		_task_tracker_vbox.add_child(item_hbox)
+		_task_step_labels.append(step_lbl)
+
+	_update_task_tracker_coc3_4()
+
+func _update_task_tracker_coc3_4() -> void:
+	if _is_coc3_4_completed:
+		return
+	var tracker_layer = get_node_or_null("COC3_4_TaskTrackerLayer") as CanvasLayer
+	if tracker_layer:
+		tracker_layer.show()
+	if not _task_tracker_panel or not is_instance_valid(_task_tracker_panel):
+		_create_task_tracker_ui_coc3_4()
+		return
+	_task_tracker_panel.show()
+	var vbox = _task_tracker_panel.get_node_or_null("ChecklistVBox") as VBoxContainer
+	if not vbox: return
+
+	var task_names = [
+		"Open DHCP Manager via Server Manager Tools",
+		"Launch New Scope Wizard under IPv4 (Scope1)",
+		"Define IP Pool Range (192.168.2.10 – 192.168.2.50)",
+		"Configure Gateway (192.168.2.1) & DNS (192.168.2.2)",
+		"Activate DHCP Scope & Verify Status"
+	]
+
+	for i in range(task_names.size()):
+		var lbl: Label = null
+		if i < _task_step_labels.size() and is_instance_valid(_task_step_labels[i]):
+			lbl = _task_step_labels[i]
+		if not lbl:
+			lbl = vbox.find_child("Task%d" % (i + 1), true, false) as Label
+		var hbox: HBoxContainer = null
+		if lbl and lbl is Label:
+			hbox = lbl.get_parent() as HBoxContainer
+		elif (i + 1) < vbox.get_child_count():
+			hbox = vbox.get_child(i + 1) as HBoxContainer
+			if hbox and hbox.get_child_count() >= 2:
+				lbl = hbox.get_child(1) as Label
+		if lbl and lbl is Label and hbox:
+			var icon_box = hbox.get_child(0) as PanelContainer if hbox.get_child_count() > 0 else null
+			var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
+
+			var is_done = _coc3_4_tasks_status[i] if i < _coc3_4_tasks_status.size() else false
+			lbl.text = task_names[i]
+
+			if is_done:
+				if icon_lbl:
+					icon_lbl.text = "✓"
+					icon_lbl.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+					icon_lbl.queue_redraw()
+				if icon_box:
+					var done_sb = StyleBoxFlat.new()
+					done_sb.bg_color = Color(0.18, 0.25, 0.22, 0.95)
+					done_sb.border_color = Color(0.3, 0.9, 0.4)
+					done_sb.set_border_width_all(1)
+					done_sb.set_corner_radius_all(3)
+					icon_box.add_theme_stylebox_override("panel", done_sb)
+					icon_box.queue_redraw()
+				lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.6))
+			else:
+				if icon_lbl:
+					icon_lbl.text = ""
+					icon_lbl.queue_redraw()
+				if icon_box:
+					var norm_sb = StyleBoxFlat.new()
+					norm_sb.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+					norm_sb.border_color = Color(0.4, 0.45, 0.5)
+					norm_sb.set_border_width_all(1)
+					norm_sb.set_corner_radius_all(3)
+					icon_box.add_theme_stylebox_override("panel", norm_sb)
+					icon_box.queue_redraw()
+				lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+			lbl.queue_redraw()
+
+	_place_task_tracker_behind_windows()
 
 func _check_coc3_1_task1_completion() -> void:
 	if connected_pc1_side and not _coc3_1_tasks_status[0]:
@@ -17366,6 +17632,149 @@ func _launch_coc3_3_pc1_monitor_ui() -> void:
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	enter_button.grab_focus()
 
+func _launch_coc3_4_pc1_monitor_ui() -> void:
+	if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+		pc1_monitor_overlay.queue_free()
+		pc1_monitor_overlay = null
+
+	var crosshair = get_node_or_null("UI/Crosshair")
+	if not crosshair: crosshair = find_child("Crosshair", true, false)
+	if crosshair: crosshair.visible = false
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	pc1_monitor_overlay = CanvasLayer.new()
+	pc1_monitor_overlay.layer = 90
+	add_child(pc1_monitor_overlay)
+
+	var root = Control.new()
+	root.name = "PC1MonitorRoot"
+	root.anchor_right = 1.0
+	root.anchor_bottom = 1.0
+	pc1_monitor_overlay.add_child(root)
+
+	var screen_tex_rect = TextureRect.new()
+	screen_tex_rect.name = "ScreenTexture"
+	screen_tex_rect.anchor_right = 1.0
+	screen_tex_rect.anchor_bottom = 1.0
+	screen_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	screen_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	root.add_child(screen_tex_rect)
+
+	# If already booted previously, directly display desktop
+	if pc1_has_booted:
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+		if main_tex:
+			screen_tex_rect.texture = main_tex
+			_apply_screen_texture_to_pc1_3d(main_tex)
+		_setup_coc3_4_desktop(root)
+		_update_task_tracker_coc3_4()
+		return
+
+	# Welcome Box (revealed after loading sequence)
+	var welcome_box = VBoxContainer.new()
+	welcome_box.name = "WelcomeBox"
+	welcome_box.anchor_left = 0.5
+	welcome_box.anchor_top = 0.5
+	welcome_box.anchor_right = 0.5
+	welcome_box.anchor_bottom = 0.5
+	welcome_box.offset_left = -220.0
+	welcome_box.offset_top = 35.0
+	welcome_box.offset_right = 220.0
+	welcome_box.offset_bottom = 150.0
+	welcome_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	welcome_box.add_theme_constant_override("separation", 14)
+	welcome_box.visible = false
+	root.add_child(welcome_box)
+
+	var pc_name_label = Label.new()
+	pc_name_label.text = "CIRCUIT\\Administrator"
+	pc_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pc_name_label.add_theme_font_size_override("font_size", 28)
+	pc_name_label.add_theme_color_override("font_color", Color(1, 1, 1, 1))
+	pc_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	pc_name_label.add_theme_constant_override("outline_size", 8)
+	welcome_box.add_child(pc_name_label)
+
+	var enter_button = Button.new()
+	enter_button.text = "Enter"
+	enter_button.custom_minimum_size = Vector2(140, 44)
+	enter_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	enter_button.add_theme_font_size_override("font_size", 20)
+	enter_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	welcome_box.add_child(enter_button)
+
+	var enter_desktop_func = func():
+		if not is_instance_valid(welcome_box) or not welcome_box.visible:
+			return
+		Global.play_click()
+		welcome_box.visible = false
+		welcome_box.queue_free()
+		pc1_has_booted = true
+		_main_pc_has_booted = true
+		pc1_screen_stage = PC1ScreenStage.MAIN
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+		if main_tex:
+			screen_tex_rect.texture = main_tex
+			_apply_screen_texture_to_pc1_3d(main_tex)
+		_setup_coc3_4_desktop(root)
+		_update_task_tracker_coc3_4()
+
+	enter_button.pressed.connect(enter_desktop_func)
+
+	root.gui_input.connect(func(event: InputEvent):
+		if event is InputEventKey and event.pressed and (event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER):
+			enter_desktop_func.call()
+	)
+
+	# Step 1: BOOT SCREEN for 2.8 seconds with RoundLoadingSpinner
+	var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
+	if boot_tex:
+		screen_tex_rect.texture = boot_tex
+		_apply_screen_texture_to_pc1_3d(boot_tex)
+
+	var boot_spinner = RoundLoadingSpinner.new()
+	boot_spinner.name = "Coc3_4_BootSpinner"
+	boot_spinner.anchor_left = 0.5
+	boot_spinner.anchor_right = 0.5
+	boot_spinner.anchor_top = 0.91
+	boot_spinner.anchor_bottom = 0.91
+	boot_spinner.offset_left = -25.0
+	boot_spinner.offset_right = 25.0
+	boot_spinner.offset_top = -25.0
+	boot_spinner.offset_bottom = 25.0
+	root.add_child(boot_spinner)
+
+	await get_tree().create_timer(2.8).timeout
+	if not is_instance_valid(pc1_monitor_overlay) or not is_instance_valid(root):
+		return
+
+	# Step 2: SERVER LOADING SCREEN for 2.5 seconds with RoundLoadingSpinner
+	var loading_tex = load("res://assets/Screens/Server_Loading_Screen.png") as Texture2D
+	if not loading_tex:
+		loading_tex = load("res://assets/Screens/LOADING SCREEN.png") as Texture2D
+	if loading_tex:
+		screen_tex_rect.texture = loading_tex
+		_apply_screen_texture_to_pc1_3d(loading_tex)
+
+	await get_tree().create_timer(2.5).timeout
+	if not is_instance_valid(pc1_monitor_overlay) or not is_instance_valid(root):
+		return
+
+	if is_instance_valid(boot_spinner):
+		boot_spinner.queue_free()
+
+	# Step 3: WELCOME SCREEN (Press Enter to begin)
+	var welcome_tex = load("res://assets/Screens/WELCOME SCREEN.png") as Texture2D
+	if welcome_tex:
+		screen_tex_rect.texture = welcome_tex
+		_apply_screen_texture_to_pc1_3d(welcome_tex)
+	welcome_box.visible = true
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	enter_button.grab_focus()
+
 func _start_pc1_screen_sequence() -> void:
 	if is_coc3_2:
 		super._start_pc1_screen_sequence()
@@ -17375,6 +17784,9 @@ func _start_pc1_screen_sequence() -> void:
 		return
 	elif is_coc3_3:
 		_launch_coc3_3_pc1_monitor_ui()
+		return
+	elif is_coc3_4:
+		_launch_coc3_4_pc1_monitor_ui()
 		return
 	super._start_pc1_screen_sequence()
 
@@ -17396,6 +17808,15 @@ func _advance_pc1_screen_to_main() -> void:
 			if root:
 				_setup_coc3_3_desktop(root)
 		_update_task_tracker_coc3_3()
+		return
+	elif is_coc3_4:
+		super._advance_pc1_screen_to_main()
+		if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+			pc1_monitor_overlay.layer = 90
+			var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+			if root:
+				_setup_coc3_4_desktop(root)
+		_update_task_tracker_coc3_4()
 		return
 	super._advance_pc1_screen_to_main()
 
@@ -17633,6 +18054,9 @@ func _setup_coc3_1_desktop(root: Control) -> void:
 	)
 	icons_container.add_child(cmd_btn)
 
+	_update_task_tracker_coc3_1()
+	_place_task_tracker_behind_windows(root)
+
 func _create_coc3_2_desktop_icon(label_text: String, icon_path: String) -> Button:
 	var btn = Button.new()
 	btn.custom_minimum_size = Vector2(96, 92)
@@ -17740,6 +18164,7 @@ func _setup_coc3_2_desktop(root: Control) -> void:
 		chk.queue_free()
 
 	_update_task_tracker_coc3_2()
+	_place_task_tracker_behind_windows(root)
 
 func _setup_coc3_3_desktop(root: Control) -> void:
 	# Clean up any existing COC3_3 desktop icons
@@ -17793,6 +18218,62 @@ func _setup_coc3_3_desktop(root: Control) -> void:
 		chk.queue_free()
 
 	_update_task_tracker_coc3_3()
+	_place_task_tracker_behind_windows(root)
+
+func _setup_coc3_4_desktop(root: Control) -> void:
+	# Clean up any existing desktop icons
+	var existing = root.get_node_or_null("COC3_4_DesktopIcons")
+	if existing and is_instance_valid(existing):
+		existing.queue_free()
+
+	var existing_checklist = root.get_node_or_null("ChecklistOverlayPanel")
+	if existing_checklist and is_instance_valid(existing_checklist):
+		existing_checklist.queue_free()
+
+	var icons_container = VBoxContainer.new()
+	icons_container.name = "COC3_4_DesktopIcons"
+	icons_container.anchor_left = 0.0
+	icons_container.anchor_top = 0.0
+	icons_container.offset_left = 28
+	icons_container.offset_top = 28
+	icons_container.add_theme_constant_override("separation", 18)
+	root.add_child(icons_container)
+
+	# 1. Server Manager Desktop Icon
+	var sm_btn = _create_coc3_2_desktop_icon("Server Manager", "res://assets/server_icon.png")
+	sm_btn.pressed.connect(func():
+		Global.play_click()
+		_open_pc1_server_manager_window()
+	)
+	icons_container.add_child(sm_btn)
+
+
+	# 3. Network Connections Desktop Icon
+	var ncpa_btn = _create_coc3_2_desktop_icon("Network Connections\n(ncpa.cpl)", "res://assets/network_icon.png")
+	ncpa_btn.pressed.connect(func():
+		Global.play_click()
+		_open_pc1_ncpa_window()
+	)
+	icons_container.add_child(ncpa_btn)
+
+	# 4. Command Prompt (CMD) Desktop Icon
+	var cmd_btn = _create_coc3_2_desktop_icon("Command Prompt\n(cmd.exe)", "res://assets/terminal_icon.png")
+	cmd_btn.pressed.connect(func():
+		Global.play_click()
+		_open_pc1_cmd_window()
+	)
+	icons_container.add_child(cmd_btn)
+
+	# Taskbar and Start button
+	_setup_pc1_desktop_ui(root)
+
+	# Remove any legacy checklist panel if spawned by pc1 desktop ui
+	var chk = root.get_node_or_null("ChecklistOverlayPanel")
+	if chk and is_instance_valid(chk):
+		chk.queue_free()
+
+	_update_task_tracker_coc3_4()
+	_place_task_tracker_behind_windows(root)
 
 # --- Unified Dark UI Theme Helpers (Shared between COC 3.1 & COC 3.2) ---
 func _get_unified_dark_window_style() -> StyleBoxFlat:
@@ -17918,7 +18399,7 @@ func _style_unified_checkbox(chk: CheckBox) -> void:
 	chk.add_theme_color_override("font_hover_pressed_color", Color(1.0, 1.0, 1.0))
 
 func _open_pc1_server_manager_window() -> void:
-	if not (is_coc3_2 or is_coc3_3):
+	if not (is_coc3_2 or is_coc3_3 or is_coc3_4):
 		super._open_pc1_server_manager_window()
 		return
 
@@ -17934,6 +18415,7 @@ func _open_pc1_server_manager_window() -> void:
 		root.move_child(pc1_server_manager_window, root.get_child_count() - 1)
 		_update_server_manager_header_icons()
 		_refresh_coc3_2_server_manager_cards()
+		_place_task_tracker_behind_windows(root)
 		if is_coc3_2 and Global.pc1_domain_controller_promoted and not _coc3_2_tasks_status[4]:
 			_check_coc3_2_task5_hook()
 		return
@@ -18078,6 +18560,7 @@ func _open_pc1_server_manager_window() -> void:
 
 	root.add_child(pc1_server_manager_window)
 	_refresh_coc3_2_server_manager_cards()
+	_place_task_tracker_behind_windows(root)
 
 	if is_coc3_2 and Global.pc1_domain_controller_promoted and not _coc3_2_tasks_status[4]:
 		_check_coc3_2_task5_hook()
@@ -18271,6 +18754,11 @@ func _toggle_pc1_tools_menu() -> void:
 	dhcp_btn.pressed.connect(func():
 		Global.play_click()
 		pc1_tools_menu_popup.visible = false
+		if is_coc3_4:
+			_coc3_4_opened_from_tools = true
+			_coc3_4_tasks_status[0] = true
+			_update_task_tracker_coc3_4()
+			_refresh_checklist_items_unified_active()
 		_open_pc1_dhcp_window()
 	)
 	vbox.add_child(dhcp_btn)
@@ -18279,7 +18767,7 @@ func _toggle_pc1_tools_menu() -> void:
 	root.add_child(pc1_tools_menu_popup)
 
 func _open_pc1_ncpa_window() -> void:
-	if is_coc3_1 or is_coc3_2 or is_coc3_3:
+	if is_coc3_1 or is_coc3_2 or is_coc3_3 or is_coc3_4:
 		if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
 			return
 		var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
@@ -18290,7 +18778,7 @@ func _open_pc1_ncpa_window() -> void:
 	super._open_pc1_ncpa_window()
 
 func _open_pc1_cmd_window() -> void:
-	if is_coc3_1 or is_coc3_2 or is_coc3_3:
+	if is_coc3_1 or is_coc3_2 or is_coc3_3 or is_coc3_4:
 		if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
 			return
 		var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
@@ -19174,6 +19662,7 @@ func _open_coc3_1_ncpa(root: Control) -> void:
 	var existing = root.get_node_or_null("NCPAWindow_COC3_1")
 	if existing and is_instance_valid(existing):
 		root.move_child(existing, root.get_child_count() - 1)
+		_place_task_tracker_behind_windows(root)
 		return
 
 	var win = PanelContainer.new()
@@ -19200,6 +19689,7 @@ func _open_coc3_1_ncpa(root: Control) -> void:
 	sb.shadow_size = 12
 	win.add_theme_stylebox_override("panel", sb)
 	root.add_child(win)
+	_place_task_tracker_behind_windows(root)
 
 	var vbox = VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 0)
@@ -19510,6 +20000,7 @@ func _open_coc3_1_ipv4_properties(root: Control) -> void:
 	sb.shadow_size = 14
 	win.add_theme_stylebox_override("panel", sb)
 	root.add_child(win)
+	_place_task_tracker_behind_windows(root)
 
 	var vbox = VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 8)
@@ -19835,6 +20326,7 @@ func _open_coc3_1_cmd(root: Control) -> void:
 	var existing = root.get_node_or_null("CMDWindow_COC3_1")
 	if existing and is_instance_valid(existing):
 		root.move_child(existing, root.get_child_count() - 1)
+		_place_task_tracker_behind_windows(root)
 		return
 
 	var win = PanelContainer.new()
@@ -19859,6 +20351,7 @@ func _open_coc3_1_cmd(root: Control) -> void:
 	sb.set_corner_radius_all(6)
 	win.add_theme_stylebox_override("panel", sb)
 	root.add_child(win)
+	_place_task_tracker_behind_windows(root)
 
 	var vbox = VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 4)
@@ -20310,8 +20803,8 @@ func _show_coc3_2_completion_modal(target_container: Control = null) -> void:
 	)
 
 func _show_pc1_toast(msg: String) -> void:
-	if is_coc3_3:
-		# Completely suppress bottom-right sliding error toast banner in COC 3.3
+	if is_coc3_3 or is_coc3_4:
+		# Completely suppress bottom-right sliding error toast banner in COC 3.3 & COC 3.4
 		return
 	super._show_pc1_toast(msg)
 
@@ -20600,6 +21093,7 @@ func _open_pc1_aduc_window() -> void:
 		root.move_child(pc1_aduc_window, root.get_child_count() - 1)
 		_refresh_aduc_user_list()
 		_check_coc3_3_task1_hook()
+		_place_task_tracker_behind_windows(root)
 		return
 
 	pc1_aduc_window = PanelContainer.new()
@@ -20914,6 +21408,7 @@ func _open_pc1_aduc_window() -> void:
 	root.add_child(pc1_aduc_window)
 	_refresh_aduc_user_list()
 	_check_coc3_3_task1_hook()
+	_place_task_tracker_behind_windows(root)
 
 func _refresh_aduc_user_list() -> void:
 	if not is_coc3_3:
@@ -21695,61 +22190,144 @@ func _show_coc3_3_completion_modal(target_container: Control = null) -> void:
 		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 	)
 
-func _show_coc3_4_completion_modal(target_container: Control = null) -> void:
-	var parent_node: Node = target_container
-	if not parent_node or not is_instance_valid(parent_node):
-		parent_node = get_node_or_null("UI")
-	if not parent_node: parent_node = self
+func _show_coc3_4_completion_modal(_target_container: Control = null) -> void:
+	if _is_coc3_4_completed:
+		return
+	_is_coc3_4_completed = true
+	Global.update_quest_progress(34, 100.0)
+	_dismiss_coc3_4_warning_dialog()
 
-	var existing = parent_node.get_node_or_null("COC3_4_CompletionModal")
-	if existing: return
+	# Close open windows if any
+	if pc1_dhcp_window and is_instance_valid(pc1_dhcp_window):
+		pc1_dhcp_window.queue_free()
+		pc1_dhcp_window = null
+	if pc1_server_manager_window and is_instance_valid(pc1_server_manager_window):
+		pc1_server_manager_window.queue_free()
+		pc1_server_manager_window = null
+	if pc1_new_scope_wizard and is_instance_valid(pc1_new_scope_wizard):
+		pc1_new_scope_wizard.queue_free()
+		pc1_new_scope_wizard = null
 
+	# Close monitor overlays if open
+	if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+		pc1_monitor_overlay.queue_free()
+		pc1_monitor_overlay = null
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		_monitor_overlay.queue_free()
+		_monitor_overlay = null
+
+	# Clean up Task Progress Tracker
+	var tracker_layer = get_node_or_null("COC3_4_TaskTrackerLayer")
+	if tracker_layer:
+		tracker_layer.queue_free()
+	if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		_task_tracker_panel.hide()
+		_task_tracker_panel.queue_free()
+		_task_tracker_panel = null
+
+	# Hide entire 3D UI layer so nothing behind is visible
+	var ui_node = get_node_or_null("UI")
+	if ui_node:
+		ui_node.visible = false
+
+	var crosshair = get_node_or_null("UI/Crosshair")
+	if not crosshair:
+		crosshair = find_child("Crosshair", true, false)
+	if crosshair:
+		crosshair.visible = false
+
+	var status_panel = get_node_or_null("UI/StatusPanel")
+	if status_panel:
+		status_panel.hide()
+
+	var pause_btn = get_node_or_null("UI/PauseButton")
+	if not pause_btn: pause_btn = find_child("PauseButton", true, false)
+	if pause_btn:
+		pause_btn.visible = false
+		if pause_btn is BaseButton:
+			pause_btn.disabled = true
+
+	# Remove Pause Menu if Escape was pressed
+	var pause_menu = get_node_or_null("PauseMenuCanvas")
+	if pause_menu:
+		pause_menu.queue_free()
+
+	# Force mouse mode visible
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	# Modal Overlay Layer with full-screen dark backdrop
+	var modal_layer = get_node_or_null("COC3_4_CompletionModalLayer") as CanvasLayer
+	if not modal_layer:
+		modal_layer = CanvasLayer.new()
+		modal_layer.name = "COC3_4_CompletionModalLayer"
+		modal_layer.layer = 200
+		add_child(modal_layer)
+
+	for c in modal_layer.get_children():
+		c.queue_free()
+
+	var dim_bg = ColorRect.new()
+	dim_bg.name = "DimBackground"
+	dim_bg.color = Color(0.0, 0.0, 0.0, 0.7)
+	dim_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim_bg.mouse_filter = Control.MOUSE_FILTER_STOP
+	modal_layer.add_child(dim_bg)
+
+	# Modal Container matching COC 3.1, 3.2 & 3.3 layout exactly (480x300)
 	var modal = PanelContainer.new()
-	modal.name = "COC3_4_CompletionModal"
+	modal.name = "QuestCompletedWindow"
+	modal.custom_minimum_size = Vector2(480, 300)
+	modal.anchors_preset = Control.PRESET_CENTER
 	modal.anchor_left = 0.5
 	modal.anchor_top = 0.5
 	modal.anchor_right = 0.5
 	modal.anchor_bottom = 0.5
-	modal.offset_left = -260
-	modal.offset_top = -140
-	modal.offset_right = 260
-	modal.offset_bottom = 140
+	modal.offset_left = -240.0
+	modal.offset_top = -150.0
+	modal.offset_right = 240.0
+	modal.offset_bottom = 150.0
+	modal.mouse_filter = Control.MOUSE_FILTER_STOP
 
-	var ps = StyleBoxFlat.new()
-	ps.bg_color = Color(0.08, 0.12, 0.18, 0.96)
-	ps.border_width_left = 2
-	ps.border_width_top = 2
-	ps.border_width_right = 2
-	ps.border_width_bottom = 2
-	ps.border_color = Color(0.3, 0.9, 0.5, 0.8)
-	ps.set_corner_radius_all(12)
-	ps.shadow_color = Color(0, 0, 0, 0.7)
-	ps.shadow_size = 16
-	modal.add_theme_stylebox_override("panel", ps)
-	parent_node.add_child(modal)
+	var ws = StyleBoxFlat.new()
+	ws.bg_color = Color(0.08, 0.12, 0.18, 0.95)
+	ws.border_width_left = 2
+	ws.border_width_top = 2
+	ws.border_width_right = 2
+	ws.border_width_bottom = 2
+	ws.border_color = Color(0.3, 0.9, 0.4, 0.9)
+	ws.corner_radius_top_left = 12
+	ws.corner_radius_top_right = 12
+	ws.corner_radius_bottom_left = 12
+	ws.corner_radius_bottom_right = 12
+	ws.shadow_color = Color(0, 0, 0, 0.6)
+	ws.shadow_size = 12
+	modal.add_theme_stylebox_override("panel", ws)
+	modal_layer.add_child(modal)
+	_quest_completed_window = modal
 
 	var margin = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 22)
-	margin.add_theme_constant_override("margin_right", 22)
-	margin.add_theme_constant_override("margin_top", 20)
-	margin.add_theme_constant_override("margin_bottom", 20)
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
 	modal.add_child(margin)
 
 	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
+	vbox.add_theme_constant_override("separation", 8)
 	margin.add_child(vbox)
 
 	var title = Label.new()
-	title.text = "QUEST 3.4 COMPLETED!"
+	title.text = "COC 3.4 COMPLETED!"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_font_size_override("font_size", 20)
 	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
 	vbox.add_child(title)
 
 	vbox.add_child(HSeparator.new())
 
 	var desc = Label.new()
-	desc.text = "Task: Configure & Activate DHCP Scope (192.168.2.10 - .50)\nStatus: SUCCESS!\n\nSuccessfully opened DHCP Manager, launched New Scope Wizard under IPv4 for Scope1, defined IP pool range 192.168.2.10 to 192.168.2.50, configured Default Gateway 192.168.2.1 and DNS 192.168.2.2, activated the DHCP scope, and verified Active status."
+	desc.text = "Task: Configure & Activate DHCP Scope (192.168.2.10 – 192.168.2.50)\nStatus: SUCCESS!\n\nSuccessfully opened DHCP Manager, launched New Scope Wizard under IPv4 for Scope1, defined IP pool range 192.168.2.10 to 192.168.2.50 with subnet 255.255.255.0, configured Default Gateway 192.168.2.1 and DNS 192.168.2.2, activated the DHCP scope, and verified Active status in console."
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	desc.add_theme_font_size_override("font_size", 12)
 	desc.add_theme_color_override("font_color", Color(0.85, 0.95, 0.88))
@@ -21757,24 +22335,1323 @@ func _show_coc3_4_completion_modal(target_container: Control = null) -> void:
 	vbox.add_child(desc)
 
 	var finish_btn = Button.new()
-	finish_btn.text = " Finish & Return "
-	finish_btn.custom_minimum_size = Vector2(160, 42)
+	finish_btn.text = " Return to Main Menu "
+	finish_btn.custom_minimum_size = Vector2(260, 42)
 	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	finish_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 	var eb_norm = StyleBoxFlat.new()
 	eb_norm.bg_color = Color(0.12, 0.50, 0.28, 0.95)
-	eb_norm.set_corner_radius_all(6)
+	eb_norm.corner_radius_top_left = 6
+	eb_norm.corner_radius_top_right = 6
+	eb_norm.corner_radius_bottom_left = 6
+	eb_norm.corner_radius_bottom_right = 6
 	finish_btn.add_theme_stylebox_override("normal", eb_norm)
+	vbox.add_child(finish_btn)
 
 	finish_btn.pressed.connect(func():
 		Global.play_click()
 		Global.active_simulator_quest = 0
 		Global.is_pc_quest_mode = false
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/selectmodes.tscn")
+		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 	)
-	vbox.add_child(finish_btn)
+
+# =========================================================================
+# --- COC 3.4 (DHCP Configuration) Isolated Implementation ---
+# =========================================================================
+
+func _dismiss_coc3_4_warning_dialog() -> void:
+	if not is_coc3_4:
+		return
+	var targets: Array = []
+	if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+		var t1 = pc1_monitor_overlay.find_child("COC3_4_WarningDialog", true, false)
+		if t1: targets.append(t1)
+	var ui = get_node_or_null("UI")
+	if ui:
+		var t2 = ui.find_child("COC3_4_WarningDialog", true, false)
+		if t2: targets.append(t2)
+	if pc1_new_scope_wizard and is_instance_valid(pc1_new_scope_wizard):
+		var t3 = pc1_new_scope_wizard.find_child("COC3_4_WarningDialog", true, false)
+		if t3: targets.append(t3)
+	for t in targets:
+		if is_instance_valid(t):
+			t.queue_free()
+
+func _show_coc3_4_warning_dialog(parent_win: Control, title_text: String, msg_text: String, on_ok_callback: Callable = Callable()) -> void:
+	if not is_coc3_4:
+		return
+	_dismiss_coc3_4_warning_dialog()
+
+	var target_parent: Node = null
+	if parent_win and is_instance_valid(parent_win):
+		target_parent = parent_win
+	elif pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+		target_parent = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+		if not target_parent:
+			target_parent = pc1_monitor_overlay
+	if not target_parent:
+		target_parent = get_node_or_null("UI")
+	if not target_parent:
+		target_parent = self
+
+	var old = target_parent.find_child("COC3_4_WarningDialog", true, false)
+	if old and is_instance_valid(old):
+		old.queue_free()
+
+	# Authentic Centered Windows Modal Dialog
+	var modal_backdrop = PanelContainer.new()
+	modal_backdrop.name = "COC3_4_WarningDialog"
+	modal_backdrop.anchors_preset = Control.PRESET_FULL_RECT
+	modal_backdrop.anchor_left = 0.0
+	modal_backdrop.anchor_top = 0.0
+	modal_backdrop.anchor_right = 1.0
+	modal_backdrop.anchor_bottom = 1.0
+	modal_backdrop.offset_left = 0.0
+	modal_backdrop.offset_top = 0.0
+	modal_backdrop.offset_right = 0.0
+	modal_backdrop.offset_bottom = 0.0
+	modal_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+
+	var bd_style = StyleBoxFlat.new()
+	bd_style.bg_color = Color(0, 0, 0, 0.5)
+	modal_backdrop.add_theme_stylebox_override("panel", bd_style)
+
+	var dlg = PanelContainer.new()
+	dlg.name = "DialogBox"
+	dlg.custom_minimum_size = Vector2(420, 160)
+	dlg.anchors_preset = Control.PRESET_CENTER
+	dlg.anchor_left = 0.5
+	dlg.anchor_top = 0.5
+	dlg.anchor_right = 0.5
+	dlg.anchor_bottom = 0.5
+	dlg.offset_left = -210.0
+	dlg.offset_top = -80.0
+	dlg.offset_right = 210.0
+	dlg.offset_bottom = 80.0
+
+	var dlg_style = StyleBoxFlat.new()
+	dlg_style.bg_color = Color(0.13, 0.15, 0.19, 0.99)
+	dlg_style.border_color = Color(0.35, 0.45, 0.60, 0.95)
+	dlg_style.border_width_left = 1
+	dlg_style.border_width_top = 1
+	dlg_style.border_width_right = 1
+	dlg_style.border_width_bottom = 1
+	dlg_style.set_corner_radius_all(6)
+	dlg_style.shadow_color = Color(0, 0, 0, 0.7)
+	dlg_style.shadow_size = 18
+	dlg.add_theme_stylebox_override("panel", dlg_style)
+	modal_backdrop.add_child(dlg)
+
+	var dvbox = VBoxContainer.new()
+	dvbox.add_theme_constant_override("separation", 0)
+	dlg.add_child(dvbox)
+
+	var tb = PanelContainer.new()
+	tb.add_theme_stylebox_override("panel", _get_unified_dark_title_bar_style())
+	var tb_hbox = HBoxContainer.new()
+	tb_hbox.add_theme_constant_override("separation", 8)
+
+	var t_icon = Label.new()
+	t_icon.text = "⚠️"
+	t_icon.add_theme_font_size_override("font_size", 12)
+	tb_hbox.add_child(t_icon)
+
+	var t_lbl = Label.new()
+	t_lbl.text = title_text
+	t_lbl.add_theme_font_size_override("font_size", 12)
+	t_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	tb_hbox.add_child(t_lbl)
+
+	var sp = Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(sp)
+
+	var close_func = func():
+		Global.play_click()
+		if is_instance_valid(modal_backdrop):
+			modal_backdrop.queue_free()
+		if on_ok_callback.is_valid():
+			on_ok_callback.call()
+
+	var c_btn = _create_unified_close_button(close_func)
+	tb_hbox.add_child(c_btn)
+	tb.add_child(tb_hbox)
+	dvbox.add_child(tb)
+
+	var content_margin = MarginContainer.new()
+	content_margin.add_theme_constant_override("margin_left", 18)
+	content_margin.add_theme_constant_override("margin_right", 18)
+	content_margin.add_theme_constant_override("margin_top", 14)
+	content_margin.add_theme_constant_override("margin_bottom", 14)
+	content_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var cvbox = VBoxContainer.new()
+	cvbox.add_theme_constant_override("separation", 14)
+
+	var body_msg = Label.new()
+	body_msg.text = msg_text
+	body_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body_msg.add_theme_font_size_override("font_size", 11)
+	body_msg.add_theme_color_override("font_color", Color(0.9, 0.92, 0.96))
+	body_msg.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cvbox.add_child(body_msg)
+
+	var ok_hbox = HBoxContainer.new()
+	ok_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	var ok_btn = Button.new()
+	ok_btn.text = "   OK   "
+	ok_btn.custom_minimum_size = Vector2(85, 28)
+	_style_unified_primary_button(ok_btn)
+	ok_btn.pressed.connect(close_func)
+	ok_hbox.add_child(ok_btn)
+	cvbox.add_child(ok_hbox)
+
+	content_margin.add_child(cvbox)
+	dvbox.add_child(content_margin)
+
+	target_parent.add_child(modal_backdrop)
+	ok_btn.grab_focus()
+
+func _coc3_4_ip_to_int(ip_str: String) -> int:
+	var parts = ip_str.strip_edges().split(".")
+	if parts.size() != 4:
+		return -1
+	var val = 0
+	for p in parts:
+		if not p.is_valid_int():
+			return -1
+		var n = p.to_int()
+		if n < 0 or n > 255:
+			return -1
+		val = (val << 8) | n
+	return val
+
+func _open_pc1_dhcp_window() -> void:
+	if not is_coc3_4:
+		super._open_pc1_dhcp_window()
+		return
+
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+
+	if pc1_dhcp_window and is_instance_valid(pc1_dhcp_window):
+		pc1_dhcp_window.visible = true
+		root.move_child(pc1_dhcp_window, root.get_child_count() - 1)
+		_refresh_dhcp_scope_list()
+		if _coc3_4_opened_from_tools:
+			_check_coc3_4_task1_hook()
+		_place_task_tracker_behind_windows(root)
+		return
+
+	pc1_dhcp_window = PanelContainer.new()
+	pc1_dhcp_window.name = "DHCPWindow"
+	pc1_dhcp_window.custom_minimum_size = Vector2(720, 470)
+	pc1_dhcp_window.anchors_preset = Control.PRESET_CENTER
+	pc1_dhcp_window.anchor_left = 0.5
+	pc1_dhcp_window.anchor_top = 0.5
+	pc1_dhcp_window.anchor_right = 0.5
+	pc1_dhcp_window.anchor_bottom = 0.5
+	pc1_dhcp_window.offset_left = -360.0
+	pc1_dhcp_window.offset_top = -235.0
+	pc1_dhcp_window.offset_right = 360.0
+	pc1_dhcp_window.offset_bottom = 235.0
+	pc1_dhcp_window.add_theme_stylebox_override("panel", _get_unified_dark_window_style())
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	pc1_dhcp_window.add_child(vbox)
+
+	# Title bar
+	var title_bar = PanelContainer.new()
+	title_bar.add_theme_stylebox_override("panel", _get_unified_dark_title_bar_style())
+
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "DHCP"
+	title_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	title_lbl.add_theme_font_size_override("font_size", 13)
+	tb_hbox.add_child(title_lbl)
+
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+
+	var close_btn = _create_unified_close_button(func():
+		pc1_dhcp_window.visible = false
+	)
+	tb_hbox.add_child(close_btn)
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, pc1_dhcp_window)
+
+	# Static Header Menu Toolbar (File, Action, View, Help) - NO generic "+ New Scope..." button
+	var toolbar = PanelContainer.new()
+	var tool_style = StyleBoxFlat.new()
+	tool_style.bg_color = Color(0.14, 0.16, 0.20, 1.0)
+	tool_style.content_margin_left = 10
+	tool_style.content_margin_right = 10
+	tool_style.content_margin_top = 4
+	tool_style.content_margin_bottom = 4
+	tool_style.border_width_bottom = 1
+	tool_style.border_color = Color(0.2, 0.25, 0.32, 0.8)
+	toolbar.add_theme_stylebox_override("panel", tool_style)
+
+	var tool_hbox = HBoxContainer.new()
+	tool_hbox.add_theme_constant_override("separation", 16)
+	var static_headers = ["File", "Action", "View", "Help"]
+	for h in static_headers:
+		if is_coc3_4 and h == "Action":
+			var act_btn = Button.new()
+			act_btn.text = "Action"
+			act_btn.flat = true
+			act_btn.add_theme_color_override("font_color", Color(0.8, 0.85, 0.92))
+			act_btn.add_theme_color_override("font_hover_color", Color(0.4, 0.85, 1.0))
+			act_btn.add_theme_font_size_override("font_size", 11)
+			act_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			act_btn.pressed.connect(func():
+				Global.play_click()
+				_open_dhcp_action_menu(act_btn)
+			)
+			tool_hbox.add_child(act_btn)
+		else:
+			var h_lbl = Label.new()
+			h_lbl.text = h
+			h_lbl.add_theme_color_override("font_color", Color(0.7, 0.75, 0.82))
+			h_lbl.add_theme_font_size_override("font_size", 11)
+			tool_hbox.add_child(h_lbl)
+	toolbar.add_child(tool_hbox)
+	vbox.add_child(toolbar)
+
+	# Body Split
+	var body_hbox = HBoxContainer.new()
+	body_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_hbox.add_theme_constant_override("separation", 0)
+
+	# Left Tree Panel
+	var left_panel = PanelContainer.new()
+	left_panel.custom_minimum_size = Vector2(230, 0)
+	var lp_style = StyleBoxFlat.new()
+	lp_style.bg_color = Color(0.10, 0.12, 0.15, 1.0)
+	lp_style.content_margin_left = 10
+	lp_style.content_margin_top = 10
+	lp_style.content_margin_right = 10
+	lp_style.content_margin_bottom = 10
+	lp_style.border_width_right = 1
+	lp_style.border_color = Color(0.2, 0.25, 0.32, 0.8)
+	left_panel.add_theme_stylebox_override("panel", lp_style)
+
+	var tree_vbox = VBoxContainer.new()
+	tree_vbox.name = "DHCPTreeVBox"
+	tree_vbox.add_theme_constant_override("separation", 6)
+	left_panel.add_child(tree_vbox)
+	body_hbox.add_child(left_panel)
+
+	# Right Scope View Panel
+	var right_panel = PanelContainer.new()
+	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var rp_style = StyleBoxFlat.new()
+	rp_style.bg_color = Color(0.12, 0.13, 0.17, 1.0)
+	right_panel.add_theme_stylebox_override("panel", rp_style)
+
+	var right_vbox = VBoxContainer.new()
+	right_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_vbox.add_theme_constant_override("separation", 0)
+
+	# Column headers
+	var col_header = PanelContainer.new()
+	var ch_style = StyleBoxFlat.new()
+	ch_style.bg_color = Color(0.14, 0.16, 0.21, 1.0)
+	ch_style.content_margin_left = 12
+	ch_style.content_margin_right = 12
+	ch_style.content_margin_top = 4
+	ch_style.content_margin_bottom = 4
+	col_header.add_theme_stylebox_override("panel", ch_style)
+
+	var col_hbox = HBoxContainer.new()
+	var ch_name = Label.new()
+	ch_name.text = "Scope Name"
+	ch_name.custom_minimum_size = Vector2(160, 0)
+	ch_name.add_theme_font_size_override("font_size", 11)
+	ch_name.add_theme_color_override("font_color", Color(0.7, 0.75, 0.82))
+	col_hbox.add_child(ch_name)
+
+	var ch_range = Label.new()
+	ch_range.text = "Address Range"
+	ch_range.custom_minimum_size = Vector2(180, 0)
+	ch_range.add_theme_font_size_override("font_size", 11)
+	ch_range.add_theme_color_override("font_color", Color(0.7, 0.75, 0.82))
+	col_hbox.add_child(ch_range)
+
+	var ch_status = Label.new()
+	ch_status.text = "Status"
+	ch_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ch_status.add_theme_font_size_override("font_size", 11)
+	ch_status.add_theme_color_override("font_color", Color(0.7, 0.75, 0.82))
+	col_hbox.add_child(ch_status)
+	col_header.add_child(col_hbox)
+	right_vbox.add_child(col_header)
+
+	var scroll = ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var scroll_margin = MarginContainer.new()
+	scroll_margin.add_theme_constant_override("margin_left", 8)
+	scroll_margin.add_theme_constant_override("margin_right", 8)
+	scroll_margin.add_theme_constant_override("margin_top", 6)
+	scroll_margin.add_theme_constant_override("margin_bottom", 6)
+	scroll_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var scope_vbox = VBoxContainer.new()
+	scope_vbox.name = "DHCPScopeViewVBox"
+	scope_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scope_vbox.add_theme_constant_override("separation", 4)
+	scroll_margin.add_child(scope_vbox)
+	scroll.add_child(scroll_margin)
+	right_vbox.add_child(scroll)
+	right_panel.add_child(right_vbox)
+	body_hbox.add_child(right_panel)
+	vbox.add_child(body_hbox)
+
+	root.add_child(pc1_dhcp_window)
+	_refresh_dhcp_scope_list()
+	if _coc3_4_opened_from_tools:
+		_check_coc3_4_task1_hook()
+	_place_task_tracker_behind_windows(root)
+
+func _refresh_dhcp_scope_list() -> void:
+	if not is_coc3_4:
+		super._refresh_dhcp_scope_list()
+		return
+
+	if not pc1_dhcp_window or not is_instance_valid(pc1_dhcp_window):
+		return
+	var tree_vbox = pc1_dhcp_window.find_child("DHCPTreeVBox", true, false) as VBoxContainer
+	var scope_vbox = pc1_dhcp_window.find_child("DHCPScopeViewVBox", true, false) as VBoxContainer
+	if not tree_vbox or not scope_vbox:
+		return
+
+	for child in tree_vbox.get_children(): child.queue_free()
+	for child in scope_vbox.get_children(): child.queue_free()
+
+	# Server node
+	var s_lbl = Label.new()
+	s_lbl.text = "▼ pc1.circuit.local [192.168.2.2]"
+	s_lbl.add_theme_font_size_override("font_size", 12)
+	s_lbl.add_theme_color_override("font_color", Color(0.6, 0.8, 1.0))
+	tree_vbox.add_child(s_lbl)
+
+	# IPv4 node with right-click and click support
+	var v4_hbox = HBoxContainer.new()
+	v4_hbox.name = "IPv4Row"
+	v4_hbox.add_theme_constant_override("separation", 4)
+	v4_hbox.mouse_filter = Control.MOUSE_FILTER_PASS
+
+	var indent_space = Control.new()
+	indent_space.custom_minimum_size = Vector2(14, 0)
+	indent_space.mouse_filter = Control.MOUSE_FILTER_PASS
+	v4_hbox.add_child(indent_space)
+
+	var v4_btn = Button.new()
+	v4_btn.name = "IPv4Btn"
+	v4_btn.text = "▼ IPv4"
+	v4_btn.flat = true
+	v4_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	v4_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v4_btn.add_theme_font_size_override("font_size", 11)
+	v4_btn.add_theme_color_override("font_color", Color(0.35, 0.85, 1.0))
+	v4_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+	var update_ipv4_visual = func():
+		if is_coc3_4 and _coc3_4_ipv4_selected:
+			v4_btn.text = "▼ [ IPv4 ]"
+			v4_btn.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
+			var sel_sb = StyleBoxFlat.new()
+			sel_sb.bg_color = Color(0.18, 0.35, 0.65, 0.8)
+			sel_sb.set_corner_radius_all(3)
+			sel_sb.content_margin_left = 6
+			sel_sb.content_margin_right = 6
+			v4_btn.add_theme_stylebox_override("normal", sel_sb)
+		else:
+			v4_btn.text = "▼ IPv4"
+			v4_btn.add_theme_color_override("font_color", Color(0.35, 0.85, 1.0))
+			v4_btn.remove_theme_stylebox_override("normal")
+
+	var dots_btn = Button.new()
+	dots_btn.text = "⋮"
+	dots_btn.flat = true
+	dots_btn.custom_minimum_size = Vector2(20, 20)
+	dots_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	dots_btn.add_theme_color_override("font_color", Color(0.8, 0.85, 0.95))
+
+	if is_coc3_4:
+		var on_v4_left_click = func():
+			Global.play_click()
+			_coc3_4_ipv4_selected = true
+			update_ipv4_visual.call()
+
+		var on_v4_right_click = func():
+			Global.play_click()
+			_coc3_4_ipv4_selected = true
+			update_ipv4_visual.call()
+			_open_dhcp_ipv4_context_menu(v4_btn)
+
+		v4_btn.pressed.connect(on_v4_left_click)
+		v4_btn.gui_input.connect(func(event: InputEvent):
+			if event is InputEventMouseButton and event.pressed:
+				if event.button_index == MOUSE_BUTTON_RIGHT:
+					on_v4_right_click.call()
+				elif event.button_index == MOUSE_BUTTON_LEFT:
+					on_v4_left_click.call()
+		)
+		v4_hbox.gui_input.connect(func(event: InputEvent):
+			if event is InputEventMouseButton and event.pressed:
+				if event.button_index == MOUSE_BUTTON_RIGHT:
+					on_v4_right_click.call()
+				elif event.button_index == MOUSE_BUTTON_LEFT:
+					on_v4_left_click.call()
+		)
+		dots_btn.pressed.connect(on_v4_right_click)
+		update_ipv4_visual.call()
+	else:
+		var on_ipv4_triggered = func():
+			Global.play_click()
+			_open_dhcp_ipv4_context_menu(v4_btn)
+
+		v4_btn.pressed.connect(on_ipv4_triggered)
+		v4_btn.gui_input.connect(func(event: InputEvent):
+			if event is InputEventMouseButton and event.pressed:
+				on_ipv4_triggered.call()
+		)
+		v4_hbox.gui_input.connect(func(event: InputEvent):
+			if event is InputEventMouseButton and event.pressed:
+				on_ipv4_triggered.call()
+		)
+		dots_btn.pressed.connect(on_ipv4_triggered)
+
+	v4_hbox.add_child(v4_btn)
+	v4_hbox.add_child(dots_btn)
+	tree_vbox.add_child(v4_hbox)
+
+	# Scopes under IPv4
+	for s in Global.pc1_dhcp_scopes:
+		var sc_name = s.get("name", "Scope1")
+		var sc_start = s.get("start_ip", "192.168.2.10")
+		var sc_row = HBoxContainer.new()
+		var sc_ind = Control.new()
+		sc_ind.custom_minimum_size = Vector2(28, 0)
+		sc_row.add_child(sc_ind)
+		var sc_lbl = Label.new()
+		sc_lbl.text = "🟢 Scope [" + sc_start + "] " + sc_name
+		sc_lbl.add_theme_font_size_override("font_size", 11)
+		sc_lbl.add_theme_color_override("font_color", Color(0.35, 0.95, 0.5))
+		sc_row.add_child(sc_lbl)
+		tree_vbox.add_child(sc_row)
+
+	# IPv6 node
+	var v6_row = HBoxContainer.new()
+	var v6_ind = Control.new()
+	v6_ind.custom_minimum_size = Vector2(14, 0)
+	v6_row.add_child(v6_ind)
+	var v6_lbl = Label.new()
+	v6_lbl.text = "▶ IPv6"
+	v6_lbl.add_theme_font_size_override("font_size", 11)
+	v6_lbl.add_theme_color_override("font_color", Color(0.5, 0.55, 0.62))
+	v6_row.add_child(v6_lbl)
+	tree_vbox.add_child(v6_row)
+
+	# Right table contents
+	if Global.pc1_dhcp_scopes.is_empty():
+		var empty_lbl = Label.new()
+		empty_lbl.text = "No active DHCP scopes configured. Right-click or click 'IPv4' to create a New Scope."
+		empty_lbl.add_theme_font_size_override("font_size", 11)
+		empty_lbl.add_theme_color_override("font_color", Color(0.55, 0.6, 0.68))
+		empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		scope_vbox.add_child(empty_lbl)
+	else:
+		for s in Global.pc1_dhcp_scopes:
+			var sc_name = s.get("name", "Scope1")
+			var sc_start = s.get("start_ip", "192.168.2.10")
+			var sc_end = s.get("end_ip", "192.168.2.50")
+
+			var row = PanelContainer.new()
+			var r_sb = StyleBoxFlat.new()
+			r_sb.bg_color = Color(0.14, 0.18, 0.22, 0.8)
+			r_sb.border_width_left = 1
+			r_sb.border_width_right = 1
+			r_sb.border_width_top = 1
+			r_sb.border_width_bottom = 1
+			r_sb.border_color = Color(0.3, 0.85, 0.45, 0.8)
+			r_sb.content_margin_left = 6
+			r_sb.content_margin_right = 6
+			r_sb.content_margin_top = 4
+			r_sb.content_margin_bottom = 4
+			r_sb.set_corner_radius_all(3)
+			row.add_theme_stylebox_override("panel", r_sb)
+
+			var hbox = HBoxContainer.new()
+
+			var n_lbl = Label.new()
+			n_lbl.text = "🟢 " + sc_name
+			n_lbl.custom_minimum_size = Vector2(160, 0)
+			n_lbl.add_theme_font_size_override("font_size", 11)
+			n_lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.6))
+			hbox.add_child(n_lbl)
+
+			var rng_lbl = Label.new()
+			rng_lbl.text = sc_start + " - " + sc_end
+			rng_lbl.custom_minimum_size = Vector2(180, 0)
+			rng_lbl.add_theme_font_size_override("font_size", 11)
+			rng_lbl.add_theme_color_override("font_color", Color(0.85, 0.9, 0.95))
+			hbox.add_child(rng_lbl)
+
+			var st_lbl = Label.new()
+			st_lbl.text = "Active ✔"
+			st_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			st_lbl.add_theme_font_size_override("font_size", 11)
+			st_lbl.add_theme_color_override("font_color", Color(0.35, 0.95, 0.5))
+			hbox.add_child(st_lbl)
+
+			row.add_child(hbox)
+			scope_vbox.add_child(row)
+
+func _open_dhcp_action_menu(target_btn: Control) -> void:
+	if not pc1_dhcp_window or not is_instance_valid(pc1_dhcp_window):
+		return
+	var root = pc1_dhcp_window
+	var old_menu = root.get_node_or_null("DHCPActionMenu")
+	if old_menu:
+		old_menu.queue_free()
+
+	var menu = PanelContainer.new()
+	menu.name = "DHCPActionMenu"
+	menu.top_level = true
+	menu.custom_minimum_size = Vector2(170, 75)
+	menu.global_position = target_btn.global_position + Vector2(0, 22)
+	var vp_size = get_viewport().get_visible_rect().size
+	if menu.global_position.x + 170 > vp_size.x:
+		menu.global_position.x = vp_size.x - 180
+	if menu.global_position.y + 75 > vp_size.y:
+		menu.global_position.y = vp_size.y - 85
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.13, 0.15, 0.19, 0.98)
+	style.border_color = Color(0.32, 0.4, 0.52, 0.95)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 12
+	style.shadow_color = Color(0, 0, 0, 0.6)
+	style.content_margin_left = 6
+	style.content_margin_top = 6
+	style.content_margin_right = 6
+	style.content_margin_bottom = 6
+	menu.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 3)
+
+	var new_scope_btn = Button.new()
+	new_scope_btn.text = "⚡ New Scope..."
+	new_scope_btn.flat = true
+	new_scope_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	new_scope_btn.add_theme_font_size_override("font_size", 12)
+	new_scope_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	new_scope_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	new_scope_btn.add_theme_color_override("font_hover_color", Color(0.4, 0.85, 1.0))
+	new_scope_btn.pressed.connect(func():
+		Global.play_click()
+		menu.queue_free()
+		if is_coc3_4 and not _coc3_4_ipv4_selected:
+			_show_coc3_4_warning_dialog(pc1_dhcp_window, "DHCP", "Please select the 'IPv4' node in the console tree before creating a new scope.")
+			return
+		_check_coc3_4_task2_hook("Scope1")
+		_open_pc1_new_scope_wizard()
+	)
+	vbox.add_child(new_scope_btn)
+
+	var refresh_btn = Button.new()
+	refresh_btn.text = "🔄 Refresh"
+	refresh_btn.flat = true
+	refresh_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	refresh_btn.add_theme_color_override("font_color", Color(0.75, 0.8, 0.88))
+	refresh_btn.add_theme_font_size_override("font_size", 12)
+	refresh_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	refresh_btn.pressed.connect(func():
+		Global.play_click()
+		menu.queue_free()
+		_refresh_dhcp_scope_list()
+	)
+	vbox.add_child(refresh_btn)
+
+	menu.add_child(vbox)
+	root.add_child(menu)
+
+func _open_dhcp_ipv4_context_menu(target_btn: Control) -> void:
+	if not pc1_dhcp_window or not is_instance_valid(pc1_dhcp_window):
+		return
+	var root = pc1_dhcp_window
+	var old_menu = root.get_node_or_null("DHCPContextMenu")
+	if old_menu:
+		old_menu.queue_free()
+
+	var menu = PanelContainer.new()
+	menu.name = "DHCPContextMenu"
+	menu.top_level = true
+	menu.custom_minimum_size = Vector2(170, 75)
+	menu.global_position = target_btn.global_position + Vector2(20, 20)
+	var vp_size = get_viewport().get_visible_rect().size
+	if menu.global_position.x + 170 > vp_size.x:
+		menu.global_position.x = vp_size.x - 180
+	if menu.global_position.y + 75 > vp_size.y:
+		menu.global_position.y = vp_size.y - 85
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.13, 0.15, 0.19, 0.98)
+	style.border_color = Color(0.32, 0.4, 0.52, 0.95)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 12
+	style.shadow_color = Color(0, 0, 0, 0.6)
+	style.content_margin_left = 6
+	style.content_margin_top = 6
+	style.content_margin_right = 6
+	style.content_margin_bottom = 6
+	menu.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 3)
+
+	var new_scope_btn = Button.new()
+	new_scope_btn.text = "⚡ New Scope..."
+	new_scope_btn.flat = true
+	new_scope_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	new_scope_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	new_scope_btn.add_theme_color_override("font_hover_color", Color(0.4, 0.85, 1.0))
+	new_scope_btn.add_theme_font_size_override("font_size", 12)
+	new_scope_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	new_scope_btn.pressed.connect(func():
+		Global.play_click()
+		menu.queue_free()
+		_check_coc3_4_task2_hook("Scope1")
+		_open_pc1_new_scope_wizard()
+	)
+	vbox.add_child(new_scope_btn)
+
+	var refresh_btn = Button.new()
+	refresh_btn.text = "🔄 Refresh"
+	refresh_btn.flat = true
+	refresh_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	refresh_btn.add_theme_color_override("font_color", Color(0.75, 0.8, 0.88))
+	refresh_btn.add_theme_font_size_override("font_size", 12)
+	refresh_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	refresh_btn.pressed.connect(func():
+		Global.play_click()
+		menu.queue_free()
+		_refresh_dhcp_scope_list()
+	)
+	vbox.add_child(refresh_btn)
+
+	menu.add_child(vbox)
+	root.add_child(menu)
+
+func _open_pc1_new_scope_wizard() -> void:
+	if not is_coc3_4:
+		super._open_pc1_new_scope_wizard()
+		return
+	_check_coc3_4_task2_hook("Scope1")
+
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc1_monitor_overlay or not is_instance_valid(pc1_monitor_overlay):
+		return
+	var root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+
+	if pc1_new_scope_wizard and is_instance_valid(pc1_new_scope_wizard):
+		pc1_new_scope_wizard.queue_free()
+
+	pc1_new_scope_wizard = PanelContainer.new()
+	pc1_new_scope_wizard.name = "NewScopeWizard"
+	pc1_new_scope_wizard.custom_minimum_size = Vector2(520, 390)
+	pc1_new_scope_wizard.anchors_preset = Control.PRESET_CENTER
+	pc1_new_scope_wizard.anchor_left = 0.5
+	pc1_new_scope_wizard.anchor_top = 0.5
+	pc1_new_scope_wizard.anchor_right = 0.5
+	pc1_new_scope_wizard.anchor_bottom = 0.5
+	pc1_new_scope_wizard.offset_left = -260.0
+	pc1_new_scope_wizard.offset_top = -195.0
+	pc1_new_scope_wizard.offset_right = 260.0
+	pc1_new_scope_wizard.offset_bottom = 195.0
+	pc1_new_scope_wizard.add_theme_stylebox_override("panel", _get_unified_dark_window_style())
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	pc1_new_scope_wizard.add_child(vbox)
+
+	# Title bar
+	var title_bar = PanelContainer.new()
+	title_bar.add_theme_stylebox_override("panel", _get_unified_dark_title_bar_style())
+
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "New Scope Wizard"
+	title_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	title_lbl.add_theme_font_size_override("font_size", 13)
+	tb_hbox.add_child(title_lbl)
+
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+
+	var close_btn = _create_unified_close_button(func():
+		_dismiss_coc3_4_warning_dialog()
+		pc1_new_scope_wizard.queue_free()
+	)
+	tb_hbox.add_child(close_btn)
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, pc1_new_scope_wizard)
+
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 18)
+	body_margin.add_theme_constant_override("margin_right", 18)
+	body_margin.add_theme_constant_override("margin_top", 14)
+	body_margin.add_theme_constant_override("margin_bottom", 14)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 10)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+
+	# Initial BLANK state - user must type Scope1, IP ranges, Gateway, DNS!
+	var state = {
+		"step": 0,
+		"name": "",
+		"desc": "",
+		"start_ip": "",
+		"end_ip": "",
+		"subnet": "",
+		"prefix": "",
+		"gateway": "",
+		"gateway_list": [],
+		"dns": "",
+		"dns_list": [],
+		"domain": "circuit.local",
+		"activate_now": true
+	}
+
+	_render_new_scope_wizard_step_coc3_4(body_vbox, state, pc1_new_scope_wizard)
+	root.add_child(pc1_new_scope_wizard)
+	_place_task_tracker_behind_windows(root)
+
+func _render_new_scope_wizard_step_coc3_4(container: VBoxContainer, state: Dictionary, dialog: Control) -> void:
+	_dismiss_coc3_4_warning_dialog()
+
+	for child in container.get_children():
+		child.queue_free()
+
+	var next_btn_ref: Array = [null]
+	var step = state["step"]
+	match step:
+		0: # Welcome
+			var w_title = Label.new()
+			w_title.text = "Welcome to the New Scope Wizard"
+			w_title.add_theme_font_size_override("font_size", 14)
+			w_title.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+			container.add_child(w_title)
+
+			var desc = Label.new()
+			desc.text = "This wizard helps you set up a scope to distribute IP addresses to computers on your network.\n\nTo continue, click Next."
+			desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			desc.add_theme_font_size_override("font_size", 12)
+			desc.add_theme_color_override("font_color", Color(0.75, 0.8, 0.88))
+			container.add_child(desc)
+
+		1: # Scope Name
+			var p_title = Label.new()
+			p_title.text = "Scope Name"
+			p_title.add_theme_font_size_override("font_size", 14)
+			p_title.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+			container.add_child(p_title)
+
+			var p_sub = Label.new()
+			p_sub.text = "You have to supply a name and description for this scope to help you identify how it is to be used on your network."
+			p_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			p_sub.add_theme_font_size_override("font_size", 11)
+			p_sub.add_theme_color_override("font_color", Color(0.75, 0.8, 0.88))
+			container.add_child(p_sub)
+
+			var grid = GridContainer.new()
+			grid.columns = 2
+			grid.add_theme_constant_override("h_separation", 12)
+			grid.add_theme_constant_override("v_separation", 8)
+
+			var n_lbl = Label.new()
+			n_lbl.text = "Name:"
+			n_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+			n_lbl.add_theme_font_size_override("font_size", 11)
+			grid.add_child(n_lbl)
+
+			var n_edit = LineEdit.new()
+			n_edit.text = state.get("name", "")
+			n_edit.placeholder_text = "Scope1"
+			n_edit.custom_minimum_size = Vector2(240, 28)
+			_style_unified_line_edit(n_edit)
+			n_edit.text_changed.connect(func(t):
+				_dismiss_coc3_4_warning_dialog()
+				state["name"] = t
+			)
+			grid.add_child(n_edit)
+
+			var d_lbl = Label.new()
+			d_lbl.text = "Description:"
+			d_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+			d_lbl.add_theme_font_size_override("font_size", 11)
+			grid.add_child(d_lbl)
+
+			var d_edit = LineEdit.new()
+			d_edit.text = state.get("desc", "")
+			d_edit.placeholder_text = "Client IP distribution scope"
+			d_edit.custom_minimum_size = Vector2(240, 28)
+			_style_unified_line_edit(d_edit)
+			d_edit.text_changed.connect(func(t):
+				_dismiss_coc3_4_warning_dialog()
+				state["desc"] = t
+			)
+			grid.add_child(d_edit)
+
+			container.add_child(grid)
+
+		2: # IP Address Range
+			var p_title = Label.new()
+			p_title.text = "IP Address Range"
+			p_title.add_theme_font_size_override("font_size", 14)
+			p_title.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+			container.add_child(p_title)
+
+			var p_sub = Label.new()
+			p_sub.text = "Enter the range of addresses that the scope distributes."
+			p_sub.add_theme_font_size_override("font_size", 11)
+			p_sub.add_theme_color_override("font_color", Color(0.75, 0.8, 0.88))
+			container.add_child(p_sub)
+
+			var grid = GridContainer.new()
+			grid.columns = 2
+			grid.add_theme_constant_override("h_separation", 12)
+			grid.add_theme_constant_override("v_separation", 8)
+
+			var s_lbl = Label.new()
+			s_lbl.text = "Start IP address:"
+			s_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+			s_lbl.add_theme_font_size_override("font_size", 11)
+			grid.add_child(s_lbl)
+
+			var s_edit = LineEdit.new()
+			s_edit.text = state.get("start_ip", "")
+			s_edit.placeholder_text = "192.168.2.10"
+			s_edit.custom_minimum_size = Vector2(200, 28)
+			_style_unified_line_edit(s_edit)
+			grid.add_child(s_edit)
+
+			var e_lbl = Label.new()
+			e_lbl.text = "End IP address:"
+			e_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+			e_lbl.add_theme_font_size_override("font_size", 11)
+			grid.add_child(e_lbl)
+
+			var e_edit = LineEdit.new()
+			e_edit.text = state.get("end_ip", "")
+			e_edit.placeholder_text = "192.168.2.50"
+			e_edit.custom_minimum_size = Vector2(200, 28)
+			_style_unified_line_edit(e_edit)
+			e_edit.text_changed.connect(func(t):
+				_dismiss_coc3_4_warning_dialog()
+				state["end_ip"] = t.strip_edges()
+			)
+			grid.add_child(e_edit)
+
+			var l_lbl = Label.new()
+			l_lbl.text = "Length:"
+			l_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+			l_lbl.add_theme_font_size_override("font_size", 11)
+			grid.add_child(l_lbl)
+
+			var l_edit = LineEdit.new()
+			l_edit.text = state.get("prefix", "")
+			l_edit.placeholder_text = "24"
+			l_edit.custom_minimum_size = Vector2(200, 28)
+			_style_unified_line_edit(l_edit)
+			l_edit.text_changed.connect(func(t):
+				_dismiss_coc3_4_warning_dialog()
+				state["prefix"] = t.strip_edges()
+			)
+			grid.add_child(l_edit)
+
+			var sub_lbl = Label.new()
+			sub_lbl.text = "Subnet mask:"
+			sub_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+			sub_lbl.add_theme_font_size_override("font_size", 11)
+			grid.add_child(sub_lbl)
+
+			var sub_edit = LineEdit.new()
+			sub_edit.text = state.get("subnet", "")
+			sub_edit.placeholder_text = "255.255.255.0"
+			sub_edit.custom_minimum_size = Vector2(200, 28)
+			_style_unified_line_edit(sub_edit)
+			sub_edit.text_changed.connect(func(t):
+				_dismiss_coc3_4_warning_dialog()
+				state["subnet"] = t.strip_edges()
+			)
+			grid.add_child(sub_edit)
+
+			s_edit.text_changed.connect(func(t):
+				_dismiss_coc3_4_warning_dialog()
+				var clean_ip = t.strip_edges()
+				state["start_ip"] = clean_ip
+				if clean_ip == "192.168.2.10" or clean_ip.begins_with("192.168.2."):
+					if state.get("prefix", "") == "":
+						state["prefix"] = "24"
+						l_edit.text = "24"
+					if state.get("subnet", "") == "":
+						state["subnet"] = "255.255.255.0"
+						sub_edit.text = "255.255.255.0"
+			)
+
+			container.add_child(grid)
+
+		3, 4: # Add Exclusions and Lease Duration
+			var p_title = Label.new()
+			p_title.text = "Add Exclusions and Lease Duration"
+			p_title.add_theme_font_size_override("font_size", 14)
+			p_title.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+			container.add_child(p_title)
+
+			var info = Label.new()
+			info.text = "Exclusions: None\nLease Duration: 8 days (default)\n\nClick Next to continue."
+			info.add_theme_color_override("font_color", Color(0.75, 0.8, 0.88))
+			info.add_theme_font_size_override("font_size", 12)
+			container.add_child(info)
+
+		5: # Configure DHCP Options
+			var p_title = Label.new()
+			p_title.text = "Configure DHCP Options"
+			p_title.add_theme_font_size_override("font_size", 14)
+			p_title.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+			container.add_child(p_title)
+
+			var r1 = CheckBox.new()
+			r1.text = "Yes, I want to configure these options now"
+			r1.button_pressed = true
+			_style_unified_checkbox(r1)
+			container.add_child(r1)
+
+		6: # Router (Default Gateway)
+			var p_title = Label.new()
+			p_title.text = "Router (Default Gateway)"
+			p_title.add_theme_font_size_override("font_size", 14)
+			p_title.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+			container.add_child(p_title)
+
+			var p_sub = Label.new()
+			p_sub.text = "You can specify the IP address for a router (default gateway) used by clients."
+			p_sub.add_theme_font_size_override("font_size", 11)
+			p_sub.add_theme_color_override("font_color", Color(0.75, 0.8, 0.88))
+			container.add_child(p_sub)
+
+			var add_hbox = HBoxContainer.new()
+			add_hbox.add_theme_constant_override("separation", 8)
+
+			var r_lbl = Label.new()
+			r_lbl.text = "IP address:"
+			r_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+			r_lbl.add_theme_font_size_override("font_size", 11)
+			add_hbox.add_child(r_lbl)
+
+			var r_edit = LineEdit.new()
+			r_edit.text = ""
+			r_edit.placeholder_text = "192.168.2.1"
+			r_edit.custom_minimum_size = Vector2(160, 28)
+			_style_unified_line_edit(r_edit)
+			r_edit.text_changed.connect(func(_t):
+				_dismiss_coc3_4_warning_dialog()
+			)
+			add_hbox.add_child(r_edit)
+
+			var list_box = VBoxContainer.new()
+			var refresh_gw_list = func():
+				for c in list_box.get_children(): c.queue_free()
+				for ip_item in state.get("gateway_list", []):
+					var l = Label.new()
+					l.text = "  • " + ip_item
+					l.add_theme_color_override("font_color", Color(0.4, 0.95, 0.6))
+					l.add_theme_font_size_override("font_size", 12)
+					list_box.add_child(l)
+
+			var add_btn = Button.new()
+			add_btn.text = "Add"
+			add_btn.custom_minimum_size = Vector2(70, 28)
+			_style_unified_primary_button(add_btn)
+			add_btn.pressed.connect(func():
+				_dismiss_coc3_4_warning_dialog()
+				var val = r_edit.text.strip_edges()
+				if val == "192.168.2.1":
+					if not (val in state["gateway_list"]):
+						state["gateway_list"].append(val)
+					state["gateway"] = val
+					r_edit.text = ""
+					refresh_gw_list.call()
+					if is_instance_valid(next_btn_ref[0]):
+						next_btn_ref[0].disabled = false
+				else:
+					_show_coc3_4_warning_dialog(dialog, "DHCP", "The gateway IP is incorrect. Required: 192.168.2.1")
+			)
+			add_hbox.add_child(add_btn)
+			container.add_child(add_hbox)
+			container.add_child(list_box)
+			refresh_gw_list.call()
+
+		7: # Domain Name and DNS Servers
+			var p_title = Label.new()
+			p_title.text = "Domain Name and DNS Servers"
+			p_title.add_theme_font_size_override("font_size", 14)
+			p_title.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+			container.add_child(p_title)
+
+			var grid = GridContainer.new()
+			grid.columns = 2
+			grid.add_theme_constant_override("h_separation", 10)
+			grid.add_theme_constant_override("v_separation", 8)
+
+			var d_lbl = Label.new()
+			d_lbl.text = "Parent domain:"
+			d_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+			d_lbl.add_theme_font_size_override("font_size", 11)
+			grid.add_child(d_lbl)
+
+			var d_edit = LineEdit.new()
+			d_edit.text = state.get("domain", "circuit.local")
+			d_edit.custom_minimum_size = Vector2(200, 28)
+			_style_unified_line_edit(d_edit)
+			d_edit.text_changed.connect(func(t):
+				_dismiss_coc3_4_warning_dialog()
+				state["domain"] = t.strip_edges()
+			)
+			grid.add_child(d_edit)
+
+			var dns_lbl = Label.new()
+			dns_lbl.text = "DNS server IP:"
+			dns_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+			dns_lbl.add_theme_font_size_override("font_size", 11)
+			grid.add_child(dns_lbl)
+
+			var add_hbox = HBoxContainer.new()
+			add_hbox.add_theme_constant_override("separation", 8)
+
+			var dns_edit = LineEdit.new()
+			dns_edit.text = ""
+			dns_edit.placeholder_text = "192.168.2.2"
+			dns_edit.custom_minimum_size = Vector2(130, 28)
+			_style_unified_line_edit(dns_edit)
+			dns_edit.text_changed.connect(func(_t):
+				_dismiss_coc3_4_warning_dialog()
+			)
+			add_hbox.add_child(dns_edit)
+
+			var list_box = VBoxContainer.new()
+			var refresh_dns_list = func():
+				for c in list_box.get_children(): c.queue_free()
+				for ip_item in state.get("dns_list", []):
+					var l = Label.new()
+					l.text = "  • " + ip_item
+					l.add_theme_color_override("font_color", Color(0.4, 0.95, 0.6))
+					l.add_theme_font_size_override("font_size", 12)
+					list_box.add_child(l)
+
+			var add_dns_btn = Button.new()
+			add_dns_btn.text = "Add"
+			add_dns_btn.custom_minimum_size = Vector2(70, 28)
+			_style_unified_primary_button(add_dns_btn)
+			add_dns_btn.pressed.connect(func():
+				_dismiss_coc3_4_warning_dialog()
+				var val = dns_edit.text.strip_edges()
+				if val == "192.168.2.2":
+					if not (val in state["dns_list"]):
+						state["dns_list"].append(val)
+					state["dns"] = val
+					dns_edit.text = ""
+					refresh_dns_list.call()
+					if is_instance_valid(next_btn_ref[0]):
+						next_btn_ref[0].disabled = false
+				else:
+					_show_coc3_4_warning_dialog(dialog, "DHCP", "The DNS server IP address is incorrect. Required: 192.168.2.2")
+			)
+			add_hbox.add_child(add_dns_btn)
+			grid.add_child(add_hbox)
+
+			container.add_child(grid)
+			container.add_child(list_box)
+			refresh_dns_list.call()
+
+		8: # Activate Scope
+			var p_title = Label.new()
+			p_title.text = "Activate Scope"
+			p_title.add_theme_font_size_override("font_size", 14)
+			p_title.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+			container.add_child(p_title)
+
+			var r1 = CheckBox.new()
+			r1.text = "Yes, I want to activate this scope now"
+			r1.button_pressed = true
+			_style_unified_checkbox(r1)
+			r1.toggled.connect(func(pressed):
+				state["activate_now"] = pressed
+			)
+			container.add_child(r1)
+
+	var spacer = Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	container.add_child(spacer)
+
+	# Footer navigation buttons
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+
+	if step > 0:
+		var back_btn = Button.new()
+		back_btn.text = "< Back"
+		back_btn.custom_minimum_size = Vector2(75, 28)
+		_style_unified_secondary_button(back_btn)
+		back_btn.pressed.connect(func():
+			_dismiss_coc3_4_warning_dialog()
+			state["step"] -= 1
+			_render_new_scope_wizard_step_coc3_4(container, state, dialog)
+		)
+		btn_hbox.add_child(back_btn)
+
+	if step < 8:
+		var next_btn = Button.new()
+		next_btn.text = "Next >"
+		next_btn.custom_minimum_size = Vector2(75, 28)
+		_style_unified_primary_button(next_btn)
+		next_btn_ref[0] = next_btn
+
+		if step == 6:
+			next_btn.disabled = not ("192.168.2.1" in state.get("gateway_list", []))
+		elif step == 7:
+			next_btn.disabled = not ("192.168.2.2" in state.get("dns_list", []))
+
+		next_btn.pressed.connect(func():
+			_dismiss_coc3_4_warning_dialog()
+			if step == 1: # Validate Scope Name
+				var s_name = state.get("name", "").strip_edges()
+				if s_name == "":
+					_show_coc3_4_warning_dialog(dialog, "DHCP", "You must enter a name for the scope.")
+					return
+				if s_name.to_lower() != "scope1":
+					_show_coc3_4_warning_dialog(dialog, "DHCP", "The scope name must be 'Scope1'.")
+					return
+				_check_coc3_4_task2_hook("Scope1")
+
+			elif step == 2: # Validate IP Address Range
+				var sip = state.get("start_ip", "").strip_edges()
+				var eip = state.get("end_ip", "").strip_edges()
+				if sip == "" or eip == "":
+					_show_coc3_4_warning_dialog(dialog, "DHCP", "The specified range is invalid. The start IP address must be less than or equal to the end IP address.")
+					return
+				var sip_val = _coc3_4_ip_to_int(sip)
+				var eip_val = _coc3_4_ip_to_int(eip)
+				if sip_val == -1 or eip_val == -1:
+					_show_coc3_4_warning_dialog(dialog, "DHCP", "The specified range is invalid. The start IP address must be less than or equal to the end IP address.")
+					return
+				if sip_val > eip_val:
+					_show_coc3_4_warning_dialog(dialog, "DHCP", "The specified range is invalid. The start IP address must be less than or equal to the end IP address.")
+					return
+				var sip_parts = sip.split(".")
+				var eip_parts = eip.split(".")
+				var is_sub_match = (sip_parts.size() == 4 and eip_parts.size() == 4 and sip_parts[0] == "192" and sip_parts[1] == "168" and sip_parts[2] == "2" and eip_parts[0] == "192" and eip_parts[1] == "168" and eip_parts[2] == "2")
+				if not is_sub_match:
+					_show_coc3_4_warning_dialog(dialog, "DHCP", "The IP address range does not match the subnet mask.")
+					return
+				if sip != "192.168.2.10" or eip != "192.168.2.50":
+					_show_coc3_4_warning_dialog(dialog, "DHCP", "Please enter the required scope range:\nStart IP: 192.168.2.10\nEnd IP: 192.168.2.50")
+					return
+				var pref = state.get("prefix", "24").strip_edges()
+				var sub = state.get("subnet", "255.255.255.0").strip_edges()
+				_check_coc3_4_task3_hook(sip, eip, pref, sub)
+
+			elif step == 6: # Validate Router (Default Gateway)
+				var gw_list = state.get("gateway_list", [])
+				if not ("192.168.2.1" in gw_list):
+					_show_coc3_4_warning_dialog(dialog, "DHCP", "The gateway IP is incorrect. Required: 192.168.2.1")
+					return
+
+			elif step == 7: # Validate Domain and DNS
+				var d_list = state.get("dns_list", [])
+				if not ("192.168.2.2" in d_list):
+					_show_coc3_4_warning_dialog(dialog, "DHCP", "The DNS server IP address is incorrect. Required: 192.168.2.2")
+					return
+				var gw = state.get("gateway", "192.168.2.1").strip_edges()
+				var dom = state.get("domain", "circuit.local").strip_edges()
+				_check_coc3_4_task4_hook(gw, dom, d_list)
+
+			state["step"] += 1
+			_render_new_scope_wizard_step_coc3_4(container, state, dialog)
+		)
+		btn_hbox.add_child(next_btn)
+	else:
+		var finish_btn = Button.new()
+		finish_btn.text = "Finish"
+		finish_btn.custom_minimum_size = Vector2(75, 28)
+		_style_unified_primary_button(finish_btn)
+		finish_btn.pressed.connect(func():
+			_dismiss_coc3_4_warning_dialog()
+			dialog.visible = false
+			dialog.queue_free()
+			var new_scope_entry = {
+				"name": state.get("name", "Scope1"),
+				"start_ip": state.get("start_ip", "192.168.2.10"),
+				"end_ip": state.get("end_ip", "192.168.2.50"),
+				"subnet": state.get("subnet", "255.255.255.0"),
+				"gateway": state.get("gateway", "192.168.2.1"),
+				"dns": state.get("dns", "192.168.2.2"),
+				"status": "Active"
+			}
+			Global.pc1_dhcp_scopes.append(new_scope_entry)
+			Global.pc1_dhcp_scope_configured = true
+			Global.pc1_dhcp_scope_activated = true
+			_refresh_dhcp_scope_list()
+			_check_coc3_4_task5_hook(state.get("activate_now", true))
+		)
+		btn_hbox.add_child(finish_btn)
+
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(75, 28)
+	_style_unified_secondary_button(cancel_btn)
+	cancel_btn.pressed.connect(func():
+		_dismiss_coc3_4_warning_dialog()
+		dialog.visible = false
+		dialog.queue_free()
+	)
+	btn_hbox.add_child(cancel_btn)
+
+	container.add_child(btn_hbox)
+
 
 func _show_coc3_5_completion_modal(target_container: Control = null) -> void:
 	var parent_node: Node = target_container
