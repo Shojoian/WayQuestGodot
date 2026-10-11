@@ -1715,27 +1715,32 @@ func _place_task_tracker_behind_windows(target_root: Control = null) -> void:
 				old_p.remove_child(p)
 			root.add_child(p)
 
-		# Find the index of the first window so tracker is placed behind all open windows
-		var lowest_window_idx = -1
-		for i in range(root.get_child_count()):
-			var ch = root.get_child(i)
-			if panels_to_place.has(ch): continue
-			var cname = ch.name.to_lower()
-			if cname.ends_with("window") or cname.begins_with("dhcp") or cname.begins_with("servermanager") or cname.begins_with("aduc") or cname.begins_with("ncpa") or cname.begins_with("cmd") or cname.begins_with("newscope") or cname.begins_with("addroles") or cname.begins_with("sysdm") or cname.begins_with("systemproperties") or (ch is PanelContainer and ch.custom_minimum_size.x >= 400):
-				lowest_window_idx = i
-				break
+		# Find the target index right after desktop icons and wallpaper
+		var target_idx = 1
+		var icons = root.get_node_or_null("COC3_4_DesktopIcons")
+		if not icons: icons = root.get_node_or_null("COC3_3_DesktopIcons")
+		if not icons: icons = root.get_node_or_null("COC3_2_DesktopIcons")
+		if not icons: icons = root.get_node_or_null("COC3_1_DesktopIcons")
+		if not icons: icons = root.get_node_or_null("DesktopIcons")
+		if icons:
+			target_idx = max(target_idx, icons.get_index() + 1)
+		var taskbar = root.get_node_or_null("Taskbar")
+		if taskbar:
+			target_idx = max(target_idx, taskbar.get_index() + 1)
 
-		if lowest_window_idx != -1:
-			root.move_child(p, lowest_window_idx)
-		else:
-			# Place right after desktop icons/taskbar, before any windows
-			var icons = root.get_node_or_null("COC3_4_DesktopIcons")
-			if not icons: icons = root.get_node_or_null("COC3_3_DesktopIcons")
-			if not icons: icons = root.get_node_or_null("COC3_2_DesktopIcons")
-			if not icons: icons = root.get_node_or_null("COC3_1_DesktopIcons")
-			if not icons: icons = root.get_node_or_null("DesktopIcons")
-			if icons:
-				root.move_child(p, min(icons.get_index() + 1, root.get_child_count() - 1))
+		# Move tracker to desktop background level
+		root.move_child(p, min(target_idx, root.get_child_count() - 1))
+
+	# Now ensure every open window is placed in front of the tracker panels
+	for i in range(root.get_child_count()):
+		var ch = root.get_child(i)
+		if panels_to_place.has(ch): continue
+		var cname = ch.name.to_lower()
+		if cname.ends_with("window") or cname.ends_with("dialog") or cname.begins_with("dhcp") or cname.begins_with("servermanager") or cname.begins_with("aduc") or cname.begins_with("ncpa") or cname.begins_with("cmd") or cname.begins_with("newscope") or cname.begins_with("addroles") or cname.begins_with("sysdm") or cname.begins_with("systemproperties") or (ch is PanelContainer and ch.custom_minimum_size.x >= 350):
+			for p in panels_to_place:
+				if ch.get_index() < p.get_index():
+					ch.move_to_front()
+					break
 
 	# Hide floating CanvasLayers for COC 3.x so they do not overlap
 	for l_name in ["COC3_1_TaskTrackerLayer", "COC3_2_TaskTrackerLayer", "COC3_3_TaskTrackerLayer", "COC3_4_TaskTrackerLayer", "COC3_5_TaskTrackerLayer"]:
@@ -16448,17 +16453,17 @@ func _check_coc3_4_task2_hook(_scope_name: String = "") -> void:
 		_update_task_tracker_coc3_4()
 		_refresh_checklist_items_unified_active()
 
-func _check_coc3_4_task3_hook(start_ip: String, end_ip: String, _prefix: String, subnet: String) -> void:
+func _check_coc3_4_task3_hook(start_ip: String, end_ip: String, _prefix: String, _subnet: String) -> void:
 	if is_coc3_4 and not _coc3_4_tasks_status[2]:
-		if start_ip == "192.168.2.10" and end_ip == "192.168.2.50" and subnet == "255.255.255.0":
+		if start_ip == "192.168.2.10" and end_ip == "192.168.2.50":
 			_coc3_4_tasks_status[2] = true
 			_update_task_tracker_coc3_4()
 			_refresh_checklist_items_unified_active()
 
-func _check_coc3_4_task4_hook(gateway: String, domain: String, dns_list: Array) -> void:
+func _check_coc3_4_task4_hook(gateway: String, _domain: String, dns_list: Array) -> void:
 	if is_coc3_4 and not _coc3_4_tasks_status[3]:
 		var has_dns = ("192.168.2.2" in dns_list) or (Global.pc1_dns == "192.168.2.2")
-		if gateway == "192.168.2.1" and domain.to_lower() == "circuit.local" and has_dns:
+		if (gateway == "192.168.2.1" or "192.168.2.1" in dns_list) and has_dns:
 			_coc3_4_tasks_status[3] = true
 			_update_task_tracker_coc3_4()
 			_refresh_checklist_items_unified_active()
@@ -16854,9 +16859,13 @@ func _create_task_tracker_ui_coc3_1() -> void:
 func _update_task_tracker_coc3_1() -> void:
 	if _is_coc3_1_completed:
 		return
+	var is_in_monitor = (pc1_monitor_overlay != null and is_instance_valid(pc1_monitor_overlay)) or (_monitor_overlay != null and is_instance_valid(_monitor_overlay))
 	var tracker_layer = get_node_or_null("COC3_1_TaskTrackerLayer") as CanvasLayer
 	if tracker_layer:
-		tracker_layer.show()
+		if is_in_monitor:
+			tracker_layer.hide()
+		else:
+			tracker_layer.show()
 	if not _task_tracker_panel or not is_instance_valid(_task_tracker_panel):
 		_create_task_tracker_ui_coc3_1()
 		return
@@ -17005,9 +17014,13 @@ func _create_task_tracker_ui_coc3_2() -> void:
 func _update_task_tracker_coc3_2() -> void:
 	if _is_coc3_2_completed:
 		return
+	var is_in_monitor = (pc1_monitor_overlay != null and is_instance_valid(pc1_monitor_overlay)) or (_monitor_overlay != null and is_instance_valid(_monitor_overlay))
 	var tracker_layer = get_node_or_null("COC3_2_TaskTrackerLayer") as CanvasLayer
 	if tracker_layer:
-		tracker_layer.show()
+		if is_in_monitor:
+			tracker_layer.hide()
+		else:
+			tracker_layer.show()
 	if not _task_tracker_panel or not is_instance_valid(_task_tracker_panel):
 		_create_task_tracker_ui_coc3_2()
 		return
@@ -17153,9 +17166,13 @@ func _create_task_tracker_ui_coc3_3() -> void:
 func _update_task_tracker_coc3_3() -> void:
 	if _is_coc3_3_completed:
 		return
+	var is_in_monitor = (pc1_monitor_overlay != null and is_instance_valid(pc1_monitor_overlay)) or (_monitor_overlay != null and is_instance_valid(_monitor_overlay))
 	var tracker_layer = get_node_or_null("COC3_3_TaskTrackerLayer") as CanvasLayer
 	if tracker_layer:
-		tracker_layer.show()
+		if is_in_monitor:
+			tracker_layer.hide()
+		else:
+			tracker_layer.show()
 	if not _task_tracker_panel or not is_instance_valid(_task_tracker_panel):
 		_create_task_tracker_ui_coc3_3()
 		return
@@ -17326,9 +17343,13 @@ func _create_task_tracker_ui_coc3_4() -> void:
 func _update_task_tracker_coc3_4() -> void:
 	if _is_coc3_4_completed:
 		return
+	var is_in_monitor = (pc1_monitor_overlay != null and is_instance_valid(pc1_monitor_overlay)) or (_monitor_overlay != null and is_instance_valid(_monitor_overlay))
 	var tracker_layer = get_node_or_null("COC3_4_TaskTrackerLayer") as CanvasLayer
 	if tracker_layer:
-		tracker_layer.show()
+		if is_in_monitor:
+			tracker_layer.hide()
+		else:
+			tracker_layer.show()
 	if not _task_tracker_panel or not is_instance_valid(_task_tracker_panel):
 		_create_task_tracker_ui_coc3_4()
 		return
@@ -17345,52 +17366,52 @@ func _update_task_tracker_coc3_4() -> void:
 	]
 
 	for i in range(task_names.size()):
-		var lbl: Label = null
-		if i < _task_step_labels.size() and is_instance_valid(_task_step_labels[i]):
-			lbl = _task_step_labels[i]
-		if not lbl:
-			lbl = vbox.find_child("Task%d" % (i + 1), true, false) as Label
 		var hbox: HBoxContainer = null
-		if lbl and lbl is Label:
-			hbox = lbl.get_parent() as HBoxContainer
-		elif (i + 1) < vbox.get_child_count():
+		if (i + 1) < vbox.get_child_count():
 			hbox = vbox.get_child(i + 1) as HBoxContainer
-			if hbox and hbox.get_child_count() >= 2:
-				lbl = hbox.get_child(1) as Label
-		if lbl and lbl is Label and hbox:
-			var icon_box = hbox.get_child(0) as PanelContainer if hbox.get_child_count() > 0 else null
-			var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
+		if not hbox:
+			if i < _task_step_labels.size() and is_instance_valid(_task_step_labels[i]):
+				hbox = _task_step_labels[i].get_parent() as HBoxContainer
+		if not hbox:
+			continue
+		var icon_box = hbox.get_child(0) as PanelContainer if hbox.get_child_count() > 0 else null
+		var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
+		var lbl = hbox.get_child(1) as Label if hbox.get_child_count() > 1 else null
 
-			var is_done = _coc3_4_tasks_status[i] if i < _coc3_4_tasks_status.size() else false
+		var is_done = _coc3_4_tasks_status[i] if i < _coc3_4_tasks_status.size() else false
+		if lbl:
 			lbl.text = task_names[i]
 
-			if is_done:
-				if icon_lbl:
-					icon_lbl.text = "✓"
-					icon_lbl.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
-					icon_lbl.queue_redraw()
-				if icon_box:
-					var done_sb = StyleBoxFlat.new()
-					done_sb.bg_color = Color(0.18, 0.25, 0.22, 0.95)
-					done_sb.border_color = Color(0.3, 0.9, 0.4)
-					done_sb.set_border_width_all(1)
-					done_sb.set_corner_radius_all(3)
-					icon_box.add_theme_stylebox_override("panel", done_sb)
-					icon_box.queue_redraw()
+		if is_done:
+			if icon_lbl:
+				icon_lbl.text = "✓"
+				icon_lbl.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+				icon_lbl.queue_redraw()
+			if icon_box:
+				var done_sb = StyleBoxFlat.new()
+				done_sb.bg_color = Color(0.18, 0.25, 0.22, 0.95)
+				done_sb.border_color = Color(0.3, 0.9, 0.4)
+				done_sb.set_border_width_all(1)
+				done_sb.set_corner_radius_all(3)
+				icon_box.add_theme_stylebox_override("panel", done_sb)
+				icon_box.queue_redraw()
+			if lbl:
 				lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.6))
-			else:
-				if icon_lbl:
-					icon_lbl.text = ""
-					icon_lbl.queue_redraw()
-				if icon_box:
-					var norm_sb = StyleBoxFlat.new()
-					norm_sb.bg_color = Color(0.2, 0.22, 0.26, 0.9)
-					norm_sb.border_color = Color(0.4, 0.45, 0.5)
-					norm_sb.set_border_width_all(1)
-					norm_sb.set_corner_radius_all(3)
-					icon_box.add_theme_stylebox_override("panel", norm_sb)
-					icon_box.queue_redraw()
+		else:
+			if icon_lbl:
+				icon_lbl.text = ""
+				icon_lbl.queue_redraw()
+			if icon_box:
+				var norm_sb = StyleBoxFlat.new()
+				norm_sb.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+				norm_sb.border_color = Color(0.4, 0.45, 0.5)
+				norm_sb.set_border_width_all(1)
+				norm_sb.set_corner_radius_all(3)
+				icon_box.add_theme_stylebox_override("panel", norm_sb)
+				icon_box.queue_redraw()
+			if lbl:
 				lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+		if lbl:
 			lbl.queue_redraw()
 
 	_place_task_tracker_behind_windows()
@@ -18688,7 +18709,7 @@ func _toggle_pc1_flag_popup() -> void:
 	root.add_child(pc1_flag_popup)
 
 func _toggle_pc1_tools_menu() -> void:
-	if not (is_coc3_2 or is_coc3_3):
+	if not (is_coc3_2 or is_coc3_3 or is_coc3_4):
 		super._toggle_pc1_tools_menu()
 		return
 
@@ -18749,16 +18770,15 @@ func _toggle_pc1_tools_menu() -> void:
 	dhcp_btn.text = "⚡ DHCP Manager"
 	dhcp_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	dhcp_btn.flat = true
-	dhcp_btn.add_theme_color_override("font_color", Color(0.7, 0.75, 0.85))
+	dhcp_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	dhcp_btn.add_theme_color_override("font_hover_color", Color(0.4, 0.75, 1.0))
 	dhcp_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	dhcp_btn.pressed.connect(func():
 		Global.play_click()
 		pc1_tools_menu_popup.visible = false
 		if is_coc3_4:
 			_coc3_4_opened_from_tools = true
-			_coc3_4_tasks_status[0] = true
-			_update_task_tracker_coc3_4()
-			_refresh_checklist_items_unified_active()
+			_check_coc3_4_task1_hook()
 		_open_pc1_dhcp_window()
 	)
 	vbox.add_child(dhcp_btn)
@@ -22385,12 +22405,12 @@ func _show_coc3_4_warning_dialog(parent_win: Control, title_text: String, msg_te
 	_dismiss_coc3_4_warning_dialog()
 
 	var target_parent: Node = null
-	if parent_win and is_instance_valid(parent_win):
-		target_parent = parent_win
-	elif pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+	if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
 		target_parent = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
 		if not target_parent:
 			target_parent = pc1_monitor_overlay
+	if not target_parent and parent_win and is_instance_valid(parent_win):
+		target_parent = parent_win
 	if not target_parent:
 		target_parent = get_node_or_null("UI")
 	if not target_parent:
@@ -22544,8 +22564,7 @@ func _open_pc1_dhcp_window() -> void:
 		pc1_dhcp_window.visible = true
 		root.move_child(pc1_dhcp_window, root.get_child_count() - 1)
 		_refresh_dhcp_scope_list()
-		if _coc3_4_opened_from_tools:
-			_check_coc3_4_task1_hook()
+		_check_coc3_4_task1_hook()
 		_place_task_tracker_behind_windows(root)
 		return
 
@@ -22722,8 +22741,7 @@ func _open_pc1_dhcp_window() -> void:
 
 	root.add_child(pc1_dhcp_window)
 	_refresh_dhcp_scope_list()
-	if _coc3_4_opened_from_tools:
-		_check_coc3_4_task1_hook()
+	_check_coc3_4_task1_hook()
 	_place_task_tracker_behind_windows(root)
 
 func _refresh_dhcp_scope_list() -> void:
@@ -22844,12 +22862,16 @@ func _refresh_dhcp_scope_list() -> void:
 	for s in Global.pc1_dhcp_scopes:
 		var sc_name = s.get("name", "Scope1")
 		var sc_start = s.get("start_ip", "192.168.2.10")
+		var sc_subnet_id = "192.168.2.0"
+		var parts = sc_start.split(".")
+		if parts.size() == 4:
+			sc_subnet_id = "%s.%s.%s.0" % [parts[0], parts[1], parts[2]]
 		var sc_row = HBoxContainer.new()
 		var sc_ind = Control.new()
 		sc_ind.custom_minimum_size = Vector2(28, 0)
 		sc_row.add_child(sc_ind)
 		var sc_lbl = Label.new()
-		sc_lbl.text = "🟢 Scope [" + sc_start + "] " + sc_name
+		sc_lbl.text = "🟢 Scope [" + sc_subnet_id + "] " + sc_name
 		sc_lbl.add_theme_font_size_override("font_size", 11)
 		sc_lbl.add_theme_color_override("font_color", Color(0.35, 0.95, 0.5))
 		sc_row.add_child(sc_lbl)
@@ -23322,13 +23344,25 @@ func _render_new_scope_wizard_step_coc3_4(container: VBoxContainer, state: Dicti
 				_dismiss_coc3_4_warning_dialog()
 				var clean_ip = t.strip_edges()
 				state["start_ip"] = clean_ip
-				if clean_ip == "192.168.2.10" or clean_ip.begins_with("192.168.2."):
-					if state.get("prefix", "") == "":
-						state["prefix"] = "24"
-						l_edit.text = "24"
-					if state.get("subnet", "") == "":
-						state["subnet"] = "255.255.255.0"
-						sub_edit.text = "255.255.255.0"
+				var parts = clean_ip.split(".")
+				var is_valid_class_c = false
+				if parts.size() == 4 and parts[0].is_valid_int() and parts[1].is_valid_int() and parts[2].is_valid_int() and parts[3].is_valid_int():
+					var o1 = parts[0].to_int()
+					var o2 = parts[1].to_int()
+					var o3 = parts[2].to_int()
+					var o4 = parts[3].to_int()
+					if o1 >= 192 and o1 <= 223 and o2 >= 0 and o2 <= 255 and o3 >= 0 and o3 <= 255 and o4 >= 0 and o4 <= 255:
+						is_valid_class_c = true
+				if is_valid_class_c:
+					state["prefix"] = "24"
+					l_edit.text = "24"
+					state["subnet"] = "255.255.255.0"
+					sub_edit.text = "255.255.255.0"
+				else:
+					state["prefix"] = ""
+					l_edit.text = ""
+					state["subnet"] = ""
+					sub_edit.text = ""
 			)
 
 			container.add_child(grid)
@@ -23400,6 +23434,8 @@ func _render_new_scope_wizard_step_coc3_4(container: VBoxContainer, state: Dicti
 					l.add_theme_color_override("font_color", Color(0.4, 0.95, 0.6))
 					l.add_theme_font_size_override("font_size", 12)
 					list_box.add_child(l)
+				if is_instance_valid(next_btn_ref[0]):
+					next_btn_ref[0].disabled = not ("192.168.2.1" in state.get("gateway_list", []))
 
 			var add_btn = Button.new()
 			add_btn.text = "Add"
@@ -23418,6 +23454,9 @@ func _render_new_scope_wizard_step_coc3_4(container: VBoxContainer, state: Dicti
 						next_btn_ref[0].disabled = false
 				else:
 					_show_coc3_4_warning_dialog(dialog, "DHCP", "The gateway IP is incorrect. Required: 192.168.2.1")
+			)
+			r_edit.text_submitted.connect(func(_t):
+				add_btn.emit_signal("pressed")
 			)
 			add_hbox.add_child(add_btn)
 			container.add_child(add_hbox)
@@ -23480,6 +23519,8 @@ func _render_new_scope_wizard_step_coc3_4(container: VBoxContainer, state: Dicti
 					l.add_theme_color_override("font_color", Color(0.4, 0.95, 0.6))
 					l.add_theme_font_size_override("font_size", 12)
 					list_box.add_child(l)
+				if is_instance_valid(next_btn_ref[0]):
+					next_btn_ref[0].disabled = not ("192.168.2.2" in state.get("dns_list", []))
 
 			var add_dns_btn = Button.new()
 			add_dns_btn.text = "Add"
@@ -23487,17 +23528,20 @@ func _render_new_scope_wizard_step_coc3_4(container: VBoxContainer, state: Dicti
 			_style_unified_primary_button(add_dns_btn)
 			add_dns_btn.pressed.connect(func():
 				_dismiss_coc3_4_warning_dialog()
-				var val = dns_edit.text.strip_edges()
-				if val == "192.168.2.2":
-					if not (val in state["dns_list"]):
-						state["dns_list"].append(val)
-					state["dns"] = val
-					dns_edit.text = ""
-					refresh_dns_list.call()
-					if is_instance_valid(next_btn_ref[0]):
-						next_btn_ref[0].disabled = false
-				else:
+				if dns_edit.text.strip_edges() != "192.168.2.2":
 					_show_coc3_4_warning_dialog(dialog, "DHCP", "The DNS server IP address is incorrect. Required: 192.168.2.2")
+					return
+				var val = dns_edit.text.strip_edges()
+				if not (val in state["dns_list"]):
+					state["dns_list"].append(val)
+				state["dns"] = val
+				dns_edit.text = ""
+				refresh_dns_list.call()
+				if is_instance_valid(next_btn_ref[0]):
+					next_btn_ref[0].disabled = false
+			)
+			dns_edit.text_submitted.connect(func(_t):
+				add_dns_btn.emit_signal("pressed")
 			)
 			add_hbox.add_child(add_dns_btn)
 			grid.add_child(add_hbox)
@@ -23587,11 +23631,17 @@ func _render_new_scope_wizard_step_coc3_4(container: VBoxContainer, state: Dicti
 				if not is_sub_match:
 					_show_coc3_4_warning_dialog(dialog, "DHCP", "The IP address range does not match the subnet mask.")
 					return
-				if sip != "192.168.2.10" or eip != "192.168.2.50":
-					_show_coc3_4_warning_dialog(dialog, "DHCP", "Please enter the required scope range:\nStart IP: 192.168.2.10\nEnd IP: 192.168.2.50")
+				if sip != "192.168.2.10":
+					_show_coc3_4_warning_dialog(dialog, "DHCP", "The Start IP address must be 192.168.2.10.")
 					return
-				var pref = state.get("prefix", "24").strip_edges()
-				var sub = state.get("subnet", "255.255.255.0").strip_edges()
+				if eip != "192.168.2.50":
+					_show_coc3_4_warning_dialog(dialog, "DHCP", "The End IP address must be 192.168.2.50.\n(Incomplete values such as 192.168.2.5 are not allowed.)")
+					return
+				var pref = state.get("prefix", "").strip_edges()
+				var sub = state.get("subnet", "").strip_edges()
+				if pref != "24" or sub != "255.255.255.0":
+					_show_coc3_4_warning_dialog(dialog, "DHCP", "The subnet mask must be 255.255.255.0 (Length: 24).")
+					return
 				_check_coc3_4_task3_hook(sip, eip, pref, sub)
 
 			elif step == 6: # Validate Router (Default Gateway)
