@@ -235,8 +235,8 @@ func _open_quest_list_screen() -> void:
 	if _quest_list_overlay and is_instance_valid(_quest_list_overlay):
 		_quest_list_overlay.visible = true
 		_rebuild_quest_list_items()
-		var menu = get_node_or_null("MenuPanel")
-		if menu: menu.visible = false
+		var menu_p = get_node_or_null("MenuPanel")
+		if menu_p: menu_p.visible = false
 		return
 
 	var is_portrait = Global.is_portrait
@@ -312,8 +312,8 @@ func _open_quest_list_screen() -> void:
 	close_btn.pressed.connect(func():
 		Global.play_click()
 		_quest_list_overlay.visible = false
-		var menu = get_node_or_null("MenuPanel")
-		if menu: menu.visible = true
+		var m_panel = get_node_or_null("MenuPanel")
+		if m_panel: m_panel.visible = true
 	)
 	top_header.add_child(close_btn)
 
@@ -361,8 +361,8 @@ func _open_quest_list_screen() -> void:
 
 	_rebuild_quest_list_items()
 
-	var menu = get_node_or_null("MenuPanel")
-	if menu: menu.visible = false
+	var main_menu = get_node_or_null("MenuPanel")
+	if main_menu: main_menu.visible = false
 
 func _update_filter_button_styles() -> void:
 	if not _quest_list_overlay or not is_instance_valid(_quest_list_overlay): return

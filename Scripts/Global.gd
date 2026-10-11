@@ -151,8 +151,12 @@ func _load_auth() -> void:
 	if not FileAccess.file_exists("user://auth.dat"): return
 	var f = FileAccess.open("user://auth.dat", FileAccess.READ)
 	if f:
-		var parsed = JSON.parse_string(f.get_as_text())
-		if parsed is Dictionary:
+		var txt = f.get_as_text().strip_edges()
+		if txt.is_empty(): return
+		var json = JSON.new()
+		var err = json.parse(txt)
+		if err == OK and json.data is Dictionary:
+			var parsed = json.data
 			auth_token          = parsed.get("token", "")
 			logged_in_user_id   = int(parsed.get("user_id", -1))
 			logged_in_full_name = parsed.get("full_name", "")
