@@ -202,6 +202,7 @@ var _coc3_4_tasks_status: Array[bool] = [false, false, false, false, false]
 var _coc3_4_opened_from_tools: bool = false
 var _coc3_4_ipv4_selected: bool = false
 var is_coc3_5: bool = false
+var _is_coc3_5_completed: bool = false
 var _coc3_5_tasks_status: Array[bool] = [false, false, false, false, false]
 var is_coc4_1: bool = false
 var _coc4_1_tasks_status: Array[bool] = [false, false, false, false, false]
@@ -394,7 +395,6 @@ func _ready() -> void:
 		_setup_coc3_4_environment()
 	elif is_coc3_5:
 		_setup_coc3_5_environment()
-		if ui_node: _setup_task_checklist_ui(ui_node)
 	elif is_coc4_1:
 		_setup_coc4_1_environment()
 		if ui_node: _setup_task_checklist_ui(ui_node)
@@ -1651,8 +1651,13 @@ func _update_task_tracker_position() -> void:
 		_task_tracker_panel.anchor_bottom = 0.0
 		_task_tracker_panel.offset_left = -350.0
 		_task_tracker_panel.offset_right = -15.0
-		_task_tracker_panel.offset_top = 15.0
-		_task_tracker_panel.offset_bottom = 220.0 if is_coc3_1 else 180.0
+		var is_in_mon = (pc1_monitor_overlay != null and is_instance_valid(pc1_monitor_overlay)) or (_monitor_overlay != null and is_instance_valid(_monitor_overlay)) or (pc2_monitor_overlay != null and is_instance_valid(pc2_monitor_overlay))
+		if is_coc3_5:
+			_task_tracker_panel.offset_top = 55.0 if is_in_mon else 100.0
+			_task_tracker_panel.offset_bottom = 275.0 if is_in_mon else 320.0
+		else:
+			_task_tracker_panel.offset_top = 70.0
+			_task_tracker_panel.offset_bottom = (285.0 if (is_coc3_1 or is_coc3_4) else 245.0)
 	elif is_coc2_4:
 		var is_in_monitor = (pc1_monitor_overlay != null and is_instance_valid(pc1_monitor_overlay)) or (_monitor_overlay != null and is_instance_valid(_monitor_overlay))
 		_task_tracker_panel.anchor_left = 1.0
@@ -1688,7 +1693,9 @@ func _update_task_tracker_position() -> void:
 func _place_task_tracker_behind_windows(target_root: Control = null) -> void:
 	var root: Control = target_root
 	if not root or not is_instance_valid(root):
-		if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+		if pc2_monitor_overlay and is_instance_valid(pc2_monitor_overlay):
+			root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+		if not root and pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
 			root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
 		if not root and _monitor_overlay and is_instance_valid(_monitor_overlay):
 			root = _monitor_overlay.get_node_or_null("PC2MonitorRoot")
@@ -1714,10 +1721,13 @@ func _place_task_tracker_behind_windows(target_root: Control = null) -> void:
 			if old_p:
 				old_p.remove_child(p)
 			root.add_child(p)
+		p.show()
+		p.visible = true
 
 		# Find the target index right after desktop icons and wallpaper
 		var target_idx = 1
-		var icons = root.get_node_or_null("COC3_4_DesktopIcons")
+		var icons = root.get_node_or_null("COC3_5_DesktopIcons")
+		if not icons: icons = root.get_node_or_null("COC3_4_DesktopIcons")
 		if not icons: icons = root.get_node_or_null("COC3_3_DesktopIcons")
 		if not icons: icons = root.get_node_or_null("COC3_2_DesktopIcons")
 		if not icons: icons = root.get_node_or_null("COC3_1_DesktopIcons")
@@ -1736,7 +1746,7 @@ func _place_task_tracker_behind_windows(target_root: Control = null) -> void:
 		var ch = root.get_child(i)
 		if panels_to_place.has(ch): continue
 		var cname = ch.name.to_lower()
-		if cname.ends_with("window") or cname.ends_with("dialog") or cname.begins_with("dhcp") or cname.begins_with("servermanager") or cname.begins_with("aduc") or cname.begins_with("ncpa") or cname.begins_with("cmd") or cname.begins_with("newscope") or cname.begins_with("addroles") or cname.begins_with("sysdm") or cname.begins_with("systemproperties") or (ch is PanelContainer and ch.custom_minimum_size.x >= 350):
+		if cname.ends_with("window") or cname.ends_with("dialog") or cname.begins_with("dhcp") or cname.begins_with("servermanager") or cname.begins_with("aduc") or cname.begins_with("ncpa") or cname.begins_with("cmd") or cname.begins_with("newscope") or cname.begins_with("addroles") or cname.begins_with("sysdm") or cname.begins_with("systemproperties") or (ch is PanelContainer and ch.custom_minimum_size.x >= 350) or ch.name == "PC2SecAuthDialog" or ch.name == "PC2DomainChangeDialog":
 			for p in panels_to_place:
 				if ch.get_index() < p.get_index():
 					ch.move_to_front()
@@ -1918,6 +1928,17 @@ func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
 
 func _process(delta: float) -> void:
+	if is_coc3_5:
+		var pm = get_node_or_null("PauseMenuCanvas")
+		var is_paused = pm != null and is_instance_valid(pm)
+		var tl = get_node_or_null("COC3_5_TaskTrackerLayer") as CanvasLayer
+		if tl and is_instance_valid(tl):
+			var is_in_mon = (pc1_monitor_overlay != null and is_instance_valid(pc1_monitor_overlay)) or (_monitor_overlay != null and is_instance_valid(_monitor_overlay)) or (pc2_monitor_overlay != null and is_instance_valid(pc2_monitor_overlay))
+			if is_paused or is_in_mon:
+				if tl.visible: tl.hide()
+			else:
+				if not tl.visible: tl.show()
+
 	if is_coc2_1 and _is_coc2_1_completed:
 		var tl = get_node_or_null("COC2_1_TaskTrackerLayer")
 		if tl:
@@ -5284,7 +5305,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 
-	if (is_coc1_2 or is_coc1_3 or is_coc1_4 or is_coc2_4 or is_coc3_1 or is_coc4_5) and _monitor_overlay and is_instance_valid(_monitor_overlay):
+	if (is_coc1_2 or is_coc1_3 or is_coc1_4 or is_coc2_4 or is_coc3_1 or is_coc3_5 or is_coc4_5) and _monitor_overlay and is_instance_valid(_monitor_overlay):
 		if event is InputEventKey:
 			var key_evt = event as InputEventKey
 			if key_evt and key_evt.pressed and key_evt.keycode == KEY_ESCAPE:
@@ -5331,6 +5352,18 @@ func _unhandled_input(event: InputEvent) -> void:
 					_monitor_overlay = null
 					Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 					_update_task_tracker_coc3_1()
+					get_viewport().set_input_as_handled()
+					return
+				elif is_coc3_5:
+					var root = _monitor_overlay.get_node_or_null("PC2MonitorRoot")
+					if root and root.has_node("COC3_5_CompletionModal"):
+						get_viewport().set_input_as_handled()
+						return
+					_monitor_overlay.queue_free()
+					_monitor_overlay = null
+					pc2_monitor_overlay = null
+					Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+					_create_task_tracker_ui_coc3_5()
 					get_viewport().set_input_as_handled()
 					return
 				elif is_coc1_4:
@@ -6016,6 +6049,24 @@ func _update_server_room_hover() -> void:
 		hovered_server_button = ""
 		return
 	super._update_server_room_hover()
+	if is_coc3_5:
+		var allowed_coc3_5 = [
+			"PC2_LAN_CABLE_INSERT",
+			"LANCABLE_INSERT_TO_PC2",
+			"POWER_BUTTON_UPS2",
+			"UPS2",
+			"UPS_2",
+			"PC_2_POWER_BUTTON",
+			"POWER_BUTTON_PC2",
+			"PC_2_SCREEN",
+			"SCREEN_PC2",
+			"PC2_SCREEN"
+		]
+		if not (hovered_server_button in allowed_coc3_5):
+			hovered_server_button = ""
+			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+			if status_label and not is_looking_at_power_cable and _hovered_cleaning_tool == "" and not _hovered_side_panel and not _hovered_case_for_reinstall:
+				status_label.text = ""
 
 func _update_power_button_hover() -> void:
 	if is_coc1_1:
@@ -6239,14 +6290,55 @@ func _handle_server_room_click() -> bool:
 				return true
 			_launch_coc2_4_pc2_monitor_ui()
 			return true
-	if (is_coc2_3 or is_coc2_4 or is_coc3_5 or is_coc4_1 or is_coc4_2 or is_coc4_3) and hovered_server_button == "PC_2_SCREEN":
+	if is_coc3_5:
+		if hovered_server_button in ["PC2_LAN_CABLE_INSERT", "LANCABLE_INSERT_TO_PC2"]:
+			if hovered_server_button == "PC2_LAN_CABLE_INSERT":
+				_interact_lan_port(2, "pc")
+			else:
+				_interact_lan_port(2, "switch")
+			if connected_cable_pc2 or (inserted_switch_pc2 and connected_pc2_side):
+				connected_cable_pc2 = true
+				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+				if status_label:
+					status_label.text = "LAN Cable connected! Now power ON UPS 2 & PC 2."
+					status_label.modulate = Color.GREEN
+			_check_coc3_5_task1_hook()
+			return true
+		elif hovered_server_button in ["POWER_BUTTON_UPS2", "UPS2", "UPS_2"]:
+			_toggle_ups("UPS2", 2)
+			_check_coc3_5_task1_hook()
+			return true
+		elif hovered_server_button in ["PC_2_POWER_BUTTON", "POWER_BUTTON_PC2"]:
+			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+			if not _get_ups_power(2):
+				if status_label:
+					status_label.text = "⚠️ No Power! Turn ON UPS2 first."
+					status_label.modulate = Color.RED
+				return true
+			_toggle_pc("pc_2", 2)
+			var new_pc2_state = _get_pc_power(2)
+			if new_pc2_state:
+				if status_label:
+					status_label.text = "PC 2 is ON! Press [E] to access screen."
+					status_label.modulate = Color.GREEN
+			_check_coc3_5_task1_hook()
+			return true
+		elif hovered_server_button in ["PC_2_SCREEN", "SCREEN_PC2", "PC2_SCREEN"]:
+			if not _get_pc_power(2):
+				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+				if status_label:
+					status_label.text = "PC 2 must be turned on first!"
+					status_label.modulate = Color.RED
+				return true
+			_launch_phase2_monitor_ui()
+			_check_coc3_5_task1_hook()
+			return true
+
+	if (is_coc2_3 or is_coc2_4 or is_coc4_1 or is_coc4_2 or is_coc4_3) and hovered_server_button == "PC_2_SCREEN":
 		var pc2_powered = _get_pc_power(2) if is_coc2_4 else (Global.is_pc_power_on or _get_pc_power(2))
 		if pc2_powered:
-			if is_coc3_5 or is_coc4_1 or is_coc4_2 or is_coc4_3:
+			if is_coc4_1 or is_coc4_2 or is_coc4_3:
 				_launch_phase2_monitor_ui()
-				if is_coc3_5 and not _coc3_5_tasks_status[0]:
-					_coc3_5_tasks_status[0] = true
-					_refresh_checklist_items_unified_active()
 			elif is_coc2_4:
 				_launch_coc2_4_pc2_monitor_ui()
 			else:
@@ -6788,7 +6880,12 @@ func _start_pc2_style_screen_sequence(root: Control) -> void:
 	welcome_box.visible = false
 
 	var user_lbl = Label.new()
-	user_lbl.text = "CIRCUIT\\student1" if (is_coc3_5 or is_coc4_1 or is_coc4_2) else "Assembly PC"
+	if is_coc3_5:
+		user_lbl.text = "PC_2\\Administrator" if Global.pc2_domain_joined else "PC_2"
+	elif is_coc4_1 or is_coc4_2:
+		user_lbl.text = "CIRCUIT\\student1"
+	else:
+		user_lbl.text = "Assembly PC"
 	user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	user_lbl.add_theme_font_size_override("font_size", 28)
 	user_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
@@ -6830,6 +6927,8 @@ func _start_pc2_style_screen_sequence(root: Control) -> void:
 			_create_task_tracker_ui_coc1_2()
 		elif is_coc1_3:
 			_create_task_tracker_ui_coc1_3()
+		elif is_coc3_5:
+			_create_task_tracker_ui_coc3_5()
 	)
 	root.add_child(exit_btn)
 
@@ -6851,9 +6950,81 @@ func _start_pc2_style_screen_sequence(root: Control) -> void:
 	spinner_label.visible = false
 	root.add_child(spinner_label)
 
-	# If already booted once or running COC 3.5, jump straight to MAIN SCREEN
-	if _main_pc_has_booted or is_coc3_5:
-		_main_pc_has_booted = true
+	if is_coc3_5:
+		if pc2_has_booted:
+			var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+			if main_tex:
+				if is_instance_valid(screen_tex_rect): screen_tex_rect.texture = main_tex
+				_apply_screen_texture_to_pc2_3d(main_tex)
+			_setup_coc3_5_desktop(root)
+			_update_task_tracker_coc3_5()
+			return
+
+		# Authentic COC 3.4 style boot sequence for PC 2
+		var enter_pc2_func = func():
+			if not is_instance_valid(welcome_box) or not welcome_box.visible:
+				return
+			Global.play_click()
+			welcome_box.visible = false
+			welcome_box.queue_free()
+			pc2_has_booted = true
+			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+			var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+			if main_tex:
+				if is_instance_valid(screen_tex_rect): screen_tex_rect.texture = main_tex
+				_apply_screen_texture_to_pc2_3d(main_tex)
+			_setup_coc3_5_desktop(root)
+			_update_task_tracker_coc3_5()
+
+		enter_btn.pressed.connect(enter_pc2_func)
+		root.gui_input.connect(func(event: InputEvent):
+			if event is InputEventKey and event.pressed and (event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER):
+				enter_pc2_func.call()
+		)
+
+		# Step 1: BOOT SCREEN for 2.8 seconds with RoundLoadingSpinner (matching 3.4)
+		var boot_spinner = RoundLoadingSpinner.new()
+		boot_spinner.name = "Coc3_5_BootSpinner"
+		boot_spinner.anchor_left = 0.5
+		boot_spinner.anchor_right = 0.5
+		boot_spinner.anchor_top = 0.91
+		boot_spinner.anchor_bottom = 0.91
+		boot_spinner.offset_left = -25.0
+		boot_spinner.offset_right = 25.0
+		boot_spinner.offset_top = -25.0
+		boot_spinner.offset_bottom = 25.0
+		root.add_child(boot_spinner)
+
+		await get_tree().create_timer(2.8).timeout
+		if not is_instance_valid(root):
+			return
+
+		# Step 2: LOADING SCREEN for 2.5 seconds with RoundLoadingSpinner (matching 3.4)
+		var loading_tex = load("res://assets/Screens/LOADING SCREEN.png") as Texture2D
+		if not loading_tex:
+			loading_tex = load("res://assets/Screens/Server_Loading_Screen.png") as Texture2D
+		if loading_tex and is_instance_valid(screen_tex_rect):
+			screen_tex_rect.texture = loading_tex
+			_apply_screen_texture_to_pc2_3d(loading_tex)
+
+		await get_tree().create_timer(2.5).timeout
+		if not is_instance_valid(root):
+			return
+
+		if is_instance_valid(boot_spinner):
+			boot_spinner.queue_free()
+
+		# Step 3: WELCOME SCREEN (matching 3.4)
+		var welcome_tex = load("res://assets/Screens/WELCOME SCREEN.png") as Texture2D
+		if welcome_tex and is_instance_valid(screen_tex_rect):
+			screen_tex_rect.texture = welcome_tex
+			_apply_screen_texture_to_pc2_3d(welcome_tex)
+		if is_instance_valid(welcome_box):
+			welcome_box.visible = true
+			enter_btn.grab_focus()
+		return
+
+	if _main_pc_has_booted:
 		var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
 		if main_tex:
 			if is_instance_valid(screen_tex_rect): screen_tex_rect.texture = main_tex
@@ -7105,9 +7276,8 @@ func _setup_pc2_style_desktop_ui(root: Control) -> void:
 		return
 
 	if is_coc3_5:
-		_setup_task_checklist_ui(root)
-		_setup_pc1_desktop_ui(root)
-		_place_task_tracker_behind_windows(root)
+		_setup_coc3_5_desktop(root)
+		_update_task_tracker_coc3_5()
 		return
 
 	if is_coc1_2:
@@ -16335,16 +16505,24 @@ func _setup_coc3_4_environment() -> void:
 	)
 
 func _setup_coc3_5_environment() -> void:
+	_coc3_5_tasks_status = [false, false, false, false, false]
+	_is_coc3_5_completed = false
+
 	# Initial power state for COC 3.5:
-	# Server Switch = ON, UPS 1 (UPS_Main) = ON, PC 1 = ON
+	# Server Switch = ON, UPS 1 = ON, PC 1 = ON
 	# UPS 2 = OFF, PC 2 = OFF
 	ups_main_power_on = true
+	ups1_power_on = true
+	_set_ups_power(1, true)
 	server_switch_power_on = true
 	Global.is_pc_power_on = true # PC 1 power
 	pc1_power_on = true
 	_set_pc_power(1, true)
+
 	_set_pc_power(2, false) # PC 2 initially OFF
 	ups_pc2_power_on = false # UPS 2 initially OFF
+	_set_ups_power(2, false)
+
 	connected_cable_pc1 = true
 	inserted_switch_pc1 = true
 	connected_pc1_side = true
@@ -16375,7 +16553,51 @@ func _setup_coc3_5_environment() -> void:
 			"email": "student1@circuit.local"
 		})
 
-	# 3D Room setup: PC1 cable connected, PC2 cable initially disconnected
+	# 3D Room setup: Turn ON UPS 1, Server Switch, and PC 1 visually
+	var ups1_node = get_node_or_null("UPS1")
+	if not ups1_node: ups1_node = find_child("UPS1", true, false)
+	if ups1_node:
+		var yellow_node = _find_node_recursive(ups1_node, "LIGHT_YELLOW_UPS1")
+		var green_node = _find_node_recursive(ups1_node, "LIGHT_GREEN_UPS1")
+		if yellow_node: yellow_node.visible = false
+		if green_node: green_node.visible = true
+
+	var sw = get_node_or_null("SERVER_SWITCH")
+	if not sw: sw = find_child("SERVER_SWITCH", true, false)
+	if sw:
+		var sw_led = _find_node_recursive(sw, "SWITCH_POWER_LED")
+		if sw_led: sw_led.visible = true
+
+	var pc1_node = get_node_or_null("pc_1")
+	if not pc1_node: pc1_node = find_child("pc_1", true, false)
+	if pc1_node:
+		var indicator = _find_node_recursive(pc1_node, "PC_1_LIGHT_INDECATOR")
+		if indicator:
+			_set_pc_indicator_color(indicator, Color(0.0, 1.0, 0.0))
+			indicator.visible = true
+		var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+		if main_tex:
+			_apply_screen_texture_to_pc1_3d(main_tex)
+
+	# Ensure UPS 2 and PC 2 start OFF in 3D visually
+	var ups2_node = get_node_or_null("UPS2")
+	if not ups2_node: ups2_node = find_child("UPS2", true, false)
+	if ups2_node:
+		var yellow2 = _find_node_recursive(ups2_node, "LIGHT_YELLOW_UPS2")
+		var green2 = _find_node_recursive(ups2_node, "LIGHT_GREEN_UPS2")
+		if yellow2: yellow2.visible = true
+		if green2: green2.visible = false
+
+	var pc2_node = get_node_or_null("pc_2")
+	if not pc2_node: pc2_node = find_child("pc_2", true, false)
+	if pc2_node:
+		var indicator2 = _find_node_recursive(pc2_node, "PC_2_LIGHT_INDECATOR")
+		if indicator2: indicator2.visible = false
+		var screen_node2 = _find_node_recursive(pc2_node, "PC_2_SCREEN")
+		if screen_node2 and screen_node2 is Node3D:
+			_turn_off_screen_display(screen_node2)
+
+	# PC1 cable connected, PC2 cable initially disconnected
 	_set_node_hierarchy_visible("SERVER_SWITCH/RJ45_TO_PC1", true)
 	_set_node_hierarchy_visible("pc_1/RJ45_TO_PC1", true)
 	_set_node_hierarchy_visible("SERVER_SWITCH/RJ45_TO_PC2", false)
@@ -16392,9 +16614,8 @@ func _setup_coc3_5_environment() -> void:
 	connected_cable_pc2 = false
 	inserted_switch_pc2 = false
 	connected_pc2_side = false
-	ups_pc2_power_on = false
 
-	# Auto-equip RJ45 cable in player hand for PC 2
+	# Auto-equip straight RJ45 cable in player hand for PC 2
 	selected_lan_cable_type = "straight"
 	is_holding_lan_cable = true
 	_setup_held_lan_cable_model()
@@ -16405,15 +16626,42 @@ func _setup_coc3_5_environment() -> void:
 			_held_lan_cable_mesh.visible = true
 	)
 
+	# Clean up any leftover task tracker or panel
+	var tracker_layer = get_node_or_null("COC3_5_TaskTrackerLayer")
+	if tracker_layer:
+		tracker_layer.queue_free()
+	if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		_task_tracker_panel.queue_free()
+		_task_tracker_panel = null
+
+	var ui_node = get_node_or_null("UI")
+	if ui_node:
+		var old_panel = ui_node.get_node_or_null("ChecklistOverlayPanel")
+		if old_panel: old_panel.queue_free()
+		var old_btn = ui_node.get_node_or_null("ChecklistButton")
+		if old_btn: old_btn.queue_free()
+
+	# Create modern Task Progress Tracker UI (CanvasLayer layer = 105)
+	_create_task_tracker_ui_coc3_5()
+
+func _check_coc3_5_task1_hook() -> void:
+	if is_coc3_5 and not _coc3_5_tasks_status[0]:
+		if (connected_cable_pc2 or (inserted_switch_pc2 and connected_pc2_side)) and _get_ups_power(2) and _get_pc_power(2):
+			_coc3_5_tasks_status[0] = true
+			_update_task_tracker_coc3_5()
+			_refresh_checklist_items_unified_active()
+
 func _check_coc3_5_task2_hook() -> void:
 	if is_coc3_5 and not _coc3_5_tasks_status[1]:
 		_coc3_5_tasks_status[1] = true
+		_update_task_tracker_coc3_5()
 		_refresh_checklist_items_unified_active()
 
 func _check_coc3_5_task3_hook(domain_name: String) -> void:
 	if is_coc3_5 and not _coc3_5_tasks_status[2]:
 		if domain_name.strip_edges().to_lower() == "circuit.local":
 			_coc3_5_tasks_status[2] = true
+			_update_task_tracker_coc3_5()
 			_refresh_checklist_items_unified_active()
 
 func _check_coc3_5_task4_hook(username: String, password: String) -> void:
@@ -16421,21 +16669,24 @@ func _check_coc3_5_task4_hook(username: String, password: String) -> void:
 		var un = username.strip_edges().to_lower()
 		if (un == "administrator" or un == "circuit\\administrator") and (password == "Password123" or password == "P@ssword123"):
 			_coc3_5_tasks_status[3] = true
+			_update_task_tracker_coc3_5()
 			_refresh_checklist_items_unified_active()
 
 func _check_coc3_5_task5_hook(username: String, password: String) -> void:
-	if is_coc3_5 and not _coc3_5_tasks_status[4]:
+	if is_coc3_5:
 		var un = username.strip_edges().to_lower()
 		if (un == "student1" or un == "circuit\\student1" or un == "student") and (password == "Password123" or password == "P@ssword123"):
 			_coc3_5_tasks_status[4] = true
+			_update_task_tracker_coc3_5()
 			_refresh_checklist_items_unified_active()
-			get_tree().create_timer(2.0).timeout.connect(func():
+			_is_coc3_5_completed = true
+			get_tree().create_timer(1.5).timeout.connect(func():
 				if is_coc3_5:
 					var root = null
-					if _monitor_overlay and is_instance_valid(_monitor_overlay):
+					if pc2_monitor_overlay and is_instance_valid(pc2_monitor_overlay):
+						root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+					if not root and _monitor_overlay and is_instance_valid(_monitor_overlay):
 						root = _monitor_overlay.get_node_or_null("PC2MonitorRoot")
-					if not root and pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
-						root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
 					_show_coc3_5_completion_modal(root)
 			)
 
@@ -17416,6 +17667,183 @@ func _update_task_tracker_coc3_4() -> void:
 
 	_place_task_tracker_behind_windows()
 
+func _create_task_tracker_ui_coc3_5() -> void:
+	if _is_coc3_5_completed:
+		return
+	var tracker_layer = get_node_or_null("COC3_5_TaskTrackerLayer") as CanvasLayer
+	if not tracker_layer:
+		tracker_layer = CanvasLayer.new()
+		tracker_layer.name = "COC3_5_TaskTrackerLayer"
+		tracker_layer.layer = 95
+		add_child(tracker_layer)
+
+	tracker_layer.show()
+
+	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
+	if old:
+		old.queue_free()
+
+	var ui_node = get_node_or_null("UI")
+	if ui_node and ui_node.has_node("TaskProgressTracker"):
+		ui_node.get_node("TaskProgressTracker").queue_free()
+
+	_task_tracker_panel = PanelContainer.new()
+	_task_tracker_panel.name = "TaskProgressTracker"
+	_task_tracker_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	tracker_layer.add_child(_task_tracker_panel)
+	_update_task_tracker_position()
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
+	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 8
+	style.content_margin_top = 6
+	style.content_margin_right = 8
+	style.content_margin_bottom = 6
+	_task_tracker_panel.add_theme_stylebox_override("panel", style)
+
+	_task_tracker_vbox = VBoxContainer.new()
+	_task_tracker_vbox.name = "ChecklistVBox"
+	_task_tracker_vbox.add_theme_constant_override("separation", 3)
+	_task_tracker_panel.add_child(_task_tracker_vbox)
+
+	var header = Label.new()
+	header.text = "🎯 Task Progress — COC 3.5"
+	header.add_theme_font_size_override("font_size", 12)
+	header.add_theme_color_override("font_color", Color(1, 1, 1))
+	_task_tracker_vbox.add_child(header)
+
+	var task_names = [
+		"Connect PC 2 & Power ON Client Hardware",
+		"Verify DHCP Lease via Command Prompt (ipconfig /all)",
+		"Open System Properties & Join Domain (circuit.local)",
+		"Authorize Domain Join with Domain Admin Credentials",
+		"Restart PC 2 & Log in as Domain User (circuit\\student1)"
+	]
+
+	_task_step_labels.clear()
+	for i in range(task_names.size()):
+		var t = task_names[i]
+		var item_hbox = HBoxContainer.new()
+		item_hbox.add_theme_constant_override("separation", 6)
+
+		var icon_box = PanelContainer.new()
+		icon_box.custom_minimum_size = Vector2(20, 20)
+		var ib_style = StyleBoxFlat.new()
+		ib_style.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+		ib_style.border_color = Color(0.4, 0.45, 0.5)
+		ib_style.border_width_left = 1
+		ib_style.border_width_top = 1
+		ib_style.border_width_right = 1
+		ib_style.border_width_bottom = 1
+		ib_style.set_corner_radius_all(3)
+		icon_box.add_theme_stylebox_override("panel", ib_style)
+
+		var icon_lbl = Label.new()
+		icon_lbl.name = "IconLabel"
+		icon_lbl.text = ""
+		icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		icon_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		icon_lbl.add_theme_font_size_override("font_size", 12)
+		icon_lbl.add_theme_color_override("font_color", Color(0.3, 0.9, 0.4))
+		icon_box.add_child(icon_lbl)
+		item_hbox.add_child(icon_box)
+
+		var step_lbl = Label.new()
+		step_lbl.name = "Task%d" % (i + 1)
+		step_lbl.text = t
+		step_lbl.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		step_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		step_lbl.add_theme_font_size_override("font_size", 11)
+		step_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+		item_hbox.add_child(step_lbl)
+
+		_task_tracker_vbox.add_child(item_hbox)
+		_task_step_labels.append(step_lbl)
+
+	_update_task_tracker_coc3_5()
+
+func _update_task_tracker_coc3_5() -> void:
+	var is_in_monitor = (pc1_monitor_overlay != null and is_instance_valid(pc1_monitor_overlay)) or (_monitor_overlay != null and is_instance_valid(_monitor_overlay)) or (pc2_monitor_overlay != null and is_instance_valid(pc2_monitor_overlay))
+	var is_paused = (get_node_or_null("PauseMenuCanvas") != null) or get_tree().paused
+	var tracker_layer = get_node_or_null("COC3_5_TaskTrackerLayer") as CanvasLayer
+	if tracker_layer:
+		if is_in_monitor or is_paused:
+			tracker_layer.hide()
+		else:
+			tracker_layer.show()
+	if not _task_tracker_panel or not is_instance_valid(_task_tracker_panel):
+		_create_task_tracker_ui_coc3_5()
+		return
+	_task_tracker_panel.show()
+	_task_tracker_panel.visible = true
+	var vbox = _task_tracker_panel.get_node_or_null("ChecklistVBox") as VBoxContainer
+	if not vbox: return
+
+	var task_names = [
+		"Connect PC 2 & Power ON Client Hardware",
+		"Verify DHCP Lease via Command Prompt (ipconfig /all)",
+		"Open System Properties & Join Domain (circuit.local)",
+		"Authorize Domain Join with Domain Admin Credentials",
+		"Restart PC 2 & Log in as Domain User (circuit\\student1)"
+	]
+
+	for i in range(task_names.size()):
+		var hbox: HBoxContainer = null
+		if (i + 1) < vbox.get_child_count():
+			hbox = vbox.get_child(i + 1) as HBoxContainer
+		if not hbox:
+			if i < _task_step_labels.size() and is_instance_valid(_task_step_labels[i]):
+				hbox = _task_step_labels[i].get_parent() as HBoxContainer
+		if not hbox:
+			continue
+		var icon_box = hbox.get_child(0) as PanelContainer if hbox.get_child_count() > 0 else null
+		var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
+		var lbl = hbox.get_child(1) as Label if hbox.get_child_count() > 1 else null
+
+		var is_done = _coc3_5_tasks_status[i] if i < _coc3_5_tasks_status.size() else false
+		if lbl:
+			lbl.text = task_names[i]
+
+		if is_done:
+			if icon_lbl:
+				icon_lbl.text = "✓"
+				icon_lbl.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+				icon_lbl.queue_redraw()
+			if icon_box:
+				var done_sb = StyleBoxFlat.new()
+				done_sb.bg_color = Color(0.18, 0.25, 0.22, 0.95)
+				done_sb.border_color = Color(0.3, 0.9, 0.4)
+				done_sb.set_border_width_all(1)
+				done_sb.set_corner_radius_all(3)
+				icon_box.add_theme_stylebox_override("panel", done_sb)
+				icon_box.queue_redraw()
+			if lbl:
+				lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.6))
+		else:
+			if icon_lbl:
+				icon_lbl.text = ""
+				icon_lbl.queue_redraw()
+			if icon_box:
+				var norm_sb = StyleBoxFlat.new()
+				norm_sb.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+				norm_sb.border_color = Color(0.4, 0.45, 0.5)
+				norm_sb.set_border_width_all(1)
+				norm_sb.set_corner_radius_all(3)
+				icon_box.add_theme_stylebox_override("panel", norm_sb)
+				icon_box.queue_redraw()
+			if lbl:
+				lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+		if lbl:
+			lbl.queue_redraw()
+
+	_place_task_tracker_behind_windows()
+
 func _check_coc3_1_task1_completion() -> void:
 	if connected_pc1_side and not _coc3_1_tasks_status[0]:
 		_coc3_1_tasks_status[0] = true
@@ -18294,6 +18722,129 @@ func _setup_coc3_4_desktop(root: Control) -> void:
 		chk.queue_free()
 
 	_update_task_tracker_coc3_4()
+	_place_task_tracker_behind_windows(root)
+
+func _setup_coc3_5_desktop(root: Control) -> void:
+	# Clean up any existing desktop icons
+	var existing = root.get_node_or_null("COC3_5_DesktopIcons")
+	if existing and is_instance_valid(existing):
+		existing.queue_free()
+
+	var existing_checklist = root.get_node_or_null("ChecklistOverlayPanel")
+	if existing_checklist and is_instance_valid(existing_checklist):
+		existing_checklist.queue_free()
+
+	var existing_btn = root.get_node_or_null("ChecklistButton")
+	if existing_btn and is_instance_valid(existing_btn):
+		existing_btn.queue_free()
+
+	var icons_container = VBoxContainer.new()
+	icons_container.name = "COC3_5_DesktopIcons"
+	icons_container.anchor_left = 0.0
+	icons_container.anchor_top = 0.0
+	icons_container.offset_left = 28
+	icons_container.offset_top = 28
+	icons_container.add_theme_constant_override("separation", 18)
+	root.add_child(icons_container)
+
+	# 1. Command Prompt Desktop Icon
+	var cmd_btn = _create_coc3_2_desktop_icon("Command Prompt", "res://assets/terminal_icon.png")
+	cmd_btn.pressed.connect(func():
+		Global.play_click()
+		_open_pc2_cmd_window()
+	)
+	icons_container.add_child(cmd_btn)
+
+	# 2. System Properties Desktop Icon
+	var sysdm_btn = _create_coc3_2_desktop_icon("System Properties", "res://assets/server_icon.png")
+	sysdm_btn.pressed.connect(func():
+		Global.play_click()
+		_open_pc2_sysdm_window()
+	)
+	icons_container.add_child(sysdm_btn)
+
+	# 3. Network Connections Desktop Icon
+	var ncpa_btn = _create_coc3_2_desktop_icon("Network Connections", "res://assets/network_icon.png")
+	ncpa_btn.pressed.connect(func():
+		Global.play_click()
+		_open_pc2_ncpa_window()
+	)
+	icons_container.add_child(ncpa_btn)
+
+	# Taskbar at bottom for PC 2 (Transparent control to preserve wallpaper taskbar without duplicate bar)
+	var taskbar = root.get_node_or_null("Taskbar") as Control
+	if not taskbar:
+		taskbar = root.get_node_or_null("TaskbarPanel") as Control
+	if not taskbar:
+		taskbar = Control.new()
+		taskbar.name = "Taskbar"
+		taskbar.anchor_left = 0.0
+		taskbar.anchor_right = 1.0
+		taskbar.anchor_top = 1.0
+		taskbar.anchor_bottom = 1.0
+		taskbar.offset_left = 0
+		taskbar.offset_top = -42
+		taskbar.offset_right = 0
+		taskbar.offset_bottom = 0
+		root.add_child(taskbar)
+	if taskbar is PanelContainer:
+		(taskbar as PanelContainer).add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	taskbar.visible = true
+	taskbar.show()
+
+	# Start button for PC 2 on Taskbar
+	var start_btn = root.get_node_or_null("PC2StartBtn") as Button
+	if not start_btn:
+		start_btn = Button.new()
+		start_btn.name = "PC2StartBtn"
+		start_btn.flat = true
+		start_btn.anchor_left = 0.0
+		start_btn.anchor_top = 1.0
+		start_btn.anchor_right = 0.0
+		start_btn.anchor_bottom = 1.0
+		start_btn.offset_left = 10.0
+		start_btn.offset_top = -45.0
+		start_btn.offset_right = 55.0
+		start_btn.offset_bottom = -5.0
+		start_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		start_btn.pressed.connect(_toggle_pc2_start_menu)
+		root.add_child(start_btn)
+	start_btn.visible = true
+	start_btn.show()
+
+	# User status label bottom-right (Watermark - Black text for high readability)
+	var user_lbl = root.get_node_or_null("UserStatusWatermark") as Label
+	if not user_lbl:
+		user_lbl = Label.new()
+		user_lbl.name = "UserStatusWatermark"
+		user_lbl.anchor_left = 1.0
+		user_lbl.anchor_top = 1.0
+		user_lbl.anchor_right = 1.0
+		user_lbl.anchor_bottom = 1.0
+		user_lbl.offset_left = -260.0
+		user_lbl.offset_top = -32.0
+		user_lbl.offset_right = -15.0
+		user_lbl.offset_bottom = -10.0
+		user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		user_lbl.add_theme_font_size_override("font_size", 12)
+		root.add_child(user_lbl)
+	var disp_name = Global.pc2_logged_in_user
+	if Global.pc2_domain_joined and (disp_name == "student1" or disp_name == "circuit\\student1"):
+		user_lbl.text = "Logged in: circuit\\student1"
+	elif Global.pc2_domain_joined:
+		user_lbl.text = "Logged in: circuit\\" + (disp_name if disp_name != "" else "student1")
+	else:
+		user_lbl.text = "Logged in: PC_2\\Administrator"
+	user_lbl.add_theme_color_override("font_color", Color(0, 0, 0))
+	user_lbl.visible = true
+	user_lbl.show()
+
+	# Remove any legacy checklist panel if spawned
+	var chk = root.get_node_or_null("ChecklistOverlayPanel")
+	if chk and is_instance_valid(chk):
+		chk.queue_free()
+
+	_update_task_tracker_coc3_5()
 	_place_task_tracker_behind_windows(root)
 
 # --- Unified Dark UI Theme Helpers (Shared between COC 3.1 & COC 3.2) ---
@@ -23703,14 +24254,1055 @@ func _render_new_scope_wizard_step_coc3_4(container: VBoxContainer, state: Dicti
 	container.add_child(btn_hbox)
 
 
+# ==============================================================================
+# COC 3.5 — AUTHENTIC WINDOWS DOMAIN-JOIN, ERROR MODALS, REBOOT & REALISTIC NETWORKING
+# ==============================================================================
+
+func _show_coc3_5_dialog(title_text: String, msg_text: String, buttons: Array = ["OK"], on_button_click: Callable = Callable()) -> PanelContainer:
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay):
+		return null
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root:
+		return null
+
+	var backdrop = ColorRect.new()
+	backdrop.name = "COC3_5_DialogBackdrop"
+	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	backdrop.color = Color(0, 0, 0, 0.45)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(backdrop)
+
+	var dialog = PanelContainer.new()
+	dialog.name = "COC3_5_ModalDialog"
+	dialog.anchor_left = 0.5
+	dialog.anchor_top = 0.5
+	dialog.anchor_right = 0.5
+	dialog.anchor_bottom = 0.5
+	dialog.offset_left = -210.0
+	dialog.offset_top = -90.0
+	dialog.offset_right = 210.0
+	dialog.offset_bottom = 90.0
+
+	var d_style = StyleBoxFlat.new()
+	d_style.bg_color = Color(0.96, 0.97, 0.98, 1.0)
+	d_style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	d_style.border_width_left = 1
+	d_style.border_width_top = 1
+	d_style.border_width_right = 1
+	d_style.border_width_bottom = 1
+	d_style.set_corner_radius_all(6)
+	d_style.shadow_size = 12
+	d_style.shadow_color = Color(0, 0, 0, 0.4)
+	dialog.add_theme_stylebox_override("panel", d_style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	dialog.add_child(vbox)
+
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 6
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = title_text
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 12)
+	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(title_lbl)
+
+	var close_btn = Button.new()
+	close_btn.text = "✕"
+	close_btn.flat = true
+	close_btn.custom_minimum_size = Vector2(24, 20)
+	close_btn.add_theme_color_override("font_color", Color(0.8, 0.8, 0.8))
+	close_btn.pressed.connect(func():
+		backdrop.queue_free()
+	)
+	tb_hbox.add_child(close_btn)
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, dialog)
+
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 16)
+	body_margin.add_theme_constant_override("margin_right", 16)
+	body_margin.add_theme_constant_override("margin_top", 14)
+	body_margin.add_theme_constant_override("margin_bottom", 14)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 14)
+
+	var msg_lbl = Label.new()
+	msg_lbl.text = msg_text
+	msg_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	msg_lbl.add_theme_font_size_override("font_size", 12)
+	msg_lbl.add_theme_color_override("font_color", Color(0.12, 0.12, 0.12))
+	body_vbox.add_child(msg_lbl)
+
+	var spacer = Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_vbox.add_child(spacer)
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 10)
+
+	for b_name in buttons:
+		var btn = Button.new()
+		btn.text = b_name
+		btn.custom_minimum_size = Vector2(85, 28)
+		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var captured_name = b_name
+		btn.pressed.connect(func():
+			backdrop.queue_free()
+			if on_button_click.is_valid():
+				on_button_click.call(captured_name)
+		)
+		btn_hbox.add_child(btn)
+
+	body_vbox.add_child(btn_hbox)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+
+	backdrop.add_child(dialog)
+	return dialog
+
+func _open_pc2_domain_change_dialog() -> void:
+	if not is_coc3_5:
+		super._open_pc2_domain_change_dialog()
+		return
+
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay):
+		return
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root:
+		return
+
+	var dialog = PanelContainer.new()
+	dialog.name = "PC2DomainChangeDialog"
+	dialog.anchor_left = 0.5
+	dialog.anchor_top = 0.5
+	dialog.anchor_right = 0.5
+	dialog.anchor_bottom = 0.5
+	dialog.offset_left = -220.0
+	dialog.offset_top = -150.0
+	dialog.offset_right = 220.0
+	dialog.offset_bottom = 150.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	dialog.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	dialog.add_child(vbox)
+
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Computer Name / Domain Changes"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 12)
+	tb_hbox.add_child(title_lbl)
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, dialog)
+
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 14)
+	body_margin.add_theme_constant_override("margin_right", 14)
+	body_margin.add_theme_constant_override("margin_top", 14)
+	body_margin.add_theme_constant_override("margin_bottom", 14)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 8)
+
+	var cname_lbl = Label.new()
+	cname_lbl.text = "Computer name: PC_2"
+	cname_lbl.add_theme_font_size_override("font_size", 12)
+	cname_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	body_vbox.add_child(cname_lbl)
+
+	var member_lbl = Label.new()
+	member_lbl.text = "Member of:"
+	member_lbl.add_theme_font_size_override("font_size", 12)
+	member_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	body_vbox.add_child(member_lbl)
+
+	var dom_chk = CheckBox.new()
+	dom_chk.text = "Domain:"
+	dom_chk.button_pressed = true
+	dom_chk.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	dom_chk.add_theme_color_override("font_pressed_color", Color(0.1, 0.1, 0.1))
+	dom_chk.add_theme_color_override("font_hover_color", Color(0.1, 0.1, 0.1))
+	body_vbox.add_child(dom_chk)
+
+	var dom_edit = LineEdit.new()
+	dom_edit.text = "" # Starts blank
+	dom_edit.placeholder_text = "circuit.local"
+	dom_edit.custom_minimum_size = Vector2(180, 26)
+	body_vbox.add_child(dom_edit)
+
+	var b_spacer = Control.new()
+	b_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_vbox.add_child(b_spacer)
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+
+	var ok_btn = Button.new()
+	ok_btn.text = "OK"
+	ok_btn.custom_minimum_size = Vector2(75, 28)
+	ok_btn.pressed.connect(func():
+		var target_domain = dom_edit.text.strip_edges()
+
+		# Blank Domain Input Check
+		if target_domain == "":
+			_show_coc3_5_dialog("Computer Name/Domain Changes", "You must enter a valid domain name.")
+			return
+
+		# Check if network cable / switch connected
+		if not _is_pc2_network_connected() or not Global.pc1_domain_controller_promoted:
+			_show_coc3_5_dialog("Computer Name/Domain Changes", "An Active Directory Domain Controller (AD DC) for the domain \"" + target_domain + "\" could not be contacted.\nEnsure that the domain name is typed correctly.")
+			return
+
+		# Non-existent / Typo Domain Check
+		if target_domain.to_lower() != "circuit.local":
+			_show_coc3_5_dialog("Computer Name/Domain Changes", "An Active Directory Domain Controller (AD DC) for the domain \"" + target_domain + "\" could not be contacted.\nEnsure that the domain name is typed correctly.")
+			return
+
+		# Success domain check -> proceed to credential auth
+		dialog.queue_free()
+		_check_coc3_5_task3_hook(target_domain)
+		_open_pc2_sec_auth_dialog()
+	)
+	btn_hbox.add_child(ok_btn)
+
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(75, 28)
+	cancel_btn.pressed.connect(func(): dialog.queue_free())
+	btn_hbox.add_child(cancel_btn)
+
+	body_vbox.add_child(btn_hbox)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+	root.add_child(dialog)
+	_place_task_tracker_behind_windows(root)
+	if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		_task_tracker_panel.visible = true
+		_task_tracker_panel.show()
+
+func _open_pc2_sec_auth_dialog() -> void:
+	if not is_coc3_5:
+		super._open_pc2_sec_auth_dialog()
+		return
+
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay):
+		return
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root:
+		return
+
+	var dialog = PanelContainer.new()
+	dialog.name = "PC2SecAuthDialog"
+	dialog.anchor_left = 0.5
+	dialog.anchor_top = 0.5
+	dialog.anchor_right = 0.5
+	dialog.anchor_bottom = 0.5
+	dialog.offset_left = -210.0
+	dialog.offset_top = -140.0
+	dialog.offset_right = 210.0
+	dialog.offset_bottom = 140.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	style.shadow_color = Color(0, 0, 0, 0.35)
+	dialog.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	dialog.add_child(vbox)
+
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Windows Security - Enter Network Credentials"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 12)
+	tb_hbox.add_child(title_lbl)
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, dialog)
+
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 14)
+	body_margin.add_theme_constant_override("margin_right", 14)
+	body_margin.add_theme_constant_override("margin_top", 14)
+	body_margin.add_theme_constant_override("margin_bottom", 14)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 8)
+
+	var info_lbl = Label.new()
+	info_lbl.text = "Enter credentials to join domain circuit.local"
+	info_lbl.add_theme_font_size_override("font_size", 11)
+	info_lbl.add_theme_color_override("font_color", Color(0.3, 0.3, 0.3))
+	body_vbox.add_child(info_lbl)
+
+	var grid = GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 6)
+
+	var u_lbl = Label.new()
+	u_lbl.text = "User name:"
+	u_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	grid.add_child(u_lbl)
+	var u_edit = LineEdit.new()
+	u_edit.text = "" # Blank, no ghost hints
+	u_edit.placeholder_text = ""
+	u_edit.custom_minimum_size = Vector2(160, 26)
+	_style_input_field(u_edit)
+	grid.add_child(u_edit)
+
+	var p_lbl = Label.new()
+	p_lbl.text = "Password:"
+	p_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	grid.add_child(p_lbl)
+	var p_edit = LineEdit.new()
+	p_edit.secret = true
+	p_edit.text = "" # Blank, no ghost hints
+	p_edit.placeholder_text = ""
+	p_edit.custom_minimum_size = Vector2(160, 26)
+	_style_input_field(p_edit)
+	grid.add_child(p_edit)
+	body_vbox.add_child(grid)
+
+	var b_spacer = Control.new()
+	b_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_vbox.add_child(b_spacer)
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+
+	var ok_btn = Button.new()
+	ok_btn.text = "OK"
+	ok_btn.custom_minimum_size = Vector2(75, 28)
+	ok_btn.pressed.connect(func():
+		var username = u_edit.text.strip_edges()
+		var password = p_edit.text.strip_edges()
+		var un = username.to_lower()
+
+		# Administrator-Only Credential Validation (Access Denied)
+		if (un == "administrator" or un == "circuit\\administrator" or un == "admin" or un == "circuit\\admin") and (password == "Password123" or password == "P@ssword123"):
+			dialog.queue_free()
+			_check_coc3_5_task4_hook(username, password)
+			_show_coc3_5_welcome_modal()
+		else:
+			_show_coc3_5_dialog("Windows Security", "Logon failure: unknown user name or bad password / Access is denied.")
+	)
+	btn_hbox.add_child(ok_btn)
+
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(75, 28)
+	cancel_btn.pressed.connect(func(): dialog.queue_free())
+	btn_hbox.add_child(cancel_btn)
+
+	body_vbox.add_child(btn_hbox)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+	root.add_child(dialog)
+	_place_task_tracker_behind_windows(root)
+	if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		_task_tracker_panel.visible = true
+		_task_tracker_panel.show()
+
+func _show_coc3_5_welcome_modal() -> void:
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay):
+		return
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root:
+		return
+
+	var existing = root.get_node_or_null("COC3_5_WelcomeModal")
+	if existing and is_instance_valid(existing):
+		existing.queue_free()
+
+	var modal = PanelContainer.new()
+	modal.name = "COC3_5_WelcomeModal"
+	modal.anchor_left = 0.5
+	modal.anchor_top = 0.5
+	modal.anchor_right = 0.5
+	modal.anchor_bottom = 0.5
+	modal.offset_left = -190.0
+	modal.offset_top = -80.0
+	modal.offset_right = 190.0
+	modal.offset_bottom = 80.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 1.0)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 12
+	style.shadow_color = Color(0, 0, 0, 0.4)
+	modal.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	modal.add_child(vbox)
+
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Computer Name/Domain Changes"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 12)
+	tb_hbox.add_child(title_lbl)
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, modal)
+
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 16)
+	body_margin.add_theme_constant_override("margin_right", 16)
+	body_margin.add_theme_constant_override("margin_top", 14)
+	body_margin.add_theme_constant_override("margin_bottom", 14)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 14)
+
+	var msg_lbl = Label.new()
+	msg_lbl.text = "Welcome to the circuit.local domain."
+	msg_lbl.add_theme_font_size_override("font_size", 13)
+	msg_lbl.add_theme_color_override("font_color", Color(0.1, 0.55, 0.2))
+	body_vbox.add_child(msg_lbl)
+
+	var spacer = Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_vbox.add_child(spacer)
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+
+	var ok_btn = Button.new()
+	ok_btn.text = "OK"
+	ok_btn.custom_minimum_size = Vector2(80, 28)
+	ok_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	ok_btn.pressed.connect(func():
+		modal.queue_free()
+		_show_coc3_5_restart_prompt()
+	)
+	btn_hbox.add_child(ok_btn)
+	body_vbox.add_child(btn_hbox)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+
+	root.add_child(modal)
+	modal.move_to_front()
+	_place_task_tracker_behind_windows(root)
+	if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		_task_tracker_panel.visible = true
+		_task_tracker_panel.show()
+
+func _show_coc3_5_restart_prompt() -> void:
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay):
+		return
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root:
+		return
+
+	var existing = root.get_node_or_null("COC3_5_RestartPrompt")
+	if existing and is_instance_valid(existing):
+		existing.queue_free()
+
+	var modal = PanelContainer.new()
+	modal.name = "COC3_5_RestartPrompt"
+	modal.anchor_left = 0.5
+	modal.anchor_top = 0.5
+	modal.anchor_right = 0.5
+	modal.anchor_bottom = 0.5
+	modal.offset_left = -210.0
+	modal.offset_top = -80.0
+	modal.offset_right = 210.0
+	modal.offset_bottom = 80.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 1.0)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 12
+	style.shadow_color = Color(0, 0, 0, 0.4)
+	modal.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	modal.add_child(vbox)
+
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "System Properties"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 12)
+	tb_hbox.add_child(title_lbl)
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, modal)
+
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 16)
+	body_margin.add_theme_constant_override("margin_right", 16)
+	body_margin.add_theme_constant_override("margin_top", 14)
+	body_margin.add_theme_constant_override("margin_bottom", 14)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 14)
+
+	var msg_lbl = Label.new()
+	msg_lbl.text = "You must restart your computer to apply these changes."
+	msg_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	msg_lbl.add_theme_font_size_override("font_size", 12)
+	msg_lbl.add_theme_color_override("font_color", Color(0.12, 0.12, 0.12))
+	body_vbox.add_child(msg_lbl)
+
+	var spacer = Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_vbox.add_child(spacer)
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 10)
+
+	var restart_btn = Button.new()
+	restart_btn.text = "Restart Now"
+	restart_btn.custom_minimum_size = Vector2(95, 28)
+	restart_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	restart_btn.pressed.connect(func():
+		modal.queue_free()
+		if pc2_sysdm_window and is_instance_valid(pc2_sysdm_window):
+			pc2_sysdm_window.queue_free()
+			pc2_sysdm_window = null
+		_trigger_pc2_domain_restart_sequence()
+	)
+	btn_hbox.add_child(restart_btn)
+
+	var later_btn = Button.new()
+	later_btn.text = "Restart Later"
+	later_btn.custom_minimum_size = Vector2(95, 28)
+	later_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	later_btn.pressed.connect(func():
+		modal.queue_free()
+	)
+	btn_hbox.add_child(later_btn)
+
+	body_vbox.add_child(btn_hbox)
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+
+	root.add_child(modal)
+	modal.move_to_front()
+	_place_task_tracker_behind_windows(root)
+	if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		_task_tracker_panel.visible = true
+		_task_tracker_panel.show()
+
+func _open_pc2_cmd_window() -> void:
+	if not is_coc3_5:
+		super._open_pc2_cmd_window()
+		return
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay): return
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root: return
+	_open_cmd_terminal_overlay(root, "Command Prompt", "C:\\Users\\" + (Global.pc2_logged_in_user if Global.pc2_logged_in_user != "" else "Administrator") + ">", func(cmd_str, output_rtl):
+		_handle_pc2_cmd_command(cmd_str, output_rtl)
+	)
+	var cmd_dialog = root.get_node_or_null("CMDWindowDialog")
+	if cmd_dialog:
+		_place_task_tracker_behind_windows(root)
+		var kbd = cmd_dialog.find_child("VirtualKeyboard", true, false)
+		if kbd:
+			kbd.visible = false
+			kbd.queue_free()
+
+func _open_pc2_sysdm_window() -> void:
+	if not is_coc3_5:
+		super._open_pc2_sysdm_window()
+		return
+	super._open_pc2_sysdm_window()
+	if pc2_monitor_overlay and is_instance_valid(pc2_monitor_overlay):
+		var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+		if root:
+			_place_task_tracker_behind_windows(root)
+			if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+				_task_tracker_panel.visible = true
+				_task_tracker_panel.show()
+	if Global.pc2_domain_joined and pc2_sysdm_window and is_instance_valid(pc2_sysdm_window):
+		var body_vbox = pc2_sysdm_window.find_child("SysdmBodyVBox", true, false) as VBoxContainer
+		if body_vbox:
+			for ch in body_vbox.get_children():
+				if ch is Label and (ch.text.begins_with("Computer Name:") or ch.text.contains("Full computer name:")):
+					ch.text = "Computer Name: PC_2\nFull computer name: PC_2.circuit.local\nMember of Domain: circuit.local"
+
+func _refresh_pc2_sysdm_status() -> void:
+	if not is_coc3_5:
+		super._refresh_pc2_sysdm_status()
+		return
+	super._refresh_pc2_sysdm_status()
+	if Global.pc2_domain_joined and pc2_sysdm_window and is_instance_valid(pc2_sysdm_window):
+		var body_vbox = pc2_sysdm_window.find_child("SysdmBodyVBox", true, false) as VBoxContainer
+		if body_vbox:
+			for ch in body_vbox.get_children():
+				if ch is Label and (ch.text.begins_with("Computer Name:") or ch.text.contains("Full computer name:")):
+					ch.text = "Computer Name: PC_2\nFull computer name: PC_2.circuit.local\nMember of Domain: circuit.local"
+
+func _trigger_pc2_domain_restart_sequence() -> void:
+	if not is_coc3_5:
+		super._trigger_pc2_domain_restart_sequence()
+		return
+
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay):
+		return
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root:
+		return
+
+	# Automatically close Command Prompt and all open desktop windows
+	var cmd_win = root.get_node_or_null("CMDWindowDialog")
+	if cmd_win and is_instance_valid(cmd_win):
+		cmd_win.queue_free()
+	var sysdm_win = root.get_node_or_null("PC2SysdmWindow")
+	if sysdm_win and is_instance_valid(sysdm_win):
+		sysdm_win.queue_free()
+	if pc2_sysdm_window and is_instance_valid(pc2_sysdm_window):
+		pc2_sysdm_window.queue_free()
+		pc2_sysdm_window = null
+	var ncpa_win = root.get_node_or_null("PC2NcpaWindow")
+	if ncpa_win and is_instance_valid(ncpa_win):
+		ncpa_win.queue_free()
+	if pc2_ncpa_window and is_instance_valid(pc2_ncpa_window):
+		pc2_ncpa_window.queue_free()
+		pc2_ncpa_window = null
+	if pc2_run_dialog and is_instance_valid(pc2_run_dialog):
+		pc2_run_dialog.queue_free()
+		pc2_run_dialog = null
+	if pc2_start_menu and is_instance_valid(pc2_start_menu):
+		pc2_start_menu.queue_free()
+		pc2_start_menu = null
+	var modal_diag = root.get_node_or_null("COC3_5_ModalDialog")
+	if modal_diag and is_instance_valid(modal_diag):
+		modal_diag.queue_free()
+	var b_drop = root.get_node_or_null("COC3_5_DialogBackdrop")
+	if b_drop and is_instance_valid(b_drop):
+		b_drop.queue_free()
+	var w_modal = root.get_node_or_null("COC3_5_WelcomeModal")
+	if w_modal and is_instance_valid(w_modal):
+		w_modal.queue_free()
+	var r_modal = root.get_node_or_null("COC3_5_RestartPrompt")
+	if r_modal and is_instance_valid(r_modal):
+		r_modal.queue_free()
+
+	# Explicitly hide the bottom taskbar, start button, desktop icons, and watermark during reboot
+	for tb_name in ["Taskbar", "TaskbarPanel", "PC2TaskbarPanel"]:
+		var tb = root.get_node_or_null(tb_name)
+		if tb and is_instance_valid(tb):
+			tb.visible = false
+	var start_btn = root.get_node_or_null("PC2StartBtn")
+	if start_btn and is_instance_valid(start_btn):
+		start_btn.visible = false
+	var desk_icons = root.get_node_or_null("COC3_5_DesktopIcons")
+	if desk_icons and is_instance_valid(desk_icons):
+		desk_icons.visible = false
+	var wmark = root.get_node_or_null("UserStatusWatermark")
+	if wmark and is_instance_valid(wmark):
+		wmark.visible = false
+
+	# Clean up any other labels or dialog buttons from previous desktop
+	for child in root.get_children():
+		if child is Button and child.name != "ExitMonitorBtn" and child.name != "PC2StartBtn":
+			child.queue_free()
+		elif child is Label and child.name != "LoadingSpinner" and child.name != "UserStatusWatermark":
+			child.queue_free()
+
+	var welcome_box = root.get_node_or_null("WelcomeBox")
+	if welcome_box:
+		welcome_box.visible = false
+
+	var screen_tex_rect = root.get_node_or_null("ScreenTexture") as TextureRect
+
+	# Step 1: Pure black screen for 1.0s
+	var black_overlay = ColorRect.new()
+	black_overlay.color = Color(0, 0, 0, 1)
+	black_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(black_overlay)
+
+	await get_tree().create_timer(1.0).timeout
+	if not is_instance_valid(pc2_monitor_overlay):
+		return
+
+	# Step 2: BOOT SCREEN for 2.8s with RoundLoadingSpinner (matching 3.4)
+	pc2_screen_stage = PC2ScreenStage.BOOT
+	var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
+	if screen_tex_rect:
+		screen_tex_rect.texture = boot_tex
+	_apply_screen_texture_to_pc2_3d(boot_tex)
+	if is_instance_valid(black_overlay):
+		black_overlay.queue_free()
+
+	var boot_spinner = RoundLoadingSpinner.new()
+	boot_spinner.name = "Coc3_5_RestartBootSpinner"
+	boot_spinner.anchor_left = 0.5
+	boot_spinner.anchor_right = 0.5
+	boot_spinner.anchor_top = 0.91
+	boot_spinner.anchor_bottom = 0.91
+	boot_spinner.offset_left = -25.0
+	boot_spinner.offset_right = 25.0
+	boot_spinner.offset_top = -25.0
+	boot_spinner.offset_bottom = 25.0
+	root.add_child(boot_spinner)
+
+	await get_tree().create_timer(2.8).timeout
+	if not is_instance_valid(pc2_monitor_overlay):
+		return
+
+	# Step 3: LOADING SCREEN for 2.5s with RoundLoadingSpinner (matching 3.4)
+	pc2_screen_stage = PC2ScreenStage.LOADING
+	var loading_tex = load("res://assets/Screens/LOADING SCREEN.png") as Texture2D
+	if not loading_tex:
+		loading_tex = load("res://assets/Screens/Server_Loading_Screen.png") as Texture2D
+	if screen_tex_rect:
+		screen_tex_rect.texture = loading_tex
+	_apply_screen_texture_to_pc2_3d(loading_tex)
+
+	await get_tree().create_timer(2.5).timeout
+	if not is_instance_valid(pc2_monitor_overlay):
+		return
+
+	if is_instance_valid(boot_spinner):
+		boot_spinner.queue_free()
+
+	# Step 4: Windows domain login screen
+	Global.pc2_domain_joined = true
+	_open_pc2_domain_login_screen()
+
+func _open_pc2_domain_login_screen() -> void:
+	if not is_coc3_5:
+		super._open_pc2_domain_login_screen()
+		return
+
+	if not pc2_monitor_overlay or not is_instance_valid(pc2_monitor_overlay):
+		return
+	var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root:
+		return
+
+	# Explicitly hide the bottom taskbar, start button, desktop icons, and watermark on login screen
+	for tb_name in ["Taskbar", "TaskbarPanel", "PC2TaskbarPanel"]:
+		var tb = root.get_node_or_null(tb_name)
+		if tb and is_instance_valid(tb):
+			tb.visible = false
+	var start_btn = root.get_node_or_null("PC2StartBtn")
+	if start_btn and is_instance_valid(start_btn):
+		start_btn.visible = false
+	var desk_icons = root.get_node_or_null("COC3_5_DesktopIcons")
+	if desk_icons and is_instance_valid(desk_icons):
+		desk_icons.visible = false
+	var wmark = root.get_node_or_null("UserStatusWatermark")
+	if wmark and is_instance_valid(wmark):
+		wmark.visible = false
+
+	for child in root.get_children():
+		if child.name in ["CMDWindowDialog", "PC2SysdmWindow", "PC2NcpaWindow", "ChecklistOverlayPanel", "ChecklistButton", "DesktopIconsContainer", "DesktopIcons"]:
+			child.queue_free()
+		elif child is Button and child.name != "ExitMonitorBtn" and child.name != "PC2StartBtn":
+			child.queue_free()
+
+	var screen_tex_rect = root.get_node_or_null("ScreenTexture") as TextureRect
+	var welcome_tex = load("res://assets/Screens/WELCOME SCREEN.png") as Texture2D
+	if screen_tex_rect:
+		screen_tex_rect.texture = welcome_tex
+	_apply_screen_texture_to_pc2_3d(welcome_tex)
+
+	# Full-screen opaque background overlay to prevent desktop bleeding through
+	var full_bg = TextureRect.new()
+	full_bg.name = "PC2DomainLoginBg"
+	full_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	full_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	full_bg.stretch_mode = TextureRect.STRETCH_SCALE
+	full_bg.texture = welcome_tex
+	root.add_child(full_bg)
+
+	# Keep task tracker visible in front of full_bg on login screen
+	if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		root.move_child(_task_tracker_panel, root.get_child_count() - 1)
+		_task_tracker_panel.visible = true
+		_task_tracker_panel.show()
+
+	var login_panel = PanelContainer.new()
+	login_panel.name = "PC2DomainLoginPanel"
+	login_panel.anchor_left = 0.5
+	login_panel.anchor_top = 0.5
+	login_panel.anchor_right = 0.5
+	login_panel.anchor_bottom = 0.5
+	login_panel.offset_left = -160.0
+	login_panel.offset_top = 30.0
+	login_panel.offset_right = 160.0
+	login_panel.offset_bottom = 260.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.1, 0.12, 0.16, 0.98)
+	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 14
+	style.content_margin_top = 14
+	style.content_margin_right = 14
+	style.content_margin_bottom = 14
+	login_panel.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+
+	var u_lbl = Label.new()
+	u_lbl.text = "Other user"
+	u_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	u_lbl.add_theme_font_size_override("font_size", 18)
+	u_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	vbox.add_child(u_lbl)
+
+	var un_edit = LineEdit.new()
+	un_edit.text = "" # Blank by default
+	un_edit.placeholder_text = "User name"
+	_style_input_field(un_edit)
+	vbox.add_child(un_edit)
+
+	var pw_edit = LineEdit.new()
+	pw_edit.secret = true
+	pw_edit.text = "" # Blank by default
+	pw_edit.placeholder_text = "Password"
+	_style_input_field(pw_edit)
+	vbox.add_child(pw_edit)
+
+	var signin_lbl = Label.new()
+	signin_lbl.text = "Sign in to: CIRCUIT"
+	signin_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	signin_lbl.add_theme_font_size_override("font_size", 11)
+	signin_lbl.add_theme_color_override("font_color", Color(0.7, 0.75, 0.85))
+	vbox.add_child(signin_lbl)
+
+	var submit_login = func():
+		var un = un_edit.text.strip_edges()
+		var pw = pw_edit.text
+		var clean_un = un.to_lower()
+
+		# Blank / Incomplete Login Fields
+		if un == "" or pw == "":
+			_show_coc3_5_dialog("Sign In", "Please enter your username and password.")
+			return
+
+		# Wrong Domain User Credentials
+		if (clean_un != "student1" and clean_un != "circuit\\student1" and clean_un != "student") or (pw != "Password123" and pw != "P@ssword123"):
+			_show_coc3_5_dialog("Sign In", "The user name or password is incorrect. Try again.")
+			return
+
+		# Successful Login as student1
+		Global.pc2_logged_in_user = "student1"
+		_coc3_5_tasks_status[4] = true
+		_update_task_tracker_coc3_5()
+		_refresh_checklist_items_unified_active()
+		_is_coc3_5_completed = true
+		login_panel.queue_free()
+		if is_instance_valid(full_bg):
+			full_bg.queue_free()
+		_advance_pc2_screen_to_main()
+		_check_coc3_5_task5_hook("student1", "Password123")
+		get_tree().create_timer(1.5).timeout.connect(func():
+			if is_coc3_5:
+				var completion_root = null
+				if pc2_monitor_overlay and is_instance_valid(pc2_monitor_overlay):
+					completion_root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+				if not completion_root and _monitor_overlay and is_instance_valid(_monitor_overlay):
+					completion_root = _monitor_overlay.get_node_or_null("PC2MonitorRoot")
+				_show_coc3_5_completion_modal(completion_root)
+		)
+
+	un_edit.text_submitted.connect(func(_t): submit_login.call())
+	pw_edit.text_submitted.connect(func(_t): submit_login.call())
+
+	var login_btn = Button.new()
+	login_btn.text = "Sign In"
+	login_btn.custom_minimum_size = Vector2(0, 30)
+	login_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	login_btn.pressed.connect(submit_login)
+	vbox.add_child(login_btn)
+
+	login_panel.add_child(vbox)
+	full_bg.add_child(login_panel)
+
+func _advance_pc2_screen_to_main() -> void:
+	if not is_coc3_5:
+		super._advance_pc2_screen_to_main()
+		return
+
+	if pc2_monitor_overlay and is_instance_valid(pc2_monitor_overlay):
+		pc2_screen_stage = PC2ScreenStage.MAIN
+		pc2_has_booted = true
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+		if root:
+			var screen_tex_rect = root.get_node_or_null("ScreenTexture") as TextureRect
+			var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+			if screen_tex_rect:
+				screen_tex_rect.texture = main_tex
+			_apply_screen_texture_to_pc2_3d(main_tex)
+			var welcome_box = root.get_node_or_null("WelcomeBox")
+			if welcome_box:
+				welcome_box.visible = false
+				welcome_box.queue_free()
+
+			# Remove duplicate checklist buttons/panels
+			var chk_overlay = root.get_node_or_null("ChecklistOverlayPanel")
+			if chk_overlay: chk_overlay.queue_free()
+			var chk_btn = root.get_node_or_null("ChecklistButton")
+			if chk_btn: chk_btn.queue_free()
+
+			_setup_coc3_5_desktop(root)
+			_show_pc1_toast("Welcome, Student! Logged in as CIRCUIT\\student1")
+
+func _handle_pc2_cmd_command(cmd_str: String, rtl: RichTextLabel) -> void:
+	if not is_coc3_5:
+		super._handle_pc2_cmd_command(cmd_str, rtl)
+		return
+
+	var raw_trimmed = cmd_str.strip_edges()
+	var c = raw_trimmed.to_lower()
+
+	# Strict Command Prompt Syntax Check
+	if c == "ipconfig" or c == "ipconfig /all":
+		pc2_ipconfig_done = true
+		if OS.has_feature("mobile") or Global.is_mobile:
+			Input.vibrate_handheld(40)
+		rtl.append_text("\nWindows IP Configuration\n\n   Host Name . . . . . . . . . . . . : PC_2\n   Primary Dns Suffix  . . . . . . . : circuit.local\n   Node Type . . . . . . . . . . . . : Hybrid\n   IP Routing Enabled. . . . . . . . : No\n   WINS Proxy Enabled. . . . . . . . : No\n   DNS Suffix Search List. . . . . . : circuit.local\n\nEthernet adapter Ethernet0:\n\n   Connection-specific DNS Suffix  . : circuit.local\n   Description . . . . . . . . . . . : Intel(R) 82574L Gigabit Network Connection\n   Physical Address. . . . . . . . . : 00-0C-29-3A-7B-9E\n   DHCP Enabled. . . . . . . . . . . : Yes\n   Autoconfiguration Enabled . . . . : Yes\n   IPv4 Address. . . . . . . . . . . : 192.168.2.10(Preferred)\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.2.1\n   DHCP Server . . . . . . . . . . . : 192.168.2.2\n   DNS Servers . . . . . . . . . . . : 192.168.2.2\n\n")
+		_check_coc3_5_task2_hook()
+	elif c == "ping" or c.begins_with("ping "):
+		var target = c.substr(4).strip_edges()
+		if target == "":
+			rtl.append_text("\nUsage: ping [-t] [-a] [-n count] [-l size] [-f] [-i TTL] [-v TOS]\n            [-r count] [-s count] [[-j host-list] | [-k host-list]]\n            [-w timeout] [-R] [-S srcaddr] [-c compartment] [-p]\n            [-4] [-6] target_name\n\n")
+			return
+
+		var is_network_ok = _is_pc2_network_connected()
+		var is_valid_target = (target in ["192.168.2.1", "192.168.2.2", "192.168.2.10", "circuit.local"])
+
+		if is_network_ok and is_valid_target:
+			pc2_ping_done = true
+			if OS.has_feature("mobile") or Global.is_mobile:
+				Input.vibrate_handheld(40)
+			var display_ip = target
+			if target == "circuit.local":
+				display_ip = "192.168.2.2"
+			rtl.append_text("\nPinging " + target + " [" + display_ip + "] with 32 bytes of data:\nReply from " + display_ip + ": bytes=32 time<1ms TTL=128\nReply from " + display_ip + ": bytes=32 time<1ms TTL=128\nReply from " + display_ip + ": bytes=32 time<1ms TTL=128\nReply from " + display_ip + ": bytes=32 time<1ms TTL=128\n\nPing statistics for " + display_ip + ":\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss),\nApproximate round trip times in milli-seconds:\n    Minimum = 0ms, Maximum = 0ms, Average = 0ms\n\n")
+		else:
+			rtl.append_text("\nPinging " + target + "...\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPing statistics for " + target + ":\n    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)\n\n")
+	else:
+		rtl.append_text("'" + raw_trimmed + "' is not recognized as an internal or external command, operable program or batch file.\n\n")
+
+	if pc2_ipconfig_done and pc2_ping_done and not Global.pc2_cmd_verified:
+		Global.pc2_cmd_verified = true
+
 func _show_coc3_5_completion_modal(target_container: Control = null) -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	_coc3_5_tasks_status[4] = true
+	_update_task_tracker_coc3_5()
+	if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		_task_tracker_panel.visible = true
+		_task_tracker_panel.show()
+
+	# Prevent duplicate modals across roots
+	var ui_node = get_node_or_null("UI")
+	if ui_node and ui_node.get_node_or_null("COC3_5_CompletionModal"): return
+	if get_node_or_null("COC3_5_CompletionModal"): return
+
 	var parent_node: Node = target_container
 	if not parent_node or not is_instance_valid(parent_node):
-		parent_node = get_node_or_null("UI")
+		parent_node = ui_node
 	if not parent_node: parent_node = self
 
 	var existing = parent_node.get_node_or_null("COC3_5_CompletionModal")
-	if existing: return
+	if existing and is_instance_valid(existing): return
 
 	var modal = PanelContainer.new()
 	modal.name = "COC3_5_CompletionModal"
@@ -23735,6 +25327,9 @@ func _show_coc3_5_completion_modal(target_container: Control = null) -> void:
 	ps.shadow_size = 16
 	modal.add_theme_stylebox_override("panel", ps)
 	parent_node.add_child(modal)
+	if parent_node is Control:
+		_place_task_tracker_behind_windows(parent_node)
+		modal.move_to_front()
 
 	var margin = MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 22)
@@ -23748,7 +25343,7 @@ func _show_coc3_5_completion_modal(target_container: Control = null) -> void:
 	margin.add_child(vbox)
 
 	var title = Label.new()
-	title.text = "QUEST 3.5 COMPLETED!"
+	title.text = "COC 3.5 COMPLETED!"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 22)
 	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
@@ -23790,6 +25385,11 @@ func _show_coc3_5_completion_modal(target_container: Control = null) -> void:
 		get_tree().change_scene_to_file("res://scenes/selectmodes.tscn")
 	)
 	vbox.add_child(finish_btn)
+
+func _close_pc2_monitor_overlay() -> void:
+	super._close_pc2_monitor_overlay()
+	if is_coc3_5 and _is_coc3_5_completed:
+		_show_coc3_5_completion_modal(null)
 
 # ==============================================================================
 # COC 4.1 — CREATE SYSTEM RESTORE POINT & REGISTRY BACKUP IMPLEMENTATION

@@ -9805,7 +9805,11 @@ func _open_pc2_domain_change_dialog() -> void:
 	body_vbox.add_child(dom_chk)
 	
 	var dom_edit = LineEdit.new()
-	dom_edit.text = "circuit.local"
+	if Global.active_simulator_quest == 35 or ("is_coc3_5" in self and self.get("is_coc3_5")):
+		dom_edit.text = ""
+		dom_edit.placeholder_text = "circuit.local"
+	else:
+		dom_edit.text = "circuit.local"
 	dom_edit.custom_minimum_size = Vector2(180, 26)
 	body_vbox.add_child(dom_edit)
 	
