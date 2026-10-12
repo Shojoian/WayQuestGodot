@@ -234,9 +234,12 @@ var is_coc4_4: bool = false
 var _coc4_4_tasks_status: Array[bool] = [false, false, false, false, false]
 var _is_coc4_4_completed: bool = false
 var is_coc4_5: bool = false
+var _is_coc4_5_completed: bool = false
 var _coc4_5_tasks_status: Array[bool] = [false, false, false, false, false]
 var _coc4_5_router_power_cycling: bool = false
 var _coc4_5_router_power_cycle_timer: float = 0.0
+var _coc4_5_router_success_timer: float = 0.0
+var _coc4_5_pc_booted: bool = false
 var _coc4_5_ping_gateway_done: bool = false
 var _coc4_5_ping_dns_done: bool = false
 var _hovered_coc4_5_pc_socket: bool = false
@@ -245,6 +248,12 @@ var _hovered_coc4_5_router_power: bool = false
 var _coc4_5_pc_side_connected: bool = false
 var _coc4_5_amber_flicker_timer: float = 0.0
 var _coc4_5_amber_led_state: bool = false
+var _coc4_5_router_flashing_tween: Tween = null
+var _coc4_5_router_material: StandardMaterial3D = null
+var _coc4_5_ups_main_flashing_tween: Tween = null
+var _coc4_5_ups_main_material: StandardMaterial3D = null
+var _coc4_5_pc_power_flashing_tween: Tween = null
+var _coc4_5_pc_power_material: StandardMaterial3D = null
 
 # COC 4.6 — System Recovery & Disaster Restore Variables
 var is_coc4_6: bool = false
@@ -424,7 +433,7 @@ func _ready() -> void:
 		_setup_coc4_4_environment()
 	elif is_coc4_5:
 		_setup_coc4_5_environment()
-		if ui_node: _setup_task_checklist_ui(ui_node)
+		_create_task_tracker_ui_coc4_5()
 	elif is_coc4_6:
 		_setup_coc4_6_environment()
 		if ui_node: _setup_task_checklist_ui(ui_node)
@@ -923,11 +932,11 @@ func _is_player_facing_monitor_front() -> bool:
 	return true
 
 func _setup_coc4_5_environment() -> void:
-	# Initial Power State: UPS Main ON & PC Power Button ON
-	ups_main_power_on = true
-	Global.is_pc_power_on = true
+	# Initial Power State: UPS Main and Main PC start OFF
+	ups_main_power_on = false
+	Global.is_pc_power_on = false
 
-	# Set UPS Main LEDs to Power ON state (Yellow OFF, Green ON)
+	# Set UPS Main LEDs to Power OFF state (Yellow ON/Amber, Green OFF)
 	var ups_yellow = get_node_or_null("UPS_Main/LIGHT_YELLOW_UPS2")
 	if not ups_yellow: ups_yellow = get_node_or_null("UPS_Main/LIGHT_YELLOW_UPS_Main")
 	if not ups_yellow: ups_yellow = find_child("LIGHT_YELLOW_UPS_Main", true, false)
@@ -936,13 +945,13 @@ func _setup_coc4_5_environment() -> void:
 	if not ups_green: ups_green = get_node_or_null("UPS_Main/LIGHT_GREEN_UPS_Main")
 	if not ups_green: ups_green = find_child("LIGHT_GREEN_UPS_Main", true, false)
 
-	if ups_yellow: ups_yellow.visible = false
-	if ups_green: ups_green.visible = true
+	if ups_yellow: ups_yellow.visible = true
+	if ups_green: ups_green.visible = false
 
-	# Enable PC Power visuals (Power button Green light, Mesh emission, Monitor Screen)
-	_set_pc_power_visuals(true)
+	# Disable PC Power visuals initially
+	_set_pc_power_visuals(false)
 	if has_method("_set_light_indicator_color"):
-		_set_light_indicator_color(Color.GREEN)
+		_set_light_indicator_color(Color.RED)
 
 	# Initial Cable State: Disconnected & Socket Initially Hidden
 	Global.is_rj45_crimped = true
@@ -1023,8 +1032,25 @@ func _setup_coc4_5_environment() -> void:
 
 	_coc4_5_tasks_status = [false, false, false, false, false]
 	_coc4_5_router_power_cycling = false
+	_coc4_5_router_power_cycle_timer = 0.0
+	_coc4_5_router_success_timer = 0.0
+	_coc4_5_pc_booted = false
+	_is_coc4_5_completed = false
 	_coc4_5_ping_gateway_done = false
 	_coc4_5_ping_dns_done = false
+
+	# Clean up any leftover checklist button/panel
+	var ui_node = get_node_or_null("UI")
+	if ui_node:
+		var old_panel = ui_node.get_node_or_null("ChecklistOverlayPanel")
+		if old_panel: old_panel.queue_free()
+		var old_btn = ui_node.get_node_or_null("ChecklistButton")
+		if old_btn: old_btn.queue_free()
+
+	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+	if status_label:
+		status_label.text = "Press [E] to Place Ethernet Cable on PC LAN Port"
+		status_label.modulate = Color(0.3, 0.9, 1.0)
 
 func _setup_coc4_6_environment() -> void:
 	ups_main_power_on = false
@@ -1181,7 +1207,7 @@ func _setup_task_checklist_ui(root: Node) -> void:
 	_toggle_task_checklist_overlay(root)
 
 func _toggle_task_checklist_overlay(root: Node) -> void:
-	if is_coc3_1 or is_coc3_2 or is_coc3_3 or is_coc3_4 or is_coc3_5 or is_coc4_1:
+	if is_coc3_1 or is_coc3_2 or is_coc3_3 or is_coc3_4 or is_coc3_5 or is_coc4_1 or is_coc4_5:
 		return
 	if not root or not is_instance_valid(root):
 		return
@@ -1499,7 +1525,7 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 		var task_names_coc4_5 = [
 			"1. Connect RJ45 Cable to PC Socket",
 			"2. Power Cycle Router (5s Reset)",
-			"3. Run 'ipconfig /renew' in OS Terminal",
+			"3. Power ON PC & Run 'ipconfig /renew'",
 			"4. Perform Gateway & DNS Ping Tests",
 			"5. Verify Web Browser Internet Access"
 		]
@@ -1692,7 +1718,7 @@ func _update_task_tracker_position() -> void:
 		_task_tracker_panel.offset_right = -15.0
 		_task_tracker_panel.offset_top = 55.0 if is_in_monitor else 100.0
 		_task_tracker_panel.offset_bottom = (95.0 if is_in_monitor else 140.0) if is_collapsed else (245.0 if is_in_monitor else 290.0)
-	elif is_coc4_3 or is_coc4_4:
+	elif is_coc4_3 or is_coc4_4 or is_coc4_5:
 		_task_tracker_panel.anchor_left = 1.0
 		_task_tracker_panel.anchor_right = 1.0
 		_task_tracker_panel.anchor_top = 0.0
@@ -1996,14 +2022,14 @@ func enter_assembly_mode() -> void:
 			status_label.modulate = Color(0.3, 0.9, 1.0)
 
 func _physics_process(delta: float) -> void:
-	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])):
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed):
 		if player_body:
 			player_body.velocity = Vector3.ZERO
 		return
 	super._physics_process(delta)
 
 func _process(delta: float) -> void:
-	if is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4]):
+	if (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed):
 		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
 			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		var sp = get_node_or_null("UI/StatusPanel")
@@ -2244,6 +2270,7 @@ func _process(delta: float) -> void:
 
 			if _coc4_5_router_power_cycle_timer <= 0.0:
 				_coc4_5_router_power_cycling = false
+				_coc4_5_router_success_timer = 2.5
 				# Task 2 Finished (Power Cycle Complete): Turn ON Green Light, keep Red Light OFF
 				_set_coc4_5_led_visible("AssemblyArea/Router/RJ45_Light_Router/Red_Light", false)
 				_set_coc4_5_led_visible("RJ45_Light_Router/Red_Light", false)
@@ -2252,9 +2279,12 @@ func _process(delta: float) -> void:
 				_coc4_5_tasks_status[1] = true
 				_refresh_checklist_items_unified_active()
 				_update_coc4_5_hud()
+				_start_coc4_5_ups_main_flashing()
 				if status_label:
-					status_label.text = "Router Power Cycle Complete"
+					status_label.text = "✓ Router Power Cycle Successful!"
 					status_label.modulate = Color.GREEN
+		elif _coc4_5_router_success_timer > 0.0:
+			_coc4_5_router_success_timer -= delta
 
 		# Task 1 Complete & Router Online: PC Green LED ON & Amber LED Activity Flicker
 		if _coc4_5_tasks_status[0] and not _coc4_5_router_power_cycling:
@@ -2422,9 +2452,36 @@ func _process(delta: float) -> void:
 				if status_label:
 					status_label.text = "Power Cycling Router... (%.1fs)" % max(_coc4_5_router_power_cycle_timer, 0.0)
 					status_label.modulate = Color(0.3, 0.9, 1.0)
+				var act_lbl = get_node_or_null("UI/ActionPanel/ActionLabel") as Label
+				if not act_lbl: act_lbl = get_node_or_null("UI/ActionLabel") as Label
+				if act_lbl: act_lbl.text = ""
+				var int_lbl = get_node_or_null("UI/InteractLabel") as Label
+				if int_lbl: int_lbl.text = ""
+			elif _coc4_5_router_success_timer > 0.0:
+				if status_label:
+					status_label.text = "✓ Router Power Cycle Successful!"
+					status_label.modulate = Color.GREEN
+				var act_lbl = get_node_or_null("UI/ActionPanel/ActionLabel") as Label
+				if not act_lbl: act_lbl = get_node_or_null("UI/ActionLabel") as Label
+				if act_lbl: act_lbl.text = ""
+				var int_lbl = get_node_or_null("UI/InteractLabel") as Label
+				if int_lbl: int_lbl.text = ""
 			elif player_camera:
 				var cam_pos = player_camera.global_position
 				var cam_forward = -player_camera.global_transform.basis.z.normalized()
+
+				if _coc4_5_tasks_status[0]:
+					var router_power_node = get_node_or_null("Interact_Power_Router")
+					if not router_power_node: router_power_node = get_node_or_null("AssemblyArea/Router/Interact_Power_Router")
+					if not router_power_node: router_power_node = find_child("Interact_Power_Router", true, false)
+					if not router_power_node: router_power_node = get_node_or_null("Power_Cycle_Router")
+					if not router_power_node: router_power_node = find_child("Power_Cycle_Router", true, false)
+					if not router_power_node: router_power_node = find_child("Router", true, false)
+					if router_power_node:
+						var dist = cam_pos.distance_to(router_power_node.global_position)
+						var to_target = (router_power_node.global_position - cam_pos).normalized()
+						if dist < 4.0 and cam_forward.dot(to_target) > 0.75:
+							_hovered_coc4_5_router_power = true
 
 				if not _coc4_5_tasks_status[0]:
 					if not _coc4_5_pc_side_connected:
@@ -2457,16 +2514,6 @@ func _process(delta: float) -> void:
 								status_label.modulate = Color(0.8, 0.8, 0.8)
 
 				elif not _coc4_5_tasks_status[1]:
-					var router_power_node = get_node_or_null("Interact_Power_Router")
-					if not router_power_node: router_power_node = get_node_or_null("AssemblyArea/Router/Interact_Power_Router")
-					if not router_power_node: router_power_node = find_child("Interact_Power_Router", true, false)
-					if not router_power_node: router_power_node = get_node_or_null("Power_Cycle_Router")
-					if not router_power_node: router_power_node = find_child("Power_Cycle_Router", true, false)
-					if router_power_node:
-						var dist = cam_pos.distance_to(router_power_node.global_position)
-						var to_target = (router_power_node.global_position - cam_pos).normalized()
-						if dist < 4.0 and cam_forward.dot(to_target) > 0.75:
-							_hovered_coc4_5_router_power = true
 					if status_label:
 						if _hovered_coc4_5_router_power:
 							status_label.text = "Press [E] to Power Cycle Router (5s Reset)"
@@ -2475,16 +2522,40 @@ func _process(delta: float) -> void:
 							status_label.text = "Aim at Power Cycle Router button and press [E]"
 							status_label.modulate = Color(0.8, 0.8, 0.8)
 
-				elif not _coc4_5_tasks_status[2]:
-					if _is_player_facing_monitor_front():
-						hovered_server_button = "MAIN_PC_MONITOR"
+				elif _hovered_coc4_5_router_power:
 					if status_label:
-						if hovered_server_button == "MAIN_PC_MONITOR":
-							status_label.text = "Press [E] to Interact with Monitor Screen"
-							status_label.modulate = Color.GREEN
+						status_label.text = "Done Power Cycle"
+						status_label.modulate = Color(0.3, 0.9, 1.0)
+
+				elif not _coc4_5_tasks_status[2]:
+					if not ups_main_power_on:
+						if hovered_server_button in ["POWER_BUTTON_UPS_Main", "POWER_BUTTON_UPS2", "POWER_BUTTON_UPS1"]:
+							if status_label:
+								status_label.text = "Press [E] to Turn ON UPS Main"
+								status_label.modulate = Color(0.3, 0.9, 1.0)
 						else:
-							status_label.text = "Stand in front of Monitor Screen and run 'ipconfig /renew' in Terminal"
-							status_label.modulate = Color(0.8, 0.8, 0.8)
+							if status_label:
+								status_label.text = "Turn ON UPS Main to supply power to PC"
+								status_label.modulate = Color(0.8, 0.8, 0.8)
+					elif not Global.is_pc_power_on:
+						if hovered_server_button in ["POWER_BUTTON_MAIN_PC", "AssemblyArea/Power_Button_Main_PC"]:
+							if status_label:
+								status_label.text = "Press [E] to Power ON Main PC"
+								status_label.modulate = Color(0.3, 0.9, 1.0)
+						else:
+							if status_label:
+								status_label.text = "Turn ON Main PC Power Button"
+								status_label.modulate = Color(0.8, 0.8, 0.8)
+					else:
+						if _is_player_facing_monitor_front():
+							hovered_server_button = "MAIN_PC_MONITOR"
+						if status_label:
+							if hovered_server_button == "MAIN_PC_MONITOR":
+								status_label.text = "Press [E] to Interact with Monitor Screen"
+								status_label.modulate = Color.GREEN
+							else:
+								status_label.text = "Stand in front of Monitor Screen and run 'ipconfig /renew' in Terminal"
+								status_label.modulate = Color(0.8, 0.8, 0.8)
 
 				elif not _coc4_5_tasks_status[3]:
 					if _is_player_facing_monitor_front():
@@ -3282,13 +3353,13 @@ func _process_power_cable_raycast() -> void:
 		if result.has("position"):
 			_dirt_raycast_hit_pos = result["position"]
 		if col:
-			# Check direct raycast collision strictly for Interact_Power_Router/Power_Cycle_Router/CollisionShape3D in COC 4.5 Task 2
-			if is_coc4_5 and _coc4_5_tasks_status[0] and not _coc4_5_tasks_status[1]:
+			# Check direct raycast collision strictly for Interact_Power_Router/Power_Cycle_Router/CollisionShape3D in COC 4.5
+			if is_coc4_5 and _coc4_5_tasks_status[0]:
 				var pwr_target = _get_interact_power_router_node()
 				var col_node = col as Node
 				if col_node and pwr_target and (col_node == pwr_target or pwr_target.is_ancestor_of(col_node) or col_node.is_ancestor_of(pwr_target)):
 					_hovered_coc4_5_router_power = true
-				elif col_node and (col_node.name == "Power_Cycle_Router" or col_node.name == "Interact_Power_Router"):
+				elif col_node and (col_node.name == "Power_Cycle_Router" or col_node.name == "Interact_Power_Router" or col_node.name.to_lower().contains("router")):
 					_hovered_coc4_5_router_power = true
 			# Check 5S Cleaning & Side Panel targeting for COC 4.4
 			if is_coc4_4:
@@ -3375,7 +3446,7 @@ func _process_power_cable_raycast() -> void:
 							if best_node_name != "":
 								_hovered_dirt_area_name = best_node_name
 
-				if _coc4_4_tasks_status[3]:
+				if (is_coc4_4 and _coc4_4_tasks_status[3]) or (is_coc4_5 and _coc4_5_tasks_status[1] and not _coc4_5_tasks_status[2]):
 					if c_lower.contains("ups") or c_lower.contains("power_button_ups") or c_lower.contains("power_button_ups2"):
 						hovered_server_button = "POWER_BUTTON_UPS_Main"
 						return
@@ -3477,11 +3548,12 @@ func _process_power_cable_raycast() -> void:
 					_hovered_case_for_reinstall = true
 					return
 
-	# Direct proximity & orientation fallback check for Task 5 UPS Main Power Button
-	if is_coc4_4 and _coc4_4_tasks_status[3]:
+	# Direct proximity & orientation fallback check for Task 5 UPS Main Power Button (COC 4.4 and COC 4.5 Task 3)
+	if (is_coc4_4 and _coc4_4_tasks_status[3]) or (is_coc4_5 and _coc4_5_tasks_status[1] and not _coc4_5_tasks_status[2] and not ups_main_power_on):
 		var ups_btn = find_child("POWER_BUTTON_UPS_Main", true, false)
 		if not ups_btn: ups_btn = find_child("POWER_BUTTON_UPS2", true, false)
 		if not ups_btn: ups_btn = find_child("POWER_BUTTON_UPS1", true, false)
+		if not ups_btn: ups_btn = get_node_or_null("UPS_Main")
 		if ups_btn and player_camera:
 			var cam_pos = player_camera.global_position
 			var cam_forward = -player_camera.global_transform.basis.z.normalized()
@@ -3493,9 +3565,11 @@ func _process_power_cable_raycast() -> void:
 					hovered_server_button = "POWER_BUTTON_UPS_Main"
 					return
 
-	# Direct proximity & orientation fallback check for Task 5 Main PC Power Button
-	if is_coc4_4 and _coc4_4_tasks_status[3] and ups_main_power_on and not _coc4_4_tasks_status[4]:
-		var pc_btn = get_node_or_null("AssemblyArea/POWER_BUTTON_MAIN_PC")
+	# Direct proximity & orientation fallback check for Task 5 Main PC Power Button (COC 4.4 and COC 4.5 Task 3)
+	if (is_coc4_4 and _coc4_4_tasks_status[3] and ups_main_power_on and not _coc4_4_tasks_status[4]) or (is_coc4_5 and _coc4_5_tasks_status[1] and not _coc4_5_tasks_status[2] and ups_main_power_on and not Global.is_pc_power_on):
+		var pc_btn = get_node_or_null("AssemblyArea/Power_Button_Main_PC")
+		if not pc_btn: pc_btn = get_node_or_null("AssemblyArea/POWER_BUTTON_MAIN_PC")
+		if not pc_btn: pc_btn = find_child("Power_Button_Main_PC", true, false)
 		if not pc_btn: pc_btn = find_child("POWER_BUTTON_MAIN_PC", true, false)
 		if pc_btn and player_camera:
 			var cam_pos = player_camera.global_position
@@ -5950,18 +6024,35 @@ func _handle_interact() -> void:
 				_update_cleaning_hotbar_ui()
 				_refresh_checklist_items_unified_active()
 				_update_coc4_5_hud()
+				_start_coc4_5_router_flashing()
 				return
 
 		# Task 2: Power Cycle Router (Targeted Power_Cycle_Router Area3D node only, active after Task 1 completes)
 		elif _coc4_5_tasks_status[0] and not _coc4_5_tasks_status[1]:
 			if _hovered_coc4_5_router_power and not _coc4_5_router_power_cycling:
+				_stop_coc4_5_router_flashing()
 				_coc4_5_router_power_cycling = true
 				_coc4_5_router_power_cycle_timer = 5.0
 				return
 
-		# Tasks 3, 4, 5: Monitor Screen Interaction (Front-Facing Only, active ONLY after Task 2 completes)
-		elif _coc4_5_tasks_status[1] and not _coc4_5_tasks_status[4]:
-			if hovered_server_button == "MAIN_PC_MONITOR" and _is_player_facing_monitor_front():
+		# Task 3: Power ON UPS & Main PC, then Monitor Screen Interaction
+		elif _coc4_5_tasks_status[1] and not _coc4_5_tasks_status[2]:
+			if not ups_main_power_on:
+				if hovered_server_button in ["POWER_BUTTON_UPS_Main", "POWER_BUTTON_UPS2", "POWER_BUTTON_UPS1"]:
+					_turn_on_coc4_5_ups()
+					return
+			elif not Global.is_pc_power_on:
+				if hovered_server_button in ["POWER_BUTTON_MAIN_PC", "AssemblyArea/Power_Button_Main_PC"]:
+					_turn_on_coc4_5_pc()
+					return
+			else:
+				if hovered_server_button == "MAIN_PC_MONITOR" or _is_player_facing_monitor_front():
+					_launch_coc4_5_monitor_ui()
+					return
+
+		# Tasks 4, 5: Monitor Screen Interaction (Front-Facing Only, active after Task 3 completes)
+		elif _coc4_5_tasks_status[2] and not _coc4_5_tasks_status[4]:
+			if hovered_server_button == "MAIN_PC_MONITOR" or _is_player_facing_monitor_front():
 				_launch_coc4_5_monitor_ui()
 				return
 
@@ -6112,12 +6203,12 @@ func _handle_interact() -> void:
 			if _is_near_coc2_1_chair or (is_near_rj45 and is_looking_at_rj45):
 				enter_crimping_mode()
 		return
-	if (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])):
+	if (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed):
 		return
 	super._handle_interact()
 
 func _input(event: InputEvent) -> void:
-	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])):
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed):
 		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
 			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		if event is InputEventMouseMotion:
@@ -6149,13 +6240,17 @@ func _input(event: InputEvent) -> void:
 				var vp = get_viewport()
 				if vp: vp.set_input_as_handled()
 				return
+	if is_coc4_5 and event is InputEventKey and (event as InputEventKey).keycode != KEY_ESCAPE:
+		var fo = get_viewport().gui_get_focus_owner()
+		if fo is LineEdit and _monitor_overlay and is_instance_valid(_monitor_overlay) and _monitor_overlay.is_ancestor_of(fo):
+			return
 	super._input(event)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not event:
 		return
 
-	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])):
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed):
 		get_viewport().set_input_as_handled()
 		return
 
@@ -6903,7 +6998,7 @@ func _toggle_ups(ups_name: String, ups_index: int) -> void:
 		_check_coc4_2_hardware_hook()
 
 func open_pause_menu() -> void:
-	if is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4]):
+	if (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed):
 		return
 	super.open_pause_menu()
 	var pm = get_node_or_null("PauseMenuCanvas") as CanvasLayer
@@ -7066,6 +7161,21 @@ func _update_server_room_hover() -> void:
 			var sp = get_node_or_null("UI/StatusPanel")
 			if sp and not is_looking_at_power_cable and _hovered_cleaning_tool == "" and not _hovered_side_panel and not _hovered_case_for_reinstall:
 				sp.visible = false
+	elif is_coc4_5:
+		var allowed_coc4_5 = []
+		if _coc4_5_tasks_status[1] and not _coc4_5_tasks_status[2]:
+			if not ups_main_power_on:
+				allowed_coc4_5.append("POWER_BUTTON_UPS_Main")
+			elif not Global.is_pc_power_on:
+				allowed_coc4_5.append("POWER_BUTTON_MAIN_PC")
+				allowed_coc4_5.append("AssemblyArea/Power_Button_Main_PC")
+			else:
+				allowed_coc4_5.append("MAIN_PC_MONITOR")
+		elif _coc4_5_tasks_status[2] and not _coc4_5_tasks_status[4]:
+			allowed_coc4_5.append("MAIN_PC_MONITOR")
+
+		if not (hovered_server_button in allowed_coc4_5) or _is_coc4_5_completed or _coc4_5_tasks_status[4]:
+			hovered_server_button = ""
 
 func _update_power_button_hover() -> void:
 	if is_coc1_1 or is_coc4_1 or is_coc4_2 or is_coc4_3:
@@ -7076,6 +7186,25 @@ func _update_power_button_hover() -> void:
 func _handle_server_room_click() -> bool:
 	if is_coc1_1:
 		return false
+	if is_coc4_5:
+		if _is_coc4_5_completed or _coc4_5_tasks_status[4]:
+			return true
+		if _coc4_5_tasks_status[1] and not _coc4_5_tasks_status[2]:
+			if not ups_main_power_on and hovered_server_button in ["POWER_BUTTON_UPS_Main", "POWER_BUTTON_UPS2", "POWER_BUTTON_UPS1"]:
+				_turn_on_coc4_5_ups()
+				return true
+			elif not Global.is_pc_power_on and hovered_server_button in ["POWER_BUTTON_MAIN_PC", "AssemblyArea/Power_Button_Main_PC"]:
+				_turn_on_coc4_5_pc()
+				return true
+			elif hovered_server_button in ["MAIN_PC_MONITOR", "PC_1_SCREEN", "PC_2_SCREEN", "SCREEN_PC2", "PC2_SCREEN"]:
+				if _is_player_facing_monitor_front():
+					_launch_coc4_5_monitor_ui()
+					return true
+		elif _coc4_5_tasks_status[2] and not _coc4_5_tasks_status[4]:
+			if hovered_server_button in ["MAIN_PC_MONITOR", "PC_1_SCREEN", "PC_2_SCREEN", "SCREEN_PC2", "PC2_SCREEN"]:
+				if _is_player_facing_monitor_front():
+					_launch_coc4_5_monitor_ui()
+					return true
 	if is_coc4_4:
 		if hovered_server_button in ["MAIN_PC_MONITOR", "PC_1_SCREEN", "PC_2_SCREEN", "SCREEN_PC2", "PC2_SCREEN"]:
 			return true
@@ -7497,7 +7626,7 @@ func _close_coc4_5_monitor_overlay() -> void:
 # COC 4.5 MONITOR UI & NETWORK TROUBLESHOOTING FLOW
 # ------------------------------------------------------------------------------
 func _launch_coc4_5_monitor_ui() -> void:
-	if not _coc4_5_tasks_status[1]:
+	if not _coc4_5_tasks_status[1] or not Global.is_pc_power_on:
 		return
 
 	if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
@@ -7518,24 +7647,20 @@ func _launch_coc4_5_monitor_ui() -> void:
 	_monitor_overlay.add_child(root)
 	add_child(_monitor_overlay)
 
-	# PC_2 Desktop Background Screen Texture
+	var bg_fallback = ColorRect.new()
+	bg_fallback.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg_fallback.color = Color(0.04, 0.05, 0.08)
+	root.add_child(bg_fallback)
+
+	# PC Screen Texture
 	var screen_tex_rect = TextureRect.new()
 	screen_tex_rect.name = "ScreenTexture"
 	screen_tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	screen_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	screen_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
-	var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
-	if main_tex:
-		screen_tex_rect.texture = main_tex
-		_apply_screen_texture_to_main_pc_3d(main_tex)
-	else:
-		var bg_fallback = ColorRect.new()
-		bg_fallback.set_anchors_preset(Control.PRESET_FULL_RECT)
-		bg_fallback.color = Color(0.08, 0.12, 0.2)
-		root.add_child(bg_fallback)
 	root.add_child(screen_tex_rect)
 
-	# PC_2 Style Top-Right Exit Monitor [ESC] Button
+	# Top-Right Exit Monitor [ESC] Button
 	var exit_btn = Button.new()
 	exit_btn.name = "ExitMonitorButton"
 	exit_btn.text = " Exit Monitor [ESC] "
@@ -7551,10 +7676,43 @@ func _launch_coc4_5_monitor_ui() -> void:
 	exit_btn.pressed.connect(_close_coc4_5_monitor_overlay)
 	root.add_child(exit_btn)
 
+	# Boot Loading Screen Sequence (2.5 seconds with RoundLoadingSpinner)
+	if not _coc4_5_pc_booted:
+		var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
+		if boot_tex:
+			screen_tex_rect.texture = boot_tex
+			_apply_screen_texture_to_main_pc_3d(boot_tex)
+
+		var boot_spinner = RoundLoadingSpinner.new()
+		boot_spinner.name = "Coc4_5_BootSpinner"
+		boot_spinner.anchor_left = 0.5
+		boot_spinner.anchor_right = 0.5
+		boot_spinner.anchor_top = 0.90
+		boot_spinner.anchor_bottom = 0.90
+		boot_spinner.offset_left = -25.0
+		boot_spinner.offset_right = 25.0
+		boot_spinner.offset_top = -25.0
+		boot_spinner.offset_bottom = 25.0
+		root.add_child(boot_spinner)
+
+		await get_tree().create_timer(2.5).timeout
+		if not is_instance_valid(root) or not is_instance_valid(_monitor_overlay):
+			return
+		if is_instance_valid(boot_spinner):
+			boot_spinner.queue_free()
+
+		_coc4_5_pc_booted = true
+
+	# PC Desktop Background Screen Texture
+	var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+	if main_tex:
+		screen_tex_rect.texture = main_tex
+		_apply_screen_texture_to_main_pc_3d(main_tex)
+
 	# Instantiate the exact starting screen Task Progress Checklist panel (ChecklistOverlayPanel) on the Monitor
 	_toggle_task_checklist_overlay(root)
 
-	# PC_2 Style Start Menu Popup (Initially Hidden, positioned above bottom-left logo)
+	# PC Style Start Menu Popup (Initially Hidden, positioned above bottom-left logo)
 	var start_menu = PanelContainer.new()
 	start_menu.name = "PC2StartMenu"
 	start_menu.anchor_left = 0.0
@@ -7584,7 +7742,7 @@ func _launch_coc4_5_monitor_ui() -> void:
 	start_menu.add_child(sm_vbox)
 
 	var sm_header = Label.new()
-	sm_header.text = "WaysOS — Main PC"
+	sm_header.text = "Windows — student1"
 	sm_header.add_theme_font_size_override("font_size", 14)
 	sm_header.add_theme_color_override("font_color", Color(1, 1, 1))
 	sm_vbox.add_child(sm_header)
@@ -7643,7 +7801,7 @@ func _launch_coc4_5_monitor_ui() -> void:
 	)
 	sm_vbox.add_child(sm_run_btn)
 
-	# Invisible Clickable Area over the Wallpaper's Bottom-Left Logo
+	# Clickable Area over the Wallpaper's Bottom-Left Logo
 	var start_logo_btn = Button.new()
 	start_logo_btn.flat = true
 	start_logo_btn.text = ""
@@ -7671,185 +7829,865 @@ func _launch_coc4_5_monitor_ui() -> void:
 	)
 	root.add_child(start_logo_btn)
 
+	_update_coc4_5_tray(root)
+
+	# If Task 3 is in progress, automatically pop up the terminal prompt for 'ipconfig /renew'
+	if not _coc4_5_tasks_status[2]:
+		_show_coc4_5_terminal_window(root)
+
 func _update_coc4_5_hud(_unused_root: Control = null) -> void:
+	_update_task_tracker_coc4_5()
 	_refresh_checklist_items_unified_active()
 
-func _show_coc4_5_terminal_window(root: Control) -> void:
-	if not root: return
-	_open_cmd_terminal_overlay(root, "Command Prompt (Administrator) - PC_Main", "C:\\Users\\Administrator>", func(cmd_str: String, output_rtl: RichTextLabel):
-		_handle_coc4_5_cmd_command(cmd_str, output_rtl)
-	)
+func _create_task_tracker_ui_coc4_5() -> void:
+	if not is_coc4_5: return
 
-func _handle_coc4_5_cmd_command(raw_cmd: String, output_rtl: RichTextLabel) -> void:
-	if not is_coc4_5:
+	var tracker_layer = get_node_or_null("COC4_5_TaskTrackerLayer") as CanvasLayer
+	if not tracker_layer:
+		tracker_layer = CanvasLayer.new()
+		tracker_layer.name = "COC4_5_TaskTrackerLayer"
+		tracker_layer.layer = 105
+		add_child(tracker_layer)
+
+	tracker_layer.show()
+
+	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
+	if old:
+		old.queue_free()
+
+	var ui_node = get_node_or_null("UI")
+	if ui_node:
+		if ui_node.has_node("TaskProgressTracker"):
+			ui_node.get_node("TaskProgressTracker").queue_free()
+		var old_panel = ui_node.get_node_or_null("ChecklistOverlayPanel")
+		if old_panel: old_panel.queue_free()
+		var old_btn = ui_node.get_node_or_null("ChecklistButton")
+		if old_btn: old_btn.queue_free()
+
+	_task_tracker_panel = PanelContainer.new()
+	_task_tracker_panel.name = "TaskProgressTracker"
+	_task_tracker_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	_task_tracker_panel.custom_minimum_size = Vector2(335, 0)
+	tracker_layer.add_child(_task_tracker_panel)
+	_update_task_tracker_position()
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
+	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 10
+	style.content_margin_top = 7
+	style.content_margin_right = 10
+	style.content_margin_bottom = 6
+	_task_tracker_panel.add_theme_stylebox_override("panel", style)
+
+	_task_tracker_vbox = VBoxContainer.new()
+	_task_tracker_vbox.name = "ChecklistVBox"
+	_task_tracker_vbox.add_theme_constant_override("separation", 5)
+	_task_tracker_panel.add_child(_task_tracker_vbox)
+
+	var header = Label.new()
+	header.text = "🎯 Task Progress — COC 4.5"
+	header.add_theme_font_size_override("font_size", 13)
+	header.add_theme_color_override("font_color", Color(1, 1, 1))
+	_task_tracker_vbox.add_child(header)
+
+	var task_names = [
+		"Connect RJ45 Cable to PC Socket",
+		"Power Cycle Router (5s Reset)",
+		"Power ON PC & Run 'ipconfig /renew'",
+		"Perform Gateway & DNS Ping Tests",
+		"Verify Web Browser Internet Access"
+	]
+
+	_task_step_labels.clear()
+	for i in range(task_names.size()):
+		var t = task_names[i]
+		var item_hbox = HBoxContainer.new()
+		item_hbox.add_theme_constant_override("separation", 8)
+
+		var icon_box = PanelContainer.new()
+		icon_box.custom_minimum_size = Vector2(22, 22)
+		icon_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var ib_style = StyleBoxFlat.new()
+		ib_style.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+		ib_style.border_color = Color(0.4, 0.45, 0.5)
+		ib_style.border_width_left = 1
+		ib_style.border_width_top = 1
+		ib_style.border_width_right = 1
+		ib_style.border_width_bottom = 1
+		ib_style.set_corner_radius_all(3)
+		icon_box.add_theme_stylebox_override("panel", ib_style)
+
+		var icon_lbl = Label.new()
+		icon_lbl.name = "IconLabel"
+		icon_lbl.text = ""
+		icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		icon_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		icon_lbl.add_theme_font_size_override("font_size", 12)
+		icon_lbl.add_theme_color_override("font_color", Color(0.3, 0.9, 0.4))
+		icon_box.add_child(icon_lbl)
+		item_hbox.add_child(icon_box)
+
+		var step_lbl = Label.new()
+		step_lbl.name = "Task%d" % (i + 1)
+		step_lbl.text = t
+		step_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		step_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		step_lbl.custom_minimum_size = Vector2(280, 0)
+		step_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		step_lbl.add_theme_font_size_override("font_size", 11)
+		step_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+		item_hbox.add_child(step_lbl)
+
+		_task_tracker_vbox.add_child(item_hbox)
+		_task_step_labels.append(step_lbl)
+
+	_update_task_tracker_coc4_5()
+
+func _update_task_tracker_coc4_5() -> void:
+	if not _task_tracker_panel or not is_instance_valid(_task_tracker_panel):
+		_create_task_tracker_ui_coc4_5()
+		return
+	_task_tracker_panel.show()
+	_task_tracker_panel.visible = true
+	var vbox = _task_tracker_panel.get_node_or_null("ChecklistVBox") as VBoxContainer
+	if not vbox: return
+
+	var task_names = [
+		"Connect RJ45 Cable to PC Socket",
+		"Power Cycle Router (5s Reset)",
+		"Power ON PC & Run 'ipconfig /renew'",
+		"Perform Gateway & DNS Ping Tests",
+		"Verify Web Browser Internet Access"
+	]
+
+	for i in range(task_names.size()):
+		var hbox: HBoxContainer = null
+		if (i + 1) < vbox.get_child_count():
+			hbox = vbox.get_child(i + 1) as HBoxContainer
+		if not hbox: continue
+
+		var icon_box = hbox.get_child(0) as PanelContainer
+		var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
+		var lbl: Label = null
+		if hbox.get_child_count() > 1:
+			lbl = hbox.get_child(1) as Label
+
+		var is_done = _coc4_5_tasks_status[i]
+		if is_done:
+			if icon_lbl:
+				icon_lbl.text = "✓"
+				icon_lbl.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+			if icon_box:
+				var done_sb = StyleBoxFlat.new()
+				done_sb.bg_color = Color(0.12, 0.35, 0.20, 0.95)
+				done_sb.border_color = Color(0.3, 0.85, 0.4)
+				done_sb.border_width_left = 1
+				done_sb.border_width_top = 1
+				done_sb.border_width_right = 1
+				done_sb.border_width_bottom = 1
+				done_sb.set_corner_radius_all(3)
+				icon_box.add_theme_stylebox_override("panel", done_sb)
+			if lbl:
+				lbl.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+		else:
+			if icon_lbl:
+				icon_lbl.text = ""
+			if icon_box:
+				var pend_sb = StyleBoxFlat.new()
+				pend_sb.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+				pend_sb.border_color = Color(0.4, 0.45, 0.5)
+				pend_sb.border_width_left = 1
+				pend_sb.border_width_top = 1
+				pend_sb.border_width_right = 1
+				pend_sb.border_width_bottom = 1
+				pend_sb.set_corner_radius_all(3)
+				icon_box.add_theme_stylebox_override("panel", pend_sb)
+			if lbl:
+				lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+
+	_update_task_tracker_position()
+
+func _set_coc4_5_material_overlay(node: Node, mat: Material) -> void:
+	if not node: return
+	if node is MeshInstance3D:
+		(node as MeshInstance3D).material_overlay = mat
+	for child in node.get_children():
+		_set_coc4_5_material_overlay(child, mat)
+
+func _start_coc4_5_router_flashing() -> void:
+	if not is_coc4_5 or _is_coc4_5_completed or _coc4_5_tasks_status[1]:
+		return
+	var router_node = get_node_or_null("AssemblyArea/Router")
+	if not router_node: router_node = find_child("Router", true, false)
+	if not router_node:
+		call_deferred("_start_coc4_5_router_flashing")
 		return
 
-	var cmd = raw_cmd.strip_edges()
-	var lower_cmd = cmd.to_lower()
-	var parts = lower_cmd.split(" ", false)
-	var root = _monitor_overlay.get_node_or_null("PC1MonitorRoot") if (_monitor_overlay and is_instance_valid(_monitor_overlay)) else null
+	_stop_coc4_5_router_flashing()
 
-	if parts.size() > 0:
-		var main_op = parts[0]
-		if main_op == "ipconfig":
-			var is_renew = (parts.size() > 1 and parts[1] == "/renew") or lower_cmd.replace(" ", "") == "ipconfig/renew"
-			output_rtl.append_text("\nWindows IP Configuration\n\nEthernet adapter Ethernet 1:\n\n   Connection-specific DNS Suffix  . : ways.local\n   Link-local IPv4 Address . . . . . : fe80::d9f2:7c11%12\n   IPv4 Address. . . . . . . . . . . : 192.168.1.105\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.1.1\n")
-			if not _coc4_5_tasks_status[2]:
-				_coc4_5_tasks_status[2] = true
-				_refresh_checklist_items_unified_active()
-				if root: _update_coc4_5_hud(root)
+	_coc4_5_router_material = StandardMaterial3D.new()
+	_coc4_5_router_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_coc4_5_router_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_coc4_5_router_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_coc4_5_router_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_coc4_5_router_material.albedo_color = Color(0.12, 0.45, 1.0, 0.05)
 
-		elif main_op == "ping" and parts.size() > 1:
-			var target = parts[1]
-			if target == "192.168.1.1":
-				output_rtl.append_text("\nPinging 192.168.1.1 with 32 bytes of data:\nReply from 192.168.1.1: bytes=32 time<1ms TTL=64\nReply from 192.168.1.1: bytes=32 time<1ms TTL=64\nReply from 192.168.1.1: bytes=32 time<1ms TTL=64\nReply from 192.168.1.1: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.1.1:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n")
-				_coc4_5_ping_gateway_done = true
-				if _coc4_5_ping_gateway_done and _coc4_5_ping_dns_done and not _coc4_5_tasks_status[3]:
-					_coc4_5_tasks_status[3] = true
-					_refresh_checklist_items_unified_active()
-					if root: _update_coc4_5_hud(root)
-			elif target == "8.8.8.8":
-				output_rtl.append_text("\nPinging 8.8.8.8 with 32 bytes of data:\nReply from 8.8.8.8: bytes=32 time=12ms TTL=118\nReply from 8.8.8.8: bytes=32 time=11ms TTL=118\nReply from 8.8.8.8: bytes=32 time=13ms TTL=118\nReply from 8.8.8.8: bytes=32 time=10ms TTL=118\n\nPing statistics for 8.8.8.8:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n")
-				_coc4_5_ping_dns_done = true
-				if _coc4_5_ping_gateway_done and _coc4_5_ping_dns_done and not _coc4_5_tasks_status[3]:
-					_coc4_5_tasks_status[3] = true
-					_refresh_checklist_items_unified_active()
-					if root: _update_coc4_5_hud(root)
-			else:
-				output_rtl.append_text("\nPinging " + target + " with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPing statistics for " + target + ":\n    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)\n")
+	_set_coc4_5_material_overlay(router_node, _coc4_5_router_material)
 
-		elif main_op == "cls":
-			output_rtl.clear()
-			output_rtl.append_text("WayOS [Version 10.0.19045.3803]\n(c) WayOS. All rights reserved.\n")
-		else:
-			output_rtl.append_text("'" + cmd + "' is not recognized as an internal or external command, operable program or batch file.\n")
+	var router_light = OmniLight3D.new()
+	router_light.name = "Coc4_5_RouterLight"
+	router_light.light_color = Color(0.15, 0.55, 1.0)
+	router_light.light_energy = 0.1
+	router_light.omni_range = 3.0
+	router_light.position = Vector3(0, 0.2, 0)
+	router_node.add_child(router_light)
 
-func _show_coc4_5_browser_window(root: Control) -> void:
-	if not root: return
-	var existing = root.get_node_or_null("COC4_5_BrowserWin")
-	if existing: existing.queue_free()
+	_coc4_5_router_flashing_tween = create_tween().set_loops()
+	_coc4_5_router_flashing_tween.tween_property(_coc4_5_router_material, "albedo_color", Color(0.2, 0.65, 1.0, 0.45), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc4_5_router_flashing_tween.parallel().tween_property(router_light, "light_energy", 0.65, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	_coc4_5_router_flashing_tween.tween_property(_coc4_5_router_material, "albedo_color", Color(0.1, 0.4, 1.0, 0.04), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc4_5_router_flashing_tween.parallel().tween_property(router_light, "light_energy", 0.08, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _stop_coc4_5_router_flashing() -> void:
+	if _coc4_5_router_flashing_tween and _coc4_5_router_flashing_tween.is_valid():
+		_coc4_5_router_flashing_tween.kill()
+		_coc4_5_router_flashing_tween = null
+	var router_node = get_node_or_null("AssemblyArea/Router")
+	if not router_node: router_node = find_child("Router", true, false)
+	if router_node:
+		var light = router_node.get_node_or_null("Coc4_5_RouterLight")
+		if light: light.queue_free()
+		_set_coc4_5_material_overlay(router_node, null)
+
+func _start_coc4_5_ups_main_flashing() -> void:
+	if not is_coc4_5 or _is_coc4_5_completed or ups_main_power_on:
+		return
+	var ups_node = get_node_or_null("UPS_Main")
+	if not ups_node: ups_node = find_child("UPS_Main", true, false)
+	if not ups_node:
+		call_deferred("_start_coc4_5_ups_main_flashing")
+		return
+
+	_stop_coc4_5_ups_main_flashing()
+
+	_coc4_5_ups_main_material = StandardMaterial3D.new()
+	_coc4_5_ups_main_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_coc4_5_ups_main_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_coc4_5_ups_main_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_coc4_5_ups_main_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_coc4_5_ups_main_material.albedo_color = Color(0.12, 0.45, 1.0, 0.05)
+
+	_set_coc4_5_material_overlay(ups_node, _coc4_5_ups_main_material)
+
+	var ups_light = OmniLight3D.new()
+	ups_light.name = "Coc4_5_UPSMainLight"
+	ups_light.light_color = Color(0.15, 0.55, 1.0)
+	ups_light.light_energy = 0.1
+	ups_light.omni_range = 3.0
+	ups_light.position = Vector3(0, 0.3, 0)
+	ups_node.add_child(ups_light)
+
+	_coc4_5_ups_main_flashing_tween = create_tween().set_loops()
+	_coc4_5_ups_main_flashing_tween.tween_property(_coc4_5_ups_main_material, "albedo_color", Color(0.2, 0.65, 1.0, 0.45), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc4_5_ups_main_flashing_tween.parallel().tween_property(ups_light, "light_energy", 0.65, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	_coc4_5_ups_main_flashing_tween.tween_property(_coc4_5_ups_main_material, "albedo_color", Color(0.1, 0.4, 1.0, 0.04), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc4_5_ups_main_flashing_tween.parallel().tween_property(ups_light, "light_energy", 0.08, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _stop_coc4_5_ups_main_flashing() -> void:
+	if _coc4_5_ups_main_flashing_tween and _coc4_5_ups_main_flashing_tween.is_valid():
+		_coc4_5_ups_main_flashing_tween.kill()
+		_coc4_5_ups_main_flashing_tween = null
+	var ups_node = get_node_or_null("UPS_Main")
+	if not ups_node: ups_node = find_child("UPS_Main", true, false)
+	if ups_node:
+		var light = ups_node.get_node_or_null("Coc4_5_UPSMainLight")
+		if light: light.queue_free()
+		_set_coc4_5_material_overlay(ups_node, null)
+
+func _start_coc4_5_pc_power_flashing() -> void:
+	if not is_coc4_5 or _is_coc4_5_completed or Global.is_pc_power_on:
+		return
+	var pc_pwr_node = get_node_or_null("AssemblyArea/Power_Button_Main_PC")
+	if not pc_pwr_node: pc_pwr_node = find_child("Power_Button_Main_PC", true, false)
+	if not pc_pwr_node:
+		call_deferred("_start_coc4_5_pc_power_flashing")
+		return
+
+	_stop_coc4_5_pc_power_flashing()
+
+	_coc4_5_pc_power_material = StandardMaterial3D.new()
+	_coc4_5_pc_power_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_coc4_5_pc_power_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_coc4_5_pc_power_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_coc4_5_pc_power_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_coc4_5_pc_power_material.albedo_color = Color(0.12, 0.45, 1.0, 0.05)
+
+	_set_coc4_5_material_overlay(pc_pwr_node, _coc4_5_pc_power_material)
+
+	var pwr_light = OmniLight3D.new()
+	pwr_light.name = "Coc4_5_PCPowerLight"
+	pwr_light.light_color = Color(0.15, 0.55, 1.0)
+	pwr_light.light_energy = 0.1
+	pwr_light.omni_range = 2.0
+	pwr_light.position = Vector3(0, 0.1, 0)
+	pc_pwr_node.add_child(pwr_light)
+
+	_coc4_5_pc_power_flashing_tween = create_tween().set_loops()
+	_coc4_5_pc_power_flashing_tween.tween_property(_coc4_5_pc_power_material, "albedo_color", Color(0.2, 0.65, 1.0, 0.5), 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc4_5_pc_power_flashing_tween.parallel().tween_property(pwr_light, "light_energy", 0.6, 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	_coc4_5_pc_power_flashing_tween.tween_property(_coc4_5_pc_power_material, "albedo_color", Color(0.1, 0.4, 1.0, 0.05), 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc4_5_pc_power_flashing_tween.parallel().tween_property(pwr_light, "light_energy", 0.08, 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _stop_coc4_5_pc_power_flashing() -> void:
+	if _coc4_5_pc_power_flashing_tween and _coc4_5_pc_power_flashing_tween.is_valid():
+		_coc4_5_pc_power_flashing_tween.kill()
+		_coc4_5_pc_power_flashing_tween = null
+	var pc_pwr_node = get_node_or_null("AssemblyArea/Power_Button_Main_PC")
+	if not pc_pwr_node: pc_pwr_node = find_child("Power_Button_Main_PC", true, false)
+	if pc_pwr_node:
+		var light = pc_pwr_node.get_node_or_null("Coc4_5_PCPowerLight")
+		if light: light.queue_free()
+		_set_coc4_5_material_overlay(pc_pwr_node, null)
+
+func _turn_on_coc4_5_ups() -> void:
+	if not is_coc4_5 or ups_main_power_on: return
+	ups_main_power_on = true
+
+	var ups_yellow = get_node_or_null("UPS_Main/LIGHT_YELLOW_UPS2")
+	if not ups_yellow: ups_yellow = get_node_or_null("UPS_Main/LIGHT_YELLOW_UPS_Main")
+	if not ups_yellow: ups_yellow = find_child("LIGHT_YELLOW_UPS_Main", true, false)
+	var ups_green = get_node_or_null("UPS_Main/LIGHT_GREEN_UPS2")
+	if not ups_green: ups_green = get_node_or_null("UPS_Main/LIGHT_GREEN_UPS_Main")
+	if not ups_green: ups_green = find_child("LIGHT_GREEN_UPS_Main", true, false)
+
+	if ups_yellow: ups_yellow.visible = false
+	if ups_green: ups_green.visible = true
+
+	_stop_coc4_5_ups_main_flashing()
+	_start_coc4_5_pc_power_flashing()
+
+	var click_sfx = load("res://Sounds/placing.mp3")
+	if click_sfx:
+		var ap = AudioStreamPlayer.new()
+		ap.stream = click_sfx
+		add_child(ap)
+		ap.play()
+		ap.finished.connect(ap.queue_free)
+
+	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+	if status_label:
+		status_label.text = "UPS Main Powered ON! Press [E] on PC Power Button."
+		status_label.modulate = Color(0.3, 0.9, 1.0)
+
+func _turn_on_coc4_5_pc() -> void:
+	if not is_coc4_5 or Global.is_pc_power_on: return
+	if not ups_main_power_on:
+		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+		if status_label:
+			status_label.text = "⚠️ No Power! Turn ON UPS Main first."
+			status_label.modulate = Color.RED
+		return
+
+	Global.is_pc_power_on = true
+	_set_pc_power_visuals(true)
+	if has_method("_set_light_indicator_color"):
+		_set_light_indicator_color(Color.GREEN)
+
+	_stop_coc4_5_pc_power_flashing()
+
+	var click_sfx = load("res://Sounds/placing.mp3")
+	if click_sfx:
+		var ap = AudioStreamPlayer.new()
+		ap.stream = click_sfx
+		add_child(ap)
+		ap.play()
+		ap.finished.connect(ap.queue_free)
+
+	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+	if status_label:
+		status_label.text = "Main PC Powered ON! Interact with Monitor Screen."
+		status_label.modulate = Color.GREEN
+
+# ------------------------------------------------------------------------------
+# COC 4.5 ISOLATED WINDOW HELPERS (Command Prompt / Browser / Tray)
+# ------------------------------------------------------------------------------
+const COC4_5_CMD_HEADER := "Microsoft Windows [Version 10.0.19045.3803]\n(c) Microsoft Corporation. All rights reserved.\n"
+const COC4_5_PROMPT := "C:\\Users\\student1>"
+
+# 0 = cable disconnected, 1 = connected but no valid lease (APIPA), 2 = valid DHCP lease
+func _get_coc4_5_network_state() -> int:
+	if not _coc4_5_tasks_status[0]:
+		return 0
+	if not _coc4_5_tasks_status[2]:
+		return 1
+	return 2
+
+func _coc4_5_bring_to_front(win: Control) -> void:
+	if not win or not is_instance_valid(win): return
+	var parent = win.get_parent()
+	if not parent: return
+	parent.move_child(win, parent.get_child_count() - 1)
+	var modal = parent.get_node_or_null("COC4_5_QuestCompleteModal")
+	if modal and is_instance_valid(modal):
+		parent.move_child(modal, parent.get_child_count() - 1)
+
+func _coc4_5_make_window(root: Control, win_name: String, title: String, win_size: Vector2, offset: Vector2) -> Dictionary:
+	var existing = root.get_node_or_null(win_name)
+	if existing and is_instance_valid(existing):
+		existing.name = win_name + "_old"
+		existing.queue_free()
 
 	var win = PanelContainer.new()
-	win.name = "COC4_5_BrowserWin"
+	win.name = win_name
 	win.anchor_left = 0.5
 	win.anchor_right = 0.5
 	win.anchor_top = 0.5
 	win.anchor_bottom = 0.5
-	win.offset_left = -340.0
-	win.offset_right = 340.0
-	win.offset_top = -230.0
-	win.offset_bottom = 230.0
-
-	var win_style = StyleBoxFlat.new()
-	win_style.bg_color = Color(0.1, 0.12, 0.16, 0.98)
-	var tasks_1_to_4_complete = _coc4_5_tasks_status[0] and _coc4_5_tasks_status[1] and _coc4_5_tasks_status[2] and _coc4_5_tasks_status[3]
-	win_style.border_color = Color(0.3, 0.8, 0.4) if tasks_1_to_4_complete else Color(0.9, 0.35, 0.3)
-	win_style.border_width_left = 2
-	win_style.border_width_top = 2
-	win_style.border_width_right = 2
-	win_style.border_width_bottom = 2
-	win_style.set_corner_radius_all(8)
-	win.add_theme_stylebox_override("panel", win_style)
+	win.offset_left = -win_size.x * 0.5 + offset.x
+	win.offset_right = win_size.x * 0.5 + offset.x
+	win.offset_top = -win_size.y * 0.5 + offset.y
+	win.offset_bottom = win_size.y * 0.5 + offset.y
+	win.mouse_filter = Control.MOUSE_FILTER_STOP
+	var ws = StyleBoxFlat.new()
+	ws.bg_color = Color(0.94, 0.94, 0.94)
+	ws.border_color = Color(0.0, 0.47, 0.84)
+	ws.set_border_width_all(1)
+	ws.shadow_color = Color(0, 0, 0, 0.45)
+	ws.shadow_size = 10
+	win.add_theme_stylebox_override("panel", ws)
 
 	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
+	vbox.add_theme_constant_override("separation", 0)
 	win.add_child(vbox)
 
-	var title_hbox = HBoxContainer.new()
-	var title_lbl = Label.new()
-	title_lbl.text = "  WaysBrowser — " + ("Network Status" if tasks_1_to_4_complete else "Network Diagnostics")
-	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_lbl.add_theme_color_override("font_color", Color(0.3, 0.9, 0.5) if tasks_1_to_4_complete else Color(1.0, 0.4, 0.3))
-	title_hbox.add_child(title_lbl)
-
+	# Windows-style title bar
+	var bar = PanelContainer.new()
+	bar.custom_minimum_size = Vector2(0, 30)
+	var bs = StyleBoxFlat.new()
+	bs.bg_color = Color(1, 1, 1)
+	bs.content_margin_left = 10
+	bar.add_theme_stylebox_override("panel", bs)
+	var bar_h = HBoxContainer.new()
+	bar.add_child(bar_h)
+	var t = Label.new()
+	t.text = title
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	t.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	t.add_theme_font_size_override("font_size", 12)
+	bar_h.add_child(t)
+	for sym in ["—", "☐"]:
+		var b = Button.new()
+		b.text = " %s " % sym
+		b.flat = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+		bar_h.add_child(b)
 	var close_b = Button.new()
-	close_b.text = " ✖ "
+	close_b.text = "  ✕  "
+	close_b.flat = true
+	close_b.focus_mode = Control.FOCUS_NONE
+	close_b.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+	close_b.add_theme_color_override("font_hover_color", Color(0.9, 0.1, 0.1))
 	close_b.pressed.connect(func(): win.queue_free())
-	title_hbox.add_child(close_b)
-	vbox.add_child(title_hbox)
+	bar_h.add_child(close_b)
+	vbox.add_child(bar)
 
-	var addr_hbox = HBoxContainer.new()
-	var url_input = LineEdit.new()
-	url_input.text = "https://www.google.com"
-	url_input.editable = false
-	url_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	addr_hbox.add_child(url_input)
-	vbox.add_child(addr_hbox)
-	vbox.add_child(HSeparator.new())
+	var body = VBoxContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 0)
+	vbox.add_child(body)
 
-	var content = VBoxContainer.new()
-	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.alignment = BoxContainer.ALIGNMENT_CENTER
-	content.add_theme_constant_override("separation", 10)
-	vbox.add_child(content)
-
-	if not tasks_1_to_4_complete:
-		var err_icon = Label.new()
-		err_icon.text = "⚠️ No Internet Connection — Diagnostics Required"
-		err_icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		err_icon.add_theme_font_size_override("font_size", 20)
-		err_icon.add_theme_color_override("font_color", Color(1.0, 0.4, 0.3))
-		content.add_child(err_icon)
-
-		var err_msg = Label.new()
-		err_msg.text = "Please run 'ipconfig /renew' and verify Gateway & DNS pings in the Command Prompt before browsing."
-		err_msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		err_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		err_msg.add_theme_font_size_override("font_size", 13)
-		err_msg.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
-		content.add_child(err_msg)
-
-		var diag_box = VBoxContainer.new()
-		diag_box.alignment = BoxContainer.ALIGNMENT_CENTER
-		var t0_str = " [✓] RJ45 Cable Connected" if _coc4_5_tasks_status[0] else " [  ] RJ45 Cable: Pending"
-		var t1_str = " [✓] Router Power Cycle" if _coc4_5_tasks_status[1] else " [  ] Router Power Cycle: Pending"
-		var t2_str = " [✓] DHCP IP Renewed" if _coc4_5_tasks_status[2] else " [  ] DHCP IP Renewed: Pending (Run ipconfig /renew)"
-		var t3_str = " [✓] Ping Gateway & DNS" if _coc4_5_tasks_status[3] else " [  ] Ping Gateway & DNS: Pending (Ping 192.168.1.1 & 8.8.8.8)"
-		for s in [t0_str, t1_str, t2_str, t3_str]:
-			var l = Label.new()
-			l.text = s
-			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			l.add_theme_font_size_override("font_size", 12)
-			l.add_theme_color_override("font_color", Color(0.3, 0.9, 0.4) if "[✓]" in s else Color(0.8, 0.8, 0.8))
-			diag_box.add_child(l)
-		content.add_child(diag_box)
-	else:
-		var status_icon = Label.new()
-		status_icon.text = "🌐 Internet Connection: Stable & Online"
-		status_icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		status_icon.add_theme_font_size_override("font_size", 22)
-		status_icon.add_theme_color_override("font_color", Color(0.3, 0.95, 0.5))
-		content.add_child(status_icon)
-
-		var details_lbl = Label.new()
-		details_lbl.text = "Status: ONLINE\nIPv4 Address: 192.168.1.105\nDefault Gateway: 192.168.1.1\nDNS Server: 8.8.8.8\nConnection Speed: 1 Gbps Full Duplex"
-		details_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		details_lbl.add_theme_font_size_override("font_size", 14)
-		details_lbl.add_theme_color_override("font_color", Color(0.85, 0.9, 0.95))
-		content.add_child(details_lbl)
-
-		if not _coc4_5_tasks_status[4]:
-			_coc4_5_tasks_status[4] = true
-			_refresh_checklist_items_unified_active()
-			_update_coc4_5_hud(root)
-			get_tree().create_timer(1.0).timeout.connect(func():
-				if is_coc4_5:
-					_show_coc4_5_quest_complete_modal(root)
-			)
-
-	# Automatically close/hide the CMD window if open when launching Web Browser
-	var cmd_dialog = root.get_node_or_null("CMDWindowDialog")
-	if cmd_dialog and is_instance_valid(cmd_dialog):
-		cmd_dialog.visible = false
+	# Click anywhere on window -> raise to front
+	win.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed:
+			_coc4_5_bring_to_front(win)
+	)
+	bar.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed:
+			_coc4_5_bring_to_front(win)
+	)
 
 	root.add_child(win)
-	root.move_child(win, root.get_child_count() - 1)
+	_coc4_5_bring_to_front(win)
+	return {"win": win, "body": body}
+
+func _update_coc4_5_tray(root: Control = null) -> void:
+	if not is_coc4_5: return
+	if not root:
+		if _monitor_overlay and is_instance_valid(_monitor_overlay):
+			root = _monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root or not is_instance_valid(root): return
+	var tray = root.get_node_or_null("COC4_5_TrayIcon") as Label
+	if not tray:
+		tray = Label.new()
+		tray.name = "COC4_5_TrayIcon"
+		tray.anchor_left = 1.0
+		tray.anchor_right = 1.0
+		tray.anchor_top = 1.0
+		tray.anchor_bottom = 1.0
+		tray.offset_left = -230.0
+		tray.offset_right = -10.0
+		tray.offset_top = -40.0
+		tray.offset_bottom = -8.0
+		tray.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		tray.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		tray.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tray.add_theme_font_size_override("font_size", 13)
+		tray.add_theme_color_override("font_outline_color", Color(0, 0, 0))
+		tray.add_theme_constant_override("outline_size", 3)
+		root.add_child(tray)
+	match _get_coc4_5_network_state():
+		0:
+			tray.text = "🌐✖  Not connected"
+			tray.add_theme_color_override("font_color", Color(1.0, 0.45, 0.4))
+		1:
+			tray.text = "🖧⚠️  No Internet access"
+			tray.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
+		_:
+			tray.text = "🖧  Internet access"
+			tray.add_theme_color_override("font_color", Color(0.85, 1.0, 0.9))
+
+# ---------------- Command Prompt (physical keyboard only) ----------------
+func _show_coc4_5_terminal_window(root: Control) -> void:
+	if not root: return
+	var made = _coc4_5_make_window(root, "COC4_5_CmdWin", "C:\\Windows\\system32\\cmd.exe", Vector2(720, 430), Vector2(-60, -20))
+	var win: PanelContainer = made["win"]
+	var body: VBoxContainer = made["body"]
+
+	var term_bg = PanelContainer.new()
+	term_bg.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var tbs = StyleBoxFlat.new()
+	tbs.bg_color = Color(0.05, 0.05, 0.05)
+	tbs.set_content_margin_all(8)
+	term_bg.add_theme_stylebox_override("panel", tbs)
+	body.add_child(term_bg)
+
+	var term_v = VBoxContainer.new()
+	term_v.add_theme_constant_override("separation", 2)
+	term_bg.add_child(term_v)
+
+	var output = RichTextLabel.new()
+	output.name = "Output"
+	output.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	output.scroll_following = true
+	output.selection_enabled = true
+	output.focus_mode = Control.FOCUS_NONE
+	output.add_theme_color_override("default_color", Color(0.8, 0.8, 0.8))
+	output.add_theme_font_size_override("normal_font_size", 13)
+	output.text = COC4_5_CMD_HEADER
+	term_v.add_child(output)
+
+	var input_row = HBoxContainer.new()
+	term_v.add_child(input_row)
+	var prompt_lbl = Label.new()
+	prompt_lbl.text = COC4_5_PROMPT + " "
+	prompt_lbl.add_theme_color_override("font_color", Color(0.8, 0.8, 0.8))
+	prompt_lbl.add_theme_font_size_override("font_size", 13)
+	input_row.add_child(prompt_lbl)
+
+	var line = LineEdit.new()
+	line.name = "CmdInput"
+	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.flat = true
+	line.caret_blink = true
+	line.context_menu_enabled = false
+	line.virtual_keyboard_enabled = false
+	line.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	line.add_theme_color_override("caret_color", Color(0.9, 0.9, 0.9))
+	line.add_theme_font_size_override("font_size", 13)
+	var empty = StyleBoxEmpty.new()
+	line.add_theme_stylebox_override("normal", empty)
+	line.add_theme_stylebox_override("focus", empty)
+	input_row.add_child(line)
+
+	line.text_submitted.connect(func(txt: String):
+		output.append_text("\n" + COC4_5_PROMPT + txt + "\n")
+		line.clear()
+		_handle_coc4_5_cmd_command(txt, output)
+		_update_coc4_5_tray(root)
+		if is_instance_valid(line):
+			line.call_deferred("grab_focus")
+	)
+
+	# Any click on the window focuses the prompt
+	win.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed:
+			line.call_deferred("grab_focus")
+	)
+	term_bg.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed:
+			_coc4_5_bring_to_front(win)
+			line.call_deferred("grab_focus")
+	)
+	line.focus_entered.connect(func(): _coc4_5_bring_to_front(win))
+	line.call_deferred("grab_focus")
+
+func _coc4_5_ping_text(target: String, mode: String) -> String:
+	var s = "\nPinging %s with 32 bytes of data:\n" % target
+	match mode:
+		"ok_gw":
+			for i in 4: s += "Reply from %s: bytes=32 time<1ms TTL=64\n" % target
+			s += "\nPing statistics for %s:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0%% loss),\nApproximate round trip times in milli-seconds:\n    Minimum = 0ms, Maximum = 1ms, Average = 0ms\n" % target
+		"ok_dns":
+			for ms in [12, 11, 13, 10]: s += "Reply from %s: bytes=32 time=%dms TTL=118\n" % [target, ms]
+			s += "\nPing statistics for %s:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0%% loss),\nApproximate round trip times in milli-seconds:\n    Minimum = 10ms, Maximum = 13ms, Average = 11ms\n" % target
+		"general":
+			for i in 4: s += "General failure.\n"
+			s += "\nPing statistics for %s:\n    Packets: Sent = 4, Received = 0, Lost = 4 (100%% loss),\n" % target
+		"unreach":
+			for i in 4: s += "Reply from 169.254.23.117: Destination host unreachable.\n"
+			s += "\nPing statistics for %s:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0%% loss),\n" % target
+		_:
+			for i in 4: s += "Request timed out.\n"
+			s += "\nPing statistics for %s:\n    Packets: Sent = 4, Received = 0, Lost = 4 (100%% loss),\n" % target
+	return s
+
+func _handle_coc4_5_cmd_command(raw_cmd: String, output_rtl: RichTextLabel) -> void:
+	if not is_coc4_5 or not output_rtl:
+		return
+
+	var cmd = raw_cmd.strip_edges()
+	if cmd == "":
+		return
+	var lower_cmd = cmd.to_lower()
+	var parts = lower_cmd.split(" ", false)
+	var main_op = parts[0]
+	var net = _get_coc4_5_network_state()
+	var hdr = "\nWindows IP Configuration\n\n"
+	var valid_cfg = "Ethernet adapter Ethernet:\n\n   Connection-specific DNS Suffix  . : home\n   Link-local IPv6 Address . . . . . : fe80::d9f2:7c11:4b2a:1e0%12\n   IPv4 Address. . . . . . . . . . . : 192.168.1.105\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.1.1\n"
+
+	if main_op == "ipconfig" or main_op.begins_with("ipconfig/"):
+		var arg = parts[1] if parts.size() > 1 else ""
+		if main_op.begins_with("ipconfig/"):
+			arg = main_op.substr(8)
+		if arg == "/renew":
+			if net == 0:
+				output_rtl.append_text(hdr + "An error occurred while renewing interface Ethernet : The media is disconnected.\n")
+			elif not _coc4_5_tasks_status[1]:
+				output_rtl.append_text(hdr + "An error occurred while renewing interface Ethernet : unable to contact your DHCP server. Request has timed out.\n")
+			else:
+				output_rtl.append_text(hdr + valid_cfg)
+				if not _coc4_5_tasks_status[2]:
+					_coc4_5_tasks_status[2] = true
+					_update_coc4_5_hud()
+		elif arg == "" or arg == "/all":
+			if net == 0:
+				output_rtl.append_text(hdr + "Ethernet adapter Ethernet:\n\n   Media State . . . . . . . . . . . : Media disconnected\n   Connection-specific DNS Suffix  . :\n")
+			elif net == 1:
+				output_rtl.append_text(hdr + "Ethernet adapter Ethernet:\n\n   Connection-specific DNS Suffix  . :\n   Link-local IPv6 Address . . . . . : fe80::d9f2:7c11:4b2a:1e0%12\n   Autoconfiguration IPv4 Address. . : 169.254.23.117\n   Subnet Mask . . . . . . . . . . . : 255.255.0.0\n   Default Gateway . . . . . . . . . :\n")
+			else:
+				output_rtl.append_text(hdr + valid_cfg)
+		else:
+			output_rtl.append_text("\nError: unrecognized or incomplete command line.\n\nUSAGE:\n    ipconfig [/all | /renew]\n")
+
+	elif main_op == "ping":
+		if parts.size() < 2:
+			output_rtl.append_text("\nUsage: ping [-t] [-a] [-n count] [-l size] [-f] [-i TTL] [-v TOS]\n            [-r count] [-s count] [[-j host-list] | [-k host-list]]\n            [-w timeout] [-R] [-S srcaddr] [-c compartment] [-p]\n            [-4] [-6] target_name\n")
+			return
+		var target = parts[parts.size() - 1]
+		if net == 0:
+			output_rtl.append_text(_coc4_5_ping_text(target, "general"))
+		elif net == 1:
+			output_rtl.append_text(_coc4_5_ping_text(target, "unreach"))
+		elif target == "192.168.1.1":
+			output_rtl.append_text(_coc4_5_ping_text(target, "ok_gw"))
+			_coc4_5_ping_gateway_done = true
+		elif target == "8.8.8.8":
+			output_rtl.append_text(_coc4_5_ping_text(target, "ok_dns"))
+			_coc4_5_ping_dns_done = true
+		else:
+			output_rtl.append_text(_coc4_5_ping_text(target, "timeout"))
+
+		if _coc4_5_tasks_status[2] and _coc4_5_ping_gateway_done and _coc4_5_ping_dns_done and not _coc4_5_tasks_status[3]:
+			_coc4_5_tasks_status[3] = true
+			_update_coc4_5_hud()
+
+	elif main_op == "cls":
+		output_rtl.clear()
+		output_rtl.text = COC4_5_CMD_HEADER
+	else:
+		output_rtl.append_text("'" + cmd.split(" ", false)[0] + "' is not recognized as an internal or external command,\noperable program or batch file.\n")
+
+# ---------------- Web Browser ----------------
+func _show_coc4_5_browser_window(root: Control) -> void:
+	if not root: return
+	var made = _coc4_5_make_window(root, "COC4_5_BrowserWin", "Google - Microsoft Edge", Vector2(780, 500), Vector2(40, 0))
+	var body: VBoxContainer = made["body"]
+	var online = _get_coc4_5_network_state() == 2 and _coc4_5_tasks_status[3]
+
+	# Tab strip
+	var tabs_bg = PanelContainer.new()
+	var tsb = StyleBoxFlat.new()
+	tsb.bg_color = Color(0.87, 0.89, 0.92)
+	tsb.content_margin_left = 8
+	tsb.content_margin_top = 4
+	tabs_bg.add_theme_stylebox_override("panel", tsb)
+	var tabs_h = HBoxContainer.new()
+	tabs_bg.add_child(tabs_h)
+	var tab = PanelContainer.new()
+	var tab_sb = StyleBoxFlat.new()
+	tab_sb.bg_color = Color(1, 1, 1)
+	tab_sb.corner_radius_top_left = 6
+	tab_sb.corner_radius_top_right = 6
+	tab_sb.content_margin_left = 12
+	tab_sb.content_margin_right = 12
+	tab_sb.content_margin_top = 4
+	tab_sb.content_margin_bottom = 4
+	tab.add_theme_stylebox_override("panel", tab_sb)
+	var tab_lbl = Label.new()
+	tab_lbl.text = ("🔍 Google" if online else "⚠ No internet") + "    ✕"
+	tab_lbl.add_theme_color_override("font_color", Color(0.15, 0.15, 0.15))
+	tab_lbl.add_theme_font_size_override("font_size", 12)
+	tab.add_child(tab_lbl)
+	tabs_h.add_child(tab)
+	var plus = Label.new()
+	plus.text = "  +"
+	plus.add_theme_color_override("font_color", Color(0.3, 0.3, 0.3))
+	tabs_h.add_child(plus)
+	body.add_child(tabs_bg)
+
+	# Address bar with back / forward / refresh
+	var nav_bg = PanelContainer.new()
+	var nsb = StyleBoxFlat.new()
+	nsb.bg_color = Color(1, 1, 1)
+	nsb.set_content_margin_all(5)
+	nav_bg.add_theme_stylebox_override("panel", nsb)
+	var nav = HBoxContainer.new()
+	nav.add_theme_constant_override("separation", 4)
+	nav_bg.add_child(nav)
+	for sym in ["←", "→"]:
+		var nb = Button.new()
+		nb.text = " %s " % sym
+		nb.flat = true
+		nb.focus_mode = Control.FOCUS_NONE
+		nb.add_theme_color_override("font_color", Color(0.35, 0.35, 0.35))
+		nav.add_child(nb)
+	var refresh = Button.new()
+	refresh.text = " ⟳ "
+	refresh.flat = true
+	refresh.focus_mode = Control.FOCUS_NONE
+	refresh.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+	refresh.pressed.connect(func(): _show_coc4_5_browser_window(root))
+	nav.add_child(refresh)
+	var url = LineEdit.new()
+	url.text = "https://www.google.com"
+	url.editable = false
+	url.focus_mode = Control.FOCUS_NONE
+	url.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var usb = StyleBoxFlat.new()
+	usb.bg_color = Color(0.95, 0.95, 0.96)
+	usb.set_corner_radius_all(14)
+	usb.content_margin_left = 14
+	url.add_theme_stylebox_override("read_only", usb)
+	url.add_theme_stylebox_override("normal", usb)
+	url.add_theme_color_override("font_uneditable_color", Color(0.2, 0.2, 0.2))
+	nav.add_child(url)
+	body.add_child(nav_bg)
+
+	# Page content
+	var page = PanelContainer.new()
+	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var psb = StyleBoxFlat.new()
+	psb.bg_color = Color(1, 1, 1) if online else Color(0.97, 0.97, 0.97)
+	psb.set_content_margin_all(30)
+	page.add_theme_stylebox_override("panel", psb)
+	body.add_child(page)
+	var content = VBoxContainer.new()
+	content.alignment = BoxContainer.ALIGNMENT_CENTER
+	content.add_theme_constant_override("separation", 12)
+	page.add_child(content)
+
+	if not online:
+		var dino = Label.new()
+		dino.text = "🦖"
+		dino.add_theme_font_size_override("font_size", 48)
+		content.add_child(dino)
+		var h = Label.new()
+		h.text = "No internet"
+		h.add_theme_font_size_override("font_size", 24)
+		h.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+		content.add_child(h)
+		var p = Label.new()
+		p.text = "Try:\n  •  Checking the network cables, modem, and router\n  •  Reconnecting to Wi-Fi\n  •  Running Windows Network Diagnostics"
+		p.add_theme_font_size_override("font_size", 13)
+		p.add_theme_color_override("font_color", Color(0.35, 0.35, 0.35))
+		content.add_child(p)
+		var code = Label.new()
+		code.text = "ERR_INTERNET_DISCONNECTED"
+		code.add_theme_font_size_override("font_size", 11)
+		code.add_theme_color_override("font_color", Color(0.5, 0.5, 0.5))
+		content.add_child(code)
+		return
+
+	var logo = RichTextLabel.new()
+	logo.bbcode_enabled = true
+	logo.fit_content = true
+	logo.scroll_active = false
+	logo.custom_minimum_size = Vector2(400, 0)
+	logo.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	logo.add_theme_font_size_override("normal_font_size", 52)
+	logo.text = "[center][color=#4285F4]G[/color][color=#EA4335]o[/color][color=#FBBC05]o[/color][color=#4285F4]g[/color][color=#34A853]l[/color][color=#EA4335]e[/color][/center]"
+	content.add_child(logo)
+	var search = LineEdit.new()
+	search.placeholder_text = "🔍  Search Google or type a URL"
+	search.custom_minimum_size = Vector2(460, 38)
+	search.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var ssb = StyleBoxFlat.new()
+	ssb.bg_color = Color(1, 1, 1)
+	ssb.border_color = Color(0.85, 0.85, 0.85)
+	ssb.set_border_width_all(1)
+	ssb.set_corner_radius_all(19)
+	ssb.content_margin_left = 16
+	search.add_theme_stylebox_override("normal", ssb)
+	search.add_theme_stylebox_override("focus", ssb)
+	search.add_theme_color_override("font_color", Color(0.15, 0.15, 0.15))
+	content.add_child(search)
+	var ok = Label.new()
+	ok.text = "✓ Connected — Internet access verified"
+	ok.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ok.add_theme_color_override("font_color", Color(0.1, 0.55, 0.25))
+	ok.add_theme_font_size_override("font_size", 13)
+	content.add_child(ok)
+
+	if not _coc4_5_tasks_status[4]:
+		_coc4_5_tasks_status[4] = true
+		_update_coc4_5_hud()
+		get_tree().create_timer(1.2).timeout.connect(func():
+			if is_coc4_5 and is_instance_valid(root):
+				_show_coc4_5_quest_complete_modal(root)
+		)
 
 func _show_coc4_5_quest_complete_modal(root: Control = null) -> void:
+	_is_coc4_5_completed = true
+	if player_body:
+		player_body.velocity = Vector3.ZERO
+
 	Global.update_quest_progress(45, 100.0)
 
 	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if status_label: status_label.text = ""
+	var sp_modal = get_node_or_null("UI/StatusPanel")
+	if sp_modal: sp_modal.visible = false
+
+	var pause_btn = get_node_or_null("UI/PauseButton")
+	if not pause_btn: pause_btn = find_child("PauseButton", true, false)
+	if pause_btn: pause_btn.visible = false
+
+	var tracker_layer = get_node_or_null("COC4_5_TaskTrackerLayer") as CanvasLayer
+	if tracker_layer and is_instance_valid(tracker_layer):
+		tracker_layer.hide()
+	if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		_task_tracker_panel.hide()
 
 	# Disable / hide Exit Monitor [ESC] button when Quest Completed modal is shown
 	if root:
@@ -7892,7 +8730,7 @@ func _show_coc4_5_quest_complete_modal(root: Control = null) -> void:
 	modal.add_child(vbox)
 
 	var title = Label.new()
-	title.text = "🏆 QUEST COMPLETED! 🏆"
+	title.text = "COC 4.5 COMPLETED!"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
 	title.add_theme_font_size_override("font_size", 22)
@@ -7913,12 +8751,13 @@ func _show_coc4_5_quest_complete_modal(root: Control = null) -> void:
 	vbox.add_child(score_lbl)
 
 	var btn = Button.new()
-	btn.text = "Return to Main Menu"
+	btn.text = "Finish & Return"
 	btn.custom_minimum_size = Vector2(180, 42)
 	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	btn.pressed.connect(func():
 		Global.play_click()
-		get_tree().change_scene_to_file("res://scenes/selectmodes.tscn")
+		Global.reset_mode_states()
+		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 	)
 	vbox.add_child(btn)
 
