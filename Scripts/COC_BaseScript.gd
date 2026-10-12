@@ -205,10 +205,15 @@ var is_coc3_5: bool = false
 var _is_coc3_5_completed: bool = false
 var _coc3_5_tasks_status: Array[bool] = [false, false, false, false, false]
 var is_coc4_1: bool = false
+var _is_coc4_1_completed: bool = false
 var _coc4_1_tasks_status: Array[bool] = [false, false, false, false, false]
 var _coc4_1_c_protection_on: bool = false
 var _coc4_1_sysdm_tab_index: int = 0 # 0: Computer Name, 1: System Protection
 var _coc4_1_regedit_selected_node: String = ""
+var _coc4_1_ups2_flashing_tween: Tween = null
+var _coc4_1_ups2_material: StandardMaterial3D = null
+var _coc4_1_pc2_flashing_tween: Tween = null
+var _coc4_1_pc2_material: StandardMaterial3D = null
 var is_coc4_2: bool = false
 var _coc4_2_tasks_status: Array[bool] = [false, false, false, false, false]
 var _coc4_2_selected_destination: String = ""
@@ -397,7 +402,6 @@ func _ready() -> void:
 		_setup_coc3_5_environment()
 	elif is_coc4_1:
 		_setup_coc4_1_environment()
-		if ui_node: _setup_task_checklist_ui(ui_node)
 	elif is_coc4_2:
 		_setup_coc4_2_environment()
 		if ui_node: _setup_task_checklist_ui(ui_node)
@@ -1102,7 +1106,7 @@ func _update_coc4_6_held_usb_visual(holding: bool) -> void:
 func _setup_task_checklist_ui(root: Node) -> void:
 	if not root:
 		return
-	if is_coc2_1 or is_coc2_2 or is_coc2_3 or is_coc2_4 or is_coc3_1 or is_coc3_2:
+	if is_coc2_1 or is_coc2_2 or is_coc2_3 or is_coc2_4 or is_coc3_1 or is_coc3_2 or is_coc3_3 or is_coc3_4 or is_coc3_5 or is_coc4_1:
 		return
 	if root.has_node("ChecklistButton"):
 		return
@@ -1132,8 +1136,8 @@ func _setup_task_checklist_ui(root: Node) -> void:
 	btn.pressed.connect(func():
 		_toggle_task_checklist_overlay(root)
 	)
-	# Suppress static left-side checklist panel for COC 1.1 - 2.1 and COC 3.1 - 3.3 (use dedicated Task Tracker UI)
-	if is_coc1_1 or is_coc1_2 or is_coc1_3 or is_coc1_4 or is_coc1_5 or is_coc2_1 or is_coc3_1 or is_coc3_2 or is_coc3_3:
+	# Suppress static left-side checklist panel for COC 1.1 - 2.1 and COC 3.1 - 4.1 (use dedicated Task Tracker UI)
+	if is_coc1_1 or is_coc1_2 or is_coc1_3 or is_coc1_4 or is_coc1_5 or is_coc2_1 or is_coc3_1 or is_coc3_2 or is_coc3_3 or is_coc3_4 or is_coc3_5 or is_coc4_1:
 		btn.visible = false
 		return
 
@@ -1141,7 +1145,7 @@ func _setup_task_checklist_ui(root: Node) -> void:
 	_toggle_task_checklist_overlay(root)
 
 func _toggle_task_checklist_overlay(root: Node) -> void:
-	if is_coc3_1 or is_coc3_2 or is_coc3_3:
+	if is_coc3_1 or is_coc3_2 or is_coc3_3 or is_coc3_4 or is_coc3_5 or is_coc4_1:
 		return
 	if not root or not is_instance_valid(root):
 		return
@@ -1254,6 +1258,8 @@ func _refresh_checklist_items_unified_active() -> void:
 		if root1:
 			var mon_panel1 = root1.get_node_or_null("ChecklistOverlayPanel") as PanelContainer
 			if mon_panel1: _refresh_checklist_items_unified(mon_panel1)
+	if is_coc4_1:
+		_update_task_tracker_coc4_1()
 
 func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 	var vbox = panel.get_node_or_null("ChecklistVBox") as VBoxContainer
@@ -1409,11 +1415,11 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 			tasks.append({"desc": task_names_coc3_5[i], "done": _coc3_5_tasks_status[i]})
 	elif is_coc4_1:
 		var task_names_coc4_1 = [
-			"Task 1 — Open System Protection",
-			"Task 2 — Configure Protection Settings",
-			"Task 3 — Create Restore Point",
-			"Task 4 — Open Registry Editor",
-			"Task 5 — Export Full Registry Backup"
+			"Power ON UPS 2 & PC 2 Hardware",
+			"Open System Protection via System Properties (sysdm.cpl)",
+			"Configure Protection Settings on Drive (C:)",
+			"Create Restore Point ('Before_Maintenance_RP')",
+			"Open Registry Editor & Export Full Backup ('Registry_Backup')"
 		]
 		for i in range(task_names_coc4_1.size()):
 			tasks.append({"desc": task_names_coc4_1[i], "done": _coc4_1_tasks_status[i]})
@@ -1644,6 +1650,17 @@ func _update_task_tracker_position() -> void:
 		_task_tracker_panel.offset_right = -15.0
 		_task_tracker_panel.offset_top = 55.0 if is_in_monitor else 100.0
 		_task_tracker_panel.offset_bottom = (95.0 if is_in_monitor else 140.0) if is_collapsed else (245.0 if is_in_monitor else 290.0)
+	elif is_coc4_1:
+		_task_tracker_panel.anchor_left = 1.0
+		_task_tracker_panel.anchor_right = 1.0
+		_task_tracker_panel.anchor_top = 0.0
+		_task_tracker_panel.anchor_bottom = 0.0
+		_task_tracker_panel.offset_left = -398.0
+		_task_tracker_panel.offset_right = -8.0
+		var is_in_mon = (pc1_monitor_overlay != null and is_instance_valid(pc1_monitor_overlay)) or (_monitor_overlay != null and is_instance_valid(_monitor_overlay)) or (pc2_monitor_overlay != null and is_instance_valid(pc2_monitor_overlay))
+		var tracker_top = 55.0 if is_in_mon else 100.0
+		_task_tracker_panel.offset_top = tracker_top
+		_task_tracker_panel.offset_bottom = tracker_top + 185.0
 	elif is_coc3_1 or is_coc3_2 or is_coc3_3 or is_coc3_4 or is_coc3_5:
 		_task_tracker_panel.anchor_left = 1.0
 		_task_tracker_panel.anchor_right = 1.0
@@ -1732,6 +1749,7 @@ func _place_task_tracker_behind_windows(target_root: Control = null) -> void:
 		if not icons: icons = root.get_node_or_null("COC3_2_DesktopIcons")
 		if not icons: icons = root.get_node_or_null("COC3_1_DesktopIcons")
 		if not icons: icons = root.get_node_or_null("DesktopIcons")
+		if not icons: icons = root.get_node_or_null("DesktopIconsContainer")
 		if icons:
 			target_idx = max(target_idx, icons.get_index() + 1)
 		var taskbar = root.get_node_or_null("Taskbar")
@@ -1746,14 +1764,14 @@ func _place_task_tracker_behind_windows(target_root: Control = null) -> void:
 		var ch = root.get_child(i)
 		if panels_to_place.has(ch): continue
 		var cname = ch.name.to_lower()
-		if cname.ends_with("window") or cname.ends_with("dialog") or cname.begins_with("dhcp") or cname.begins_with("servermanager") or cname.begins_with("aduc") or cname.begins_with("ncpa") or cname.begins_with("cmd") or cname.begins_with("newscope") or cname.begins_with("addroles") or cname.begins_with("sysdm") or cname.begins_with("systemproperties") or (ch is PanelContainer and ch.custom_minimum_size.x >= 350) or ch.name == "PC2SecAuthDialog" or ch.name == "PC2DomainChangeDialog":
+		if cname.ends_with("window") or cname.ends_with("dialog") or cname.begins_with("dhcp") or cname.begins_with("servermanager") or cname.begins_with("aduc") or cname.begins_with("ncpa") or cname.begins_with("cmd") or cname.begins_with("newscope") or cname.begins_with("addroles") or cname.begins_with("sysdm") or cname.begins_with("systemproperties") or (ch is PanelContainer and ch.custom_minimum_size.x >= 350) or ch.name == "PC2SecAuthDialog" or ch.name == "PC2DomainChangeDialog" or cname.begins_with("coc41_") or cname.begins_with("coc4_1_") or cname.contains("uac") or cname.contains("startmenu") or cname == "modalbackdropblocker":
 			for p in panels_to_place:
 				if ch.get_index() < p.get_index():
 					ch.move_to_front()
 					break
 
-	# Hide floating CanvasLayers for COC 3.x so they do not overlap
-	for l_name in ["COC3_1_TaskTrackerLayer", "COC3_2_TaskTrackerLayer", "COC3_3_TaskTrackerLayer", "COC3_4_TaskTrackerLayer", "COC3_5_TaskTrackerLayer"]:
+	# Hide floating CanvasLayers for COC 3.x / 4.x so they do not overlap
+	for l_name in ["COC3_1_TaskTrackerLayer", "COC3_2_TaskTrackerLayer", "COC3_3_TaskTrackerLayer", "COC3_4_TaskTrackerLayer", "COC3_5_TaskTrackerLayer", "COC4_1_TaskTrackerLayer"]:
 		var cl = get_node_or_null(l_name) as CanvasLayer
 		if cl and is_instance_valid(cl):
 			cl.hide()
@@ -2298,7 +2316,7 @@ func _process(delta: float) -> void:
 				else:
 					status_label.text = "Press [E] to Power OFF PC 2"
 					status_label.modulate = Color(0.8, 0.8, 0.8)
-			elif hovered_server_button == "PC_2_SCREEN":
+			elif hovered_server_button in ["PC_2_SCREEN", "SCREEN_PC2", "PC2_SCREEN"]:
 				var pc2_on = _get_pc_power(2)
 				if pc2_on:
 					status_label.text = "Press [E] to Access Screen"
@@ -2593,7 +2611,7 @@ func _process(delta: float) -> void:
 				else:
 					status_label.text = "Press [E] to Power OFF PC 2"
 					status_label.modulate = Color(0.8, 0.8, 0.8)
-			elif hovered_server_button == "PC_2_SCREEN":
+			elif hovered_server_button in ["PC_2_SCREEN", "SCREEN_PC2", "PC2_SCREEN"]:
 				var pc2_on = _get_pc_power(2)
 				if pc2_on:
 					status_label.text = "Press [E] to Access Screen"
@@ -5305,7 +5323,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 
-	if (is_coc1_2 or is_coc1_3 or is_coc1_4 or is_coc2_4 or is_coc3_1 or is_coc3_5 or is_coc4_5) and _monitor_overlay and is_instance_valid(_monitor_overlay):
+	if (is_coc1_2 or is_coc1_3 or is_coc1_4 or is_coc2_4 or is_coc3_1 or is_coc3_5 or is_coc4_1 or is_coc4_5) and _monitor_overlay and is_instance_valid(_monitor_overlay):
 		if event is InputEventKey:
 			var key_evt = event as InputEventKey
 			if key_evt and key_evt.pressed and key_evt.keycode == KEY_ESCAPE:
@@ -5364,6 +5382,18 @@ func _unhandled_input(event: InputEvent) -> void:
 					pc2_monitor_overlay = null
 					Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 					_create_task_tracker_ui_coc3_5()
+					get_viewport().set_input_as_handled()
+					return
+				elif is_coc4_1:
+					var root = _monitor_overlay.get_node_or_null("PC2MonitorRoot")
+					if root and root.has_node("COC4_1_CompletionModal"):
+						get_viewport().set_input_as_handled()
+						return
+					_monitor_overlay.queue_free()
+					_monitor_overlay = null
+					pc2_monitor_overlay = null
+					Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+					_create_task_tracker_ui_coc4_1()
 					get_viewport().set_input_as_handled()
 					return
 				elif is_coc1_4:
@@ -5976,6 +6006,30 @@ func _toggle_ups(ups_name: String, ups_index: int) -> void:
 			_update_task_tracker_coc2_4()
 			if _coc2_4_tasks_status[1] and _coc2_4_tasks_status[2] and _coc2_4_tasks_status[3]:
 				_start_coc2_4_pc2_flashing()
+	elif is_coc4_1 and (ups_index == 2 or ups_name in ["UPS2", "UPS_2"]):
+		var u_on = _get_ups_power(2)
+		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+		if u_on:
+			if status_label:
+				status_label.text = "UPS 2 is ON. Turn ON PC 2 Power button next!"
+				status_label.modulate = Color(0.3, 0.9, 1.0)
+		else:
+			_set_pc_power(2, false)
+			_coc4_1_tasks_status[0] = false
+			_update_task_tracker_coc4_1()
+			_refresh_checklist_items_unified_active()
+		_check_coc4_1_task1_hook()
+
+func open_pause_menu() -> void:
+	super.open_pause_menu()
+	var pm = get_node_or_null("PauseMenuCanvas") as CanvasLayer
+	if pm:
+		pm.layer = 150
+
+func _toggle_pc(pc_name: String, pc_index: int) -> void:
+	super._toggle_pc(pc_name, pc_index)
+	if is_coc4_1:
+		_check_coc4_1_task1_hook()
 
 func _toggle_ups_main() -> void:
 	if is_coc1_1:
@@ -6067,9 +6121,25 @@ func _update_server_room_hover() -> void:
 			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 			if status_label and not is_looking_at_power_cable and _hovered_cleaning_tool == "" and not _hovered_side_panel and not _hovered_case_for_reinstall:
 				status_label.text = ""
+	elif is_coc4_1:
+		var allowed_coc4_1 = [
+			"POWER_BUTTON_UPS2",
+			"UPS2",
+			"UPS_2",
+			"PC_2_POWER_BUTTON",
+			"POWER_BUTTON_PC2",
+			"PC_2_SCREEN",
+			"SCREEN_PC2",
+			"PC2_SCREEN"
+		]
+		if not (hovered_server_button in allowed_coc4_1):
+			hovered_server_button = ""
+			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+			if status_label and not is_looking_at_power_cable:
+				status_label.text = ""
 
 func _update_power_button_hover() -> void:
-	if is_coc1_1:
+	if is_coc1_1 or is_coc4_1:
 		_power_button_is_hovered = false
 		return
 	super._update_power_button_hover()
@@ -6334,10 +6404,37 @@ func _handle_server_room_click() -> bool:
 			_check_coc3_5_task1_hook()
 			return true
 
-	if (is_coc2_3 or is_coc2_4 or is_coc4_1 or is_coc4_2 or is_coc4_3) and hovered_server_button == "PC_2_SCREEN":
+	if is_coc4_1:
+		if hovered_server_button in ["UPS_2", "UPS2", "POWER_BUTTON_UPS2"]:
+			_toggle_ups("UPS2", 2)
+			_check_coc4_1_task1_hook()
+			return true
+		elif hovered_server_button in ["PC_2_POWER_BUTTON", "POWER_BUTTON_PC2"]:
+			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+			if not _get_ups_power(2):
+				if status_label:
+					status_label.text = "⚠️ No Power! Turn ON UPS 2 first."
+					status_label.modulate = Color.RED
+				return true
+			_toggle_pc("pc_2", 2)
+			_check_coc4_1_task1_hook()
+			return true
+		elif hovered_server_button in ["PC_2_SCREEN", "SCREEN_PC2", "PC2_SCREEN"]:
+			if not _get_pc_power(2):
+				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+				if status_label:
+					status_label.text = "PC 2 must be turned on first!"
+					status_label.modulate = Color.RED
+				return true
+			_launch_phase2_monitor_ui()
+			return true
+		else:
+			return true
+
+	if (is_coc2_3 or is_coc2_4 or is_coc4_2 or is_coc4_3) and hovered_server_button == "PC_2_SCREEN":
 		var pc2_powered = _get_pc_power(2) if is_coc2_4 else (Global.is_pc_power_on or _get_pc_power(2))
 		if pc2_powered:
-			if is_coc4_1 or is_coc4_2 or is_coc4_3:
+			if is_coc4_2 or is_coc4_3:
 				_launch_phase2_monitor_ui()
 			elif is_coc2_4:
 				_launch_coc2_4_pc2_monitor_ui()
@@ -6850,6 +6947,9 @@ func _launch_phase2_monitor_ui() -> void:
 	_monitor_overlay.add_child(root)
 
 	add_child(_monitor_overlay)
+	if is_coc4_1:
+		_setup_coc4_1_monitor_screen(root)
+		return
 	_start_pc2_style_screen_sequence(root)
 
 func _start_pc2_style_screen_sequence(root: Control) -> void:
@@ -6929,6 +7029,8 @@ func _start_pc2_style_screen_sequence(root: Control) -> void:
 			_create_task_tracker_ui_coc1_3()
 		elif is_coc3_5:
 			_create_task_tracker_ui_coc3_5()
+		elif is_coc4_1:
+			_create_task_tracker_ui_coc4_1()
 	)
 	root.add_child(exit_btn)
 
@@ -7234,11 +7336,9 @@ func _setup_pc2_style_desktop_ui(root: Control) -> void:
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 	if is_coc4_1:
-		_setup_task_checklist_ui(root)
-		var existing_panel = root.get_node_or_null("ChecklistOverlayPanel")
-		if existing_panel and is_instance_valid(existing_panel):
-			root.move_child(existing_panel, root.get_child_count() - 1)
 		_setup_coc4_1_desktop_ui(root)
+		_place_task_tracker_behind_windows(root)
+		_update_task_tracker_coc4_1()
 		return
 
 	if is_coc4_2:
@@ -7502,6 +7602,38 @@ func _toggle_start_menu_popup(root: Control) -> void:
 		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	)
 
+func _toggle_pc1_start_menu() -> void:
+	var root = null
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		root = _monitor_overlay.get_node_or_null("PC2MonitorRoot")
+		if not root: root = _monitor_overlay.get_node_or_null("PC1MonitorRoot")
+		if not root: root = _monitor_overlay.get_node_or_null("MonitorRoot")
+	if not root and pc2_monitor_overlay and is_instance_valid(pc2_monitor_overlay):
+		root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root and pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+		root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+	if is_coc4_1:
+		_toggle_coc4_1_start_menu(root)
+	else:
+		_toggle_start_menu_popup(root)
+
+func _open_pc1_run_dialog() -> void:
+	var root = null
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		root = _monitor_overlay.get_node_or_null("PC2MonitorRoot")
+		if not root: root = _monitor_overlay.get_node_or_null("PC1MonitorRoot")
+		if not root: root = _monitor_overlay.get_node_or_null("MonitorRoot")
+	if not root and pc2_monitor_overlay and is_instance_valid(pc2_monitor_overlay):
+		root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
+	if not root and pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+		root = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
+	if not root:
+		return
+	if is_coc4_1:
+		_open_coc4_1_run_dialog(root)
+
 func _restart_simulated_pc(root: Control) -> void:
 	_main_pc_has_booted = false
 	if _bios_overlay and is_instance_valid(_bios_overlay):
@@ -7522,11 +7654,13 @@ func _create_pc2_desktop_icon(label_text: String, icon_path: String) -> Button:
 	vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_theme_constant_override("separation", 4)
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var tex = TextureRect.new()
 	tex.custom_minimum_size = Vector2(42, 42)
 	tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var img = load(icon_path) as Texture2D
 	if img:
 		tex.texture = img
@@ -7540,6 +7674,7 @@ func _create_pc2_desktop_icon(label_text: String, icon_path: String) -> Button:
 	lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	lbl.add_theme_constant_override("outline_size", 4)
 	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(lbl)
 
 	btn.add_child(vbox)
@@ -25390,19 +25525,124 @@ func _close_pc2_monitor_overlay() -> void:
 	super._close_pc2_monitor_overlay()
 	if is_coc3_5 and _is_coc3_5_completed:
 		_show_coc3_5_completion_modal(null)
+	elif is_coc4_1 and _is_coc4_1_completed:
+		_show_coc4_1_completion_modal(null)
 
 # ==============================================================================
 # COC 4.1 — CREATE SYSTEM RESTORE POINT & REGISTRY BACKUP IMPLEMENTATION
 # ==============================================================================
 
+func _set_coc4_1_material_overlay(node: Node, mat: Material) -> void:
+	if not node: return
+	if node is MeshInstance3D:
+		node.material_overlay = mat
+	for child in node.get_children():
+		_set_coc4_1_material_overlay(child, mat)
+
+func _start_coc4_1_ups2_flashing() -> void:
+	if not is_coc4_1 or _is_coc4_1_completed or _coc4_1_tasks_status[0]:
+		return
+	var ups2_node = get_node_or_null("UPS2")
+	if not ups2_node: ups2_node = find_child("UPS2", true, false)
+	if not ups2_node: ups2_node = get_node_or_null("UPS_2")
+	if not ups2_node:
+		call_deferred("_start_coc4_1_ups2_flashing")
+		return
+
+	_stop_coc4_1_ups2_flashing()
+
+	_coc4_1_ups2_material = StandardMaterial3D.new()
+	_coc4_1_ups2_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_coc4_1_ups2_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_coc4_1_ups2_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_coc4_1_ups2_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_coc4_1_ups2_material.albedo_color = Color(0.12, 0.45, 1.0, 0.05)
+
+	_set_coc4_1_material_overlay(ups2_node, _coc4_1_ups2_material)
+
+	var ups2_light = OmniLight3D.new()
+	ups2_light.name = "Coc4_1_UPS2Light"
+	ups2_light.light_color = Color(0.15, 0.55, 1.0)
+	ups2_light.light_energy = 0.1
+	ups2_light.omni_range = 3.0
+	ups2_light.position = Vector3(0, 0.3, 0)
+	ups2_node.add_child(ups2_light)
+
+	_coc4_1_ups2_flashing_tween = create_tween().set_loops()
+	_coc4_1_ups2_flashing_tween.tween_property(_coc4_1_ups2_material, "albedo_color", Color(0.2, 0.65, 1.0, 0.45), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc4_1_ups2_flashing_tween.parallel().tween_property(ups2_light, "light_energy", 0.65, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	_coc4_1_ups2_flashing_tween.tween_property(_coc4_1_ups2_material, "albedo_color", Color(0.1, 0.4, 1.0, 0.04), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc4_1_ups2_flashing_tween.parallel().tween_property(ups2_light, "light_energy", 0.08, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _stop_coc4_1_ups2_flashing() -> void:
+	if _coc4_1_ups2_flashing_tween and _coc4_1_ups2_flashing_tween.is_valid():
+		_coc4_1_ups2_flashing_tween.kill()
+		_coc4_1_ups2_flashing_tween = null
+	var ups2_node = get_node_or_null("UPS2")
+	if not ups2_node: ups2_node = find_child("UPS2", true, false)
+	if not ups2_node: ups2_node = get_node_or_null("UPS_2")
+	if ups2_node:
+		var light = ups2_node.get_node_or_null("Coc4_1_UPS2Light")
+		if light: light.queue_free()
+		_set_coc4_1_material_overlay(ups2_node, null)
+
+func _start_coc4_1_pc2_flashing() -> void:
+	if not is_coc4_1 or _is_coc4_1_completed or _coc4_1_tasks_status[0]:
+		return
+	var pc2_node = get_node_or_null("pc_2")
+	if not pc2_node: pc2_node = find_child("pc_2", true, false)
+	if not pc2_node:
+		call_deferred("_start_coc4_1_pc2_flashing")
+		return
+
+	_stop_coc4_1_pc2_flashing()
+
+	_coc4_1_pc2_material = StandardMaterial3D.new()
+	_coc4_1_pc2_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_coc4_1_pc2_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_coc4_1_pc2_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_coc4_1_pc2_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_coc4_1_pc2_material.albedo_color = Color(0.12, 0.45, 1.0, 0.05)
+
+	_set_coc4_1_material_overlay(pc2_node, _coc4_1_pc2_material)
+
+	var pc2_light = OmniLight3D.new()
+	pc2_light.name = "Coc4_1_PC2Light"
+	pc2_light.light_color = Color(0.15, 0.55, 1.0)
+	pc2_light.light_energy = 0.1
+	pc2_light.omni_range = 3.5
+	pc2_light.position = Vector3(0, 0.5, 0)
+	pc2_node.add_child(pc2_light)
+
+	_coc4_1_pc2_flashing_tween = create_tween().set_loops()
+	_coc4_1_pc2_flashing_tween.tween_property(_coc4_1_pc2_material, "albedo_color", Color(0.2, 0.65, 1.0, 0.45), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc4_1_pc2_flashing_tween.parallel().tween_property(pc2_light, "light_energy", 0.65, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	_coc4_1_pc2_flashing_tween.tween_property(_coc4_1_pc2_material, "albedo_color", Color(0.1, 0.4, 1.0, 0.04), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc4_1_pc2_flashing_tween.parallel().tween_property(pc2_light, "light_energy", 0.08, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _stop_coc4_1_pc2_flashing() -> void:
+	if _coc4_1_pc2_flashing_tween and _coc4_1_pc2_flashing_tween.is_valid():
+		_coc4_1_pc2_flashing_tween.kill()
+		_coc4_1_pc2_flashing_tween = null
+	var pc2_node = get_node_or_null("pc_2")
+	if not pc2_node: pc2_node = find_child("pc_2", true, false)
+	if pc2_node:
+		var light = pc2_node.get_node_or_null("Coc4_1_PC2Light")
+		if light: light.queue_free()
+		_set_coc4_1_material_overlay(pc2_node, null)
+
 func _setup_coc4_1_environment() -> void:
 	ups_main_power_on = true
 	server_switch_power_on = true
 	Global.is_pc_power_on = false
-	pc1_power_on = true
-	_set_pc_power(1, true)
-	_set_pc_power(2, false) # PC 2 starts OFF
-	ups_pc2_power_on = false # UPS 2 starts OFF
+	pc1_power_on = false
+	_set_pc_power(1, false)
+	_set_ups_power(2, false)
+	ups_pc2_power_on = false
+	_set_pc_power(2, false)
+	pc2_has_booted = false
 	connected_cable_pc1 = true
 	inserted_switch_pc1 = true
 	connected_pc1_side = true
@@ -25424,23 +25664,506 @@ func _setup_coc4_1_environment() -> void:
 		var cable2 = server_cables.get_node_or_null("RJ45_TO_PC2_Cable_Mesh")
 		if cable2: cable2.visible = true
 
+	# Hardware starts OFF for Task 1: "Power ON UPS 2 & PC 2 Hardware"
+	var ups2_parent = get_node_or_null("UPS2")
+	if not ups2_parent: ups2_parent = find_child("UPS2", true, false)
+	if not ups2_parent: ups2_parent = get_node_or_null("UPS_2")
+	if ups2_parent:
+		var yellow_node = _find_node_recursive(ups2_parent, "LIGHT_YELLOW_UPS2")
+		var green_node = _find_node_recursive(ups2_parent, "LIGHT_GREEN_UPS2")
+		if yellow_node: yellow_node.visible = true
+		if green_node: green_node.visible = false
+
+	var pc2_parent = get_node_or_null("pc_2")
+	if not pc2_parent: pc2_parent = find_child("pc_2", true, false)
+	if pc2_parent:
+		var indicator = _find_node_recursive(pc2_parent, "PC_2_LIGHT_INDECATOR")
+		if indicator:
+			_set_pc_indicator_color(indicator, Color(0.1, 0.1, 0.1))
+			indicator.visible = false
+		var screen_node2 = _find_node_recursive(pc2_parent, "PC_2_SCREEN")
+		if screen_node2 and screen_node2 is Node3D:
+			_turn_off_screen_display(screen_node2)
+
+	for i in range(_coc4_1_tasks_status.size()):
+		_coc4_1_tasks_status[i] = false
+
+	# Clean up any leftover task tracker or panel
+	var tracker_layer = get_node_or_null("COC4_1_TaskTrackerLayer")
+	if tracker_layer:
+		tracker_layer.queue_free()
+	if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		_task_tracker_panel.queue_free()
+		_task_tracker_panel = null
+
+	var ui_node = get_node_or_null("UI")
+	if ui_node:
+		var old_panel = ui_node.get_node_or_null("ChecklistOverlayPanel")
+		if old_panel: old_panel.queue_free()
+		var old_btn = ui_node.get_node_or_null("ChecklistButton")
+		if old_btn: old_btn.queue_free()
+
+	# Create modern Task Progress Tracker UI (CanvasLayer layer = 105)
+	_create_task_tracker_ui_coc4_1()
+
+	# Initial hardware flashing: UPS 2 blinks first, PC 2 does not blink yet
+	_stop_coc4_1_pc2_flashing()
+	_start_coc4_1_ups2_flashing()
+
+func _check_coc4_1_task1_hook() -> void:
+	if not is_coc4_1: return
+	var u_on = _get_ups_power(2)
+	var p_on = _get_pc_power(2)
+	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+
+	# Ensure UPS 2 LEDs reflect actual power state
+	var ups2_parent = get_node_or_null("UPS2")
+	if not ups2_parent: ups2_parent = find_child("UPS2", true, false)
+	if not ups2_parent: ups2_parent = get_node_or_null("UPS_2")
+	if ups2_parent:
+		var yellow_node = _find_node_recursive(ups2_parent, "LIGHT_YELLOW_UPS2")
+		var green_node = _find_node_recursive(ups2_parent, "LIGHT_GREEN_UPS2")
+		if yellow_node: yellow_node.visible = not u_on
+		if green_node: green_node.visible = u_on
+
+	# Blinking sequence: UPS 2 blinks first, then once UPS 2 is ON, PC 2 blinks!
+	if not u_on:
+		# UPS 2 is OFF -> UPS 2 blinks blue, PC 2 stops blinking
+		_stop_coc4_1_pc2_flashing()
+		if not _coc4_1_tasks_status[0]:
+			_start_coc4_1_ups2_flashing()
+	else:
+		# UPS 2 is ON -> UPS 2 stops blinking
+		_stop_coc4_1_ups2_flashing()
+		if not p_on:
+			# PC 2 is OFF -> PC 2 blinks blue!
+			if not _coc4_1_tasks_status[0]:
+				_start_coc4_1_pc2_flashing()
+		else:
+			# Both UPS 2 and PC 2 are ON -> PC 2 stops blinking!
+			_stop_coc4_1_pc2_flashing()
+
+	var pc2_parent = get_node_or_null("pc_2")
+	if not pc2_parent: pc2_parent = find_child("pc_2", true, false)
+
+	if u_on and p_on:
+		if not _coc4_1_tasks_status[0]:
+			_coc4_1_tasks_status[0] = true
+			_refresh_checklist_items_unified_active()
+			_update_task_tracker_coc4_1()
+		if status_label:
+			status_label.text = "PC 2 is ON! Press [E] or Click Screen to access desktop."
+			status_label.modulate = Color.GREEN
+		var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+		if main_tex:
+			_apply_screen_texture_to_pc2_3d(main_tex)
+		if pc2_parent:
+			var indicator = _find_node_recursive(pc2_parent, "PC_2_LIGHT_INDECATOR")
+			if indicator:
+				_set_pc_indicator_color(indicator, Color(0.0, 1.0, 0.0))
+				indicator.visible = true
+	else:
+		if _coc4_1_tasks_status[0]:
+			_coc4_1_tasks_status[0] = false
+			_refresh_checklist_items_unified_active()
+			_update_task_tracker_coc4_1()
+		if pc2_parent:
+			var screen_node2 = _find_node_recursive(pc2_parent, "PC_2_SCREEN")
+			if screen_node2 and screen_node2 is Node3D:
+				_turn_off_screen_display(screen_node2)
+			var indicator = _find_node_recursive(pc2_parent, "PC_2_LIGHT_INDECATOR")
+			if indicator:
+				if u_on:
+					# UPS 2 is ON (Green), PC 2 in standby (Red)
+					_set_pc_indicator_color(indicator, Color(1.0, 0.1, 0.1))
+					indicator.visible = true
+				else:
+					# UPS 2 is OFF (Yellow), PC 2 has no standby power -> No light
+					indicator.visible = false
+
+func _setup_coc4_1_monitor_screen(root: Control) -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	var screen_tex_rect = TextureRect.new()
+	screen_tex_rect.name = "ScreenTexture"
+	screen_tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	screen_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	screen_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	root.add_child(screen_tex_rect)
+
+	# Exit Monitor Button top-right
+	var exit_btn = Button.new()
+	exit_btn.name = "ExitMonitorBtn"
+	exit_btn.text = " Exit Monitor [ESC] "
+	exit_btn.anchor_left = 1.0
+	exit_btn.anchor_top = 0.0
+	exit_btn.anchor_right = 1.0
+	exit_btn.anchor_bottom = 0.0
+	exit_btn.offset_left = -160.0
+	exit_btn.offset_top = 10.0
+	exit_btn.offset_right = -10.0
+	exit_btn.offset_bottom = 40.0
+	exit_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	exit_btn.pressed.connect(func():
+		_is_post_listening = false
+		if _monitor_overlay and is_instance_valid(_monitor_overlay):
+			_monitor_overlay.queue_free()
+		_monitor_overlay = null
+		pc2_monitor_overlay = null
+		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		_create_task_tracker_ui_coc4_1()
+	)
+	root.add_child(exit_btn)
+
+	if not pc2_has_booted:
+		# Stage 1: Boot Screen (Black screen with WayOS / PC Building logo and spinning loader for 2.6s)
+		var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
+		if boot_tex:
+			screen_tex_rect.texture = boot_tex
+			_apply_screen_texture_to_pc2_3d(boot_tex)
+
+		var boot_spinner = RoundLoadingSpinner.new()
+		boot_spinner.name = "Coc4_1_BootSpinner"
+		boot_spinner.anchor_left = 0.5
+		boot_spinner.anchor_right = 0.5
+		boot_spinner.anchor_top = 0.91
+		boot_spinner.anchor_bottom = 0.91
+		boot_spinner.offset_left = -25.0
+		boot_spinner.offset_right = 25.0
+		boot_spinner.offset_top = -25.0
+		boot_spinner.offset_bottom = 25.0
+		root.add_child(boot_spinner)
+
+		await get_tree().create_timer(2.6).timeout
+		if not is_instance_valid(root):
+			return
+
+		if is_instance_valid(boot_spinner):
+			boot_spinner.queue_free()
+
+		# Stage 2: System Loading Screen (spinner with "Please wait..." for 3.0s)
+		var loading_tex = load("res://assets/Screens/LOADING SCREEN.png") as Texture2D
+		if loading_tex:
+			screen_tex_rect.texture = loading_tex
+			_apply_screen_texture_to_pc2_3d(loading_tex)
+
+		var wait_lbl = Label.new()
+		wait_lbl.name = "Coc4_1_WaitLabel"
+		wait_lbl.text = "Please wait..."
+		wait_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		wait_lbl.anchor_left = 0.5
+		wait_lbl.anchor_right = 0.5
+		wait_lbl.anchor_top = 0.82
+		wait_lbl.anchor_bottom = 0.82
+		wait_lbl.offset_left = -150.0
+		wait_lbl.offset_right = 150.0
+		wait_lbl.offset_top = -20.0
+		wait_lbl.offset_bottom = 20.0
+		wait_lbl.add_theme_font_size_override("font_size", 16)
+		wait_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+		root.add_child(wait_lbl)
+
+		var load_spinner = RoundLoadingSpinner.new()
+		load_spinner.name = "Coc4_1_LoadSpinner"
+		load_spinner.anchor_left = 0.5
+		load_spinner.anchor_right = 0.5
+		load_spinner.anchor_top = 0.91
+		load_spinner.anchor_bottom = 0.91
+		load_spinner.offset_left = -25.0
+		load_spinner.offset_right = 25.0
+		load_spinner.offset_top = -25.0
+		load_spinner.offset_bottom = 25.0
+		root.add_child(load_spinner)
+
+		await get_tree().create_timer(3.0).timeout
+		if not is_instance_valid(root):
+			return
+
+		if is_instance_valid(wait_lbl):
+			wait_lbl.queue_free()
+		if is_instance_valid(load_spinner):
+			load_spinner.queue_free()
+
+		# Stage 3: Welcome Screen displaying "circuit\student1" with "Welcome" and authentic Enter button (matching previous COCs)
+		var welcome_tex = load("res://assets/Screens/WELCOME SCREEN.png") as Texture2D
+		if welcome_tex:
+			screen_tex_rect.texture = welcome_tex
+			_apply_screen_texture_to_pc2_3d(welcome_tex)
+
+		var welcome_box = VBoxContainer.new()
+		welcome_box.name = "Coc4_1_WelcomeBox"
+		welcome_box.anchor_left = 0.5
+		welcome_box.anchor_top = 0.5
+		welcome_box.anchor_right = 0.5
+		welcome_box.anchor_bottom = 0.5
+		welcome_box.offset_left = -250.0
+		welcome_box.offset_top = 10.0
+		welcome_box.offset_right = 250.0
+		welcome_box.offset_bottom = 170.0
+		welcome_box.alignment = BoxContainer.ALIGNMENT_CENTER
+		welcome_box.add_theme_constant_override("separation", 14)
+		root.add_child(welcome_box)
+
+		var user_lbl = Label.new()
+		user_lbl.text = "circuit\\student1"
+		user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		user_lbl.add_theme_font_size_override("font_size", 28)
+		user_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 1))
+		user_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+		user_lbl.add_theme_constant_override("outline_size", 4)
+		welcome_box.add_child(user_lbl)
+
+		var welcome_lbl = Label.new()
+		welcome_lbl.text = "Welcome"
+		welcome_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		welcome_lbl.add_theme_font_size_override("font_size", 20)
+		welcome_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0, 0.95))
+		welcome_box.add_child(welcome_lbl)
+
+		var enter_btn = Button.new()
+		enter_btn.name = "WelcomeEnterBtn"
+		enter_btn.text = "Enter"
+		enter_btn.custom_minimum_size = Vector2(140, 40)
+		enter_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		enter_btn.add_theme_font_size_override("font_size", 16)
+		enter_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		welcome_box.add_child(enter_btn)
+
+		var proceed_to_desktop = func():
+			if not is_instance_valid(welcome_box):
+				return
+			Global.play_click()
+			welcome_box.queue_free()
+			pc2_has_booted = true
+			var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+			if main_tex:
+				screen_tex_rect.texture = main_tex
+				_apply_screen_texture_to_pc2_3d(main_tex)
+			_setup_coc4_1_desktop_ui(root)
+			_place_task_tracker_behind_windows(root)
+			_update_task_tracker_coc4_1()
+
+		enter_btn.pressed.connect(proceed_to_desktop)
+		enter_btn.grab_focus()
+
+		root.gui_input.connect(func(event: InputEvent):
+			if event is InputEventKey and event.pressed and (event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER):
+				proceed_to_desktop.call()
+		)
+		return
+
+	# Stage 4: Windows Desktop
+	var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+	if main_tex:
+		screen_tex_rect.texture = main_tex
+		_apply_screen_texture_to_pc2_3d(main_tex)
+
+	_setup_coc4_1_desktop_ui(root)
+	_place_task_tracker_behind_windows(root)
+	_update_task_tracker_coc4_1()
+
+func _create_task_tracker_ui_coc4_1() -> void:
+	if _is_coc4_1_completed:
+		return
+	var tracker_layer = get_node_or_null("COC4_1_TaskTrackerLayer") as CanvasLayer
+	if not tracker_layer:
+		tracker_layer = CanvasLayer.new()
+		tracker_layer.name = "COC4_1_TaskTrackerLayer"
+		tracker_layer.layer = 105
+		add_child(tracker_layer)
+
+	tracker_layer.show()
+
+	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
+	if old:
+		old.queue_free()
+
+	var ui_node = get_node_or_null("UI")
+	if ui_node and ui_node.has_node("TaskProgressTracker"):
+		ui_node.get_node("TaskProgressTracker").queue_free()
+
+	_task_tracker_panel = PanelContainer.new()
+	_task_tracker_panel.name = "TaskProgressTracker"
+	_task_tracker_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	_task_tracker_panel.custom_minimum_size = Vector2(390, 0)
+	tracker_layer.add_child(_task_tracker_panel)
+	_update_task_tracker_position()
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
+	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 12
+	style.content_margin_top = 8
+	style.content_margin_right = 10
+	style.content_margin_bottom = 8
+	_task_tracker_panel.add_theme_stylebox_override("panel", style)
+
+	_task_tracker_vbox = VBoxContainer.new()
+	_task_tracker_vbox.name = "ChecklistVBox"
+	_task_tracker_vbox.add_theme_constant_override("separation", 8)
+	_task_tracker_panel.add_child(_task_tracker_vbox)
+
+	var header = Label.new()
+	header.text = "🎯 Task Progress — COC 4.1"
+	header.add_theme_font_size_override("font_size", 13)
+	header.add_theme_color_override("font_color", Color(1, 1, 1))
+	_task_tracker_vbox.add_child(header)
+
+	var task_names = [
+		"Power ON UPS 2 & PC 2 Hardware",
+		"Open System Protection via System Properties (sysdm.cpl)",
+		"Configure Protection Settings on Drive (C:)",
+		"Create Restore Point ('Before_Maintenance_RP')",
+		"Open Registry Editor & Export Full Backup ('Registry_Backup')"
+	]
+
+	_task_step_labels.clear()
+	for i in range(task_names.size()):
+		var t = task_names[i]
+		var item_hbox = HBoxContainer.new()
+		item_hbox.add_theme_constant_override("separation", 8)
+
+		var icon_box = PanelContainer.new()
+		icon_box.custom_minimum_size = Vector2(22, 22)
+		icon_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var ib_style = StyleBoxFlat.new()
+		ib_style.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+		ib_style.border_color = Color(0.4, 0.45, 0.5)
+		ib_style.border_width_left = 1
+		ib_style.border_width_top = 1
+		ib_style.border_width_right = 1
+		ib_style.border_width_bottom = 1
+		ib_style.set_corner_radius_all(3)
+		icon_box.add_theme_stylebox_override("panel", ib_style)
+
+		var icon_lbl = Label.new()
+		icon_lbl.name = "IconLabel"
+		icon_lbl.text = ""
+		icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		icon_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		icon_lbl.add_theme_font_size_override("font_size", 12)
+		icon_lbl.add_theme_color_override("font_color", Color(0.3, 0.9, 0.4))
+		icon_box.add_child(icon_lbl)
+		item_hbox.add_child(icon_box)
+
+		var step_lbl = Label.new()
+		step_lbl.name = "Task%d" % (i + 1)
+		step_lbl.text = t
+		step_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		step_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		step_lbl.custom_minimum_size = Vector2(330, 0)
+		step_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		step_lbl.add_theme_font_size_override("font_size", 11)
+		step_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+		item_hbox.add_child(step_lbl)
+
+		_task_tracker_vbox.add_child(item_hbox)
+		_task_step_labels.append(step_lbl)
+
+	_update_task_tracker_coc4_1()
+
+func _update_task_tracker_coc4_1() -> void:
+	if not _task_tracker_panel or not is_instance_valid(_task_tracker_panel):
+		_create_task_tracker_ui_coc4_1()
+		return
+	_task_tracker_panel.show()
+	_task_tracker_panel.visible = true
+	var vbox = _task_tracker_panel.get_node_or_null("ChecklistVBox") as VBoxContainer
+	if not vbox: return
+
+	var task_names = [
+		"Power ON UPS 2 & PC 2 Hardware",
+		"Open System Protection via System Properties (sysdm.cpl)",
+		"Configure Protection Settings on Drive (C:)",
+		"Create Restore Point ('Before_Maintenance_RP')",
+		"Open Registry Editor & Export Full Backup ('Registry_Backup')"
+	]
+
+	for i in range(task_names.size()):
+		var hbox: HBoxContainer = null
+		if (i + 1) < vbox.get_child_count():
+			hbox = vbox.get_child(i + 1) as HBoxContainer
+		if not hbox:
+			if i < _task_step_labels.size() and is_instance_valid(_task_step_labels[i]):
+				hbox = _task_step_labels[i].get_parent() as HBoxContainer
+		if not hbox:
+			continue
+		var icon_box = hbox.get_child(0) as PanelContainer if hbox.get_child_count() > 0 else null
+		var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
+		var lbl = hbox.get_child(1) as Label if hbox.get_child_count() > 1 else null
+
+		var is_done = _coc4_1_tasks_status[i] if i < _coc4_1_tasks_status.size() else false
+		if lbl:
+			lbl.text = task_names[i]
+
+		if is_done:
+			if icon_lbl:
+				icon_lbl.text = "✓"
+				icon_lbl.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+				icon_lbl.queue_redraw()
+			if icon_box:
+				var done_sb = StyleBoxFlat.new()
+				done_sb.bg_color = Color(0.18, 0.25, 0.22, 0.95)
+				done_sb.border_color = Color(0.3, 0.9, 0.4, 0.9)
+				done_sb.border_width_left = 1
+				done_sb.border_width_top = 1
+				done_sb.border_width_right = 1
+				done_sb.border_width_bottom = 1
+				done_sb.set_corner_radius_all(3)
+				icon_box.add_theme_stylebox_override("panel", done_sb)
+			if lbl:
+				lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.6))
+		else:
+			if icon_lbl:
+				icon_lbl.text = ""
+				icon_lbl.queue_redraw()
+			if icon_box:
+				var pend_sb = StyleBoxFlat.new()
+				pend_sb.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+				pend_sb.border_color = Color(0.4, 0.45, 0.5)
+				pend_sb.border_width_left = 1
+				pend_sb.border_width_top = 1
+				pend_sb.border_width_right = 1
+				pend_sb.border_width_bottom = 1
+				pend_sb.set_corner_radius_all(3)
+				icon_box.add_theme_stylebox_override("panel", pend_sb)
+			if lbl:
+				lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+
+	_update_task_tracker_position()
+
 func _setup_coc4_1_desktop_ui(root: Control) -> void:
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
-	# Bottom-right user session label: CIRCUIT\student1
+	# Remove any legacy checklist overlay or button
+	var chk_overlay = root.get_node_or_null("ChecklistOverlayPanel")
+	if chk_overlay: chk_overlay.queue_free()
+	var chk_btn = root.get_node_or_null("ChecklistButton")
+	if chk_btn: chk_btn.queue_free()
+
+	# Bottom-right desktop watermark: Logged in: circuit\student1 in black #000000
 	var user_status_lbl = Label.new()
-	user_status_lbl.text = "Logged in: CIRCUIT\\student1"
+	user_status_lbl.name = "DesktopWatermark"
+	user_status_lbl.text = "Logged in: circuit\\student1"
 	user_status_lbl.anchor_left = 1.0
 	user_status_lbl.anchor_top = 1.0
 	user_status_lbl.anchor_right = 1.0
 	user_status_lbl.anchor_bottom = 1.0
-	user_status_lbl.offset_left = -260.0
-	user_status_lbl.offset_top = -30.0
-	user_status_lbl.offset_right = -10.0
-	user_status_lbl.offset_bottom = -10.0
+	user_status_lbl.offset_left = -280.0
+	user_status_lbl.offset_top = -68.0
+	user_status_lbl.offset_right = -16.0
+	user_status_lbl.offset_bottom = -46.0
 	user_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	user_status_lbl.add_theme_font_size_override("font_size", 12)
-	user_status_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+	user_status_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	user_status_lbl.add_theme_font_size_override("font_size", 13)
+	user_status_lbl.add_theme_color_override("font_color", Color(0.0, 0.0, 0.0, 1.0))
+	user_status_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	user_status_lbl.z_index = 2
 	root.add_child(user_status_lbl)
 
 	# Desktop Icons container on left column (matching PC_2 reference)
@@ -25451,16 +26174,33 @@ func _setup_coc4_1_desktop_ui(root: Control) -> void:
 	icons_container.add_theme_constant_override("separation", 24)
 	root.add_child(icons_container)
 
+	# Require double-click for desktop shortcuts
 	var sysdm_icon = _create_pc2_desktop_icon("System Protection", "res://assets/server_icon.png")
 	icons_container.add_child(sysdm_icon)
-	sysdm_icon.pressed.connect(func():
-		_open_coc4_1_sysdm_window(root)
+	var last_sysdm_click = [0]
+	sysdm_icon.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			var now = Time.get_ticks_msec()
+			if event.double_click or (now - last_sysdm_click[0] < 450):
+				Global.play_click()
+				_open_coc4_1_sysdm_window(root)
+				last_sysdm_click[0] = 0
+			else:
+				last_sysdm_click[0] = now
 	)
 
 	var regedit_icon = _create_pc2_desktop_icon("Registry Editor", "res://assets/installer_icon.png")
 	icons_container.add_child(regedit_icon)
-	regedit_icon.pressed.connect(func():
-		_open_coc4_1_regedit_uac(root)
+	var last_regedit_click = [0]
+	regedit_icon.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			var now = Time.get_ticks_msec()
+			if event.double_click or (now - last_regedit_click[0] < 450):
+				Global.play_click()
+				_open_coc4_1_regedit_uac(root)
+				last_regedit_click[0] = 0
+			else:
+				last_regedit_click[0] = now
 	)
 
 	# Transparent Start Logo Button directly over the bottom-left screen logo (matching ServerScene PC_2)
@@ -25478,16 +26218,330 @@ func _setup_coc4_1_desktop_ui(root: Control) -> void:
 	logo_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	logo_btn.pressed.connect(func():
 		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-		_toggle_pc1_start_menu()
+		_toggle_coc4_1_start_menu(root)
 	)
 	root.add_child(logo_btn)
 	root.move_child(logo_btn, root.get_child_count() - 1)
+
+	_place_task_tracker_behind_windows(root)
+	_update_task_tracker_coc4_1()
+
+func _toggle_coc4_1_start_menu(root: Control) -> void:
+	var existing = root.get_node_or_null("COC41_StartMenuPopup")
+	if existing and is_instance_valid(existing):
+		existing.queue_free()
+		return
+
+	var sm = PanelContainer.new()
+	sm.name = "COC41_StartMenuPopup"
+	sm.anchor_left = 0.0
+	sm.anchor_right = 0.0
+	sm.anchor_top = 1.0
+	sm.anchor_bottom = 1.0
+	sm.offset_left = 10.0
+	sm.offset_top = -320.0
+	sm.offset_right = 270.0
+	sm.offset_bottom = -50.0
+
+	var sm_sb = StyleBoxFlat.new()
+	sm_sb.bg_color = Color(0.12, 0.15, 0.22, 0.98)
+	sm_sb.border_width_left = 1
+	sm_sb.border_width_top = 1
+	sm_sb.border_width_right = 1
+	sm_sb.border_width_bottom = 1
+	sm_sb.border_color = Color(0.3, 0.5, 0.85, 0.9)
+	sm_sb.set_corner_radius_all(8)
+	sm_sb.shadow_size = 10
+	sm.add_theme_stylebox_override("panel", sm_sb)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 10)
+	sm.add_child(margin)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	margin.add_child(vbox)
+
+	var user_lbl = Label.new()
+	user_lbl.text = "👤 CIRCUIT\\student1"
+	user_lbl.add_theme_font_size_override("font_size", 13)
+	user_lbl.add_theme_color_override("font_color", Color.WHITE)
+	vbox.add_child(user_lbl)
+
+	vbox.add_child(HSeparator.new())
+
+	var sysdm_btn = Button.new()
+	sysdm_btn.text = "🛡️ System Protection (sysdm.cpl)"
+	sysdm_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	sysdm_btn.custom_minimum_size = Vector2(0, 30)
+	sysdm_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	sysdm_btn.pressed.connect(func():
+		sm.queue_free()
+		_open_coc4_1_sysdm_window(root)
+	)
+	vbox.add_child(sysdm_btn)
+
+	var reg_btn = Button.new()
+	reg_btn.text = "📝 Registry Editor (regedit)"
+	reg_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	reg_btn.custom_minimum_size = Vector2(0, 30)
+	reg_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	reg_btn.pressed.connect(func():
+		sm.queue_free()
+		_open_coc4_1_regedit_uac(root)
+	)
+	vbox.add_child(reg_btn)
+
+	var run_btn = Button.new()
+	run_btn.text = "▶ Run... [Win + R]"
+	run_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	run_btn.custom_minimum_size = Vector2(0, 30)
+	run_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	run_btn.pressed.connect(func():
+		sm.queue_free()
+		_open_coc4_1_run_dialog(root)
+	)
+	vbox.add_child(run_btn)
+
+	vbox.add_child(HSeparator.new())
+
+	var close_btn = Button.new()
+	close_btn.text = "✖ Close Menu"
+	close_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	close_btn.custom_minimum_size = Vector2(0, 28)
+	close_btn.pressed.connect(func(): sm.queue_free())
+	vbox.add_child(close_btn)
+
+	root.add_child(sm)
+	_place_task_tracker_behind_windows(root)
+
+func _open_coc4_1_run_dialog(root: Control) -> void:
+	var existing = root.get_node_or_null("COC41_RunDialog")
+	if existing and is_instance_valid(existing):
+		existing.visible = true
+		root.move_child(existing, root.get_child_count() - 1)
+		_place_task_tracker_behind_windows(root)
+		return
+
+	var win = PanelContainer.new()
+	win.name = "COC41_RunDialog"
+	win.anchor_left = 0.5
+	win.anchor_top = 0.5
+	win.anchor_right = 0.5
+	win.anchor_bottom = 0.5
+	win.offset_left = -180.0
+	win.offset_top = -90.0
+	win.offset_right = 180.0
+	win.offset_bottom = 90.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 10
+	win.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	win.add_child(vbox)
+
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 6
+	tb_style.content_margin_bottom = 6
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+
+	var tb_hbox = HBoxContainer.new()
+	var title_lbl = Label.new()
+	title_lbl.text = "Run"
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 12)
+	tb_hbox.add_child(title_lbl)
+
+	var spacer = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tb_hbox.add_child(spacer)
+
+	var close_btn = Button.new()
+	close_btn.text = " ✕ "
+	close_btn.flat = true
+	close_btn.pressed.connect(func(): win.queue_free())
+	tb_hbox.add_child(close_btn)
+	title_bar.add_child(tb_hbox)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, win)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 14)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 10)
+	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 8)
+
+	var prompt_l = Label.new()
+	prompt_l.text = "Type the name of a program, and Windows will open it for you."
+	prompt_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	prompt_l.add_theme_font_size_override("font_size", 11)
+	prompt_l.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+	body_vbox.add_child(prompt_l)
+
+	var open_hbox = HBoxContainer.new()
+	var open_lbl = Label.new()
+	open_lbl.text = "Open:"
+	open_lbl.add_theme_font_size_override("font_size", 12)
+	open_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	open_hbox.add_child(open_lbl)
+
+	var input_cmd = LineEdit.new()
+	input_cmd.placeholder_text = ""
+	input_cmd.custom_minimum_size = Vector2(230, 28)
+	open_hbox.add_child(input_cmd)
+	body_vbox.add_child(open_hbox)
+
+	var btn_hbox = HBoxContainer.new()
+	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
+	btn_hbox.add_theme_constant_override("separation", 8)
+
+	var ok_btn = Button.new()
+	ok_btn.text = "OK"
+	ok_btn.custom_minimum_size = Vector2(70, 26)
+
+	var cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(70, 26)
+	cancel_btn.pressed.connect(func(): win.queue_free())
+
+	var on_submit = func():
+		var cmd = input_cmd.text.strip_edges().to_lower()
+		if cmd == "sysdm.cpl" or cmd == "sysdm":
+			win.queue_free()
+			_open_coc4_1_sysdm_window(root)
+		elif cmd == "regedit" or cmd == "regedit.exe":
+			win.queue_free()
+			_open_coc4_1_regedit_uac(root)
+		else:
+			_show_pc1_toast("Windows cannot find '%s'. Check spelling and try again." % input_cmd.text.strip_edges())
+
+	ok_btn.pressed.connect(on_submit)
+	input_cmd.text_submitted.connect(func(_t): on_submit.call())
+
+	btn_hbox.add_child(ok_btn)
+	btn_hbox.add_child(cancel_btn)
+	body_vbox.add_child(btn_hbox)
+
+	margin.add_child(body_vbox)
+	vbox.add_child(margin)
+
+	root.add_child(win)
+	_place_task_tracker_behind_windows(root)
+
+func _show_coc4_1_error_modal(root: Control, title_text: String, msg_text: String) -> void:
+	var existing = root.get_node_or_null("COC41_ErrorModal")
+	if existing and is_instance_valid(existing):
+		existing.queue_free()
+
+	var dlg = PanelContainer.new()
+	dlg.name = "COC41_ErrorModal"
+	dlg.anchor_left = 0.5
+	dlg.anchor_top = 0.5
+	dlg.anchor_right = 0.5
+	dlg.anchor_bottom = 0.5
+	dlg.offset_left = -170.0
+	dlg.offset_top = -80.0
+	dlg.offset_right = 170.0
+	dlg.offset_bottom = 80.0
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
+	style.border_color = Color(0.25, 0.3, 0.4, 0.95)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.shadow_size = 12
+	dlg.add_theme_stylebox_override("panel", style)
+
+	var vbox = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 0)
+	dlg.add_child(vbox)
+
+	var title_bar = PanelContainer.new()
+	var tb_style = StyleBoxFlat.new()
+	tb_style.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	tb_style.content_margin_left = 10
+	tb_style.content_margin_right = 8
+	tb_style.content_margin_top = 5
+	tb_style.content_margin_bottom = 5
+	title_bar.add_theme_stylebox_override("panel", tb_style)
+
+	var title_lbl = Label.new()
+	title_lbl.text = title_text
+	title_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	title_lbl.add_theme_font_size_override("font_size", 12)
+	title_bar.add_child(title_lbl)
+	vbox.add_child(title_bar)
+	_make_window_draggable(title_bar, dlg)
+
+	var body_margin = MarginContainer.new()
+	body_margin.add_theme_constant_override("margin_left", 14)
+	body_margin.add_theme_constant_override("margin_right", 14)
+	body_margin.add_theme_constant_override("margin_top", 12)
+	body_margin.add_theme_constant_override("margin_bottom", 12)
+	body_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var body_vbox = VBoxContainer.new()
+	body_vbox.add_theme_constant_override("separation", 12)
+
+	var msg_hbox = HBoxContainer.new()
+	msg_hbox.add_theme_constant_override("separation", 10)
+
+	var icon_lbl = Label.new()
+	icon_lbl.text = "⚠️"
+	icon_lbl.add_theme_font_size_override("font_size", 20)
+	msg_hbox.add_child(icon_lbl)
+
+	var lbl = Label.new()
+	lbl.text = msg_text
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_color_override("font_color", Color(0.12, 0.12, 0.12))
+	msg_hbox.add_child(lbl)
+	body_vbox.add_child(msg_hbox)
+
+	var ok_btn = Button.new()
+	ok_btn.text = "OK"
+	ok_btn.custom_minimum_size = Vector2(70, 26)
+	ok_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ok_btn.pressed.connect(func(): dlg.queue_free())
+	body_vbox.add_child(ok_btn)
+
+	body_margin.add_child(body_vbox)
+	vbox.add_child(body_margin)
+
+	root.add_child(dlg)
+	_place_task_tracker_behind_windows(root)
 
 func _open_coc4_1_sysdm_window(root: Control) -> void:
 	var existing = root.get_node_or_null("COC41_SysdmWindow")
 	if existing and is_instance_valid(existing):
 		existing.visible = true
 		root.move_child(existing, root.get_child_count() - 1)
+		_place_task_tracker_behind_windows(root)
 		return
 
 	var win = PanelContainer.new()
@@ -25551,30 +26605,47 @@ func _open_coc4_1_sysdm_window(root: Control) -> void:
 
 	# Tabs Header
 	var tab_hbox = HBoxContainer.new()
-	tab_hbox.add_theme_constant_override("separation", 2)
+	tab_hbox.add_theme_constant_override("separation", 4)
 
 	var btn_tab_cn = Button.new()
 	btn_tab_cn.text = "Computer Name"
-	btn_tab_cn.custom_minimum_size = Vector2(110, 26)
+	btn_tab_cn.custom_minimum_size = Vector2(105, 26)
+	btn_tab_cn.add_theme_font_size_override("font_size", 11)
 
 	var btn_tab_hw = Button.new()
 	btn_tab_hw.text = "Hardware"
 	btn_tab_hw.custom_minimum_size = Vector2(75, 26)
+	btn_tab_hw.add_theme_font_size_override("font_size", 11)
 	btn_tab_hw.disabled = true
 
 	var btn_tab_adv = Button.new()
 	btn_tab_adv.text = "Advanced"
 	btn_tab_adv.custom_minimum_size = Vector2(75, 26)
+	btn_tab_adv.add_theme_font_size_override("font_size", 11)
 	btn_tab_adv.disabled = true
 
 	var btn_tab_sp = Button.new()
 	btn_tab_sp.text = "System Protection"
 	btn_tab_sp.custom_minimum_size = Vector2(120, 26)
+	btn_tab_sp.add_theme_font_size_override("font_size", 11)
 
 	var btn_tab_rem = Button.new()
 	btn_tab_rem.text = "Remote"
 	btn_tab_rem.custom_minimum_size = Vector2(65, 26)
+	btn_tab_rem.add_theme_font_size_override("font_size", 11)
 	btn_tab_rem.disabled = true
+
+	var ts_dis = StyleBoxFlat.new()
+	ts_dis.bg_color = Color(0.88, 0.90, 0.92)
+	ts_dis.border_color = Color(0.75, 0.78, 0.82)
+	ts_dis.border_width_left = 1
+	ts_dis.border_width_top = 1
+	ts_dis.border_width_right = 1
+	ts_dis.set_corner_radius_all(3)
+
+	for b in [btn_tab_hw, btn_tab_adv, btn_tab_rem]:
+		b.add_theme_stylebox_override("disabled", ts_dis)
+		b.add_theme_color_override("font_disabled_color", Color(0.4, 0.45, 0.5))
 
 	tab_hbox.add_child(btn_tab_cn)
 	tab_hbox.add_child(btn_tab_hw)
@@ -25601,6 +26672,7 @@ func _open_coc4_1_sysdm_window(root: Control) -> void:
 
 	root.add_child(win)
 	_render_coc4_1_sysdm_tab(0, body_vbox, btn_tab_cn, btn_tab_sp, root, win)
+	_place_task_tracker_behind_windows(root)
 
 func _render_coc4_1_sysdm_tab(tab_idx: int, body_vbox: VBoxContainer, btn_tab_cn: Button, btn_tab_sp: Button, root: Control, win: Control) -> void:
 	_coc4_1_sysdm_tab_index = tab_idx
@@ -25610,37 +26682,42 @@ func _render_coc4_1_sysdm_tab(tab_idx: int, body_vbox: VBoxContainer, btn_tab_cn
 	ts_active.bg_color = Color(0.18, 0.22, 0.28)
 	ts_active.border_color = Color(0.3, 0.5, 0.8)
 	ts_active.border_width_top = 2
-	ts_active.set_corner_radius_all(2)
+	ts_active.set_corner_radius_all(3)
 
 	var ts_inactive = StyleBoxFlat.new()
 	ts_inactive.bg_color = Color(0.85, 0.87, 0.90)
+	ts_inactive.border_color = Color(0.75, 0.78, 0.82)
+	ts_inactive.border_width_left = 1
+	ts_inactive.border_width_top = 1
+	ts_inactive.border_width_right = 1
+	ts_inactive.set_corner_radius_all(3)
 
 	if tab_idx == 0:
 		btn_tab_cn.add_theme_stylebox_override("normal", ts_active)
 		btn_tab_cn.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
 		btn_tab_sp.add_theme_stylebox_override("normal", ts_inactive)
-		btn_tab_sp.add_theme_color_override("font_color", Color(0.15, 0.15, 0.15))
+		btn_tab_sp.add_theme_color_override("font_color", Color(0.118, 0.118, 0.118))
 
 		var info_lbl = Label.new()
 		info_lbl.text = "Computer Name: PC_2\nDomain: CIRCUIT.LOCAL\nUser: student1"
 		info_lbl.add_theme_font_size_override("font_size", 12)
-		info_lbl.add_theme_color_override("font_color", Color(0.15, 0.15, 0.15))
+		info_lbl.add_theme_color_override("font_color", Color(0.118, 0.118, 0.118))
 		body_vbox.add_child(info_lbl)
 	else:
 		btn_tab_cn.add_theme_stylebox_override("normal", ts_inactive)
-		btn_tab_cn.add_theme_color_override("font_color", Color(0.15, 0.15, 0.15))
+		btn_tab_cn.add_theme_color_override("font_color", Color(0.118, 0.118, 0.118))
 		btn_tab_sp.add_theme_stylebox_override("normal", ts_active)
 		btn_tab_sp.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
 
-		# Task 1 Completed Hook!
-		if not _coc4_1_tasks_status[0]:
-			_coc4_1_tasks_status[0] = true
+		# Task 2 Completed Hook!
+		if not _coc4_1_tasks_status[1]:
+			_coc4_1_tasks_status[1] = true
 			_refresh_checklist_items_unified_active()
 
 		var header_lbl = Label.new()
 		header_lbl.text = "System Protection Settings"
 		header_lbl.add_theme_font_size_override("font_size", 13)
-		header_lbl.add_theme_color_override("font_color", Color(0.1, 0.2, 0.4))
+		header_lbl.add_theme_color_override("font_color", Color(0.118, 0.118, 0.118)) # Solid #1e1e1e
 		body_vbox.add_child(header_lbl)
 
 		var prot_section = PanelContainer.new()
@@ -25651,33 +26728,71 @@ func _render_coc4_1_sysdm_tab(tab_idx: int, body_vbox: VBoxContainer, btn_tab_cn
 		ps_sb.border_width_top = 1
 		ps_sb.border_width_right = 1
 		ps_sb.border_width_bottom = 1
-		ps_sb.set_content_margin_all(8)
+		ps_sb.set_content_margin_all(10)
 		prot_section.add_theme_stylebox_override("panel", ps_sb)
 
 		var prot_vbox = VBoxContainer.new()
-		prot_vbox.add_theme_constant_override("separation", 6)
+		prot_vbox.add_theme_constant_override("separation", 8)
 
 		var p_title = Label.new()
 		p_title.text = "Protection Settings"
-		p_title.add_theme_font_size_override("font_size", 11)
-		p_title.add_theme_color_override("font_color", Color(0.3, 0.3, 0.3))
+		p_title.add_theme_font_size_override("font_size", 12)
+		p_title.add_theme_color_override("font_color", Color(0.118, 0.118, 0.118)) # Solid #1e1e1e
 		prot_vbox.add_child(p_title)
 
 		# Drive List Table
-		var drive_item = HBoxContainer.new()
-		var drive_lbl = Label.new()
-		drive_lbl.text = "Available Drives:"
-		drive_lbl.add_theme_font_size_override("font_size", 11)
-		drive_lbl.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
-		drive_item.add_child(drive_lbl)
+		var drive_table_panel = PanelContainer.new()
+		var dt_style = StyleBoxFlat.new()
+		dt_style.bg_color = Color(0.98, 0.98, 0.98)
+		dt_style.border_color = Color(0.75, 0.8, 0.85)
+		dt_style.border_width_left = 1
+		dt_style.border_width_top = 1
+		dt_style.border_width_right = 1
+		dt_style.border_width_bottom = 1
+		dt_style.set_content_margin_all(8)
+		drive_table_panel.add_theme_stylebox_override("panel", dt_style)
 
-		var status_str = "On" if _coc4_1_c_protection_on else "Off"
-		var drive_val = Label.new()
-		drive_val.text = "Local Disk (C:) (System)  [ Protection: %s ]" % status_str
-		drive_val.add_theme_font_size_override("font_size", 12)
-		drive_val.add_theme_color_override("font_color", Color(0.0, 0.4, 0.8) if _coc4_1_c_protection_on else Color(0.8, 0.2, 0.2))
-		drive_item.add_child(drive_val)
-		prot_vbox.add_child(drive_item)
+		var drive_table_vbox = VBoxContainer.new()
+		drive_table_vbox.add_theme_constant_override("separation", 6)
+
+		# Header row
+		var table_header = HBoxContainer.new()
+		var th_drives = Label.new()
+		th_drives.text = "Available Drives"
+		th_drives.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		th_drives.add_theme_font_size_override("font_size", 11)
+		th_drives.add_theme_color_override("font_color", Color(0.118, 0.118, 0.118)) # #1e1e1e
+		table_header.add_child(th_drives)
+
+		var th_prot = Label.new()
+		th_prot.text = "Protection"
+		th_prot.custom_minimum_size = Vector2(90, 0)
+		th_prot.add_theme_font_size_override("font_size", 11)
+		th_prot.add_theme_color_override("font_color", Color(0.118, 0.118, 0.118)) # #1e1e1e
+		table_header.add_child(th_prot)
+		drive_table_vbox.add_child(table_header)
+		drive_table_vbox.add_child(HSeparator.new())
+
+		# Row
+		var table_row = HBoxContainer.new()
+		var td_drive = Label.new()
+		td_drive.text = "Local Disk (C:) (System)"
+		td_drive.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		td_drive.add_theme_font_size_override("font_size", 12)
+		td_drive.add_theme_color_override("font_color", Color(0.118, 0.118, 0.118)) # #1e1e1e
+		table_row.add_child(td_drive)
+
+		var status_str = "Protection: On" if _coc4_1_c_protection_on else "Protection: Off"
+		var td_status = Label.new()
+		td_status.text = status_str
+		td_status.custom_minimum_size = Vector2(90, 0)
+		td_status.add_theme_font_size_override("font_size", 12)
+		td_status.add_theme_color_override("font_color", Color(0.118, 0.118, 0.118)) # #1e1e1e
+		table_row.add_child(td_status)
+		drive_table_vbox.add_child(table_row)
+
+		drive_table_panel.add_child(drive_table_vbox)
+		prot_vbox.add_child(drive_table_panel)
 
 		prot_section.add_child(prot_vbox)
 		body_vbox.add_child(prot_section)
@@ -25715,9 +26830,9 @@ func _open_coc4_1_configure_dialog(root: Control, parent_win: Control, refresh_c
 	dlg.anchor_top = 0.5
 	dlg.anchor_right = 0.5
 	dlg.anchor_bottom = 0.5
-	dlg.offset_left = -180.0
+	dlg.offset_left = -190.0
 	dlg.offset_top = -140.0
-	dlg.offset_right = 180.0
+	dlg.offset_right = 190.0
 	dlg.offset_bottom = 140.0
 
 	var style = StyleBoxFlat.new()
@@ -25767,18 +26882,24 @@ func _open_coc4_1_configure_dialog(root: Control, parent_win: Control, refresh_c
 	var r_lbl = Label.new()
 	r_lbl.text = "Restore Settings"
 	r_lbl.add_theme_font_size_override("font_size", 12)
-	r_lbl.add_theme_color_override("font_color", Color(0.102, 0.102, 0.102)) # Solid dark charcoal (#1A1A1A)
+	r_lbl.add_theme_color_override("font_color", Color(0.118, 0.118, 0.118)) # Solid #1e1e1e
 	body_vbox.add_child(r_lbl)
 
 	var radio_on = CheckBox.new()
 	radio_on.text = "Turn on system protection"
 	radio_on.button_pressed = _coc4_1_c_protection_on
-	radio_on.add_theme_color_override("font_color", Color(0.102, 0.102, 0.102))
 
 	var radio_off = CheckBox.new()
 	radio_off.text = "Disable system protection"
 	radio_off.button_pressed = not _coc4_1_c_protection_on
-	radio_off.add_theme_color_override("font_color", Color(0.102, 0.102, 0.102))
+
+	for rb in [radio_on, radio_off]:
+		rb.add_theme_font_size_override("font_size", 12)
+		rb.add_theme_color_override("font_color", Color(0.118, 0.118, 0.118))
+		rb.add_theme_color_override("font_pressed_color", Color(0.118, 0.118, 0.118))
+		rb.add_theme_color_override("font_hover_color", Color(0.118, 0.118, 0.118))
+		rb.add_theme_color_override("font_hover_pressed_color", Color(0.118, 0.118, 0.118))
+		rb.add_theme_color_override("font_focus_color", Color(0.118, 0.118, 0.118))
 
 	var group = ButtonGroup.new()
 	radio_on.button_group = group
@@ -25786,8 +26907,6 @@ func _open_coc4_1_configure_dialog(root: Control, parent_win: Control, refresh_c
 
 	body_vbox.add_child(radio_on)
 	body_vbox.add_child(radio_off)
-
-	var temp_on = _coc4_1_c_protection_on
 
 	var btn_hbox = HBoxContainer.new()
 	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
@@ -25808,8 +26927,8 @@ func _open_coc4_1_configure_dialog(root: Control, parent_win: Control, refresh_c
 	apply_btn.pressed.connect(func():
 		if radio_on.button_pressed:
 			_coc4_1_c_protection_on = true
-			if not _coc4_1_tasks_status[1]:
-				_coc4_1_tasks_status[1] = true
+			if not _coc4_1_tasks_status[2]:
+				_coc4_1_tasks_status[2] = true
 				_refresh_checklist_items_unified_active()
 		else:
 			_coc4_1_c_protection_on = false
@@ -25819,8 +26938,8 @@ func _open_coc4_1_configure_dialog(root: Control, parent_win: Control, refresh_c
 	ok_btn.pressed.connect(func():
 		if radio_on.button_pressed:
 			_coc4_1_c_protection_on = true
-			if not _coc4_1_tasks_status[1]:
-				_coc4_1_tasks_status[1] = true
+			if not _coc4_1_tasks_status[2]:
+				_coc4_1_tasks_status[2] = true
 				_refresh_checklist_items_unified_active()
 		else:
 			_coc4_1_c_protection_on = false
@@ -25839,6 +26958,7 @@ func _open_coc4_1_configure_dialog(root: Control, parent_win: Control, refresh_c
 	vbox.add_child(body_margin)
 
 	root.add_child(dlg)
+	_place_task_tracker_behind_windows(root)
 
 func _open_coc4_1_create_restore_dialog(root: Control, parent_win: Control) -> void:
 	var dlg = PanelContainer.new()
@@ -25904,7 +27024,7 @@ func _open_coc4_1_create_restore_dialog(root: Control, parent_win: Control) -> v
 	body_vbox.add_child(desc_lbl)
 
 	var input_name = LineEdit.new()
-	input_name.placeholder_text = "Before_Maintenance_RP"
+	input_name.placeholder_text = ""
 	input_name.custom_minimum_size = Vector2(0, 30)
 	body_vbox.add_child(input_name)
 
@@ -25925,7 +27045,7 @@ func _open_coc4_1_create_restore_dialog(root: Control, parent_win: Control) -> v
 	create_btn.pressed.connect(func():
 		var rp_name = input_name.text.strip_edges()
 		if rp_name != "Before_Maintenance_RP":
-			_show_pc1_toast("Please enter restore point name exactly: Before_Maintenance_RP")
+			_show_coc4_1_error_modal(root, "System Protection", "You must type a description before creating a restore point.")
 			return
 
 		dlg.queue_free()
@@ -25965,6 +27085,7 @@ func _open_coc4_1_create_restore_dialog(root: Control, parent_win: Control) -> v
 
 		prog_dlg.add_child(p_vbox)
 		root.add_child(prog_dlg)
+		_place_task_tracker_behind_windows(root)
 
 		get_tree().create_timer(1.5).timeout.connect(func():
 			if is_instance_valid(prog_dlg): prog_dlg.queue_free()
@@ -26000,14 +27121,15 @@ func _open_coc4_1_create_restore_dialog(root: Control, parent_win: Control) -> v
 			close_b.pressed.connect(func():
 				succ_dlg.queue_free()
 				if is_instance_valid(parent_win): parent_win.visible = false
-				if not _coc4_1_tasks_status[2]:
-					_coc4_1_tasks_status[2] = true
+				if not _coc4_1_tasks_status[3]:
+					_coc4_1_tasks_status[3] = true
 					_refresh_checklist_items_unified_active()
 					_check_coc4_1_overall_completion()
 			)
 			s_vbox.add_child(close_b)
 			succ_dlg.add_child(s_vbox)
 			root.add_child(succ_dlg)
+			_place_task_tracker_behind_windows(root)
 		)
 	)
 
@@ -26018,8 +27140,23 @@ func _open_coc4_1_create_restore_dialog(root: Control, parent_win: Control) -> v
 	vbox.add_child(body_margin)
 
 	root.add_child(dlg)
+	_place_task_tracker_behind_windows(root)
 
 func _open_coc4_1_regedit_uac(root: Control) -> void:
+	# If Registry Editor is already open and visible, bring it to front without re-triggering UAC
+	var existing_win = root.get_node_or_null("COC41_RegeditWindow")
+	if existing_win and is_instance_valid(existing_win) and existing_win.visible:
+		existing_win.move_to_front()
+		_place_task_tracker_behind_windows(root)
+		return
+
+	# If UAC prompt is already open, bring it to front
+	var existing_uac = root.get_node_or_null("COC41_RegeditUAC")
+	if existing_uac and is_instance_valid(existing_uac):
+		existing_uac.move_to_front()
+		_place_task_tracker_behind_windows(root)
+		return
+
 	var uac = PanelContainer.new()
 	uac.name = "COC41_RegeditUAC"
 	uac.anchor_left = 0.5
@@ -26089,12 +27226,14 @@ func _open_coc4_1_regedit_uac(root: Control) -> void:
 	vbox.add_child(btn_hbox)
 
 	root.add_child(uac)
+	_place_task_tracker_behind_windows(root)
 
 func _open_coc4_1_regedit_window(root: Control) -> void:
 	var existing = root.get_node_or_null("COC41_RegeditWindow")
 	if existing and is_instance_valid(existing):
 		existing.visible = true
 		root.move_child(existing, root.get_child_count() - 1)
+		_place_task_tracker_behind_windows(root)
 		return
 
 	var win = PanelContainer.new()
@@ -26148,7 +27287,11 @@ func _open_coc4_1_regedit_window(root: Control) -> void:
 	close_btn.text = " ✕ "
 	close_btn.flat = true
 	close_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
-	close_btn.pressed.connect(func(): win.visible = false)
+	close_btn.pressed.connect(func():
+		var p_menu = win.get_node_or_null("RegeditFileMenuPopup")
+		if p_menu and is_instance_valid(p_menu): p_menu.queue_free()
+		win.visible = false
+	)
 	tb_hbox.add_child(close_btn)
 
 	title_bar.add_child(tb_hbox)
@@ -26157,23 +27300,22 @@ func _open_coc4_1_regedit_window(root: Control) -> void:
 
 	# Menu Bar (File, Edit, View, Favorites, Help)
 	var menu_bar = HBoxContainer.new()
-	menu_bar.add_theme_constant_override("separation", 10)
+	menu_bar.add_theme_constant_override("separation", 6)
 
-	var file_btn = Button.new()
-	file_btn.text = "File"
-	file_btn.flat = true
-	file_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	menu_bar.add_child(file_btn)
-
-	var edit_btn = Button.new()
-	edit_btn.text = "Edit"
-	edit_btn.flat = true
-	menu_bar.add_child(edit_btn)
-
-	var view_btn = Button.new()
-	view_btn.text = "View"
-	view_btn.flat = true
-	menu_bar.add_child(view_btn)
+	var file_btn: Button = null
+	for m_name in ["File", "Edit", "View", "Favorites", "Help"]:
+		var m_btn = Button.new()
+		m_btn.text = m_name
+		m_btn.flat = true
+		m_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		m_btn.add_theme_font_size_override("font_size", 12)
+		m_btn.add_theme_color_override("font_color", Color(0.125, 0.125, 0.125)) # Solid #202020
+		m_btn.add_theme_color_override("font_hover_color", Color(0.0, 0.35, 0.75))
+		m_btn.add_theme_color_override("font_pressed_color", Color(0.125, 0.125, 0.125))
+		m_btn.add_theme_color_override("font_focus_color", Color(0.125, 0.125, 0.125))
+		menu_bar.add_child(m_btn)
+		if m_name == "File":
+			file_btn = m_btn
 
 	vbox.add_child(menu_bar)
 	vbox.add_child(HSeparator.new())
@@ -26203,10 +27345,7 @@ func _open_coc4_1_regedit_window(root: Control) -> void:
 	tree.set_selected(root_item, 0)
 	_coc4_1_regedit_selected_node = "Computer"
 
-	# Task 4 Completed Hook!
-	if not _coc4_1_tasks_status[3]:
-		_coc4_1_tasks_status[3] = true
-		_refresh_checklist_items_unified_active()
+
 
 	vbox.add_child(body_hbox)
 
@@ -26215,18 +27354,21 @@ func _open_coc4_1_regedit_window(root: Control) -> void:
 	)
 
 	root.add_child(win)
+	_place_task_tracker_behind_windows(root)
 
 func _toggle_regedit_file_menu(root: Control, win: Control) -> void:
 	var existing = win.get_node_or_null("RegeditFileMenuPopup")
-	if existing:
+	if existing and is_instance_valid(existing):
 		existing.queue_free()
 		return
 
 	var pop = PanelContainer.new()
 	pop.name = "RegeditFileMenuPopup"
-	pop.offset_left = 10
-	pop.offset_top = 55
-	pop.custom_minimum_size = Vector2(140, 85)
+	pop.set_as_top_level(true)
+	pop.global_position = win.global_position + Vector2(10, 56)
+	pop.custom_minimum_size = Vector2(130, 64)
+	pop.size = Vector2(130, 64)
+	pop.z_index = 6
 
 	var p_sb = StyleBoxFlat.new()
 	p_sb.bg_color = Color(0.12, 0.14, 0.18, 0.98) # Dark navy background (#1E222D)
@@ -26236,16 +27378,21 @@ func _toggle_regedit_file_menu(root: Control, win: Control) -> void:
 	p_sb.border_width_right = 1
 	p_sb.border_width_bottom = 1
 	p_sb.set_corner_radius_all(4)
+	p_sb.content_margin_left = 6
+	p_sb.content_margin_right = 6
+	p_sb.content_margin_top = 4
+	p_sb.content_margin_bottom = 4
 	pop.add_theme_stylebox_override("panel", p_sb)
 
 	var p_vbox = VBoxContainer.new()
-	p_vbox.add_theme_constant_override("separation", 4)
+	p_vbox.add_theme_constant_override("separation", 2)
 	pop.add_child(p_vbox)
 
 	var export_btn = Button.new()
 	export_btn.text = "Export..."
 	export_btn.flat = true
 	export_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	export_btn.custom_minimum_size = Vector2(118, 26)
 	export_btn.add_theme_color_override("font_color", Color(1, 1, 1)) # Clear white text
 	export_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
@@ -26264,6 +27411,7 @@ func _toggle_regedit_file_menu(root: Control, win: Control) -> void:
 	exit_b.text = "Exit"
 	exit_b.flat = true
 	exit_b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	exit_b.custom_minimum_size = Vector2(118, 26)
 	exit_b.add_theme_color_override("font_color", Color(1, 1, 1))
 	exit_b.add_theme_stylebox_override("hover", h_sb)
 	exit_b.pressed.connect(func():
@@ -26275,6 +27423,11 @@ func _toggle_regedit_file_menu(root: Control, win: Control) -> void:
 	win.add_child(pop)
 
 func _open_coc4_1_export_dialog(root: Control, parent_win: Control) -> void:
+	# Clean up any lingering UAC dialog so it cannot overlap with export
+	var lingering_uac = root.get_node_or_null("COC41_RegeditUAC")
+	if lingering_uac and is_instance_valid(lingering_uac):
+		lingering_uac.queue_free()
+
 	var dlg = PanelContainer.new()
 	dlg.name = "COC41_ExportDialog"
 	dlg.anchor_left = 0.5
@@ -26282,9 +27435,9 @@ func _open_coc4_1_export_dialog(root: Control, parent_win: Control) -> void:
 	dlg.anchor_right = 0.5
 	dlg.anchor_bottom = 0.5
 	dlg.offset_left = -220.0
-	dlg.offset_top = -140.0
+	dlg.offset_top = -155.0
 	dlg.offset_right = 220.0
-	dlg.offset_bottom = 140.0
+	dlg.offset_bottom = 155.0
 
 	var style = StyleBoxFlat.new()
 	style.bg_color = Color(0.96, 0.97, 0.98, 0.99)
@@ -26334,11 +27487,11 @@ func _open_coc4_1_export_dialog(root: Control, parent_win: Control) -> void:
 	var fn_lbl = Label.new()
 	fn_lbl.text = "File name:"
 	fn_lbl.add_theme_font_size_override("font_size", 12)
-	fn_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	fn_lbl.add_theme_color_override("font_color", Color(0.118, 0.118, 0.118)) # Solid #1e1e1e
 	fn_hbox.add_child(fn_lbl)
 
 	var input_fn = LineEdit.new()
-	input_fn.placeholder_text = "Registry_Backup"
+	input_fn.placeholder_text = ""
 	input_fn.custom_minimum_size = Vector2(250, 30)
 	fn_hbox.add_child(input_fn)
 	body_vbox.add_child(fn_hbox)
@@ -26346,24 +27499,48 @@ func _open_coc4_1_export_dialog(root: Control, parent_win: Control) -> void:
 	var exp_group_lbl = Label.new()
 	exp_group_lbl.text = "Export range"
 	exp_group_lbl.add_theme_font_size_override("font_size", 12)
-	exp_group_lbl.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1)) # Opaque & highly visible
+	exp_group_lbl.add_theme_color_override("font_color", Color(0.118, 0.118, 0.118)) # Solid #1e1e1e
 	body_vbox.add_child(exp_group_lbl)
+
+	var range_panel = PanelContainer.new()
+	var rp_sb = StyleBoxFlat.new()
+	rp_sb.bg_color = Color(1.0, 1.0, 1.0, 0.95)
+	rp_sb.border_color = Color(0.75, 0.8, 0.85, 0.9)
+	rp_sb.border_width_left = 1
+	rp_sb.border_width_top = 1
+	rp_sb.border_width_right = 1
+	rp_sb.border_width_bottom = 1
+	rp_sb.set_corner_radius_all(4)
+	rp_sb.set_content_margin_all(8)
+	range_panel.add_theme_stylebox_override("panel", rp_sb)
+
+	var range_vbox = VBoxContainer.new()
+	range_vbox.add_theme_constant_override("separation", 6)
+	range_panel.add_child(range_vbox)
 
 	var rad_all = CheckBox.new()
 	rad_all.text = "All"
-	rad_all.button_pressed = true
-	rad_all.add_theme_color_override("font_color", Color(0.118, 0.133, 0.176)) # Dark navy/charcoal (#1E222D)
+	rad_all.button_pressed = false
 
 	var rad_branch = CheckBox.new()
 	rad_branch.text = "Selected branch"
-	rad_branch.add_theme_color_override("font_color", Color(0.118, 0.133, 0.176))
+	rad_branch.button_pressed = true
+
+	for rb in [rad_all, rad_branch]:
+		rb.add_theme_font_size_override("font_size", 12)
+		rb.add_theme_color_override("font_color", Color(0.118, 0.118, 0.118)) # Solid #1e1e1e
+		rb.add_theme_color_override("font_pressed_color", Color(0.118, 0.118, 0.118))
+		rb.add_theme_color_override("font_hover_color", Color(0.118, 0.118, 0.118))
+		rb.add_theme_color_override("font_hover_pressed_color", Color(0.118, 0.118, 0.118))
+		rb.add_theme_color_override("font_focus_color", Color(0.118, 0.118, 0.118))
 
 	var group = ButtonGroup.new()
 	rad_all.button_group = group
 	rad_branch.button_group = group
 
-	body_vbox.add_child(rad_all)
-	body_vbox.add_child(rad_branch)
+	range_vbox.add_child(rad_all)
+	range_vbox.add_child(rad_branch)
+	body_vbox.add_child(range_panel)
 
 	var btn_hbox = HBoxContainer.new()
 	btn_hbox.alignment = BoxContainer.ALIGNMENT_END
@@ -26381,14 +27558,14 @@ func _open_coc4_1_export_dialog(root: Control, parent_win: Control) -> void:
 
 	save_btn.pressed.connect(func():
 		var fname = input_fn.text.strip_edges()
-		if fname != "Registry_Backup":
-			_show_pc1_toast("Please set file name exactly: Registry_Backup")
-			return
 		if not rad_all.button_pressed:
-			_show_pc1_toast("Export range must be set to (•) All")
+			_show_coc4_1_error_modal(root, "Export Registry File", "You must select the 'All' export range before exporting.")
+			return
+		if fname != "Registry_Backup":
+			_show_coc4_1_error_modal(root, "Export Registry File", "Please enter the file name: Registry_Backup")
 			return
 		if _coc4_1_regedit_selected_node != "Computer":
-			_show_pc1_toast("Highlight/select the root node 'Computer' first")
+			_show_coc4_1_error_modal(root, "Export Registry File", "Highlight and select the root node 'Computer' first.")
 			return
 
 		dlg.queue_free()
@@ -26425,6 +27602,7 @@ func _open_coc4_1_export_dialog(root: Control, parent_win: Control) -> void:
 		s_vbox.add_child(sl)
 		save_dlg.add_child(s_vbox)
 		root.add_child(save_dlg)
+		_place_task_tracker_behind_windows(root)
 
 		get_tree().create_timer(1.0).timeout.connect(func():
 			if is_instance_valid(save_dlg): save_dlg.queue_free()
@@ -26443,10 +27621,13 @@ func _open_coc4_1_export_dialog(root: Control, parent_win: Control) -> void:
 	vbox.add_child(body_margin)
 
 	root.add_child(dlg)
+	_place_task_tracker_behind_windows(root)
 
 func _check_coc4_1_overall_completion() -> void:
 	for s in _coc4_1_tasks_status:
 		if not s: return
+
+	_is_coc4_1_completed = true
 
 	# All 5 tasks completed!
 	get_tree().create_timer(2.0).timeout.connect(func():
@@ -26458,6 +27639,19 @@ func _check_coc4_1_overall_completion() -> void:
 
 func _show_coc4_1_completion_modal(parent_root: Node) -> void:
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	_stop_coc4_1_pc2_flashing()
+	_stop_coc4_1_ups2_flashing()
+
+	var pause_btn = get_node_or_null("UI/PauseButton")
+	if not pause_btn: pause_btn = find_child("PauseButton", true, false)
+	if pause_btn:
+		pause_btn.visible = false
+		if pause_btn is BaseButton:
+			pause_btn.disabled = true
+
+	var pause_menu = get_node_or_null("PauseMenuCanvas")
+	if pause_menu:
+		pause_menu.queue_free()
 
 	var target = parent_root
 	if not target or not is_instance_valid(target):
@@ -26465,9 +27659,9 @@ func _show_coc4_1_completion_modal(parent_root: Node) -> void:
 		if ui_node: target = ui_node
 		else: target = self
 
-	# Close all open windows (System Properties, Registry Editor, UAC, Export dialogs)
+	# Close all open windows (System Properties, Registry Editor, UAC, Export dialogs, Start Menu, Run)
 	if target:
-		for win_name in ["COC41_SysdmWindow", "COC41_RegeditWindow", "COC41_RegeditUAC", "COC41_ExportDialog", "COC41_ConfigDialog", "COC41_CreateRestoreDialog"]:
+		for win_name in ["COC41_SysdmWindow", "COC41_RegeditWindow", "COC41_RegeditUAC", "COC41_ExportDialog", "COC41_ConfigDialog", "COC41_CreateRestoreDialog", "COC41_StartMenuPopup", "COC41_RunDialog", "COC41_RestoreProgressDialog", "COC41_RestoreSuccessDialog", "COC41_SavingDialog", "COC41_ErrorModal"]:
 			var w = target.get_node_or_null(win_name)
 			if w and is_instance_valid(w):
 				w.queue_free()
@@ -26478,6 +27672,13 @@ func _show_coc4_1_completion_modal(parent_root: Node) -> void:
 			for child in icons_container.get_children():
 				if child is Button:
 					(child as Button).disabled = true
+
+	# Hide any floating CanvasLayers for task tracker
+	var tracker_layer = get_node_or_null("COC4_1_TaskTrackerLayer") as CanvasLayer
+	if tracker_layer and is_instance_valid(tracker_layer):
+		tracker_layer.hide()
+	if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		_task_tracker_panel.hide()
 
 	var existing = target.get_node_or_null("COC4_1_CompletionModal")
 	if existing and is_instance_valid(existing):
@@ -26528,7 +27729,7 @@ func _show_coc4_1_completion_modal(parent_root: Node) -> void:
 	margin.add_child(vbox)
 
 	var title = Label.new()
-	title.text = "QUEST 4.1 COMPLETED!"
+	title.text = "COC 4.1 COMPLETED!"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 22)
 	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
@@ -26571,7 +27772,7 @@ func _show_coc4_1_completion_modal(parent_root: Node) -> void:
 			_monitor_overlay.queue_free()
 			_monitor_overlay = null
 		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-		get_tree().change_scene_to_file("res://scenes/selectmodes.tscn")
+		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 	)
 	vbox.add_child(finish_btn)
 	target.add_child(modal)
