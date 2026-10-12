@@ -4791,8 +4791,8 @@ func _open_pc1_ethernet_properties() -> void:
 	
 	var item_list = ItemList.new()
 	item_list.custom_minimum_size = Vector2(0, 180)
-	item_list.add_item("☑ Client for Microsoft Networks")
-	item_list.add_item("☑ File and Printer Sharing for Microsoft Networks")
+	item_list.add_item("☑ Client for WayOS Networks")
+	item_list.add_item("☑ File and Printer Sharing for WayOS Networks")
 	item_list.add_item("☑ Internet Protocol Version 4 (TCP/IPv4)")
 	item_list.add_item("☑ Link-Layer Topology Discovery Responder")
 	item_list.add_item("☑ Internet Protocol Version 6 (TCP/IPv6)")

@@ -257,10 +257,12 @@ var _coc4_5_pc_power_material: StandardMaterial3D = null
 
 # COC 4.6 — System Recovery & Disaster Restore Variables
 var is_coc4_6: bool = false
+var _is_coc4_6_completed: bool = false
 var _coc4_6_tasks_status: Array[bool] = [false, false, false, false, false]
 var _coc4_6_usb_picked_up: bool = false
 var _coc4_6_usb_inserted: bool = false
 var _coc4_6_pc_powered_on: bool = false
+var _coc4_6_pc_booted: bool = false
 var _coc4_6_monitor_opened: bool = false
 var _coc4_6_restore_point_selected: bool = false
 var _coc4_6_rebooting: bool = false
@@ -270,6 +272,14 @@ var _hovered_coc4_6_ups_power: bool = false
 var _hovered_coc4_6_power_btn: bool = false
 var _hovered_coc4_6_monitor: bool = false
 var _coc4_6_held_usb_mesh: Node3D = null
+var _coc4_6_usb_desk_flashing_tween: Tween = null
+var _coc4_6_usb_desk_material: StandardMaterial3D = null
+var _coc4_6_usb_pc_flashing_tween: Tween = null
+var _coc4_6_usb_pc_material: StandardMaterial3D = null
+var _coc4_6_ups_main_flashing_tween: Tween = null
+var _coc4_6_ups_main_material: StandardMaterial3D = null
+var _coc4_6_pc_power_flashing_tween: Tween = null
+var _coc4_6_pc_power_material: StandardMaterial3D = null
 
 # 5S Cleaning System Variables (COC 4.4 Task 3)
 var _active_cleaning_tool: String = "" # "Air_Sprayer", "Brush2", "Cleaning_Spray", "Microfiber_Cloth"
@@ -436,7 +446,7 @@ func _ready() -> void:
 		_create_task_tracker_ui_coc4_5()
 	elif is_coc4_6:
 		_setup_coc4_6_environment()
-		if ui_node: _setup_task_checklist_ui(ui_node)
+		_create_task_tracker_ui_coc4_6()
 	elif is_coc1_2:
 		_setup_coc1_2_environment()
 		if ui_node: _setup_task_checklist_ui(ui_node)
@@ -1055,13 +1065,30 @@ func _setup_coc4_5_environment() -> void:
 func _setup_coc4_6_environment() -> void:
 	ups_main_power_on = false
 	Global.is_pc_power_on = false
+	_is_coc4_6_completed = false
 	_coc4_6_tasks_status = [false, false, false, false, false]
 	_coc4_6_usb_picked_up = false
 	_coc4_6_usb_inserted = false
 	_coc4_6_pc_powered_on = false
+	_coc4_6_pc_booted = false
 	_coc4_6_monitor_opened = false
 	_coc4_6_restore_point_selected = false
 	_coc4_6_rebooting = false
+	Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	is_near_chair = false
+	is_near_chairs3 = false
+	is_near_rj45 = false
+	is_near_router = false
+	is_looking_at_router = false
+	is_near_pc_port = false
+	is_looking_at_pc_port = false
+	is_near_power_button = false
+	_power_button_is_hovered = false
+	is_near_usb = false
+	is_near_usb_insert = false
+	is_near_monitor = false
+	is_looking_at_power_cable = false
+	_update_coc4_6_blinking_guides()
 
 	# Clear any leftover assembly messages or stray HUD text on quest start
 	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
@@ -1328,6 +1355,10 @@ func _refresh_checklist_items_unified_active() -> void:
 		_update_task_tracker_coc4_3()
 	elif is_coc4_4:
 		_update_task_tracker_coc4_4()
+	elif is_coc4_5:
+		_update_task_tracker_coc4_5()
+	elif is_coc4_6:
+		_update_task_tracker_coc4_6()
 
 func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 	var vbox = panel.get_node_or_null("ChecklistVBox") as VBoxContainer
@@ -1718,7 +1749,7 @@ func _update_task_tracker_position() -> void:
 		_task_tracker_panel.offset_right = -15.0
 		_task_tracker_panel.offset_top = 55.0 if is_in_monitor else 100.0
 		_task_tracker_panel.offset_bottom = (95.0 if is_in_monitor else 140.0) if is_collapsed else (245.0 if is_in_monitor else 290.0)
-	elif is_coc4_3 or is_coc4_4 or is_coc4_5:
+	elif is_coc4_3 or is_coc4_4 or is_coc4_5 or is_coc4_6:
 		_task_tracker_panel.anchor_left = 1.0
 		_task_tracker_panel.anchor_right = 1.0
 		_task_tracker_panel.anchor_top = 0.0
@@ -1728,7 +1759,7 @@ func _update_task_tracker_position() -> void:
 		var is_in_mon = (pc1_monitor_overlay != null and is_instance_valid(pc1_monitor_overlay)) or (_monitor_overlay != null and is_instance_valid(_monitor_overlay)) or (pc2_monitor_overlay != null and is_instance_valid(pc2_monitor_overlay))
 		var tracker_top = 55.0 if is_in_mon else 100.0
 		_task_tracker_panel.offset_top = tracker_top
-		var tracker_height = 175.0
+		var tracker_height = 185.0 if (is_coc4_5 or is_coc4_6) else 175.0
 		_task_tracker_panel.offset_bottom = tracker_top + tracker_height
 	elif is_coc4_1 or is_coc4_2:
 		_task_tracker_panel.anchor_left = 1.0
@@ -1821,9 +1852,14 @@ func _place_task_tracker_behind_windows(target_root: Control = null) -> void:
 			root.add_child(p)
 		p.show()
 		p.visible = true
+		p.z_index = 5
+		p.z_as_relative = true
 
-		# Find the target index right after desktop icons and wallpaper
+		# Find the target index right after desktop icons, screen texture, and wallpaper
 		var target_idx = 1
+		var screen_tex = root.get_node_or_null("ScreenTexture")
+		if screen_tex:
+			target_idx = max(target_idx, screen_tex.get_index() + 1)
 		var icons = root.get_node_or_null("COC3_5_DesktopIcons")
 		if not icons: icons = root.get_node_or_null("COC3_4_DesktopIcons")
 		if not icons: icons = root.get_node_or_null("COC3_3_DesktopIcons")
@@ -1833,6 +1869,9 @@ func _place_task_tracker_behind_windows(target_root: Control = null) -> void:
 		if not icons: icons = root.get_node_or_null("DesktopIconsContainer")
 		if icons:
 			target_idx = max(target_idx, icons.get_index() + 1)
+		var watermark = root.get_node_or_null("DesktopWatermark")
+		if watermark:
+			target_idx = max(target_idx, watermark.get_index() + 1)
 		var taskbar = root.get_node_or_null("Taskbar")
 		if taskbar:
 			target_idx = max(target_idx, taskbar.get_index() + 1)
@@ -1845,14 +1884,16 @@ func _place_task_tracker_behind_windows(target_root: Control = null) -> void:
 		var ch = root.get_child(i)
 		if panels_to_place.has(ch): continue
 		var cname = ch.name.to_lower()
-		if cname.ends_with("window") or cname.ends_with("dialog") or cname.begins_with("dhcp") or cname.begins_with("servermanager") or cname.begins_with("aduc") or cname.begins_with("ncpa") or cname.begins_with("cmd") or cname.begins_with("newscope") or cname.begins_with("addroles") or cname.begins_with("sysdm") or cname.begins_with("systemproperties") or (ch is PanelContainer and ch.custom_minimum_size.x >= 350) or ch.name == "PC2SecAuthDialog" or ch.name == "PC2DomainChangeDialog" or cname.begins_with("coc41_") or cname.begins_with("coc4_1_") or cname.begins_with("coc42_") or cname.begins_with("coc4_2_") or cname.contains("uac") or cname.contains("startmenu") or cname == "modalbackdropblocker":
+		if cname.ends_with("window") or cname.ends_with("dialog") or cname.ends_with("win") or cname.begins_with("dhcp") or cname.begins_with("servermanager") or cname.begins_with("aduc") or cname.begins_with("ncpa") or cname.begins_with("cmd") or cname.begins_with("newscope") or cname.begins_with("addroles") or cname.begins_with("sysdm") or cname.begins_with("systemproperties") or (ch is PanelContainer and ch.custom_minimum_size.x >= 350 and ch.name != "PC2StartMenu" and ch.name != "TaskProgressTracker") or ch.name == "PC2SecAuthDialog" or ch.name == "PC2DomainChangeDialog" or cname.begins_with("coc41_") or cname.begins_with("coc4_1_") or cname.begins_with("coc42_") or cname.begins_with("coc4_2_") or cname.contains("uac") or cname.contains("startmenu") or cname == "modalbackdropblocker":
+			if ch.z_index <= 5:
+				ch.z_index = 10
 			for p in panels_to_place:
 				if ch.get_index() < p.get_index():
 					ch.move_to_front()
 					break
 
 	# Hide floating CanvasLayers for COC 3.x / 4.x so they do not overlap
-	for l_name in ["COC3_1_TaskTrackerLayer", "COC3_2_TaskTrackerLayer", "COC3_3_TaskTrackerLayer", "COC3_4_TaskTrackerLayer", "COC3_5_TaskTrackerLayer", "COC4_1_TaskTrackerLayer", "COC4_2_TaskTrackerLayer"]:
+	for l_name in ["COC3_1_TaskTrackerLayer", "COC3_2_TaskTrackerLayer", "COC3_3_TaskTrackerLayer", "COC3_4_TaskTrackerLayer", "COC3_5_TaskTrackerLayer", "COC4_1_TaskTrackerLayer", "COC4_2_TaskTrackerLayer", "COC4_3_TaskTrackerLayer", "COC4_4_TaskTrackerLayer", "COC4_5_TaskTrackerLayer", "COC4_6_TaskTrackerLayer"]:
 		var cl = get_node_or_null(l_name) as CanvasLayer
 		if cl and is_instance_valid(cl):
 			cl.hide()
@@ -2010,6 +2051,8 @@ func _update_task_tracker_coc1_2() -> void:
 # INTERACTION & RAYCAST OVERRIDES
 # ------------------------------------------------------------------------------
 func enter_assembly_mode() -> void:
+	if is_coc4_5 or is_coc4_6:
+		return
 	super.enter_assembly_mode()
 	if is_coc1_1 and _coc1_1_phase < 2:
 		_coc1_1_phase = 2 # Advance to Disassembly phase once seated at chair
@@ -2022,14 +2065,14 @@ func enter_assembly_mode() -> void:
 			status_label.modulate = Color(0.3, 0.9, 1.0)
 
 func _physics_process(delta: float) -> void:
-	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed):
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and (_is_coc4_6_completed or _coc4_6_tasks_status[4])):
 		if player_body:
 			player_body.velocity = Vector3.ZERO
 		return
 	super._physics_process(delta)
 
 func _process(delta: float) -> void:
-	if (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed):
+	if (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and (_is_coc4_6_completed or _coc4_6_tasks_status[4])):
 		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
 			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		var sp = get_node_or_null("UI/StatusPanel")
@@ -2435,11 +2478,21 @@ func _process(delta: float) -> void:
 		is_near_chairs3 = false
 		is_near_rj45 = false
 
-	if is_coc3_1 or is_coc3_5 or is_coc4_1 or is_coc4_2 or is_coc4_3 or is_coc4_4 or is_coc4_5:
+	if is_coc3_1 or is_coc3_5 or is_coc4_1 or is_coc4_2 or is_coc4_3 or is_coc4_4 or is_coc4_5 or is_coc4_6:
 		is_near_chair = false
 		is_near_chairs3 = false
 		is_near_rj45 = false
-		if hovered_server_button in ["USB_DESK", "USB_PC"]:
+		is_near_router = false
+		is_looking_at_router = false
+		is_near_pc_port = false
+		is_looking_at_pc_port = false
+		is_near_power_button = false
+		_power_button_is_hovered = false
+		is_near_usb = false
+		is_near_usb_insert = false
+		is_near_monitor = false
+		is_looking_at_power_cable = false
+		if not is_coc4_6 and hovered_server_button in ["USB_DESK", "USB_PC"]:
 			hovered_server_button = ""
 		if is_coc4_5:
 			var sp = get_node_or_null("UI/StatusPanel")
@@ -2603,14 +2656,10 @@ func _process(delta: float) -> void:
 				if status_label:
 					status_label.text = "Press [E] to Insert Recovery USB into Main PC"
 					status_label.modulate = Color(0.3, 0.9, 1.0)
-			elif _hovered_coc4_6_ups_power:
+			elif _hovered_coc4_6_ups_power and _coc4_6_usb_inserted and not ups_main_power_on:
 				if status_label:
-					if not ups_main_power_on:
-						status_label.text = "Press [E] to Turn ON UPS Main Power Switch"
-						status_label.modulate = Color(0.3, 0.9, 1.0)
-					else:
-						status_label.text = "Press [E] to Turn OFF UPS Main Power Switch"
-						status_label.modulate = Color(0.8, 0.8, 0.8)
+					status_label.text = "Press [E] to Turn ON UPS Main Power Switch"
+					status_label.modulate = Color(0.3, 0.9, 1.0)
 			elif _hovered_coc4_6_power_btn and _coc4_6_usb_inserted and ups_main_power_on and not _coc4_6_pc_powered_on:
 				if status_label:
 					status_label.text = "Press [E] to Power ON Main PC"
@@ -3347,6 +3396,10 @@ func _process_power_cable_raycast() -> void:
 							_hovered_coc4_6_ups_power = true
 							hovered_server_button = "POWER_BUTTON_UPS_Main"
 							return
+
+		# CRITICAL: Always return here so COC 4.6 strictly isolates interaction to valid quest targets only
+		hovered_server_button = ""
+		return
 
 	if result and result.has("collider"):
 		var col = result["collider"]
@@ -5863,6 +5916,7 @@ func _handle_interact() -> void:
 				if usb_desk and "visible" in usb_desk: usb_desk.visible = false
 
 				_update_coc4_6_held_usb_visual(true)
+				_update_coc4_6_blinking_guides()
 				Global.play_click()
 				_refresh_checklist_items_unified_active()
 
@@ -5887,8 +5941,10 @@ func _handle_interact() -> void:
 					var tween = create_tween()
 					tween.tween_property(usb_pc, "position", final_pos, 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
+				_update_coc4_6_blinking_guides()
 				Global.play_click()
 				_coc4_6_tasks_status[0] = true
+				_update_task_tracker_coc4_6()
 				_refresh_checklist_items_unified_active()
 
 				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
@@ -5913,6 +5969,8 @@ func _handle_interact() -> void:
 				if ups_yellow: ups_yellow.visible = false
 				if ups_green: ups_green.visible = true
 
+				_update_coc4_6_blinking_guides()
+				_update_task_tracker_coc4_6()
 				Global.play_click()
 				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 				if status_label:
@@ -5932,7 +5990,13 @@ func _handle_interact() -> void:
 				if light_ind and "visible" in light_ind: light_ind.visible = true
 
 				_set_pc_power_visuals(true)
+				_update_coc4_6_blinking_guides()
+				_update_task_tracker_coc4_6()
 				Global.play_click()
+				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+				if status_label:
+					status_label.text = "Interact with Monitor Screen"
+					status_label.modulate = Color(0.3, 0.9, 1.0)
 			return
 
 		# Stage 5 — Interact with Monitor Screen (Unlocked ONLY after Main PC is powered ON)
@@ -6203,12 +6267,12 @@ func _handle_interact() -> void:
 			if _is_near_coc2_1_chair or (is_near_rj45 and is_looking_at_rj45):
 				enter_crimping_mode()
 		return
-	if (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed):
+	if (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and _is_coc4_6_completed):
 		return
 	super._handle_interact()
 
 func _input(event: InputEvent) -> void:
-	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed):
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and _is_coc4_6_completed):
 		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
 			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		if event is InputEventMouseMotion:
@@ -6250,7 +6314,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not event:
 		return
 
-	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed):
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and _is_coc4_6_completed):
 		get_viewport().set_input_as_handled()
 		return
 
@@ -6290,7 +6354,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 
-	if (is_coc1_2 or is_coc1_3 or is_coc1_4 or is_coc2_4 or is_coc3_1 or is_coc3_5 or is_coc4_1 or is_coc4_5) and _monitor_overlay and is_instance_valid(_monitor_overlay):
+	if (is_coc1_2 or is_coc1_3 or is_coc1_4 or is_coc2_4 or is_coc3_1 or is_coc3_5 or is_coc4_1 or is_coc4_5 or is_coc4_6) and _monitor_overlay and is_instance_valid(_monitor_overlay):
 		if event is InputEventKey:
 			var key_evt = event as InputEventKey
 			if key_evt and key_evt.pressed and key_evt.keycode == KEY_ESCAPE:
@@ -6321,8 +6385,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					_create_task_tracker_ui_coc1_3()
 					get_viewport().set_input_as_handled()
 					return
-				elif is_coc4_5:
-					if _coc4_5_tasks_status[4]:
+				elif is_coc4_5 or is_coc4_6:
+					if (is_coc4_5 and _coc4_5_tasks_status[4]) or (is_coc4_6 and _coc4_6_tasks_status[4]):
 						get_viewport().set_input_as_handled()
 						return
 					_close_coc4_5_monitor_overlay()
@@ -7621,6 +7685,10 @@ func _close_coc4_5_monitor_overlay() -> void:
 		_monitor_overlay = null
 		pc1_monitor_overlay = null
 	Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	if is_coc4_5:
+		_create_task_tracker_ui_coc4_5()
+	elif is_coc4_6:
+		_create_task_tracker_ui_coc4_6()
 
 # ------------------------------------------------------------------------------
 # COC 4.5 MONITOR UI & NETWORK TROUBLESHOOTING FLOW
@@ -7676,8 +7744,9 @@ func _launch_coc4_5_monitor_ui() -> void:
 	exit_btn.pressed.connect(_close_coc4_5_monitor_overlay)
 	root.add_child(exit_btn)
 
-	# Boot Loading Screen Sequence (2.5 seconds with RoundLoadingSpinner)
+	# 3-Stage Boot & Login Screen Sequence (matching COC 4.1-4.3)
 	if not _coc4_5_pc_booted:
+		# Stage 1: "PC BUILDER" logo boot screen with spinner loader (2.6s)
 		var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
 		if boot_tex:
 			screen_tex_rect.texture = boot_tex
@@ -7687,153 +7756,297 @@ func _launch_coc4_5_monitor_ui() -> void:
 		boot_spinner.name = "Coc4_5_BootSpinner"
 		boot_spinner.anchor_left = 0.5
 		boot_spinner.anchor_right = 0.5
-		boot_spinner.anchor_top = 0.90
-		boot_spinner.anchor_bottom = 0.90
+		boot_spinner.anchor_top = 0.91
+		boot_spinner.anchor_bottom = 0.91
 		boot_spinner.offset_left = -25.0
 		boot_spinner.offset_right = 25.0
 		boot_spinner.offset_top = -25.0
 		boot_spinner.offset_bottom = 25.0
 		root.add_child(boot_spinner)
 
-		await get_tree().create_timer(2.5).timeout
+		await get_tree().create_timer(2.6).timeout
 		if not is_instance_valid(root) or not is_instance_valid(_monitor_overlay):
 			return
 		if is_instance_valid(boot_spinner):
 			boot_spinner.queue_free()
 
-		_coc4_5_pc_booted = true
+		# Stage 2: Cyan "Please wait..." screen with spinner loader (3.0s)
+		var loading_tex = load("res://assets/Screens/LOADING SCREEN.png") as Texture2D
+		if loading_tex:
+			screen_tex_rect.texture = loading_tex
+			_apply_screen_texture_to_main_pc_3d(loading_tex)
 
-	# PC Desktop Background Screen Texture
+		var wait_lbl = Label.new()
+		wait_lbl.name = "Coc4_5_WaitLabel"
+		wait_lbl.text = "Please wait..."
+		wait_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		wait_lbl.anchor_left = 0.5
+		wait_lbl.anchor_right = 0.5
+		wait_lbl.anchor_top = 0.82
+		wait_lbl.anchor_bottom = 0.82
+		wait_lbl.offset_left = -150.0
+		wait_lbl.offset_right = 150.0
+		wait_lbl.offset_top = -20.0
+		wait_lbl.offset_bottom = 20.0
+		wait_lbl.add_theme_font_size_override("font_size", 16)
+		wait_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+		root.add_child(wait_lbl)
+
+		var load_spinner = RoundLoadingSpinner.new()
+		load_spinner.name = "Coc4_5_LoadSpinner"
+		load_spinner.anchor_left = 0.5
+		load_spinner.anchor_right = 0.5
+		load_spinner.anchor_top = 0.91
+		load_spinner.anchor_bottom = 0.91
+		load_spinner.offset_left = -25.0
+		load_spinner.offset_right = 25.0
+		load_spinner.offset_top = -25.0
+		load_spinner.offset_bottom = 25.0
+		root.add_child(load_spinner)
+
+		await get_tree().create_timer(3.0).timeout
+		if not is_instance_valid(root) or not is_instance_valid(_monitor_overlay):
+			return
+		if is_instance_valid(wait_lbl):
+			wait_lbl.queue_free()
+		if is_instance_valid(load_spinner):
+			load_spinner.queue_free()
+
+		# Stage 3: Windows Welcome/Login screen showing user icon, "circuit\student1", "Welcome", and [ Enter ] button
+		var welcome_tex = load("res://assets/Screens/WELCOME SCREEN.png") as Texture2D
+		if welcome_tex:
+			screen_tex_rect.texture = welcome_tex
+			_apply_screen_texture_to_main_pc_3d(welcome_tex)
+
+		var welcome_box = VBoxContainer.new()
+		welcome_box.name = "Coc4_5_WelcomeBox"
+		welcome_box.anchor_left = 0.5
+		welcome_box.anchor_top = 0.5
+		welcome_box.anchor_right = 0.5
+		welcome_box.anchor_bottom = 0.5
+		welcome_box.offset_left = -250.0
+		welcome_box.offset_top = 10.0
+		welcome_box.offset_right = 250.0
+		welcome_box.offset_bottom = 170.0
+		welcome_box.alignment = BoxContainer.ALIGNMENT_CENTER
+		welcome_box.add_theme_constant_override("separation", 14)
+		root.add_child(welcome_box)
+
+		var user_lbl = Label.new()
+		user_lbl.text = "circuit\\student1"
+		user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		user_lbl.add_theme_font_size_override("font_size", 28)
+		user_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 1))
+		user_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+		user_lbl.add_theme_constant_override("outline_size", 4)
+		welcome_box.add_child(user_lbl)
+
+		var welcome_lbl = Label.new()
+		welcome_lbl.text = "Welcome"
+		welcome_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		welcome_lbl.add_theme_font_size_override("font_size", 20)
+		welcome_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0, 0.95))
+		welcome_box.add_child(welcome_lbl)
+
+		var enter_btn = Button.new()
+		enter_btn.name = "WelcomeEnterBtn"
+		enter_btn.text = "Enter"
+		enter_btn.custom_minimum_size = Vector2(140, 40)
+		enter_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		enter_btn.add_theme_font_size_override("font_size", 16)
+		enter_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		welcome_box.add_child(enter_btn)
+
+		var enter_pressed_state = [false]
+		var proceed_to_desktop = func():
+			if enter_pressed_state[0] or not is_instance_valid(welcome_box):
+				return
+			enter_pressed_state[0] = true
+			Global.play_click()
+			welcome_box.queue_free()
+			_coc4_5_pc_booted = true
+			var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+			if main_tex:
+				screen_tex_rect.texture = main_tex
+				_apply_screen_texture_to_main_pc_3d(main_tex)
+			_setup_coc4_5_desktop_ui(root)
+
+		enter_btn.pressed.connect(proceed_to_desktop)
+		enter_btn.grab_focus()
+
+		root.gui_input.connect(func(event: InputEvent):
+			if event is InputEventKey and event.pressed and (event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER):
+				proceed_to_desktop.call()
+		)
+		return
+
+	# If already booted, directly set desktop texture and build desktop UI
 	var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
 	if main_tex:
 		screen_tex_rect.texture = main_tex
 		_apply_screen_texture_to_main_pc_3d(main_tex)
+	_setup_coc4_5_desktop_ui(root)
 
-	# Instantiate the exact starting screen Task Progress Checklist panel (ChecklistOverlayPanel) on the Monitor
-	_toggle_task_checklist_overlay(root)
+func _setup_coc4_5_desktop_ui(root: Control) -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	# Remove any legacy checklist overlay or button
+	var chk_overlay = root.get_node_or_null("ChecklistOverlayPanel")
+	if chk_overlay: chk_overlay.queue_free()
+	var chk_btn = root.get_node_or_null("ChecklistButton")
+	if chk_btn: chk_btn.queue_free()
+
+	# Bottom-right desktop watermark: Logged in: circuit\student1 in black #000000
+	var user_status_lbl = root.get_node_or_null("DesktopWatermark") as Label
+	if not user_status_lbl:
+		user_status_lbl = Label.new()
+		user_status_lbl.name = "DesktopWatermark"
+		user_status_lbl.text = "Logged in: circuit\\student1"
+		user_status_lbl.anchor_left = 1.0
+		user_status_lbl.anchor_top = 1.0
+		user_status_lbl.anchor_right = 1.0
+		user_status_lbl.anchor_bottom = 1.0
+		user_status_lbl.offset_left = -280.0
+		user_status_lbl.offset_top = -68.0
+		user_status_lbl.offset_right = -16.0
+		user_status_lbl.offset_bottom = -46.0
+		user_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		user_status_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		user_status_lbl.add_theme_font_size_override("font_size", 13)
+		user_status_lbl.add_theme_color_override("font_color", Color(0.0, 0.0, 0.0, 1.0))
+		user_status_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		user_status_lbl.z_index = 2
+		root.add_child(user_status_lbl)
+
+	# Ensure desktop shortcuts are removed (clean desktop matching COC 4.3)
+	var existing_icons = root.get_node_or_null("DesktopIconsContainer")
+	if existing_icons:
+		existing_icons.queue_free()
 
 	# PC Style Start Menu Popup (Initially Hidden, positioned above bottom-left logo)
-	var start_menu = PanelContainer.new()
-	start_menu.name = "PC2StartMenu"
-	start_menu.anchor_left = 0.0
-	start_menu.anchor_top = 1.0
-	start_menu.anchor_right = 0.0
-	start_menu.anchor_bottom = 1.0
-	start_menu.offset_left = 15.0
-	start_menu.offset_top = -360.0
-	start_menu.offset_right = 265.0
-	start_menu.offset_bottom = -60.0
-	start_menu.visible = false
-
-	var sm_style = StyleBoxFlat.new()
-	sm_style.bg_color = Color(0.1, 0.12, 0.16, 0.96)
-	sm_style.border_color = Color(0.3, 0.35, 0.45, 0.9)
-	sm_style.border_width_left = 1
-	sm_style.border_width_top = 1
-	sm_style.border_width_right = 1
-	sm_style.border_width_bottom = 1
-	sm_style.set_corner_radius_all(6)
-	sm_style.set_content_margin_all(8)
-	start_menu.add_theme_stylebox_override("panel", sm_style)
-	root.add_child(start_menu)
-
-	var sm_vbox = VBoxContainer.new()
-	sm_vbox.add_theme_constant_override("separation", 6)
-	start_menu.add_child(sm_vbox)
-
-	var sm_header = Label.new()
-	sm_header.text = "Windows — student1"
-	sm_header.add_theme_font_size_override("font_size", 14)
-	sm_header.add_theme_color_override("font_color", Color(1, 1, 1))
-	sm_vbox.add_child(sm_header)
-
-	var sm_sep = ColorRect.new()
-	sm_sep.custom_minimum_size = Vector2(0, 1)
-	sm_sep.color = Color(0.3, 0.35, 0.45)
-	sm_vbox.add_child(sm_sep)
-
-	# Start Menu Search Bar ("Type here to search...")
-	var sm_search = LineEdit.new()
-	sm_search.placeholder_text = "Type here to search..."
-	sm_search.custom_minimum_size = Vector2(0, 28)
-	sm_vbox.add_child(sm_search)
-
-	# Pinned Apps
-	var pinned_lbl = Label.new()
-	pinned_lbl.text = "Pinned Apps"
-	pinned_lbl.add_theme_font_size_override("font_size", 11)
-	pinned_lbl.add_theme_color_override("font_color", Color(0.6, 0.7, 0.8))
-	sm_vbox.add_child(pinned_lbl)
-
-	var sm_cmd_btn = Button.new()
-	sm_cmd_btn.text = "💻 Command Prompt (cmd.exe)"
-	sm_cmd_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	sm_cmd_btn.flat = true
-	sm_cmd_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	sm_cmd_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
-	sm_cmd_btn.pressed.connect(func():
+	var start_menu = root.get_node_or_null("PC2StartMenu") as PanelContainer
+	if not start_menu:
+		start_menu = PanelContainer.new()
+		start_menu.name = "PC2StartMenu"
+		start_menu.anchor_left = 0.0
+		start_menu.anchor_top = 1.0
+		start_menu.anchor_right = 0.0
+		start_menu.anchor_bottom = 1.0
+		start_menu.offset_left = 15.0
+		start_menu.offset_top = -360.0
+		start_menu.offset_right = 265.0
+		start_menu.offset_bottom = -60.0
 		start_menu.visible = false
-		_show_coc4_5_terminal_window(root)
-	)
-	sm_vbox.add_child(sm_cmd_btn)
 
-	var sm_browser_btn = Button.new()
-	sm_browser_btn.text = "🌐 Web Browser"
-	sm_browser_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	sm_browser_btn.flat = true
-	sm_browser_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	sm_browser_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
-	sm_browser_btn.pressed.connect(func():
-		start_menu.visible = false
-		_show_coc4_5_browser_window(root)
-	)
-	sm_vbox.add_child(sm_browser_btn)
+		var sm_style = StyleBoxFlat.new()
+		sm_style.bg_color = Color(0.1, 0.12, 0.16, 0.96)
+		sm_style.border_color = Color(0.3, 0.35, 0.45, 0.9)
+		sm_style.border_width_left = 1
+		sm_style.border_width_top = 1
+		sm_style.border_width_right = 1
+		sm_style.border_width_bottom = 1
+		sm_style.set_corner_radius_all(6)
+		sm_style.set_content_margin_all(8)
+		start_menu.add_theme_stylebox_override("panel", sm_style)
+		root.add_child(start_menu)
 
-	var sm_run_btn = Button.new()
-	sm_run_btn.text = "▶ Run... [Win + R]"
-	sm_run_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	sm_run_btn.flat = true
-	sm_run_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	sm_run_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
-	sm_run_btn.pressed.connect(func():
-		start_menu.visible = false
-		_show_coc4_5_terminal_window(root)
-	)
-	sm_vbox.add_child(sm_run_btn)
+		var sm_vbox = VBoxContainer.new()
+		sm_vbox.add_theme_constant_override("separation", 6)
+		start_menu.add_child(sm_vbox)
+
+		var sm_header = Label.new()
+		sm_header.text = "circuit\\student1"
+		sm_header.add_theme_font_size_override("font_size", 14)
+		sm_header.add_theme_color_override("font_color", Color(1, 1, 1))
+		sm_vbox.add_child(sm_header)
+
+		var sm_sep = ColorRect.new()
+		sm_sep.custom_minimum_size = Vector2(0, 1)
+		sm_sep.color = Color(0.3, 0.35, 0.45)
+		sm_vbox.add_child(sm_sep)
+
+		# Pinned Apps
+		var pinned_lbl = Label.new()
+		pinned_lbl.text = "Pinned Apps"
+		pinned_lbl.add_theme_font_size_override("font_size", 11)
+		pinned_lbl.add_theme_color_override("font_color", Color(0.6, 0.7, 0.8))
+		sm_vbox.add_child(pinned_lbl)
+
+		var sm_cmd_btn = Button.new()
+		sm_cmd_btn.text = "💻 Command Prompt (cmd.exe)"
+		sm_cmd_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		sm_cmd_btn.flat = true
+		sm_cmd_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		sm_cmd_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+		sm_cmd_btn.pressed.connect(func():
+			start_menu.visible = false
+			_show_coc4_5_terminal_window(root)
+		)
+		sm_vbox.add_child(sm_cmd_btn)
+
+		var sm_browser_btn = Button.new()
+		sm_browser_btn.text = "🌐 WayBrowser"
+		sm_browser_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		sm_browser_btn.flat = true
+		sm_browser_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		sm_browser_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+		sm_browser_btn.pressed.connect(func():
+			start_menu.visible = false
+			_show_coc4_5_browser_window(root)
+		)
+		sm_vbox.add_child(sm_browser_btn)
+
+		var sm_run_btn = Button.new()
+		sm_run_btn.text = "▶ Run... [Win + R]"
+		sm_run_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		sm_run_btn.flat = true
+		sm_run_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		sm_run_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+		sm_run_btn.pressed.connect(func():
+			start_menu.visible = false
+			_show_coc4_5_terminal_window(root)
+		)
+		sm_vbox.add_child(sm_run_btn)
 
 	# Clickable Area over the Wallpaper's Bottom-Left Logo
-	var start_logo_btn = Button.new()
-	start_logo_btn.flat = true
-	start_logo_btn.text = ""
-	start_logo_btn.anchor_left = 0.0
-	start_logo_btn.anchor_top = 1.0
-	start_logo_btn.anchor_right = 0.0
-	start_logo_btn.anchor_bottom = 1.0
-	start_logo_btn.offset_left = 0.0
-	start_logo_btn.offset_top = -65.0
-	start_logo_btn.offset_right = 75.0
-	start_logo_btn.offset_bottom = 0.0
-	start_logo_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	var empty_sb = StyleBoxEmpty.new()
-	start_logo_btn.add_theme_stylebox_override("normal", empty_sb)
-	start_logo_btn.add_theme_stylebox_override("hover", empty_sb)
-	start_logo_btn.add_theme_stylebox_override("pressed", empty_sb)
-	start_logo_btn.add_theme_stylebox_override("focus", empty_sb)
-	var last_start_toggle_time = [0]
-	start_logo_btn.pressed.connect(func():
-		var now = Time.get_ticks_msec()
-		if now - last_start_toggle_time[0] < 250:
-			return
-		last_start_toggle_time[0] = now
-		start_menu.visible = not start_menu.visible
-	)
-	root.add_child(start_logo_btn)
+	var start_logo_btn = root.get_node_or_null("StartLogoBtn") as Button
+	if not start_logo_btn:
+		start_logo_btn = Button.new()
+		start_logo_btn.name = "StartLogoBtn"
+		start_logo_btn.flat = true
+		start_logo_btn.text = ""
+		start_logo_btn.anchor_left = 0.0
+		start_logo_btn.anchor_top = 1.0
+		start_logo_btn.anchor_right = 0.0
+		start_logo_btn.anchor_bottom = 1.0
+		start_logo_btn.offset_left = 0.0
+		start_logo_btn.offset_top = -65.0
+		start_logo_btn.offset_right = 75.0
+		start_logo_btn.offset_bottom = 0.0
+		start_logo_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var empty_sb = StyleBoxEmpty.new()
+		start_logo_btn.add_theme_stylebox_override("normal", empty_sb)
+		start_logo_btn.add_theme_stylebox_override("hover", empty_sb)
+		start_logo_btn.add_theme_stylebox_override("pressed", empty_sb)
+		start_logo_btn.add_theme_stylebox_override("focus", empty_sb)
+		var last_start_toggle_time = [0]
+		start_logo_btn.pressed.connect(func():
+			var now = Time.get_ticks_msec()
+			if now - last_start_toggle_time[0] < 250:
+				return
+			last_start_toggle_time[0] = now
+			start_menu.visible = not start_menu.visible
+		)
+		root.add_child(start_logo_btn)
+
+	# Ensure any legacy taskbar search bar is removed
+	var old_tb_s = root.get_node_or_null("TaskbarSearch")
+	if old_tb_s:
+		old_tb_s.queue_free()
 
 	_update_coc4_5_tray(root)
-
-	# If Task 3 is in progress, automatically pop up the terminal prompt for 'ipconfig /renew'
-	if not _coc4_5_tasks_status[2]:
-		_show_coc4_5_terminal_window(root)
+	_place_task_tracker_behind_windows(root)
+	_update_task_tracker_coc4_5()
 
 func _update_coc4_5_hud(_unused_root: Control = null) -> void:
 	_update_task_tracker_coc4_5()
@@ -7850,6 +8063,7 @@ func _create_task_tracker_ui_coc4_5() -> void:
 		add_child(tracker_layer)
 
 	tracker_layer.show()
+	tracker_layer.visible = true
 
 	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
 	if old:
@@ -7868,6 +8082,8 @@ func _create_task_tracker_ui_coc4_5() -> void:
 	_task_tracker_panel.name = "TaskProgressTracker"
 	_task_tracker_panel.mouse_filter = Control.MOUSE_FILTER_PASS
 	_task_tracker_panel.custom_minimum_size = Vector2(335, 0)
+	_task_tracker_panel.z_index = 5
+	_task_tracker_panel.z_as_relative = true
 	tracker_layer.add_child(_task_tracker_panel)
 	_update_task_tracker_position()
 
@@ -7948,6 +8164,10 @@ func _create_task_tracker_ui_coc4_5() -> void:
 		_task_step_labels.append(step_lbl)
 
 	_update_task_tracker_coc4_5()
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		var mon_root = _monitor_overlay.get_node_or_null("PC1MonitorRoot")
+		if mon_root and is_instance_valid(mon_root):
+			_place_task_tracker_behind_windows(mon_root)
 
 func _update_task_tracker_coc4_5() -> void:
 	if not _task_tracker_panel or not is_instance_valid(_task_tracker_panel):
@@ -7955,6 +8175,7 @@ func _update_task_tracker_coc4_5() -> void:
 		return
 	_task_tracker_panel.show()
 	_task_tracker_panel.visible = true
+	_task_tracker_panel.z_index = 5
 	var vbox = _task_tracker_panel.get_node_or_null("ChecklistVBox") as VBoxContainer
 	if not vbox: return
 
@@ -8220,7 +8441,7 @@ func _turn_on_coc4_5_pc() -> void:
 # ------------------------------------------------------------------------------
 # COC 4.5 ISOLATED WINDOW HELPERS (Command Prompt / Browser / Tray)
 # ------------------------------------------------------------------------------
-const COC4_5_CMD_HEADER := "Microsoft Windows [Version 10.0.19045.3803]\n(c) Microsoft Corporation. All rights reserved.\n"
+const COC4_5_CMD_HEADER := "WayOS [Version 10.0.19045.3803]\n(c) WayOS Corporation. All rights reserved.\n"
 const COC4_5_PROMPT := "C:\\Users\\student1>"
 
 # 0 = cable disconnected, 1 = connected but no valid lease (APIPA), 2 = valid DHCP lease
@@ -8231,14 +8452,34 @@ func _get_coc4_5_network_state() -> int:
 		return 1
 	return 2
 
+var _coc4_5_top_window_z: int = 10
+
 func _coc4_5_bring_to_front(win: Control) -> void:
 	if not win or not is_instance_valid(win): return
 	var parent = win.get_parent()
 	if not parent: return
+	_coc4_5_top_window_z += 1
+	win.z_index = _coc4_5_top_window_z
 	parent.move_child(win, parent.get_child_count() - 1)
+	_place_task_tracker_behind_windows(parent)
 	var modal = parent.get_node_or_null("COC4_5_QuestCompleteModal")
 	if modal and is_instance_valid(modal):
+		modal.z_index = 2000
+		modal.z_as_relative = false
 		parent.move_child(modal, parent.get_child_count() - 1)
+
+func _coc4_5_connect_window_focus(node: Node, win: Control) -> void:
+	if not node or not win: return
+	if node is Control:
+		var ctrl = node as Control
+		ctrl.gui_input.connect(func(ev: InputEvent):
+			if ev is InputEventMouseButton and ev.pressed:
+				_coc4_5_bring_to_front(win)
+		)
+		if ctrl is LineEdit:
+			(ctrl as LineEdit).focus_entered.connect(func(): _coc4_5_bring_to_front(win))
+	for child in node.get_children():
+		_coc4_5_connect_window_focus(child, win)
 
 func _coc4_5_make_window(root: Control, win_name: String, title: String, win_size: Vector2, offset: Vector2) -> Dictionary:
 	var existing = root.get_node_or_null(win_name)
@@ -8257,47 +8498,61 @@ func _coc4_5_make_window(root: Control, win_name: String, title: String, win_siz
 	win.offset_top = -win_size.y * 0.5 + offset.y
 	win.offset_bottom = win_size.y * 0.5 + offset.y
 	win.mouse_filter = Control.MOUSE_FILTER_STOP
+
+	# Standard window chrome matching previous modules (COC 4.1-4.3)
 	var ws = StyleBoxFlat.new()
-	ws.bg_color = Color(0.94, 0.94, 0.94)
-	ws.border_color = Color(0.0, 0.47, 0.84)
-	ws.set_border_width_all(1)
-	ws.shadow_color = Color(0, 0, 0, 0.45)
-	ws.shadow_size = 10
+	ws.bg_color = Color(0.96, 0.97, 0.98, 1.0)
+	ws.border_color = Color(0.2, 0.25, 0.35, 0.9)
+	ws.border_width_left = 1
+	ws.border_width_top = 1
+	ws.border_width_right = 1
+	ws.border_width_bottom = 1
+	ws.set_corner_radius_all(6)
+	ws.shadow_color = Color(0, 0, 0, 0.4)
+	ws.shadow_size = 12
 	win.add_theme_stylebox_override("panel", ws)
 
 	var vbox = VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 0)
 	win.add_child(vbox)
 
-	# Windows-style title bar
+	# Windows title bar matching standard chrome in previous modules
 	var bar = PanelContainer.new()
-	bar.custom_minimum_size = Vector2(0, 30)
 	var bs = StyleBoxFlat.new()
-	bs.bg_color = Color(1, 1, 1)
+	bs.bg_color = Color(0.18, 0.22, 0.28, 1.0)
 	bs.content_margin_left = 10
+	bs.content_margin_right = 6
+	bs.content_margin_top = 5
+	bs.content_margin_bottom = 5
+	bs.corner_radius_top_left = 6
+	bs.corner_radius_top_right = 6
 	bar.add_theme_stylebox_override("panel", bs)
+
 	var bar_h = HBoxContainer.new()
 	bar.add_child(bar_h)
+
 	var t = Label.new()
 	t.text = title
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	t.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	t.add_theme_color_override("font_color", Color(0.1, 0.1, 0.1))
+	t.add_theme_color_override("font_color", Color(1, 1, 1))
 	t.add_theme_font_size_override("font_size", 12)
 	bar_h.add_child(t)
+
 	for sym in ["—", "☐"]:
 		var b = Button.new()
 		b.text = " %s " % sym
 		b.flat = true
 		b.focus_mode = Control.FOCUS_NONE
-		b.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
+		b.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85))
 		bar_h.add_child(b)
+
 	var close_b = Button.new()
-	close_b.text = "  ✕  "
+	close_b.text = " ✕ "
 	close_b.flat = true
 	close_b.focus_mode = Control.FOCUS_NONE
-	close_b.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
-	close_b.add_theme_color_override("font_hover_color", Color(0.9, 0.1, 0.1))
+	close_b.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85))
+	close_b.add_theme_color_override("font_hover_color", Color(0.95, 0.25, 0.25))
 	close_b.pressed.connect(func(): win.queue_free())
 	bar_h.add_child(close_b)
 	vbox.add_child(bar)
@@ -8319,6 +8574,7 @@ func _coc4_5_make_window(root: Control, win_name: String, title: String, win_siz
 
 	root.add_child(win)
 	_coc4_5_bring_to_front(win)
+	_place_task_tracker_behind_windows(root)
 	return {"win": win, "body": body}
 
 func _update_coc4_5_tray(root: Control = null) -> void:
@@ -8360,7 +8616,7 @@ func _update_coc4_5_tray(root: Control = null) -> void:
 # ---------------- Command Prompt (physical keyboard only) ----------------
 func _show_coc4_5_terminal_window(root: Control) -> void:
 	if not root: return
-	var made = _coc4_5_make_window(root, "COC4_5_CmdWin", "C:\\Windows\\system32\\cmd.exe", Vector2(720, 430), Vector2(-60, -20))
+	var made = _coc4_5_make_window(root, "COC4_5_CmdWin", "Command Prompt", Vector2(720, 430), Vector2(-60, -20))
 	var win: PanelContainer = made["win"]
 	var body: VBoxContainer = made["body"]
 
@@ -8419,12 +8675,19 @@ func _show_coc4_5_terminal_window(root: Control) -> void:
 			line.call_deferred("grab_focus")
 	)
 
-	# Any click on the window focuses the prompt
+	# Any click on the window focuses the prompt and brings to front
+	_coc4_5_connect_window_focus(win, win)
 	win.gui_input.connect(func(ev: InputEvent):
 		if ev is InputEventMouseButton and ev.pressed:
+			_coc4_5_bring_to_front(win)
 			line.call_deferred("grab_focus")
 	)
 	term_bg.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed:
+			_coc4_5_bring_to_front(win)
+			line.call_deferred("grab_focus")
+	)
+	output.gui_input.connect(func(ev: InputEvent):
 		if ev is InputEventMouseButton and ev.pressed:
 			_coc4_5_bring_to_front(win)
 			line.call_deferred("grab_focus")
@@ -8521,7 +8784,7 @@ func _handle_coc4_5_cmd_command(raw_cmd: String, output_rtl: RichTextLabel) -> v
 # ---------------- Web Browser ----------------
 func _show_coc4_5_browser_window(root: Control) -> void:
 	if not root: return
-	var made = _coc4_5_make_window(root, "COC4_5_BrowserWin", "Google - Microsoft Edge", Vector2(780, 500), Vector2(40, 0))
+	var made = _coc4_5_make_window(root, "COC4_5_BrowserWin", "WayBrowser", Vector2(780, 500), Vector2(40, 0))
 	var body: VBoxContainer = made["body"]
 	var online = _get_coc4_5_network_state() == 2 and _coc4_5_tasks_status[3]
 
@@ -8545,7 +8808,7 @@ func _show_coc4_5_browser_window(root: Control) -> void:
 	tab_sb.content_margin_bottom = 4
 	tab.add_theme_stylebox_override("panel", tab_sb)
 	var tab_lbl = Label.new()
-	tab_lbl.text = ("🔍 Google" if online else "⚠ No internet") + "    ✕"
+	tab_lbl.text = ("WaySearch" if online else "⚠ No internet") + "    ✕"
 	tab_lbl.add_theme_color_override("font_color", Color(0.15, 0.15, 0.15))
 	tab_lbl.add_theme_font_size_override("font_size", 12)
 	tab.add_child(tab_lbl)
@@ -8580,7 +8843,7 @@ func _show_coc4_5_browser_window(root: Control) -> void:
 	refresh.pressed.connect(func(): _show_coc4_5_browser_window(root))
 	nav.add_child(refresh)
 	var url = LineEdit.new()
-	url.text = "https://www.google.com"
+	url.text = "https://www.waysearch.com"
 	url.editable = false
 	url.focus_mode = Control.FOCUS_NONE
 	url.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -8618,7 +8881,7 @@ func _show_coc4_5_browser_window(root: Control) -> void:
 		h.add_theme_color_override("font_color", Color(0.2, 0.2, 0.2))
 		content.add_child(h)
 		var p = Label.new()
-		p.text = "Try:\n  •  Checking the network cables, modem, and router\n  •  Reconnecting to Wi-Fi\n  •  Running Windows Network Diagnostics"
+		p.text = "Try:\n  •  Checking the network cables, modem, and router\n  •  Reconnecting to Wi-Fi\n  •  Running WayOS Network Diagnostics"
 		p.add_theme_font_size_override("font_size", 13)
 		p.add_theme_color_override("font_color", Color(0.35, 0.35, 0.35))
 		content.add_child(p)
@@ -8627,6 +8890,7 @@ func _show_coc4_5_browser_window(root: Control) -> void:
 		code.add_theme_font_size_override("font_size", 11)
 		code.add_theme_color_override("font_color", Color(0.5, 0.5, 0.5))
 		content.add_child(code)
+		_coc4_5_connect_window_focus(made["win"], made["win"])
 		return
 
 	var logo = RichTextLabel.new()
@@ -8636,10 +8900,10 @@ func _show_coc4_5_browser_window(root: Control) -> void:
 	logo.custom_minimum_size = Vector2(400, 0)
 	logo.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	logo.add_theme_font_size_override("normal_font_size", 52)
-	logo.text = "[center][color=#4285F4]G[/color][color=#EA4335]o[/color][color=#FBBC05]o[/color][color=#4285F4]g[/color][color=#34A853]l[/color][color=#EA4335]e[/color][/center]"
+	logo.text = "[center][color=#34A853]Way[/color][color=#4285F4]Browser[/color][/center]"
 	content.add_child(logo)
 	var search = LineEdit.new()
-	search.placeholder_text = "🔍  Search Google or type a URL"
+	search.placeholder_text = "🔍  Search WayBrowser or type a URL"
 	search.custom_minimum_size = Vector2(460, 38)
 	search.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var ssb = StyleBoxFlat.new()
@@ -8653,11 +8917,12 @@ func _show_coc4_5_browser_window(root: Control) -> void:
 	search.add_theme_color_override("font_color", Color(0.15, 0.15, 0.15))
 	content.add_child(search)
 	var ok = Label.new()
-	ok.text = "✓ Connected — Internet access verified"
+	ok.text = "✓ Connected — Internet access verified via WayBrowser"
 	ok.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ok.add_theme_color_override("font_color", Color(0.1, 0.55, 0.25))
 	ok.add_theme_font_size_override("font_size", 13)
 	content.add_child(ok)
+	_coc4_5_connect_window_focus(made["win"], made["win"])
 
 	if not _coc4_5_tasks_status[4]:
 		_coc4_5_tasks_status[4] = true
@@ -8702,71 +8967,107 @@ func _show_coc4_5_quest_complete_modal(root: Control = null) -> void:
 	var modal = PanelContainer.new()
 	modal.name = "COC4_5_QuestCompleteModal"
 	modal.anchor_left = 0.5
-	modal.anchor_right = 0.5
 	modal.anchor_top = 0.5
+	modal.anchor_right = 0.5
 	modal.anchor_bottom = 0.5
-	modal.offset_left = -240.0
-	modal.offset_right = 240.0
-	modal.offset_top = -140.0
-	modal.offset_bottom = 140.0
+	modal.offset_left = -260.0
+	modal.offset_top = -150.0
+	modal.offset_right = 260.0
+	modal.offset_bottom = 150.0
+	modal.z_index = 2000
+	modal.z_as_relative = false
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.04, 0.08, 0.18, 0.96)
-	style.border_color = Color(1.0, 0.85, 0.2, 0.9)
-	style.border_width_left = 3
-	style.border_width_top = 3
-	style.border_width_right = 3
-	style.border_width_bottom = 3
-	style.set_corner_radius_all(14)
-	style.content_margin_left = 24
-	style.content_margin_top = 20
-	style.content_margin_right = 24
-	style.content_margin_bottom = 20
+	style.bg_color = Color(0.06, 0.12, 0.22, 0.98)
+	style.border_color = Color(0.3, 0.85, 0.4, 0.9)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.corner_radius_top_left = 12
+	style.corner_radius_top_right = 12
+	style.corner_radius_bottom_left = 12
+	style.corner_radius_bottom_right = 12
+	style.shadow_color = Color(0, 0, 0, 0.5)
+	style.shadow_size = 14
 	modal.add_theme_stylebox_override("panel", style)
 
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 22)
+	margin.add_theme_constant_override("margin_right", 22)
+	margin.add_theme_constant_override("margin_top", 18)
+	margin.add_theme_constant_override("margin_bottom", 18)
+	modal.add_child(margin)
+
 	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
-	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	modal.add_child(vbox)
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
 
 	var title = Label.new()
 	title.text = "COC 4.5 COMPLETED!"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
 	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
 	vbox.add_child(title)
 
-	var name_lbl = Label.new()
-	name_lbl.text = "COC 4.5 — Network & Connection Troubleshooting"
-	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_lbl.add_theme_color_override("font_color", Color(0.3, 0.9, 1.0))
-	name_lbl.add_theme_font_size_override("font_size", 13)
-	vbox.add_child(name_lbl)
+	var badge = Label.new()
+	badge.text = "🏆 NETWORK & CONNECTION TROUBLESHOOTING SUCCESS 🏆"
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	badge.add_theme_font_size_override("font_size", 13)
+	badge.add_theme_color_override("font_color", Color(1.0, 0.84, 0.0))
+	vbox.add_child(badge)
 
-	var score_lbl = Label.new()
-	score_lbl.text = "Score: 100% | Status: EXCELLENT"
-	score_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	score_lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.6))
-	score_lbl.add_theme_font_size_override("font_size", 14)
-	vbox.add_child(score_lbl)
+	vbox.add_child(HSeparator.new())
 
-	var btn = Button.new()
-	btn.text = "Finish & Return"
-	btn.custom_minimum_size = Vector2(180, 42)
-	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	btn.pressed.connect(func():
+	var desc = Label.new()
+	desc.text = "Task: Network & Connection Troubleshooting\nStatus: SUCCESS!\n\nSuccessfully connected RJ45 hardware, completed router power cycle, renewed DHCP IP lease via ipconfig /renew, verified Gateway and DNS ping replies, and confirmed internet access via web browser."
+	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	desc.add_theme_font_size_override("font_size", 11)
+	desc.add_theme_color_override("font_color", Color(0.85, 0.95, 0.88))
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(desc)
+
+	var finish_btn = Button.new()
+	finish_btn.text = " Finish & Return "
+	finish_btn.custom_minimum_size = Vector2(160, 40)
+	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	finish_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+	var eb_norm = StyleBoxFlat.new()
+	eb_norm.bg_color = Color(0.12, 0.50, 0.28, 0.95)
+	eb_norm.border_color = Color(0.3, 0.9, 0.5, 0.9)
+	eb_norm.set_border_width_all(1)
+	eb_norm.set_corner_radius_all(6)
+	finish_btn.add_theme_stylebox_override("normal", eb_norm)
+
+	var eb_hover = eb_norm.duplicate() as StyleBoxFlat
+	eb_hover.bg_color = Color(0.16, 0.58, 0.32, 1.0)
+	finish_btn.add_theme_stylebox_override("hover", eb_hover)
+
+	finish_btn.pressed.connect(func():
 		Global.play_click()
+		Global.active_simulator_quest = 0
+		Global.is_pc_quest_mode = false
 		Global.reset_mode_states()
+		if _monitor_overlay and is_instance_valid(_monitor_overlay):
+			_monitor_overlay.queue_free()
+			_monitor_overlay = null
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 	)
-	vbox.add_child(btn)
+	vbox.add_child(finish_btn)
 
 	if root:
 		root.add_child(modal)
+		modal.z_index = 2000
+		modal.z_as_relative = false
 		root.move_child(modal, root.get_child_count() - 1)
 	else:
 		var ui_node = get_node_or_null("UI")
-		if ui_node: ui_node.add_child(modal)
+		if ui_node:
+			ui_node.add_child(modal)
+			modal.z_index = 2000
+			modal.z_as_relative = false
 
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
@@ -11951,7 +12252,7 @@ func _start_coc1_4_wizard_step4a(root: Control) -> void:
 	license_txt.editable = false
 	license_txt.custom_minimum_size.y = 110
 	license_txt.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	license_txt.text = "MICROSOFT SOFTWARE LICENSE TERMS\nWaysOS 10 PRO OPERATING SYSTEM\n\nBy using this software, you accept these terms. If you do not accept them, do not use the software.\n1. Installation and Use Rights.\n2. Scope of License.\n3. Documentation and Support Services."
+	license_txt.text = "WAYOS SOFTWARE LICENSE TERMS\nWayOS 10 PRO OPERATING SYSTEM\n\nBy using this software, you accept these terms. If you do not accept them, do not use the software.\n1. Installation and Use Rights.\n2. Scope of License.\n3. Documentation and Support Services."
 	vbox.add_child(license_txt)
 
 	var accept_chk = CheckBox.new()
@@ -22489,7 +22790,7 @@ func _show_coc3_1_ip_warning(root: Control, custom_msg: String = "") -> void:
 	w_margin.add_child(w_vbox)
 
 	var w_title = Label.new()
-	w_title.text = "⚠️ Microsoft TCP/IP - Invalid IP Configuration"
+	w_title.text = "⚠️ WayOS TCP/IP - Invalid IP Configuration"
 	w_title.add_theme_font_size_override("font_size", 13)
 	w_title.add_theme_color_override("font_color", Color(1.0, 0.75, 0.3))
 	w_vbox.add_child(w_title)
@@ -22973,7 +23274,7 @@ func _open_coc3_1_cmd(root: Control) -> void:
 	console_out.scroll_following = true
 	scroll.add_child(console_out)
 
-	console_out.append_text("Microsoft Windows [Version 10.0.19045.3803]\n(c) Microsoft Corporation. All rights reserved.\n\n")
+	console_out.append_text("WayOS [Version 10.0.19045.3803]\n(c) WayOS Corporation. All rights reserved.\n\n")
 
 	# --- Input Prompt HBox ---
 	var input_hbox = HBoxContainer.new()
@@ -32149,43 +32450,10 @@ func _setup_coc4_3_desktop_ui(root: Control) -> void:
 		root.add_child(logo_btn)
 	root.move_child(logo_btn, root.get_child_count() - 1)
 
-	# Windows 10 Taskbar Search Button next to Start Button
-	var search_btn = root.get_node_or_null("TaskbarSearchBtn") as Button
-	if not search_btn:
-		search_btn = Button.new()
-		search_btn.name = "TaskbarSearchBtn"
-		search_btn.anchor_left = 0.0
-		search_btn.anchor_bottom = 1.0
-		search_btn.anchor_right = 0.0
-		search_btn.anchor_top = 1.0
-		search_btn.offset_left = 54.0
-		search_btn.offset_top = -42.0
-		search_btn.offset_right = 240.0
-		search_btn.offset_bottom = -6.0
-		search_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		search_btn.text = " 🔍  Type here to search"
-		search_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-
-		var sb_style = StyleBoxFlat.new()
-		sb_style.bg_color = Color(0.18, 0.22, 0.28, 0.95)
-		sb_style.border_color = Color(0.35, 0.42, 0.52, 0.8)
-		sb_style.border_width_left = 1
-		sb_style.border_width_top = 1
-		sb_style.border_width_right = 1
-		sb_style.border_width_bottom = 1
-		sb_style.set_corner_radius_all(3)
-		search_btn.add_theme_stylebox_override("normal", sb_style)
-		search_btn.add_theme_stylebox_override("hover", sb_style)
-		search_btn.add_theme_stylebox_override("pressed", sb_style)
-		search_btn.add_theme_font_size_override("font_size", 11)
-		search_btn.add_theme_color_override("font_color", Color(0.65, 0.72, 0.82))
-
-		search_btn.pressed.connect(func():
-			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-			_toggle_coc4_3_start_menu(root, true)
-		)
-		root.add_child(search_btn)
-	root.move_child(search_btn, root.get_child_count() - 1)
+	# Ensure Taskbar Search Button is removed
+	var search_btn = root.get_node_or_null("TaskbarSearchBtn")
+	if search_btn:
+		search_btn.queue_free()
 
 	# System Tray Windows Security Shield Icon (🛡️) on bottom-right taskbar
 	var tray_shield = root.get_node_or_null("TraySecurityBtn") as Button
@@ -33859,6 +34127,418 @@ func _show_coc4_3_completion_modal(parent_root: Node) -> void:
 # ------------------------------------------------------------------------------
 # COC 4.6 MONITOR UI & SYSTEM RECOVERY FLOW
 # ------------------------------------------------------------------------------
+func _set_coc4_6_material_overlay(node: Node, mat: Material) -> void:
+	if not node: return
+	if node is MeshInstance3D:
+		(node as MeshInstance3D).material_overlay = mat
+	for child in node.get_children():
+		_set_coc4_6_material_overlay(child, mat)
+
+func _start_coc4_6_usb_desk_flashing() -> void:
+	if not is_coc4_6 or _is_coc4_6_completed or _coc4_6_usb_picked_up:
+		return
+	var usb_node = get_node_or_null("AssemblyArea/USB_Desk")
+	if not usb_node: usb_node = find_child("USB_Desk", true, false)
+	if not usb_node:
+		call_deferred("_start_coc4_6_usb_desk_flashing")
+		return
+
+	_stop_coc4_6_usb_desk_flashing()
+
+	_coc4_6_usb_desk_material = StandardMaterial3D.new()
+	_coc4_6_usb_desk_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_coc4_6_usb_desk_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_coc4_6_usb_desk_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_coc4_6_usb_desk_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_coc4_6_usb_desk_material.albedo_color = Color(0.12, 0.45, 1.0, 0.05)
+
+	_set_coc4_6_material_overlay(usb_node, _coc4_6_usb_desk_material)
+
+	var usb_light = OmniLight3D.new()
+	usb_light.name = "Coc4_6_USBDeskLight"
+	usb_light.light_color = Color(0.15, 0.55, 1.0)
+	usb_light.light_energy = 0.1
+	usb_light.omni_range = 1.5
+	usb_light.position = Vector3(0, 0.1, 0)
+	usb_node.add_child(usb_light)
+
+	_coc4_6_usb_desk_flashing_tween = create_tween().set_loops()
+	_coc4_6_usb_desk_flashing_tween.tween_property(_coc4_6_usb_desk_material, "albedo_color", Color(0.2, 0.65, 1.0, 0.5), 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc4_6_usb_desk_flashing_tween.parallel().tween_property(usb_light, "light_energy", 0.6, 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	_coc4_6_usb_desk_flashing_tween.tween_property(_coc4_6_usb_desk_material, "albedo_color", Color(0.1, 0.4, 1.0, 0.05), 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc4_6_usb_desk_flashing_tween.parallel().tween_property(usb_light, "light_energy", 0.08, 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _stop_coc4_6_usb_desk_flashing() -> void:
+	if _coc4_6_usb_desk_flashing_tween and _coc4_6_usb_desk_flashing_tween.is_valid():
+		_coc4_6_usb_desk_flashing_tween.kill()
+		_coc4_6_usb_desk_flashing_tween = null
+	var usb_node = get_node_or_null("AssemblyArea/USB_Desk")
+	if not usb_node: usb_node = find_child("USB_Desk", true, false)
+	if usb_node:
+		var light = usb_node.get_node_or_null("Coc4_6_USBDeskLight")
+		if light: light.queue_free()
+		_set_coc4_6_material_overlay(usb_node, null)
+
+func _start_coc4_6_usb_pc_flashing() -> void:
+	if not is_coc4_6 or _is_coc4_6_completed or _coc4_6_usb_inserted:
+		return
+	var usb_node = get_node_or_null("AssemblyArea/USB_PC")
+	if not usb_node: usb_node = find_child("USB_PC", true, false)
+	if not usb_node:
+		call_deferred("_start_coc4_6_usb_pc_flashing")
+		return
+
+	_stop_coc4_6_usb_pc_flashing()
+	usb_node.visible = true
+
+	_coc4_6_usb_pc_material = StandardMaterial3D.new()
+	_coc4_6_usb_pc_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_coc4_6_usb_pc_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_coc4_6_usb_pc_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_coc4_6_usb_pc_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_coc4_6_usb_pc_material.albedo_color = Color(0.12, 0.45, 1.0, 0.05)
+
+	_set_coc4_6_material_overlay(usb_node, _coc4_6_usb_pc_material)
+
+	var usb_light = OmniLight3D.new()
+	usb_light.name = "Coc4_6_USBPCLight"
+	usb_light.light_color = Color(0.15, 0.55, 1.0)
+	usb_light.light_energy = 0.1
+	usb_light.omni_range = 1.5
+	usb_light.position = Vector3(0, 0.1, 0)
+	usb_node.add_child(usb_light)
+
+	_coc4_6_usb_pc_flashing_tween = create_tween().set_loops()
+	_coc4_6_usb_pc_flashing_tween.tween_property(_coc4_6_usb_pc_material, "albedo_color", Color(0.2, 0.65, 1.0, 0.5), 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc4_6_usb_pc_flashing_tween.parallel().tween_property(usb_light, "light_energy", 0.6, 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	_coc4_6_usb_pc_flashing_tween.tween_property(_coc4_6_usb_pc_material, "albedo_color", Color(0.1, 0.4, 1.0, 0.05), 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc4_6_usb_pc_flashing_tween.parallel().tween_property(usb_light, "light_energy", 0.08, 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _stop_coc4_6_usb_pc_flashing() -> void:
+	if _coc4_6_usb_pc_flashing_tween and _coc4_6_usb_pc_flashing_tween.is_valid():
+		_coc4_6_usb_pc_flashing_tween.kill()
+		_coc4_6_usb_pc_flashing_tween = null
+	var usb_node = get_node_or_null("AssemblyArea/USB_PC")
+	if not usb_node: usb_node = find_child("USB_PC", true, false)
+	if usb_node:
+		var light = usb_node.get_node_or_null("Coc4_6_USBPCLight")
+		if light: light.queue_free()
+		_set_coc4_6_material_overlay(usb_node, null)
+
+func _start_coc4_6_ups_main_flashing() -> void:
+	if not is_coc4_6 or _is_coc4_6_completed or ups_main_power_on:
+		return
+	var ups_node = get_node_or_null("UPS_Main")
+	if not ups_node: ups_node = find_child("UPS_Main", true, false)
+	if not ups_node:
+		call_deferred("_start_coc4_6_ups_main_flashing")
+		return
+
+	_stop_coc4_6_ups_main_flashing()
+
+	_coc4_6_ups_main_material = StandardMaterial3D.new()
+	_coc4_6_ups_main_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_coc4_6_ups_main_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_coc4_6_ups_main_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_coc4_6_ups_main_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_coc4_6_ups_main_material.albedo_color = Color(0.12, 0.45, 1.0, 0.05)
+
+	_set_coc4_6_material_overlay(ups_node, _coc4_6_ups_main_material)
+
+	var ups_light = OmniLight3D.new()
+	ups_light.name = "Coc4_6_UPSMainLight"
+	ups_light.light_color = Color(0.15, 0.55, 1.0)
+	ups_light.light_energy = 0.1
+	ups_light.omni_range = 3.0
+	ups_light.position = Vector3(0, 0.3, 0)
+	ups_node.add_child(ups_light)
+
+	_coc4_6_ups_main_flashing_tween = create_tween().set_loops()
+	_coc4_6_ups_main_flashing_tween.tween_property(_coc4_6_ups_main_material, "albedo_color", Color(0.2, 0.65, 1.0, 0.45), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc4_6_ups_main_flashing_tween.parallel().tween_property(ups_light, "light_energy", 0.65, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	_coc4_6_ups_main_flashing_tween.tween_property(_coc4_6_ups_main_material, "albedo_color", Color(0.1, 0.4, 1.0, 0.04), 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc4_6_ups_main_flashing_tween.parallel().tween_property(ups_light, "light_energy", 0.08, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _stop_coc4_6_ups_main_flashing() -> void:
+	if _coc4_6_ups_main_flashing_tween and _coc4_6_ups_main_flashing_tween.is_valid():
+		_coc4_6_ups_main_flashing_tween.kill()
+		_coc4_6_ups_main_flashing_tween = null
+	var ups_node = get_node_or_null("UPS_Main")
+	if not ups_node: ups_node = find_child("UPS_Main", true, false)
+	if ups_node:
+		var light = ups_node.get_node_or_null("Coc4_6_UPSMainLight")
+		if light: light.queue_free()
+		_set_coc4_6_material_overlay(ups_node, null)
+
+func _start_coc4_6_pc_power_flashing() -> void:
+	if not is_coc4_6 or _is_coc4_6_completed or _coc4_6_pc_powered_on:
+		return
+	var pc_pwr_node = get_node_or_null("AssemblyArea/Power_Button_Main_PC")
+	if not pc_pwr_node: pc_pwr_node = find_child("Power_Button_Main_PC", true, false)
+	if not pc_pwr_node:
+		call_deferred("_start_coc4_6_pc_power_flashing")
+		return
+
+	_stop_coc4_6_pc_power_flashing()
+
+	_coc4_6_pc_power_material = StandardMaterial3D.new()
+	_coc4_6_pc_power_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_coc4_6_pc_power_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_coc4_6_pc_power_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_coc4_6_pc_power_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_coc4_6_pc_power_material.albedo_color = Color(0.12, 0.45, 1.0, 0.05)
+
+	_set_coc4_6_material_overlay(pc_pwr_node, _coc4_6_pc_power_material)
+
+	var pwr_light = OmniLight3D.new()
+	pwr_light.name = "Coc4_6_PCPowerLight"
+	pwr_light.light_color = Color(0.15, 0.55, 1.0)
+	pwr_light.light_energy = 0.1
+	pwr_light.omni_range = 2.0
+	pwr_light.position = Vector3(0, 0.1, 0)
+	pc_pwr_node.add_child(pwr_light)
+
+	_coc4_6_pc_power_flashing_tween = create_tween().set_loops()
+	_coc4_6_pc_power_flashing_tween.tween_property(_coc4_6_pc_power_material, "albedo_color", Color(0.2, 0.65, 1.0, 0.5), 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc4_6_pc_power_flashing_tween.parallel().tween_property(pwr_light, "light_energy", 0.6, 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	_coc4_6_pc_power_flashing_tween.tween_property(_coc4_6_pc_power_material, "albedo_color", Color(0.1, 0.4, 1.0, 0.05), 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_coc4_6_pc_power_flashing_tween.parallel().tween_property(pwr_light, "light_energy", 0.08, 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _stop_coc4_6_pc_power_flashing() -> void:
+	if _coc4_6_pc_power_flashing_tween and _coc4_6_pc_power_flashing_tween.is_valid():
+		_coc4_6_pc_power_flashing_tween.kill()
+		_coc4_6_pc_power_flashing_tween = null
+	var pc_pwr_node = get_node_or_null("AssemblyArea/Power_Button_Main_PC")
+	if not pc_pwr_node: pc_pwr_node = find_child("Power_Button_Main_PC", true, false)
+	if pc_pwr_node:
+		var light = pc_pwr_node.get_node_or_null("Coc4_6_PCPowerLight")
+		if light: light.queue_free()
+		_set_coc4_6_material_overlay(pc_pwr_node, null)
+
+func _update_coc4_6_blinking_guides() -> void:
+	if not is_coc4_6 or _is_coc4_6_completed:
+		_stop_coc4_6_usb_desk_flashing()
+		_stop_coc4_6_usb_pc_flashing()
+		_stop_coc4_6_ups_main_flashing()
+		_stop_coc4_6_pc_power_flashing()
+		return
+
+	if not _coc4_6_usb_picked_up:
+		_start_coc4_6_usb_desk_flashing()
+		_stop_coc4_6_usb_pc_flashing()
+		_stop_coc4_6_ups_main_flashing()
+		_stop_coc4_6_pc_power_flashing()
+	elif not _coc4_6_usb_inserted:
+		_stop_coc4_6_usb_desk_flashing()
+		_start_coc4_6_usb_pc_flashing()
+		_stop_coc4_6_ups_main_flashing()
+		_stop_coc4_6_pc_power_flashing()
+	elif not ups_main_power_on:
+		_stop_coc4_6_usb_desk_flashing()
+		_stop_coc4_6_usb_pc_flashing()
+		_start_coc4_6_ups_main_flashing()
+		_stop_coc4_6_pc_power_flashing()
+	elif not _coc4_6_pc_powered_on:
+		_stop_coc4_6_usb_desk_flashing()
+		_stop_coc4_6_usb_pc_flashing()
+		_stop_coc4_6_ups_main_flashing()
+		_start_coc4_6_pc_power_flashing()
+	else:
+		_stop_coc4_6_usb_desk_flashing()
+		_stop_coc4_6_usb_pc_flashing()
+		_stop_coc4_6_ups_main_flashing()
+		_stop_coc4_6_pc_power_flashing()
+
+func _show_coc4_6_briefing_dialog() -> void:
+	# Briefing dialog removed per user request
+	pass
+
+func _create_task_tracker_ui_coc4_6() -> void:
+	if not is_coc4_6: return
+
+	var tracker_layer = get_node_or_null("COC4_6_TaskTrackerLayer") as CanvasLayer
+	if not tracker_layer:
+		tracker_layer = CanvasLayer.new()
+		tracker_layer.name = "COC4_6_TaskTrackerLayer"
+		tracker_layer.layer = 105
+		add_child(tracker_layer)
+
+	tracker_layer.show()
+	tracker_layer.visible = true
+
+	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
+	if old:
+		old.queue_free()
+
+	var ui_node = get_node_or_null("UI")
+	if ui_node:
+		if ui_node.has_node("TaskProgressTracker"):
+			ui_node.get_node("TaskProgressTracker").queue_free()
+		var old_panel = ui_node.get_node_or_null("ChecklistOverlayPanel")
+		if old_panel: old_panel.queue_free()
+		var old_btn = ui_node.get_node_or_null("ChecklistButton")
+		if old_btn: old_btn.queue_free()
+
+	_task_tracker_panel = PanelContainer.new()
+	_task_tracker_panel.name = "TaskProgressTracker"
+	_task_tracker_panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	_task_tracker_panel.custom_minimum_size = Vector2(335, 0)
+	_task_tracker_panel.z_index = 5
+	_task_tracker_panel.z_as_relative = true
+	tracker_layer.add_child(_task_tracker_panel)
+	_update_task_tracker_position()
+
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
+	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.border_width_left = 1
+	style.border_width_top = 1
+	style.border_width_right = 1
+	style.border_width_bottom = 1
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 10
+	style.content_margin_top = 7
+	style.content_margin_right = 10
+	style.content_margin_bottom = 6
+	_task_tracker_panel.add_theme_stylebox_override("panel", style)
+
+	_task_tracker_vbox = VBoxContainer.new()
+	_task_tracker_vbox.name = "ChecklistVBox"
+	_task_tracker_vbox.add_theme_constant_override("separation", 5)
+	_task_tracker_panel.add_child(_task_tracker_vbox)
+
+	var header = Label.new()
+	header.text = "🎯 Task Progress — COC 4.6"
+	header.add_theme_font_size_override("font_size", 13)
+	header.add_theme_color_override("font_color", Color(1, 1, 1))
+	_task_tracker_vbox.add_child(header)
+
+	var task_names = [
+		"Pick Up & Insert USB Recovery Media",
+		"Power ON Main PC & Access OS Desktop",
+		"Open System Protection (sysdm.cpl)",
+		"Run System Restore Wizard to Baseline",
+		"Perform System Restart & Verify Recovery"
+	]
+
+	_task_step_labels.clear()
+	for i in range(task_names.size()):
+		var t = task_names[i]
+		var item_hbox = HBoxContainer.new()
+		item_hbox.add_theme_constant_override("separation", 8)
+
+		var icon_box = PanelContainer.new()
+		icon_box.custom_minimum_size = Vector2(22, 22)
+		icon_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var ib_style = StyleBoxFlat.new()
+		ib_style.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+		ib_style.border_color = Color(0.4, 0.45, 0.5)
+		ib_style.border_width_left = 1
+		ib_style.border_width_top = 1
+		ib_style.border_width_right = 1
+		ib_style.border_width_bottom = 1
+		ib_style.set_corner_radius_all(3)
+		icon_box.add_theme_stylebox_override("panel", ib_style)
+
+		var icon_lbl = Label.new()
+		icon_lbl.name = "IconLabel"
+		icon_lbl.text = ""
+		icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		icon_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		icon_lbl.add_theme_font_size_override("font_size", 12)
+		icon_lbl.add_theme_color_override("font_color", Color(0.3, 0.9, 0.4))
+		icon_box.add_child(icon_lbl)
+		item_hbox.add_child(icon_box)
+
+		var step_lbl = Label.new()
+		step_lbl.name = "Task%d" % (i + 1)
+		step_lbl.text = t
+		step_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		step_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		step_lbl.custom_minimum_size = Vector2(280, 0)
+		step_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		step_lbl.add_theme_font_size_override("font_size", 11)
+		step_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+		item_hbox.add_child(step_lbl)
+
+		_task_tracker_vbox.add_child(item_hbox)
+		_task_step_labels.append(step_lbl)
+
+	_update_task_tracker_coc4_6()
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		var mon_root = _monitor_overlay.get_node_or_null("PC1MonitorRoot")
+		if mon_root and is_instance_valid(mon_root):
+			_place_task_tracker_behind_windows(mon_root)
+
+func _update_task_tracker_coc4_6() -> void:
+	if not _task_tracker_panel or not is_instance_valid(_task_tracker_panel):
+		_create_task_tracker_ui_coc4_6()
+		return
+	_task_tracker_panel.show()
+	_task_tracker_panel.visible = true
+	_task_tracker_panel.z_index = 5
+	var vbox = _task_tracker_panel.get_node_or_null("ChecklistVBox") as VBoxContainer
+	if not vbox: return
+
+	var task_names = [
+		"Pick Up & Insert USB Recovery Media",
+		"Power ON Main PC & Access OS Desktop",
+		"Open System Protection (sysdm.cpl)",
+		"Run System Restore Wizard to Baseline",
+		"Perform System Restart & Verify Recovery"
+	]
+
+	for i in range(task_names.size()):
+		var hbox: HBoxContainer = null
+		if (i + 1) < vbox.get_child_count():
+			hbox = vbox.get_child(i + 1) as HBoxContainer
+		if not hbox: continue
+
+		var icon_box = hbox.get_child(0) as PanelContainer
+		var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
+		var lbl: Label = null
+		if hbox.get_child_count() > 1:
+			lbl = hbox.get_child(1) as Label
+
+		var is_done = _coc4_6_tasks_status[i]
+		if is_done:
+			if icon_lbl:
+				icon_lbl.text = "✓"
+				icon_lbl.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+			if icon_box:
+				var done_sb = StyleBoxFlat.new()
+				done_sb.bg_color = Color(0.12, 0.35, 0.20, 0.95)
+				done_sb.border_color = Color(0.3, 0.85, 0.4)
+				done_sb.border_width_left = 1
+				done_sb.border_width_top = 1
+				done_sb.border_width_right = 1
+				done_sb.border_width_bottom = 1
+				done_sb.set_corner_radius_all(3)
+				icon_box.add_theme_stylebox_override("panel", done_sb)
+			if lbl:
+				lbl.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+		else:
+			if icon_lbl:
+				icon_lbl.text = ""
+			if icon_box:
+				var pend_sb = StyleBoxFlat.new()
+				pend_sb.bg_color = Color(0.2, 0.22, 0.26, 0.9)
+				pend_sb.border_color = Color(0.4, 0.45, 0.5)
+				pend_sb.border_width_left = 1
+				pend_sb.border_width_top = 1
+				pend_sb.border_width_right = 1
+				pend_sb.border_width_bottom = 1
+				pend_sb.set_corner_radius_all(3)
+				icon_box.add_theme_stylebox_override("panel", pend_sb)
+			if lbl:
+				lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+
+	_update_task_tracker_position()
+
 func _launch_coc4_6_monitor_ui() -> void:
 	if not _coc4_6_pc_powered_on:
 		return
@@ -33881,229 +34561,403 @@ func _launch_coc4_6_monitor_ui() -> void:
 	_monitor_overlay.add_child(root)
 	add_child(_monitor_overlay)
 
-	# PC_2 Desktop Background Screen Texture
+	var bg_fallback = ColorRect.new()
+	bg_fallback.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg_fallback.color = Color(0.04, 0.05, 0.08)
+	root.add_child(bg_fallback)
+
+	# PC Screen Texture
 	var screen_tex_rect = TextureRect.new()
 	screen_tex_rect.name = "ScreenTexture"
 	screen_tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	screen_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	screen_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
-	var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
-	if main_tex:
-		screen_tex_rect.texture = main_tex
-		_apply_screen_texture_to_main_pc_3d(main_tex)
-	else:
-		var bg_fallback = ColorRect.new()
-		bg_fallback.set_anchors_preset(Control.PRESET_FULL_RECT)
-		bg_fallback.color = Color(0.08, 0.12, 0.2)
-		root.add_child(bg_fallback)
 	root.add_child(screen_tex_rect)
 
 	# Top-Right Exit Monitor [ESC] Button
 	var exit_btn = Button.new()
 	exit_btn.name = "ExitMonitorButton"
-	exit_btn.text = "Exit Monitor [ESC]"
+	exit_btn.text = " Exit Monitor [ESC] "
 	exit_btn.anchor_left = 1.0
 	exit_btn.anchor_top = 0.0
 	exit_btn.anchor_right = 1.0
 	exit_btn.anchor_bottom = 0.0
 	exit_btn.offset_left = -160.0
-	exit_btn.offset_top = 15.0
-	exit_btn.offset_right = -15.0
-	exit_btn.offset_bottom = 45.0
+	exit_btn.offset_top = 10.0
+	exit_btn.offset_right = -10.0
+	exit_btn.offset_bottom = 40.0
 	exit_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	var exit_sb = StyleBoxFlat.new()
-	exit_sb.bg_color = Color(0.8, 0.15, 0.15, 0.9)
-	exit_sb.set_corner_radius_all(6)
-	exit_btn.add_theme_stylebox_override("normal", exit_sb)
-	exit_btn.pressed.connect(func():
-		_close_coc4_5_monitor_overlay()
-	)
+	exit_btn.pressed.connect(_close_coc4_5_monitor_overlay)
 	root.add_child(exit_btn)
 
 	if _coc4_6_tasks_status[4]:
 		exit_btn.visible = false
 
-	# Task Progress Overlay HUD Reuse (ChecklistOverlayPanel)
-	_toggle_task_checklist_overlay(root)
+	# 3-Stage Boot & Login Screen Sequence (matching COC 4.5)
+	if not _coc4_6_pc_booted:
+		# Stage 1: "PC BUILDER" logo boot screen with spinner loader (2.6s)
+		var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
+		if boot_tex:
+			screen_tex_rect.texture = boot_tex
+			_apply_screen_texture_to_main_pc_3d(boot_tex)
+
+		var boot_spinner = RoundLoadingSpinner.new()
+		boot_spinner.name = "Coc4_6_BootSpinner"
+		boot_spinner.anchor_left = 0.5
+		boot_spinner.anchor_right = 0.5
+		boot_spinner.anchor_top = 0.91
+		boot_spinner.anchor_bottom = 0.91
+		boot_spinner.offset_left = -25.0
+		boot_spinner.offset_right = 25.0
+		boot_spinner.offset_top = -25.0
+		boot_spinner.offset_bottom = 25.0
+		root.add_child(boot_spinner)
+
+		await get_tree().create_timer(2.6).timeout
+		if not is_instance_valid(root) or not is_instance_valid(_monitor_overlay):
+			return
+		if is_instance_valid(boot_spinner):
+			boot_spinner.queue_free()
+
+		# Stage 2: Cyan "Please wait..." screen with spinner loader (3.0s)
+		var loading_tex = load("res://assets/Screens/LOADING SCREEN.png") as Texture2D
+		if loading_tex:
+			screen_tex_rect.texture = loading_tex
+			_apply_screen_texture_to_main_pc_3d(loading_tex)
+
+		var wait_lbl = Label.new()
+		wait_lbl.name = "Coc4_6_WaitLabel"
+		wait_lbl.text = "Please wait..."
+		wait_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		wait_lbl.anchor_left = 0.5
+		wait_lbl.anchor_right = 0.5
+		wait_lbl.anchor_top = 0.82
+		wait_lbl.anchor_bottom = 0.82
+		wait_lbl.offset_left = -150.0
+		wait_lbl.offset_right = 150.0
+		wait_lbl.offset_top = -20.0
+		wait_lbl.offset_bottom = 20.0
+		wait_lbl.add_theme_font_size_override("font_size", 16)
+		wait_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+		root.add_child(wait_lbl)
+
+		var load_spinner = RoundLoadingSpinner.new()
+		load_spinner.name = "Coc4_6_LoadSpinner"
+		load_spinner.anchor_left = 0.5
+		load_spinner.anchor_right = 0.5
+		load_spinner.anchor_top = 0.91
+		load_spinner.anchor_bottom = 0.91
+		load_spinner.offset_left = -25.0
+		load_spinner.offset_right = 25.0
+		load_spinner.offset_top = -25.0
+		load_spinner.offset_bottom = 25.0
+		root.add_child(load_spinner)
+
+		await get_tree().create_timer(3.0).timeout
+		if not is_instance_valid(root) or not is_instance_valid(_monitor_overlay):
+			return
+		if is_instance_valid(wait_lbl):
+			wait_lbl.queue_free()
+		if is_instance_valid(load_spinner):
+			load_spinner.queue_free()
+
+		# Stage 3: Windows Welcome/Login screen showing user icon, "circuit\student1", "Welcome", and [ Enter ] button
+		var welcome_tex = load("res://assets/Screens/WELCOME SCREEN.png") as Texture2D
+		if welcome_tex:
+			screen_tex_rect.texture = welcome_tex
+			_apply_screen_texture_to_main_pc_3d(welcome_tex)
+
+		var welcome_box = VBoxContainer.new()
+		welcome_box.name = "Coc4_6_WelcomeBox"
+		welcome_box.anchor_left = 0.5
+		welcome_box.anchor_top = 0.5
+		welcome_box.anchor_right = 0.5
+		welcome_box.anchor_bottom = 0.5
+		welcome_box.offset_left = -250.0
+		welcome_box.offset_top = 10.0
+		welcome_box.offset_right = 250.0
+		welcome_box.offset_bottom = 170.0
+		welcome_box.alignment = BoxContainer.ALIGNMENT_CENTER
+		welcome_box.add_theme_constant_override("separation", 14)
+		root.add_child(welcome_box)
+
+		var user_lbl = Label.new()
+		user_lbl.text = "circuit\\student1"
+		user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		user_lbl.add_theme_font_size_override("font_size", 28)
+		user_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 1))
+		user_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+		user_lbl.add_theme_constant_override("outline_size", 4)
+		welcome_box.add_child(user_lbl)
+
+		var welcome_lbl = Label.new()
+		welcome_lbl.text = "Welcome"
+		welcome_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		welcome_lbl.add_theme_font_size_override("font_size", 20)
+		welcome_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0, 0.95))
+		welcome_box.add_child(welcome_lbl)
+
+		var enter_btn = Button.new()
+		enter_btn.name = "WelcomeEnterBtn"
+		enter_btn.text = "Enter"
+		enter_btn.custom_minimum_size = Vector2(140, 40)
+		enter_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		enter_btn.add_theme_font_size_override("font_size", 16)
+		enter_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		welcome_box.add_child(enter_btn)
+
+		var enter_pressed_state = [false]
+		var proceed_to_desktop = func():
+			if enter_pressed_state[0] or not is_instance_valid(welcome_box):
+				return
+			enter_pressed_state[0] = true
+			Global.play_click()
+			welcome_box.queue_free()
+			_coc4_6_pc_booted = true
+			_coc4_6_tasks_status[1] = true
+			var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+			if main_tex:
+				screen_tex_rect.texture = main_tex
+				_apply_screen_texture_to_main_pc_3d(main_tex)
+			_setup_coc4_6_desktop_ui(root)
+			_update_task_tracker_coc4_6()
+
+		enter_btn.pressed.connect(proceed_to_desktop)
+		enter_btn.grab_focus()
+
+		root.gui_input.connect(func(event: InputEvent):
+			if event is InputEventKey and event.pressed and (event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER):
+				proceed_to_desktop.call()
+		)
+		return
+
+	# If already booted, directly set desktop texture and build desktop UI
+	var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+	if main_tex:
+		screen_tex_rect.texture = main_tex
+		_apply_screen_texture_to_main_pc_3d(main_tex)
+	_setup_coc4_6_desktop_ui(root)
+
+func _setup_coc4_6_desktop_ui(root: Control) -> void:
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
+	# Remove any legacy checklist overlay or button
+	var chk_overlay = root.get_node_or_null("ChecklistOverlayPanel")
+	if chk_overlay: chk_overlay.queue_free()
+	var chk_btn = root.get_node_or_null("ChecklistButton")
+	if chk_btn: chk_btn.queue_free()
+
+	# Bottom-right desktop watermark: Logged in: circuit\student1 in black #000000
+	var user_status_lbl = root.get_node_or_null("DesktopWatermark") as Label
+	if not user_status_lbl:
+		user_status_lbl = Label.new()
+		user_status_lbl.name = "DesktopWatermark"
+		user_status_lbl.text = "Logged in: circuit\\student1"
+		user_status_lbl.anchor_left = 1.0
+		user_status_lbl.anchor_top = 1.0
+		user_status_lbl.anchor_right = 1.0
+		user_status_lbl.anchor_bottom = 1.0
+		user_status_lbl.offset_left = -280.0
+		user_status_lbl.offset_top = -68.0
+		user_status_lbl.offset_right = -16.0
+		user_status_lbl.offset_bottom = -46.0
+		user_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		user_status_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		user_status_lbl.add_theme_font_size_override("font_size", 13)
+		user_status_lbl.add_theme_color_override("font_color", Color(0.0, 0.0, 0.0, 1.0))
+		user_status_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		user_status_lbl.z_index = 2
+		root.add_child(user_status_lbl)
+
+	# Desktop Icons Container
+	var icons_container = root.get_node_or_null("DesktopIconsContainer") as VBoxContainer
+	if not icons_container:
+		icons_container = VBoxContainer.new()
+		icons_container.name = "DesktopIconsContainer"
+		icons_container.offset_left = 25.0
+		icons_container.offset_top = 30.0
+		icons_container.add_theme_constant_override("separation", 20)
+		root.add_child(icons_container)
+
+		var make_desktop_icon = func(label_text: String, callback: Callable):
+			var icon_vbox = VBoxContainer.new()
+			icon_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+			icon_vbox.custom_minimum_size = Vector2(75, 75)
+
+			var btn = Button.new()
+			btn.custom_minimum_size = Vector2(60, 50)
+			btn.flat = true
+			btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			btn.text = "💻" if label_text.contains("System") else ("🖥" if label_text.contains("PC") else "🗑")
+			btn.add_theme_font_size_override("font_size", 28)
+			btn.pressed.connect(callback)
+			icon_vbox.add_child(btn)
+
+			var lbl = Label.new()
+			lbl.text = label_text
+			lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			lbl.add_theme_font_size_override("font_size", 11)
+			lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+			lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+			lbl.add_theme_constant_override("outline_size", 3)
+			icon_vbox.add_child(lbl)
+			icons_container.add_child(icon_vbox)
+
+		make_desktop_icon.call("System Properties", func(): _show_sysdm_cpl_window(root))
+		make_desktop_icon.call("This PC", func(): _show_sysdm_cpl_window(root))
+		make_desktop_icon.call("Recycle Bin", func(): pass)
 
 	# Start Menu Popup Panel
-	var start_menu = PanelContainer.new()
-	start_menu.name = "StartMenuPopup"
-	start_menu.anchor_left = 0.0
-	start_menu.anchor_top = 1.0
-	start_menu.anchor_right = 0.0
-	start_menu.anchor_bottom = 1.0
-	start_menu.offset_left = 10.0
-	start_menu.offset_top = -320.0
-	start_menu.offset_right = 280.0
-	start_menu.offset_bottom = -50.0
-	start_menu.visible = false
-
-	var sm_sb = StyleBoxFlat.new()
-	sm_sb.bg_color = Color(0.12, 0.14, 0.18, 0.96)
-	sm_sb.border_width_left = 1
-	sm_sb.border_width_top = 1
-	sm_sb.border_width_right = 1
-	sm_sb.border_width_bottom = 1
-	sm_sb.border_color = Color(0.25, 0.3, 0.4)
-	sm_sb.set_corner_radius_all(8)
-	start_menu.add_theme_stylebox_override("panel", sm_sb)
-	root.add_child(start_menu)
-
-	var sm_vbox = VBoxContainer.new()
-	sm_vbox.add_theme_constant_override("separation", 6)
-	start_menu.add_child(sm_vbox)
-
-	var sm_head = Label.new()
-	sm_head.text = "WaysOS Start Menu"
-	sm_head.add_theme_font_size_override("font_size", 14)
-	sm_head.add_theme_color_override("font_color", Color(0.3, 0.8, 1.0))
-	sm_vbox.add_child(sm_head)
-
-	var sm_sep = HSeparator.new()
-	sm_vbox.add_child(sm_sep)
-
-	# Start Menu Pinned Apps
-	var sm_sysdm_btn = Button.new()
-	sm_sysdm_btn.text = "💻 System Properties (sysdm.cpl)"
-	sm_sysdm_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	sm_sysdm_btn.flat = true
-	sm_sysdm_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	sm_sysdm_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
-	sm_sysdm_btn.pressed.connect(func():
+	var start_menu = root.get_node_or_null("PC2StartMenu") as PanelContainer
+	if not start_menu:
+		start_menu = PanelContainer.new()
+		start_menu.name = "PC2StartMenu"
+		start_menu.anchor_left = 0.0
+		start_menu.anchor_top = 1.0
+		start_menu.anchor_right = 0.0
+		start_menu.anchor_bottom = 1.0
+		start_menu.offset_left = 15.0
+		start_menu.offset_top = -360.0
+		start_menu.offset_right = 265.0
+		start_menu.offset_bottom = -60.0
 		start_menu.visible = false
-		_show_sysdm_cpl_window(root)
-	)
-	sm_vbox.add_child(sm_sysdm_btn)
 
-	var sm_cmd_btn = Button.new()
-	sm_cmd_btn.text = "💻 Command Prompt (cmd.exe)"
-	sm_cmd_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	sm_cmd_btn.flat = true
-	sm_cmd_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	sm_cmd_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
-	sm_cmd_btn.pressed.connect(func():
-		start_menu.visible = false
-		_show_sysdm_cpl_window(root)
-	)
-	sm_vbox.add_child(sm_cmd_btn)
+		var sm_style = StyleBoxFlat.new()
+		sm_style.bg_color = Color(0.1, 0.12, 0.16, 0.96)
+		sm_style.border_color = Color(0.3, 0.35, 0.45, 0.9)
+		sm_style.border_width_left = 1
+		sm_style.border_width_top = 1
+		sm_style.border_width_right = 1
+		sm_style.border_width_bottom = 1
+		sm_style.set_corner_radius_all(6)
+		sm_style.set_content_margin_all(8)
+		start_menu.add_theme_stylebox_override("panel", sm_style)
+		root.add_child(start_menu)
 
-	var sm_run_btn = Button.new()
-	sm_run_btn.text = "▶ Run... (sysdm.cpl)"
-	sm_run_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	sm_run_btn.flat = true
-	sm_run_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	sm_run_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
-	sm_run_btn.pressed.connect(func():
-		start_menu.visible = false
-		_show_sysdm_cpl_window(root)
-	)
-	sm_vbox.add_child(sm_run_btn)
+		var sm_vbox = VBoxContainer.new()
+		sm_vbox.add_theme_constant_override("separation", 6)
+		start_menu.add_child(sm_vbox)
 
-	# Clickable Bottom-Left Logo Button (with 250ms Input Debounce Guard)
-	var start_logo_btn = Button.new()
-	start_logo_btn.flat = true
-	start_logo_btn.text = ""
-	start_logo_btn.anchor_left = 0.0
-	start_logo_btn.anchor_top = 1.0
-	start_logo_btn.anchor_right = 0.0
-	start_logo_btn.anchor_bottom = 1.0
-	start_logo_btn.offset_left = 0.0
-	start_logo_btn.offset_top = -65.0
-	start_logo_btn.offset_right = 75.0
-	start_logo_btn.offset_bottom = 0.0
-	start_logo_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	var empty_sb = StyleBoxEmpty.new()
-	start_logo_btn.add_theme_stylebox_override("normal", empty_sb)
-	start_logo_btn.add_theme_stylebox_override("hover", empty_sb)
-	start_logo_btn.add_theme_stylebox_override("pressed", empty_sb)
-	start_logo_btn.add_theme_stylebox_override("focus", empty_sb)
-	var last_start_toggle_time = [0]
-	start_logo_btn.pressed.connect(func():
-		var now = Time.get_ticks_msec()
-		if now - last_start_toggle_time[0] < 250:
-			return
-		last_start_toggle_time[0] = now
-		start_menu.visible = not start_menu.visible
-	)
-	root.add_child(start_logo_btn)
+		var sm_header = Label.new()
+		sm_header.text = "circuit\\student1"
+		sm_header.add_theme_font_size_override("font_size", 14)
+		sm_header.add_theme_color_override("font_color", Color(1, 1, 1))
+		sm_vbox.add_child(sm_header)
+
+		var sm_sep = ColorRect.new()
+		sm_sep.custom_minimum_size = Vector2(0, 1)
+		sm_sep.color = Color(0.3, 0.35, 0.45)
+		sm_vbox.add_child(sm_sep)
+
+		var pinned_lbl = Label.new()
+		pinned_lbl.text = "Pinned Apps"
+		pinned_lbl.add_theme_font_size_override("font_size", 11)
+		pinned_lbl.add_theme_color_override("font_color", Color(0.6, 0.7, 0.8))
+		sm_vbox.add_child(pinned_lbl)
+
+		var sm_sysdm_btn = Button.new()
+		sm_sysdm_btn.text = "💻 System Properties (sysdm.cpl)"
+		sm_sysdm_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		sm_sysdm_btn.flat = true
+		sm_sysdm_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		sm_sysdm_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+		sm_sysdm_btn.pressed.connect(func():
+			start_menu.visible = false
+			_show_sysdm_cpl_window(root)
+		)
+		sm_vbox.add_child(sm_sysdm_btn)
+
+		var sm_cmd_btn = Button.new()
+		sm_cmd_btn.text = "💻 Command Prompt (cmd.exe)"
+		sm_cmd_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		sm_cmd_btn.flat = true
+		sm_cmd_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		sm_cmd_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+		sm_cmd_btn.pressed.connect(func():
+			start_menu.visible = false
+			_show_sysdm_cpl_window(root)
+		)
+		sm_vbox.add_child(sm_cmd_btn)
+
+		var sm_run_btn = Button.new()
+		sm_run_btn.text = "▶ Run... (sysdm.cpl)"
+		sm_run_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		sm_run_btn.flat = true
+		sm_run_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		sm_run_btn.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+		sm_run_btn.pressed.connect(func():
+			start_menu.visible = false
+			_show_sysdm_cpl_window(root)
+		)
+		sm_vbox.add_child(sm_run_btn)
+
+	# Clickable Area over Wallpaper's Bottom-Left Logo
+	var start_logo_btn = root.get_node_or_null("StartLogoBtn") as Button
+	if not start_logo_btn:
+		start_logo_btn = Button.new()
+		start_logo_btn.name = "StartLogoBtn"
+		start_logo_btn.flat = true
+		start_logo_btn.text = ""
+		start_logo_btn.anchor_left = 0.0
+		start_logo_btn.anchor_top = 1.0
+		start_logo_btn.anchor_right = 0.0
+		start_logo_btn.anchor_bottom = 1.0
+		start_logo_btn.offset_left = 0.0
+		start_logo_btn.offset_top = -65.0
+		start_logo_btn.offset_right = 75.0
+		start_logo_btn.offset_bottom = 0.0
+		start_logo_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var empty_sb = StyleBoxEmpty.new()
+		start_logo_btn.add_theme_stylebox_override("normal", empty_sb)
+		start_logo_btn.add_theme_stylebox_override("hover", empty_sb)
+		start_logo_btn.add_theme_stylebox_override("pressed", empty_sb)
+		start_logo_btn.add_theme_stylebox_override("focus", empty_sb)
+		var last_start_toggle_time = [0]
+		start_logo_btn.pressed.connect(func():
+			var now = Time.get_ticks_msec()
+			if now - last_start_toggle_time[0] < 250:
+				return
+			last_start_toggle_time[0] = now
+			start_menu.visible = not start_menu.visible
+		)
+		root.add_child(start_logo_btn)
 
 	# Dynamic In-Monitor Subtitle Instruction Panel (Bottom Center)
-	var sub_inst_panel = PanelContainer.new()
-	sub_inst_panel.name = "MonitorSubInstructionPanel"
-	sub_inst_panel.anchor_left = 0.5
-	sub_inst_panel.anchor_top = 1.0
-	sub_inst_panel.anchor_right = 0.5
-	sub_inst_panel.anchor_bottom = 1.0
-	sub_inst_panel.offset_left = -320.0
-	sub_inst_panel.offset_top = -45.0
-	sub_inst_panel.offset_right = 320.0
-	sub_inst_panel.offset_bottom = -10.0
+	var sub_inst_panel = root.get_node_or_null("MonitorSubInstructionPanel") as PanelContainer
+	if not sub_inst_panel:
+		sub_inst_panel = PanelContainer.new()
+		sub_inst_panel.name = "MonitorSubInstructionPanel"
+		sub_inst_panel.anchor_left = 0.5
+		sub_inst_panel.anchor_top = 1.0
+		sub_inst_panel.anchor_right = 0.5
+		sub_inst_panel.anchor_bottom = 1.0
+		sub_inst_panel.offset_left = -320.0
+		sub_inst_panel.offset_top = -45.0
+		sub_inst_panel.offset_right = 320.0
+		sub_inst_panel.offset_bottom = -10.0
 
-	var sub_sb = StyleBoxFlat.new()
-	sub_sb.bg_color = Color(0.1, 0.12, 0.16, 0.92)
-	sub_sb.border_width_left = 1
-	sub_sb.border_width_top = 1
-	sub_sb.border_width_right = 1
-	sub_sb.border_width_bottom = 1
-	sub_sb.border_color = Color(0.3, 0.6, 0.9, 0.8)
-	sub_sb.set_corner_radius_all(6)
-	sub_inst_panel.add_theme_stylebox_override("panel", sub_sb)
-	root.add_child(sub_inst_panel)
+		var sub_sb = StyleBoxFlat.new()
+		sub_sb.bg_color = Color(0.1, 0.12, 0.16, 0.92)
+		sub_sb.border_width_left = 1
+		sub_sb.border_width_top = 1
+		sub_sb.border_width_right = 1
+		sub_sb.border_width_bottom = 1
+		sub_sb.border_color = Color(0.3, 0.6, 0.9, 0.8)
+		sub_sb.set_corner_radius_all(6)
+		sub_inst_panel.add_theme_stylebox_override("panel", sub_sb)
+		root.add_child(sub_inst_panel)
 
-	var sub_inst_label = Label.new()
-	sub_inst_label.name = "MonitorSubInstructionLabel"
-	sub_inst_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub_inst_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	sub_inst_label.add_theme_font_size_override("font_size", 12)
-	sub_inst_label.add_theme_color_override("font_color", Color(0.3, 0.9, 1.0))
-	sub_inst_panel.add_child(sub_inst_label)
+		var sub_inst_label = Label.new()
+		sub_inst_label.name = "MonitorSubInstructionLabel"
+		sub_inst_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sub_inst_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		sub_inst_label.add_theme_font_size_override("font_size", 12)
+		sub_inst_label.add_theme_color_override("font_color", Color(0.3, 0.9, 1.0))
+		sub_inst_panel.add_child(sub_inst_label)
 
 	_update_coc4_6_monitor_sub_instruction(root)
-
-	# Multi-Stage Screen Texture Boot Sequence with Animated Spinner & Welcome Login Gate for Task 2
-	if not _coc4_6_tasks_status[1]:
-		start_logo_btn.visible = false
-
-		var boot_tex_rect = TextureRect.new()
-		boot_tex_rect.name = "BootScreenTextureRect"
-		boot_tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-		boot_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		boot_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
-
-		var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
-		var loading_tex = load("res://assets/Screens/LOADING SCREEN.png") as Texture2D
-		var welcome_tex = load("res://assets/Screens/WELCOME SCREEN.png") as Texture2D
-
-		if boot_tex: boot_tex_rect.texture = boot_tex
-		root.add_child(boot_tex_rect)
-
-		# Stage 1: Display BOOT SCREEN.png for 1.5s
-		get_tree().create_timer(1.5).timeout.connect(func():
-			if not is_instance_valid(boot_tex_rect): return
-
-			# Stage 2: Display LOADING SCREEN.png with Animated Circular Loading Spinner (2.0s)
-			if loading_tex: boot_tex_rect.texture = loading_tex
-			var spinner = _create_boot_loading_spinner(boot_tex_rect)
-
-			get_tree().create_timer(2.0).timeout.connect(func():
-				if not is_instance_valid(boot_tex_rect): return
-				if is_instance_valid(spinner): spinner.queue_free()
-
-				# Stage 3: Display WELCOME SCREEN.png with Interactive Login Gate Card
-				if welcome_tex: boot_tex_rect.texture = welcome_tex
-
-				var transition_to_desktop = func():
-					if is_instance_valid(boot_tex_rect):
-						boot_tex_rect.queue_free()
-					start_logo_btn.visible = true
-					_coc4_6_tasks_status[1] = true
-					_refresh_checklist_items_unified_active()
-					_update_coc4_6_monitor_sub_instruction(root)
-
-				_create_welcome_login_card(boot_tex_rect, transition_to_desktop)
-			)
-		)
+	_place_task_tracker_behind_windows(root)
+	_update_task_tracker_coc4_6()
 
 func _update_coc4_6_monitor_sub_instruction(root: Control = null, custom_text: String = "") -> void:
 	if not root and _monitor_overlay and is_instance_valid(_monitor_overlay):
@@ -34125,119 +34979,6 @@ func _update_coc4_6_monitor_sub_instruction(root: Control = null, custom_text: S
 		sub_lbl.text = "Review restoration confirmation and click [Close] to complete recovery."
 	else:
 		sub_lbl.text = ""
-
-func _create_boot_loading_spinner(parent: Control) -> Control:
-	var spin_container = VBoxContainer.new()
-	spin_container.name = "AnimatedBootSpinner"
-	spin_container.set_anchors_preset(Control.PRESET_CENTER)
-	spin_container.anchor_left = 0.5
-	spin_container.anchor_top = 0.55
-	spin_container.anchor_right = 0.5
-	spin_container.anchor_bottom = 0.55
-	spin_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	spin_container.grow_vertical = Control.GROW_DIRECTION_BOTH
-	spin_container.alignment = BoxContainer.ALIGNMENT_CENTER
-	spin_container.add_theme_constant_override("separation", 10)
-
-	var spin_lbl = Label.new()
-	spin_lbl.name = "SpinnerLabel"
-	spin_lbl.text = "↻"
-	spin_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	spin_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	spin_lbl.add_theme_font_size_override("font_size", 42)
-	spin_lbl.add_theme_color_override("font_color", Color(0.3, 0.85, 1.0))
-	spin_lbl.pivot_offset = Vector2(21, 21)
-	spin_container.add_child(spin_lbl)
-
-	var tween = spin_container.create_tween().set_loops()
-	tween.tween_property(spin_lbl, "rotation", TAU, 1.0).from(0.0)
-
-	parent.add_child(spin_container)
-	return spin_container
-
-func _create_welcome_login_card(parent: Control, on_login_callback: Callable) -> void:
-	var welcome_container = VBoxContainer.new()
-	welcome_container.name = "PC2WelcomeContainer"
-	welcome_container.alignment = BoxContainer.ALIGNMENT_CENTER
-	welcome_container.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	welcome_container.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	welcome_container.grow_vertical = Control.GROW_DIRECTION_BOTH
-	welcome_container.custom_minimum_size = Vector2(400, 220)
-	welcome_container.offset_top += 100
-	welcome_container.offset_bottom += 100
-	parent.add_child(welcome_container)
-
-	var panel = PanelContainer.new()
-	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.1, 0.1, 0.1, 0.75)
-	style.corner_radius_top_left = 12
-	style.corner_radius_top_right = 12
-	style.corner_radius_bottom_left = 12
-	style.corner_radius_bottom_right = 12
-	panel.add_theme_stylebox_override("panel", style)
-	welcome_container.add_child(panel)
-
-	var inner_vbox = VBoxContainer.new()
-	inner_vbox.add_theme_constant_override("separation", 12)
-	panel.add_child(inner_vbox)
-
-	var title = Label.new()
-	title.name = "WelcomeTitle"
-	title.text = "Welcome"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 24)
-	title.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
-	inner_vbox.add_child(title)
-
-	var pc_name_lbl = Label.new()
-	pc_name_lbl.name = "PCMainLabel"
-	pc_name_lbl.text = "PC_Main"
-	pc_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pc_name_lbl.add_theme_font_size_override("font_size", 18)
-	pc_name_lbl.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
-	inner_vbox.add_child(pc_name_lbl)
-
-	var btn_hbox = HBoxContainer.new()
-	btn_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	inner_vbox.add_child(btn_hbox)
-
-	var enter_button = Button.new()
-	enter_button.text = "Enter ▶"
-	enter_button.custom_minimum_size = Vector2(160, 42)
-	enter_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	enter_button.add_theme_font_size_override("font_size", 15)
-	enter_button.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
-
-	var btn_sb = StyleBoxFlat.new()
-	btn_sb.bg_color = Color(0.18, 0.52, 0.92, 0.95)
-	btn_sb.set_corner_radius_all(8)
-	enter_button.add_theme_stylebox_override("normal", btn_sb)
-
-	var btn_hover_sb = StyleBoxFlat.new()
-	btn_hover_sb.bg_color = Color(0.25, 0.65, 1.0, 1.0)
-	btn_hover_sb.set_corner_radius_all(8)
-	enter_button.add_theme_stylebox_override("hover", btn_hover_sb)
-
-	var btn_pressed_sb = StyleBoxFlat.new()
-	btn_pressed_sb.bg_color = Color(0.12, 0.4, 0.75, 1.0)
-	btn_pressed_sb.set_corner_radius_all(8)
-	enter_button.add_theme_stylebox_override("pressed", btn_pressed_sb)
-
-	btn_hbox.add_child(enter_button)
-
-	var logged_in = [false]
-	var do_login = func():
-		if logged_in[0]: return
-		logged_in[0] = true
-		on_login_callback.call()
-
-	enter_button.pressed.connect(do_login)
-
-	parent.gui_input.connect(func(event: InputEvent):
-		if event is InputEventKey and event.pressed and not event.echo:
-			if event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
-				do_login.call()
-	)
 
 func _show_sysdm_cpl_window(root: Control) -> void:
 	if not root: return
@@ -34826,7 +35567,7 @@ func _show_coc4_6_reboot_simulation(root: Control) -> void:
 	if not root: return
 	_update_coc4_6_monitor_sub_instruction(root, "Restarting WaysOS...")
 
-	# Stage 1: Display Black Screen with "Restarting..." (1.5s)
+	# Stage 1: Display Black Screen with "Restarting WaysOS..." and RoundLoadingSpinner (1.5s)
 	var reboot_overlay = ColorRect.new()
 	reboot_overlay.name = "RebootSimulationOverlay"
 	reboot_overlay.color = Color(0.0, 0.0, 0.0, 1.0)
@@ -34839,19 +35580,32 @@ func _show_coc4_6_reboot_simulation(root: Control) -> void:
 	r_vbox.add_theme_constant_override("separation", 16)
 	reboot_overlay.add_child(r_vbox)
 
-	var spin_lbl = Label.new()
-	spin_lbl.text = "↻"
-	spin_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	spin_lbl.add_theme_font_size_override("font_size", 38)
-	spin_lbl.add_theme_color_override("font_color", Color(0.3, 0.85, 1.0))
-	r_vbox.add_child(spin_lbl)
+	var reboot_spinner = RoundLoadingSpinner.new()
+	reboot_spinner.name = "Coc4_6_RebootSpinner"
+	reboot_spinner.anchor_left = 0.5
+	reboot_spinner.anchor_right = 0.5
+	reboot_spinner.anchor_top = 0.5
+	reboot_spinner.anchor_bottom = 0.5
+	reboot_spinner.offset_left = -25.0
+	reboot_spinner.offset_right = 25.0
+	reboot_spinner.offset_top = -25.0
+	reboot_spinner.offset_bottom = 25.0
+	reboot_overlay.add_child(reboot_spinner)
 
 	var restart_lbl = Label.new()
-	restart_lbl.text = "Restarting..."
+	restart_lbl.text = "Restarting WaysOS..."
 	restart_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	restart_lbl.anchor_left = 0.5
+	restart_lbl.anchor_right = 0.5
+	restart_lbl.anchor_top = 0.58
+	restart_lbl.anchor_bottom = 0.58
+	restart_lbl.offset_left = -150.0
+	restart_lbl.offset_right = 150.0
+	restart_lbl.offset_top = -15.0
+	restart_lbl.offset_bottom = 15.0
 	restart_lbl.add_theme_font_size_override("font_size", 18)
 	restart_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
-	r_vbox.add_child(restart_lbl)
+	reboot_overlay.add_child(restart_lbl)
 
 	var boot_tex = load("res://assets/Screens/BOOT SCREEN.png") as Texture2D
 	var loading_tex = load("res://assets/Screens/LOADING SCREEN.png") as Texture2D
@@ -34859,38 +35613,133 @@ func _show_coc4_6_reboot_simulation(root: Control) -> void:
 
 	get_tree().create_timer(1.5).timeout.connect(func():
 		if not is_instance_valid(reboot_overlay): return
+		if is_instance_valid(reboot_spinner): reboot_spinner.queue_free()
+		if is_instance_valid(restart_lbl): restart_lbl.queue_free()
+		if is_instance_valid(r_vbox): r_vbox.queue_free()
 
-		r_vbox.visible = false
 		var reboot_tex_rect = TextureRect.new()
 		reboot_tex_rect.name = "RebootTexRect"
 		reboot_tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 		reboot_tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		reboot_tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
 
-		# Stage 2: Display BOOT SCREEN.png (1.5s)
+		# Stage 2: Display BOOT SCREEN.png with RoundLoadingSpinner (1.5s)
 		if boot_tex: reboot_tex_rect.texture = boot_tex
 		reboot_overlay.add_child(reboot_tex_rect)
 
+		var boot_spin = RoundLoadingSpinner.new()
+		boot_spin.name = "Coc4_6_BootSpin"
+		boot_spin.anchor_left = 0.5
+		boot_spin.anchor_right = 0.5
+		boot_spin.anchor_top = 0.91
+		boot_spin.anchor_bottom = 0.91
+		boot_spin.offset_left = -25.0
+		boot_spin.offset_right = 25.0
+		boot_spin.offset_top = -25.0
+		boot_spin.offset_bottom = 25.0
+		reboot_overlay.add_child(boot_spin)
+
 		get_tree().create_timer(1.5).timeout.connect(func():
 			if not is_instance_valid(reboot_overlay): return
+			if is_instance_valid(boot_spin): boot_spin.queue_free()
 
 			# Stage 3: Display LOADING SCREEN.png with Animated Circular Loading Spinner (2.0s)
 			if loading_tex: reboot_tex_rect.texture = loading_tex
-			var spinner = _create_boot_loading_spinner(reboot_tex_rect)
+			var load_spin = RoundLoadingSpinner.new()
+			load_spin.name = "Coc4_6_LoadSpin"
+			load_spin.anchor_left = 0.5
+			load_spin.anchor_right = 0.5
+			load_spin.anchor_top = 0.91
+			load_spin.anchor_bottom = 0.91
+			load_spin.offset_left = -25.0
+			load_spin.offset_right = 25.0
+			load_spin.offset_top = -25.0
+			load_spin.offset_bottom = 25.0
+			reboot_overlay.add_child(load_spin)
+
+			var restoring_lbl = Label.new()
+			restoring_lbl.text = "Restoring system configuration..."
+			restoring_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			restoring_lbl.anchor_left = 0.5
+			restoring_lbl.anchor_right = 0.5
+			restoring_lbl.anchor_top = 0.82
+			restoring_lbl.anchor_bottom = 0.82
+			restoring_lbl.offset_left = -180.0
+			restoring_lbl.offset_right = 180.0
+			restoring_lbl.offset_top = -20.0
+			restoring_lbl.offset_bottom = 20.0
+			restoring_lbl.add_theme_font_size_override("font_size", 15)
+			restoring_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+			reboot_overlay.add_child(restoring_lbl)
 
 			get_tree().create_timer(2.0).timeout.connect(func():
 				if not is_instance_valid(reboot_overlay): return
-				if is_instance_valid(spinner): spinner.queue_free()
+				if is_instance_valid(load_spin): load_spin.queue_free()
+				if is_instance_valid(restoring_lbl): restoring_lbl.queue_free()
 
-				# Stage 4: Display WELCOME SCREEN.png with Interactive Login Gate Card -> Load clean Desktop and Dialog
+				# Stage 4: Display WELCOME SCREEN.png with Interactive Welcome Gate
 				if welcome_tex: reboot_tex_rect.texture = welcome_tex
 
-				var finish_reboot = func():
-					if is_instance_valid(reboot_overlay):
-						reboot_overlay.queue_free()
+				var welcome_box = VBoxContainer.new()
+				welcome_box.name = "Coc4_6_PostRebootWelcome"
+				welcome_box.anchor_left = 0.5
+				welcome_box.anchor_top = 0.5
+				welcome_box.anchor_right = 0.5
+				welcome_box.anchor_bottom = 0.5
+				welcome_box.offset_left = -250.0
+				welcome_box.offset_top = 10.0
+				welcome_box.offset_right = 250.0
+				welcome_box.offset_bottom = 170.0
+				welcome_box.alignment = BoxContainer.ALIGNMENT_CENTER
+				welcome_box.add_theme_constant_override("separation", 14)
+				reboot_overlay.add_child(welcome_box)
+
+				var u_lbl = Label.new()
+				u_lbl.text = "circuit\\student1"
+				u_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				u_lbl.add_theme_font_size_override("font_size", 28)
+				u_lbl.add_theme_color_override("font_color", Color(1, 1, 1, 1))
+				u_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+				u_lbl.add_theme_constant_override("outline_size", 4)
+				welcome_box.add_child(u_lbl)
+
+				var w_lbl = Label.new()
+				w_lbl.text = "Welcome"
+				w_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				w_lbl.add_theme_font_size_override("font_size", 20)
+				w_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0, 0.95))
+				welcome_box.add_child(w_lbl)
+
+				var enter_btn = Button.new()
+				enter_btn.name = "PostRebootEnterBtn"
+				enter_btn.text = "Enter"
+				enter_btn.custom_minimum_size = Vector2(140, 40)
+				enter_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+				enter_btn.add_theme_font_size_override("font_size", 16)
+				enter_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+				welcome_box.add_child(enter_btn)
+
+				var enter_clicked = [false]
+				var on_enter_action = func():
+					if enter_clicked[0] or not is_instance_valid(reboot_overlay):
+						return
+					enter_clicked[0] = true
+					Global.play_click()
+					reboot_overlay.queue_free()
+					var main_tex = load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+					var scr_tex = root.get_node_or_null("ScreenTexture") as TextureRect
+					if scr_tex and main_tex:
+						scr_tex.texture = main_tex
+						_apply_screen_texture_to_main_pc_3d(main_tex)
 					_show_coc4_6_completion_dialog(root)
 
-				_create_welcome_login_card(reboot_tex_rect, finish_reboot)
+				enter_btn.pressed.connect(on_enter_action)
+				enter_btn.grab_focus()
+
+				root.gui_input.connect(func(event: InputEvent):
+					if event is InputEventKey and event.pressed and (event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER):
+						on_enter_action.call()
+				)
 			)
 		)
 	)
@@ -34959,6 +35808,7 @@ func _show_coc4_6_completion_dialog(root: Control) -> void:
 	close_btn.pressed.connect(func():
 		comp_dialog.queue_free()
 		_coc4_6_tasks_status[4] = true
+		_update_task_tracker_coc4_6()
 		_refresh_checklist_items_unified_active()
 
 		var exit_btn = root.get_node_or_null("ExitMonitorButton")
@@ -34970,11 +35820,28 @@ func _show_coc4_6_completion_dialog(root: Control) -> void:
 	c_vbox.add_child(c_btn_hbox)
 
 func _show_coc4_6_quest_complete_modal(root: Control = null) -> void:
+	_is_coc4_6_completed = true
+	if player_body:
+		player_body.velocity = Vector3.ZERO
+
 	Global.update_quest_progress(46, 100.0)
 
 	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if status_label: status_label.text = ""
+	var sp_modal = get_node_or_null("UI/StatusPanel")
+	if sp_modal: sp_modal.visible = false
 
+	var pause_btn = get_node_or_null("UI/PauseButton")
+	if not pause_btn: pause_btn = find_child("PauseButton", true, false)
+	if pause_btn: pause_btn.visible = false
+
+	var tracker_layer = get_node_or_null("COC4_6_TaskTrackerLayer") as CanvasLayer
+	if tracker_layer and is_instance_valid(tracker_layer):
+		tracker_layer.hide()
+	if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		_task_tracker_panel.hide()
+
+	# Disable / hide Exit Monitor [ESC] button when Quest Completed modal is shown
 	if root:
 		var exit_btn = root.get_node_or_null("ExitMonitorButton")
 		if exit_btn: exit_btn.visible = false
@@ -34990,81 +35857,103 @@ func _show_coc4_6_quest_complete_modal(root: Control = null) -> void:
 	modal.anchor_top = 0.5
 	modal.anchor_right = 0.5
 	modal.anchor_bottom = 0.5
-	modal.offset_left = -220.0
-	modal.offset_top = -140.0
-	modal.offset_right = 220.0
-	modal.offset_bottom = 140.0
+	modal.offset_left = -260.0
+	modal.offset_top = -150.0
+	modal.offset_right = 260.0
+	modal.offset_bottom = 150.0
+	modal.z_index = 2000
+	modal.z_as_relative = false
 
-	var modal_style = StyleBoxFlat.new()
-	modal_style.bg_color = Color(0.08, 0.12, 0.18, 0.98)
-	modal_style.border_width_left = 2
-	modal_style.border_width_top = 2
-	modal_style.border_width_right = 2
-	modal_style.border_width_bottom = 2
-	modal_style.border_color = Color(0.0, 1.0, 0.4, 0.9)
-	modal_style.corner_radius_top_left = 12
-	modal_style.corner_radius_top_right = 12
-	modal_style.corner_radius_bottom_left = 12
-	modal_style.corner_radius_bottom_right = 12
-	modal.add_theme_stylebox_override("panel", modal_style)
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(0.06, 0.12, 0.22, 0.98)
+	style.border_color = Color(0.3, 0.85, 0.4, 0.9)
+	style.border_width_left = 2
+	style.border_width_top = 2
+	style.border_width_right = 2
+	style.border_width_bottom = 2
+	style.corner_radius_top_left = 12
+	style.corner_radius_top_right = 12
+	style.corner_radius_bottom_left = 12
+	style.corner_radius_bottom_right = 12
+	style.shadow_color = Color(0, 0, 0, 0.5)
+	style.shadow_size = 14
+	modal.add_theme_stylebox_override("panel", style)
+
+	var margin = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 22)
+	margin.add_theme_constant_override("margin_right", 22)
+	margin.add_theme_constant_override("margin_top", 18)
+	margin.add_theme_constant_override("margin_bottom", 18)
+	modal.add_child(margin)
 
 	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
-	vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	vbox.add_theme_constant_override("margin_left", 20)
-	vbox.add_theme_constant_override("margin_top", 16)
-	vbox.add_theme_constant_override("margin_right", 20)
-	vbox.add_theme_constant_override("margin_bottom", 16)
-	modal.add_child(vbox)
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
 
-	var title_label = Label.new()
-	title_label.text = "🏆 QUEST COMPLETED! 🏆"
-	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title_label.add_theme_font_size_override("font_size", 18)
-	title_label.add_theme_color_override("font_color", Color(0.0, 1.0, 0.4))
-	vbox.add_child(title_label)
+	var title = Label.new()
+	title.text = "COC 4.6 COMPLETED!"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
+	vbox.add_child(title)
 
-	var desc_label = Label.new()
-	desc_label.text = "COC 4.6 — System Recovery & Disaster Restore\n\nAll tasks completed successfully:\n• USB Recovery Media Inserted\n• Main PC Powered ON & OS Desktop Accessed\n• System Protection (sysdm.cpl) Opened\n• System Restore Wizard Executed to Baseline\n• Disaster Recovery & Reboot Verified"
-	desc_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc_label.add_theme_font_size_override("font_size", 11)
-	desc_label.add_theme_color_override("font_color", Color(0.85, 0.9, 0.95))
-	vbox.add_child(desc_label)
+	var badge = Label.new()
+	badge.text = "🏆 SYSTEM RECOVERY & DISASTER RESTORE SUCCESS 🏆"
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	badge.add_theme_font_size_override("font_size", 13)
+	badge.add_theme_color_override("font_color", Color(1.0, 0.84, 0.0))
+	vbox.add_child(badge)
 
-	var score_label = Label.new()
-	score_label.text = "100% Score"
-	score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	score_label.add_theme_font_size_override("font_size", 16)
-	score_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
-	vbox.add_child(score_label)
+	vbox.add_child(HSeparator.new())
 
-	var return_btn = Button.new()
-	return_btn.text = "Return to Main Menu"
-	return_btn.custom_minimum_size = Vector2(160, 36)
-	return_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	return_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	var r_style = StyleBoxFlat.new()
-	r_style.bg_color = Color(0.12, 0.45, 0.25, 0.95)
-	r_style.corner_radius_top_left = 6
-	r_style.corner_radius_top_right = 6
-	r_style.corner_radius_bottom_left = 6
-	r_style.corner_radius_bottom_right = 6
-	return_btn.add_theme_stylebox_override("normal", r_style)
+	var desc = Label.new()
+	desc.text = "Task: System Recovery & Disaster Restore\nStatus: SUCCESS!\n\nSuccessfully connected Recovery USB Media, powered on UPS and Main PC, executed System Restore to baseline image, and verified full disaster recovery restoration."
+	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	desc.add_theme_font_size_override("font_size", 11)
+	desc.add_theme_color_override("font_color", Color(0.85, 0.95, 0.88))
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(desc)
 
-	return_btn.pressed.connect(func():
-		modal.queue_free()
-		_close_coc4_5_monitor_overlay()
+	var finish_btn = Button.new()
+	finish_btn.text = " Finish & Return "
+	finish_btn.custom_minimum_size = Vector2(160, 40)
+	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	finish_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+	var eb_norm = StyleBoxFlat.new()
+	eb_norm.bg_color = Color(0.12, 0.50, 0.28, 0.95)
+	eb_norm.border_color = Color(0.3, 0.9, 0.5, 0.9)
+	eb_norm.set_border_width_all(1)
+	eb_norm.set_corner_radius_all(6)
+	finish_btn.add_theme_stylebox_override("normal", eb_norm)
+
+	var eb_hover = eb_norm.duplicate() as StyleBoxFlat
+	eb_hover.bg_color = Color(0.16, 0.58, 0.32, 1.0)
+	finish_btn.add_theme_stylebox_override("hover", eb_hover)
+
+	finish_btn.pressed.connect(func():
+		Global.play_click()
+		Global.active_simulator_quest = 0
+		Global.is_pc_quest_mode = false
 		Global.reset_mode_states()
+		if _monitor_overlay and is_instance_valid(_monitor_overlay):
+			_monitor_overlay.queue_free()
+			_monitor_overlay = null
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
 	)
-	vbox.add_child(return_btn)
+	vbox.add_child(finish_btn)
 
 	if root:
 		root.add_child(modal)
+		modal.z_index = 2000
+		modal.z_as_relative = false
 		root.move_child(modal, root.get_child_count() - 1)
-	elif _monitor_overlay and is_instance_valid(_monitor_overlay):
-		var mon_root = _monitor_overlay.get_node_or_null("PC1MonitorRoot")
-		if mon_root:
-			mon_root.add_child(modal)
-			mon_root.move_child(modal, mon_root.get_child_count() - 1)
+	else:
+		var ui_node = get_node_or_null("UI")
+		if ui_node:
+			ui_node.add_child(modal)
+			modal.z_index = 2000
+			modal.z_as_relative = false
+
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
