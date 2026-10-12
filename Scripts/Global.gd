@@ -2,6 +2,7 @@
 extends Node
 
 signal orientation_changed(is_portrait: bool)
+@warning_ignore("unused_signal")
 signal xp_updated(new_xp: int)
 
 

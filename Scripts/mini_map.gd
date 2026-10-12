@@ -1,49 +1,54 @@
 extends Control
 
 ## MiniMap
-## Final stable version with Rotation-around-Player and Panning.
+## Displays synchronized campus minimap with panning and directional arrow matching Location Map.
 
 @export_group("References")
 @export var map_texture: Texture2D
 @export var player_icon_texture: Texture2D
+@export_file("*.json") var data_path: String = "res://wayquest_map_data.json"
 
 @export_group("Scaling Settings")
-@export var rotation_offset: float = 180.0
+@export var rotation_offset: float = 148.0
+@export var map_zoom: float = 1.0
+@export var rotate_map: bool = false
 @export var db_min := Vector2(0, 0)
 @export var db_max := Vector2(2000, 2000)
 
 @onready var rotation_pivot: Node2D = %RotationPivot
 @onready var map_container: Node2D = %MapContainer
-@onready var map_sprite: Sprite2D = %MapSprite
-@onready var player_icon: Sprite2D = %PlayerIcon
+@onready var campus_drawer: Node2D = %CampusDrawer
+@onready var player_arrow: Node2D = %PlayerArrow
+@onready var player_icon: Node2D = %PlayerArrow
 @onready var line_2d: Line2D = %Line2D
 
+var map_size := Vector2(1024, 799)
 var current_node_pos := Vector2.ZERO
+var _tween: Tween = null
 
 signal clicked
 
+func _bind_nodes_if_needed() -> void:
+	if not rotation_pivot:
+		rotation_pivot = get_node_or_null("%RotationPivot")
+	if not map_container:
+		map_container = get_node_or_null("%MapContainer")
+	if not campus_drawer:
+		campus_drawer = get_node_or_null("%CampusDrawer")
+	if not player_arrow:
+		player_arrow = get_node_or_null("%PlayerArrow")
+		player_icon = player_arrow
+	if not line_2d:
+		line_2d = get_node_or_null("%Line2D")
+
 func _ready() -> void:
-	# Ensure root Control node catches input
+	_bind_nodes_if_needed()
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	
-	# Recursively set mouse_filter to IGNORE on all child controls
 	_set_ignore_mouse_recursive(self)
 
-	if map_texture:
-		map_sprite.texture = map_texture
-		var tex_size = map_texture.get_size()
-		db_max = tex_size
-		# Good zoom level for a rotating map
-		map_sprite.scale = Vector2(0.6, 0.6) 
-		
-	if player_icon_texture:
-		player_icon.texture = player_icon_texture
-		if player_icon_texture.resource_path.contains("MINI_MAP_ICON.png") or player_icon_texture.resource_path.contains("minimapiconv2.png"):
-			player_icon.self_modulate = Color.WHITE
-			player_icon.scale = Vector2(0.15, 0.15)
-		else:
-			player_icon.self_modulate = Color(1.0, 0.2, 0.4)
-			player_icon.scale = Vector2(0.25, 0.25)
+	map_size = Vector2(1024, 799) * map_zoom
+	if campus_drawer and campus_drawer.has_method("setup"):
+		campus_drawer.setup(map_size, data_path)
 	
 	_update_panning(current_node_pos, true)
 
@@ -58,45 +63,60 @@ func _set_ignore_mouse_recursive(node: Node) -> void:
 		_set_ignore_mouse_recursive(child)
 
 func update_player_position(map_x: float, map_y: float) -> void:
-	if map_x == 0 and map_y == 0:
-		player_icon.visible = false
-		return
+	_bind_nodes_if_needed()
+	if player_arrow:
+		if map_x == 0.0 and map_y == 0.0:
+			player_arrow.visible = false
+			return
+		player_arrow.visible = true
 	
-	player_icon.visible = true
 	current_node_pos = Vector2(map_x, map_y)
 	_update_panning(current_node_pos, false)
 
-## Updates the map rotation around the center pivot.
+## Updates map and arrow orientation.
 func update_rotation(angle_degrees: float) -> void:
-	rotation_pivot.rotation_degrees = angle_degrees + rotation_offset
+	_bind_nodes_if_needed()
+	var total_rot := angle_degrees + rotation_offset
+	if rotate_map:
+		if rotation_pivot: rotation_pivot.rotation_degrees = -total_rot
+		if player_arrow: player_arrow.rotation_degrees = 0.0
+	else:
+		if rotation_pivot: rotation_pivot.rotation_degrees = 0.0
+		if player_arrow: player_arrow.rotation_degrees = total_rot
 
 func _update_panning(db_pos: Vector2, instant: bool) -> void:
+	_bind_nodes_if_needed()
+	if not map_container:
+		return
 	var target_map_pixels = _db_to_map_pixels(db_pos)
-	
-	# The container is moved by the NEGATIVE of the target pixel position
-	var target_local_pos = -(target_map_pixels * map_sprite.scale)
+	var target_local_pos = -target_map_pixels
 	
 	if instant:
 		map_container.position = target_local_pos
 	else:
-		var tween = create_tween()
-		tween.set_trans(Tween.TRANS_SINE)
-		tween.set_ease(Tween.EASE_OUT)
-		tween.tween_property(map_container, "position", target_local_pos, 0.5)
+		if is_inside_tree():
+			if _tween and _tween.is_valid():
+				_tween.kill()
+			_tween = create_tween()
+			_tween.set_trans(Tween.TRANS_SINE)
+			_tween.set_ease(Tween.EASE_OUT)
+			_tween.tween_property(map_container, "position", target_local_pos, 0.4)
+		else:
+			map_container.position = target_local_pos
 
 func _db_to_map_pixels(db_pos: Vector2) -> Vector2:
-	var dx = db_max.x - db_min.x
-	var dy = db_max.y - db_min.y
-	
-	# Standard mapping to keep alignment with the texture
-	var nx = (db_pos.x - db_min.x) / dx if dx != 0 else 0.5
-	var ny = (db_pos.y - db_min.y) / dy if dy != 0 else 0.5
-	
-	var tex_size = map_sprite.texture.get_size() if map_sprite.texture else Vector2(1, 1)
-	return Vector2(nx * tex_size.x, ny * tex_size.y)
+	var dx := db_max.x - db_min.x
+	var dy := db_max.y - db_min.y
+	var nx := (db_pos.x - db_min.x) / dx if dx != 0.0 else 0.5
+	var ny := (db_pos.y - db_min.y) / dy if dy != 0.0 else 0.5
+	return Vector2(nx * map_size.x, ny * map_size.y)
 
-func draw_path(db_points: Array) -> void:
+func draw_path(db_points: Array, color: Color = Color(0.15, 0.45, 1.0, 1.0)) -> void:
+	_bind_nodes_if_needed()
+	if not line_2d:
+		return
 	line_2d.clear_points()
+	line_2d.default_color = color
 	for p in db_points:
 		var map_p = _db_to_map_pixels(Vector2(p.x, p.y))
 		line_2d.add_point(map_p)

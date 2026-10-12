@@ -4,8 +4,6 @@ extends Control
 const SELECT_MODES_PATH = "res://scenes/panoselectmodes.tscn"
 const SETTINGS_MENU_PATH = "res://scenes/settings.tscn"
 
-	pass
-
 
 func _ready() -> void:
 	# Fade in panel

@@ -25,6 +25,7 @@ extends Node3D
 @export var aiven_overlay: AivenOverlay
 @export var zoom_label: Label
 @export var mini_map: Control # MiniMap instance
+@export var campus_map: Control # CampusMap instance
 
 @export_group("Search UI")
 @export var search_panel: Control
@@ -112,6 +113,13 @@ var quest_marker_btn: Button = null
 var quest_dialog: PanelContainer = null
 var current_quest_node_data: Dictionary = {}
 
+# --- ROUTE / FEEDBACK STATE ---
+var route_navigator: RouteNavigator = null
+var feedback_panel: FeedbackPanel = null
+var route_line_big: Line2D = null
+var destination_pin: PanelContainer = null
+var destination_pin_label: Label = null
+
 func _ready() -> void:
 	api_base_url = Global.api_base_url
 	base_github_url = Global.base_github_url
@@ -160,6 +168,7 @@ func _ready() -> void:
 	
 	_setup_mouse_indicator()
 	_setup_quest_marker()
+	_setup_navigation_ui()
 	
 	fetch_all_nodes()
 
@@ -183,6 +192,9 @@ func _process(delta: float) -> void:
 	
 	if mini_map:
 		mini_map.update_rotation(yaw)
+	if campus_map and campus_map.has_method("update_player_rotation"):
+		var rot_offset: float = mini_map.rotation_offset if mini_map else 148.0
+		campus_map.update_player_rotation(yaw + rot_offset)
 	
 	if map_open and fov_cone_node:
 		var normal_angle = wrapf(-yaw, 0.0, 360.0)
@@ -273,6 +285,7 @@ func _bind_nodes():
 	if not compass_label: compass_label = $UI/HUD/TopBar/HBoxContainer/CompassLabel
 	if not node_count_label: node_count_label = $UI/HUD/TopBar/HBoxContainer/NodeCountLabel
 	if not map_panel: map_panel = $UI/MapPanel
+	if not campus_map: campus_map = get_node_or_null("UI/MapPanel/VBoxContainer/CampusMap")
 	if not map_nodes_parent: map_nodes_parent = $UI/MapPanel/VBoxContainer/MapScrollContainer/MapAspectRatio/MapTexture/MapNodes
 	if not current_location_pin: current_location_pin = $UI/MapPanel/VBoxContainer/MapScrollContainer/MapAspectRatio/MapTexture/CurrentPin
 	if not aiven_overlay: aiven_overlay = $UI/HUD/AivenOverlay
@@ -592,11 +605,17 @@ func _finalize_navigation(node_id: int):
 		hud_schedule_btn.visible = (node_id != -1)
 	
 	# Update MiniMap
+	var mx = float(data.get("map_x", 0))
+	var my = float(data.get("map_y", 0))
 	if mini_map:
-		var mx = float(data.get("map_x", 0))
-		var my = float(data.get("map_y", 0))
 		print("DEBUG: Navigating to Node ", node_id, " | Map Coords: (", mx, ", ", my, ")")
 		mini_map.update_player_position(mx, my)
+	if campus_map and campus_map.has_method("update_player_position"):
+		campus_map.update_player_position(mx, my)
+	
+	# Advance active route (before hotspots so the next-hop arrow is marked)
+	if route_navigator:
+		route_navigator.on_arrived(node_id)
 	
 	# 4. Handle Hotspots
 	clear_hotspots()
@@ -676,6 +695,11 @@ func open_map():
 	map_open = true
 	map_panel.visible = true
 	if zoom_controls and not is_mobile: zoom_controls.visible = false
+	if campus_map and campus_map.has_method("update_player_position") and nodes_data.has(current_node_id):
+		var d = nodes_data[current_node_id]
+		campus_map.update_player_position(float(d.get("map_x", 0)), float(d.get("map_y", 0)))
+		var rot_offset: float = mini_map.rotation_offset if mini_map else 148.0
+		campus_map.update_player_rotation(yaw + rot_offset)
 	_spawn_map_nodes()
 	_update_map_pin()
 
@@ -1314,6 +1338,96 @@ func spawn_hotspot(target_id, angle_deg):
 	var visuals = hotspot.get_node_or_null("Visuals")
 	if visuals:
 		_apply_highlight_recursive(visuals, false)
+	_mark_route_hotspot(hotspot)
+
+## Highlights the hotspot leading to the next route step (bigger arrow).
+## Intermediate nodes do not display names; only the final destination shows its name.
+func _mark_route_hotspot(hotspot: Node3D) -> void:
+	var target_id := int(hotspot.get_meta("target_node_id"))
+	var is_next := route_navigator != null and target_id == route_navigator.next_hop()
+	var visuals = hotspot.get_node_or_null("Visuals")
+	if visuals:
+		visuals.scale = Vector3.ONE * (1.6 if is_next else 1.0)
+	var label = hotspot.get_node_or_null("Label3D")
+	if label:
+		# Only show name if this hotspot leads directly to the final pin point (destination)
+		var is_dest := route_navigator != null and target_id == route_navigator.destination_id
+		label.visible = is_dest
+		if is_dest:
+			label.text = "🎯 " + _shorten_name(nodes_data.get(route_navigator.destination_id, {}).get("display_name", ""))
+			label.modulate = route_navigator.route_color()
+			label.outline_size = 12
+		else:
+			label.text = ""
+			label.visible = false
+
+func _refresh_route_visuals() -> void:
+	for child in get_children():
+		if child.has_meta("target_node_id") and not child.is_queued_for_deletion():
+			_mark_route_hotspot(child)
+	_draw_route_on_maps()
+
+func _draw_route_on_maps() -> void:
+	var pts: Array[Vector2] = []
+	if route_navigator and route_navigator.is_active():
+		for nid in route_navigator.route:
+			var d: Dictionary = nodes_data.get(nid, {})
+			var p := Vector2(float(d.get("map_x", 0)), float(d.get("map_y", 0)))
+			if p != Vector2.ZERO:
+				pts.append(p)
+	var color: Color = route_navigator.route_color() if route_navigator else Color.WHITE
+	if mini_map:
+		mini_map.draw_path(pts, color)
+	if campus_map and campus_map.has_method("draw_path"):
+		campus_map.draw_path(pts, color)
+	if route_line_big and map_nodes_parent:
+		route_line_big.clear_points()
+		route_line_big.default_color = color
+		var map_size: Vector2 = map_nodes_parent.size
+		if map_size.x > 0 and map_size.y > 0:
+			var svg_size: Vector2 = mini_map.map_texture.get_size() if mini_map and mini_map.map_texture else Vector2(2000, 2000)
+			for p: Vector2 in pts:
+				var nx: float = p.x / svg_size.x
+				var ny: float = p.y / svg_size.y
+				route_line_big.add_point(Vector2(nx * map_size.x, ny * map_size.y))
+	_update_destination_pin()
+
+func _update_destination_pin() -> void:
+	if not destination_pin:
+		return
+	if not route_navigator or not route_navigator.is_active():
+		destination_pin.visible = false
+		return
+	
+	var dest_id: int = route_navigator.destination_id
+	if not nodes_data.has(dest_id):
+		destination_pin.visible = false
+		return
+	
+	var data: Dictionary = nodes_data[dest_id]
+	var mx := float(data.get("map_x", 0))
+	var my := float(data.get("map_y", 0))
+	if mx == 0 and my == 0:
+		destination_pin.visible = false
+		return
+	
+	var map_size: Vector2 = map_nodes_parent.size
+	if map_size.x <= 0 or map_size.y <= 0:
+		destination_pin.visible = false
+		return
+	
+	var svg_size: Vector2 = mini_map.map_texture.get_size() if mini_map and mini_map.map_texture else Vector2(2000, 2000)
+	var nx := mx / svg_size.x
+	var ny := my / svg_size.y
+	var coord := Vector2(nx * map_size.x, ny * map_size.y)
+	
+	destination_pin.visible = true
+	if destination_pin_label:
+		destination_pin_label.text = data.get("display_name", "Destination")
+	var sb = destination_pin.get_theme_stylebox("panel") as StyleBoxFlat
+	if sb:
+		sb.border_color = route_navigator.route_color()
+	destination_pin.position = Vector2(coord.x - destination_pin.size.x * 0.5, coord.y - destination_pin.size.y - 12)
 
 func clear_hotspots():
 	for child in get_children():
@@ -1323,6 +1437,12 @@ func clear_hotspots():
 # --- INPUT & INTERACTION ---
 
 func _input(event: InputEvent) -> void:
+	# Block input while the feedback form is open (typing must not trigger hotkeys)
+	if feedback_panel and feedback_panel.visible:
+		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+			feedback_panel.close()
+		return
+	
 	# Block input when map, search, or weekly schedule is open
 	if map_open or search_open or active_schedule_popup != null:
 		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
@@ -1558,11 +1678,102 @@ func _setup_quest_marker() -> void:
 	tween.tween_property(quest_marker_btn, "scale", Vector2(1.15, 1.15), 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tween.tween_property(quest_marker_btn, "scale", Vector2(1.0, 1.0), 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
+func _setup_navigation_ui() -> void:
+	var hud = get_node_or_null("UI/HUD")
+	if not hud: return
+	
+	route_navigator = RouteNavigator.new()
+	route_navigator.wayfinder = self
+	hud.add_child(route_navigator)
+	route_navigator.route_changed.connect(_refresh_route_visuals)
+	
+	feedback_panel = FeedbackPanel.new()
+	feedback_panel.wayfinder = self
+	$UI.add_child(feedback_panel) # Above HUD/map/search
+	
+	# Top bar: Emergency + Feedback (cloned from MapButton for consistent look)
+	var top = get_node_or_null("UI/HUD/TopBar/HBoxContainer")
+	var map_btn = get_node_or_null("UI/HUD/TopBar/HBoxContainer/MapButton")
+	if top and map_btn:
+		var emergency_btn: Button = map_btn.duplicate(0)
+		emergency_btn.name = "EmergencyButton"
+		emergency_btn.text = "🚨 Exit"
+		emergency_btn.tooltip_text = "Emergency: route to the nearest exit"
+		var sb: StyleBoxFlat = emergency_btn.get_theme_stylebox("normal").duplicate()
+		sb.bg_color = Color(0.7, 0.1, 0.1, 0.95)
+		emergency_btn.add_theme_stylebox_override("normal", sb)
+		emergency_btn.pressed.connect(func():
+			close_map()
+			close_search()
+			route_navigator.start_emergency(current_node_id))
+		top.add_child(emergency_btn)
+		top.move_child(emergency_btn, map_btn.get_index())
+		
+		var feedback_btn: Button = map_btn.duplicate(0)
+		feedback_btn.name = "FeedbackButton"
+		feedback_btn.text = "💬 Feedback"
+		feedback_btn.tooltip_text = "Send feedback or suggestions"
+		feedback_btn.pressed.connect(feedback_panel.open)
+		top.add_child(feedback_btn)
+		var back_btn = top.get_node_or_null("BackButton")
+		if back_btn:
+			top.move_child(feedback_btn, back_btn.get_index())
+	
+	# Search details: "Navigate Here" next to "View in 3D"
+	if search_view_3d_btn:
+		var nav_btn: Button = search_view_3d_btn.duplicate(0)
+		nav_btn.text = "🧭 Navigate Here"
+		nav_btn.pressed.connect(func():
+			if selected_search_id != -1:
+				close_search()
+				route_navigator.start_route(selected_search_id, current_node_id))
+		search_view_3d_btn.add_sibling(nav_btn)
+	
+	# Route line and destination pin on the big map
+	if map_nodes_parent:
+		route_line_big = Line2D.new()
+		route_line_big.width = 6.0
+		route_line_big.joint_mode = Line2D.LINE_JOINT_ROUND
+		route_line_big.z_index = 2
+		map_nodes_parent.add_sibling(route_line_big)
+		
+		destination_pin = PanelContainer.new()
+		destination_pin.name = "DestinationPin"
+		destination_pin.visible = false
+		destination_pin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		destination_pin.z_index = 4
+		
+		var pin_sb := StyleBoxFlat.new()
+		pin_sb.bg_color = Color(0.06, 0.1, 0.18, 0.95)
+		pin_sb.border_color = Color(0.2, 0.9, 0.4, 1.0)
+		pin_sb.set_border_width_all(2)
+		pin_sb.set_corner_radius_all(6)
+		pin_sb.set_content_margin_all(6)
+		destination_pin.add_theme_stylebox_override("panel", pin_sb)
+		
+		var pin_hbox := HBoxContainer.new()
+		pin_hbox.add_theme_constant_override("separation", 4)
+		destination_pin.add_child(pin_hbox)
+		
+		var pin_icon := Label.new()
+		pin_icon.text = "📍"
+		pin_icon.add_theme_font_size_override("font_size", 16)
+		pin_hbox.add_child(pin_icon)
+		
+		destination_pin_label = Label.new()
+		destination_pin_label.add_theme_font_size_override("font_size", 13)
+		destination_pin_label.add_theme_color_override("font_color", Color(1, 1, 1))
+		pin_hbox.add_child(destination_pin_label)
+		
+		map_nodes_parent.add_sibling(destination_pin)
+
 func _set_hud_visible(v: bool) -> void:
 	for node_path in ["UI/HUD/TopBar", "UI/HUD/BottomBar", "UI/HUD/MiniMap", "UI/HUD/ZoomControls", "UI/HUD/AivenOverlay"]:
 		var node = get_node_or_null(node_path)
 		if node:
 			node.visible = v
+	if route_navigator:
+		route_navigator.visible = v and route_navigator.is_active()
 	if not v and quest_marker_btn:
 		quest_marker_btn.visible = false
 
@@ -1797,7 +2008,7 @@ func _update_layout(is_portrait_in: bool) -> void:
 			mini_map_node.offset_bottom = 270
 		
 		# Buttons: Large touch targets
-		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/BackButton"]:
+		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/BackButton", "UI/HUD/TopBar/HBoxContainer/EmergencyButton", "UI/HUD/TopBar/HBoxContainer/FeedbackButton"]:
 			var btn = get_node_or_null(btn_path)
 			if btn:
 				btn.custom_minimum_size = Vector2(120, 68)
@@ -1846,7 +2057,7 @@ func _update_layout(is_portrait_in: bool) -> void:
 			mini_map_node.offset_right  = 220
 			mini_map_node.offset_bottom = 270
 		
-		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/BackButton"]:
+		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/BackButton", "UI/HUD/TopBar/HBoxContainer/EmergencyButton", "UI/HUD/TopBar/HBoxContainer/FeedbackButton"]:
 			var btn = get_node_or_null(btn_path)
 			if btn:
 				btn.custom_minimum_size = Vector2(100, 44)
@@ -1932,10 +2143,25 @@ func _spawn_map_nodes():
 			
 			map_node_buttons[nid] = dot
 			dot.pressed.connect(_on_map_node_pressed.bind(nid))
+	
+	_draw_route_on_maps()
 
 func _on_map_node_pressed(node_id: int):
-	close_map()
-	load_location(node_id)
+	var menu := PopupMenu.new()
+	menu.add_separator(nodes_data[node_id].get("display_name", "Location"))
+	menu.add_item("👁  View this place", 0)
+	menu.add_item("🧭  Navigate here", 1)
+	menu.id_pressed.connect(func(id: int):
+		Global.play_click()
+		if id == 0:
+			close_map()
+			load_location(node_id)
+		else:
+			route_navigator.start_route(node_id, current_node_id)
+			_draw_route_on_maps())
+	menu.popup_hide.connect(menu.queue_free)
+	add_child(menu)
+	menu.popup(Rect2i(Vector2i(get_viewport().get_mouse_position()), Vector2i.ZERO))
 
 func _update_map_pin():
 	if not current_location_pin or not current_node_id: return
@@ -1964,6 +2190,8 @@ func _update_map_pin():
 		current_location_pin.position = Vector2(coord.x - 16, coord.y - 32)
 		if fov_cone_node:
 			fov_cone_node.position = coord
+	
+	_update_destination_pin()
 
 # Inner class for rendering the FOVCone
 class FOVCone extends Node2D:
