@@ -665,7 +665,11 @@ func _on_sim_exit_pressed() -> void:
 	Global.is_simulator_mode = false
 	Global.is_tutorial_mode = false
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-	get_tree().change_scene_to_file("res://scenes/wayfinder.tscn")
+	# wayfinder.tscn was removed from the project; fall back to the mode-selection panorama.
+	var exit_scene := "res://scenes/wayfinder.tscn"
+	if not ResourceLoader.exists(exit_scene):
+		exit_scene = "res://scenes/panoselectmodes.tscn"
+	get_tree().change_scene_to_file(exit_scene)
 
 func _on_return_button_pressed() -> void:
 	_on_sim_exit_pressed()

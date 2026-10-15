@@ -2,7 +2,7 @@
 extends CanvasLayer
 
 signal dialogue_advanced
-@warning_ignore("unused_signal")
+## Emitted when the UI is dismissed with show_ui(false) after having been shown.
 signal dialogue_finished
 
 @onready var sprite: TextureRect = $Control/TeacherSprite
@@ -57,6 +57,7 @@ func show_ui(active: bool) -> void:
 		tween.tween_property(sprite, "position:x", sprite.position.x + 30, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	else:
 		# Fade out
+		dialogue_finished.emit()
 		TTSManager.stop()
 		tween.tween_property($Control, "modulate:a", 0.0, 0.25).set_trans(Tween.TRANS_SINE)
 		tween.tween_callback(func(): $Control.visible = false)

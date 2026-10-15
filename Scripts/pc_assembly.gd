@@ -3,7 +3,14 @@ extends Node3D
 
 signal cable_type_chosen_in_tutorial
 
+const TOUCH_CONTROLS_SCENE := preload("res://scenes/player/touch_controls.tscn")
+const VIEWMODEL_ARMS_SCENE := preload("res://scenes/player/viewmodel_arms.tscn")
+
 @export var debug_mode: bool = false
+## Show the on-screen touch controls (and mobile behaviour) on desktop for testing.
+@export var force_touch_controls: bool = false
+## Keep the first-person arms visible while walking (not only while holding an item).
+@export var arms_always_visible: bool = true
 
 var parts_map: Dictionary = {}
 var is_assembly_mode: bool = false
@@ -38,6 +45,8 @@ var sensitivity: float:
 			g.mouse_sensitivity = v
 
 func _is_mobile() -> bool:
+	if force_touch_controls:
+		return true
 	var g = get_node_or_null("/root/Global")
 	if g:
 		var val = g.get("is_mobile")
@@ -116,43 +125,19 @@ var monitor_area: Area3D = null
 var _power_button_is_hovered: bool = false
 var _power_hover_rect: MeshInstance3D = null
 
-# PSX First-Person Arms
+# First-person arms (scenes/player/viewmodel_arms.tscn)
 var _arms_node: Node3D = null
 var _arms_anim_player: AnimationPlayer = null
 
-# Mobile Touch Controls — managed by mobile_controls.gd
-# The old per-button variables are kept as null stubs so subclasses (quest.gd,
-# tutorial.gd) that reference them don't break. Movement now comes from
-# _mobile_ctrl.joystick_vector instead.
-var mobile_up: Button = null            ## DEPRECATED — kept for subclass compat
-var mobile_down: Button = null          ## DEPRECATED
-var mobile_left: Button = null          ## DEPRECATED
-var mobile_right: Button = null         ## DEPRECATED
-var mobile_interact: Button = null      ## DEPRECATED
-var mobile_place: Button = null         ## DEPRECATED
-var mobile_stand_up: Button = null      ## DEPRECATED
-var mobile_controls_container: Control = null  ## DEPRECATED container ref
-var _mobile_ctrl = null                 ## Kept for subclass compatibility
+# First-person movement/look component (Scripts/player/FirstPersonController.gd)
+var _fp: FirstPersonController = null
 
-# Integrated Mobile Controls Nodes & State
-var _mobile_joystick_container : Control = null
-var _mobile_joystick_pad       : Panel = null
-var _mobile_joystick_nub       : Panel = null
-var _mobile_interact_btn       : Button = null
-var _mobile_stand_up_btn       : Button = null
-var _mobile_place_btn          : Button = null
-var _mobile_pause_btn          : Button = null
-var _mobile_sprint_btn         : Button = null
-var _mobile_sprint_active      : bool   = false
-var _sprint_btn_style_normal   : StyleBoxFlat = null
-var _sprint_btn_style_active   : StyleBoxFlat = null
-var _sprint_btn_style_pressed  : StyleBoxFlat = null
-
-var _mobile_joystick_touch_index : int   = -1
-var _mobile_joystick_origin      : Vector2 = Vector2.ZERO
-var _mobile_joystick_radius      : float   = 80.0
-var _mobile_look_touch_index     : int   = -1
-var _mobile_joystick_vector      : Vector2 = Vector2.ZERO
+# On-screen touch controls (scenes/player/touch_controls.tscn). All touch input is
+# routed through the InputMap, so no per-button state lives here any more.
+var _touch: TouchControls = null
+# Kept (always null) because COC_BaseScript guards on it; the pause button is the
+# shared "UI/PauseButton" created by _setup_pause_button() on every platform.
+var _mobile_pause_btn: Button = null
 
 
 var spawn_positions: Array[Vector3] = [
@@ -176,7 +161,8 @@ func _ready() -> void:
 	if return_btn and return_btn is Button:
 		return_btn.pressed.connect(_on_return_button_pressed)
 		
-	# Set up PSX first-person arms on the camera
+	# Shared first-person movement/look component, then the arms that follow its camera
+	_setup_first_person_controller()
 	_setup_player_arms()
 	
 	# Ensure ServerCables generator is attached to Set if present
@@ -477,8 +463,68 @@ func _on_chair_body_exited(body: Node3D) -> void:
 # -------------------------------------------------------
 # PSX First-Person Arms
 # -------------------------------------------------------
+## The scenes scale PlayerBody non-uniformly (e.g. 0.8, 4.63, 0.8) to make it tall. Godot physics
+## does not support non-uniform scale on collision shapes: the capsule's rounded ends become
+## stretched, and the player slid up wall baseboards / ledges (about 1 unit "climb" on the north
+## wall of the classroom) and could clip into geometry. Bake the scale into the shape and the
+## camera offset instead so the body has scale 1; world-space size and eye height stay the same.
+func _normalize_player_body_scale() -> void:
+	if not player_body:
+		return
+	var sc := player_body.scale
+	if sc.is_equal_approx(Vector3.ONE):
+		return
+	var scale_basis := Basis.from_scale(sc)
+	var radial := (sc.x + sc.z) * 0.5
+	for child in player_body.get_children():
+		if child is CollisionShape3D:
+			var col := child as CollisionShape3D
+			if col.shape is CapsuleShape3D:
+				var cap := (col.shape as CapsuleShape3D).duplicate() as CapsuleShape3D
+				cap.radius *= radial
+				cap.height *= sc.y
+				col.shape = cap
+			elif col.shape is SphereShape3D:
+				var sph := (col.shape as SphereShape3D).duplicate() as SphereShape3D
+				sph.radius *= radial
+				col.shape = sph
+			col.position = scale_basis * col.position
+		elif child is Camera3D:
+			var cam := child as Camera3D
+			cam.position = scale_basis * cam.position
+			cam.scale = Vector3.ONE                  # a camera ignores scale anyway; keep it clean
+		elif child is Node3D:
+			var n := child as Node3D
+			n.transform = Transform3D(scale_basis * n.basis, scale_basis * n.position)
+	player_body.scale = Vector3.ONE
+
+
+func _setup_first_person_controller() -> void:
+	if not player_body or not player_camera:
+		return
+	_normalize_player_body_scale()
+	_fp = player_body.get_node_or_null("FPController") as FirstPersonController
+	if _fp == null:
+		_fp = FirstPersonController.new()
+		_fp.name = "FPController"
+		player_body.add_child(_fp)
+	_fp.body = player_body
+	_fp.camera = player_camera
+	_fp.walk_speed = speed
+	player_body.add_to_group("player")
+
 func _setup_player_arms() -> void:
-	return
+	if not player_camera or DisplayServer.get_name() == "headless":
+		return
+	var arms := VIEWMODEL_ARMS_SCENE.instantiate() as ViewmodelArms
+	arms.name = "ViewmodelArms"
+	# PlayerBody is scaled (0.8, 4.63, 0.8); the camera chain ends up ~0.8 per axis in world units.
+	arms.view_scale = 0.8
+	arms.camera = player_camera
+	arms.controller = _fp
+	add_child(arms)
+	_arms_node = arms
+	_arms_anim_player = arms.anim_player
 
 func _apply_arms_materials(node: Node, tex: Texture2D) -> void:
 	if node is MeshInstance3D and node.mesh:
@@ -503,6 +549,9 @@ func _set_arms_visible(visible_state: bool, anim_name: String = "") -> void:
 		_arms_node.visible = visible_state
 	if not _arms_anim_player:
 		return
+	# Let the one-shot "Use" swing finish before returning to rest/grab poses.
+	if _arms_anim_player.current_animation == "Use" and _arms_anim_player.is_playing():
+		return
 	if visible_state:
 		# Pick the best available animation for the requested state
 		var candidates: Array[String] = []
@@ -515,7 +564,9 @@ func _set_arms_visible(visible_state: bool, anim_name: String = "") -> void:
 			candidates.append_array(["Rest", "Relax", "finger_gun_idle"])
 		for candidate in candidates:
 			if _arms_anim_player.has_animation(candidate):
-				if _arms_anim_player.current_animation != candidate:
+				# assigned_animation, not current_animation: a finished one-shot clip (Grab.R) holds
+				# its last pose and must not be restarted every frame (the right arm kept twitching).
+				if _arms_anim_player.assigned_animation != candidate:
 					_arms_anim_player.play(candidate)
 				break
 
@@ -1603,58 +1654,18 @@ func _physics_process(delta: float) -> void:
 	if has_node("GoodJobPopup") or has_node("TutorialExitPopupLayer") or get_node_or_null("PauseMenuCanvas") != null:
 		return
 	if is_assembly_mode or is_crimping_mode or is_chairs3_mode or DisplayServer.get_name() == "headless":
+		if _fp:
+			_fp.discard_bob()
+			# Camera look (stick / touch look-pad) still works while seated; crimping locks it.
+			if not is_crimping_mode:
+				_fp.look_step(delta)
 		return
 		
-	# Keyboard movement controls (WASD/Arrows)
-	# get_vector(neg_x, pos_x, neg_y, pos_y):
-	#   ui_up   → y = -1  (W / forward)
-	#   ui_down → y = +1  (S / backward)
-	var input_dir := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
-	if input_dir == Vector2.ZERO:
-		var x := 0.0
-		var z := 0.0
-		if Input.is_key_pressed(KEY_A): x -= 1.0
-		if Input.is_key_pressed(KEY_D): x += 1.0
-		if Input.is_key_pressed(KEY_W): z -= 1.0
-		if Input.is_key_pressed(KEY_S): z += 1.0
-		
-		# --- Integrated joystick controls ---
-		if _is_mobile():
-			if is_instance_valid(_mobile_joystick_container) and _mobile_joystick_container.visible:
-				x += _mobile_joystick_vector.x
-				z += _mobile_joystick_vector.y
-		
-		input_dir = Vector2(x, z).normalized()
+	# Movement, jump, sprint, head-bob: InputMap actions (keyboard, gamepad and touch alike).
+	if _fp:
+		_fp.walk_speed = speed
+		_fp.physics_step(delta)
 
-	# Determine sprint speed multiplier
-	var sprint_active = false
-	if not _is_mobile():
-		if Input.is_key_pressed(KEY_SHIFT):
-			sprint_active = true
-	else:
-		sprint_active = _mobile_sprint_active
-		
-	var current_speed = speed
-	if sprint_active:
-		current_speed = speed * 1.8
-
-	# In Godot, local -Z is FORWARD on a CharacterBody3D.
-	# get_vector ui_up = y:-1 (forward), ui_down = y:+1 (backward).
-	# We use y directly so that ui_up/-Z gives forward movement and S/+Z gives backward.
-	var direction := (player_body.transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
-	if direction != Vector3.ZERO:
-		player_body.velocity.x = direction.x * current_speed
-		player_body.velocity.z = direction.z * current_speed
-	else:
-		# Decelerate smoothly (delta-scaled so it's frame-rate independent)
-		player_body.velocity.x = move_toward(player_body.velocity.x, 0, current_speed * delta * 12.0)
-		player_body.velocity.z = move_toward(player_body.velocity.z, 0, current_speed * delta * 12.0)
-
-	if not player_body.is_on_floor():
-		player_body.velocity.y -= 9.8 * delta
-
-	player_body.move_and_slide()
-	
 	if chairs3_global_pos != Vector3.ZERO:
 		var diff = player_body.global_position - chairs3_global_pos
 		var dist_xz = Vector2(diff.x, diff.z).length()
@@ -1919,49 +1930,6 @@ func _input(event: InputEvent) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 
-	# --- Integrated Mobile Joystick Touch/Drag ---
-	if _is_mobile() and is_instance_valid(_mobile_joystick_container) and _mobile_joystick_container.visible:
-		if event is InputEventScreenTouch:
-			if event.pressed:
-				if _mobile_joystick_touch_index == -1:
-					var global_rect = _mobile_joystick_container.get_global_rect()
-					if global_rect.has_point(event.position):
-						_mobile_joystick_touch_index = event.index
-						_update_mobile_joystick(event.position - _mobile_joystick_container.global_position)
-						_animate_mobile_joystick_press(true)
-						get_viewport().set_input_as_handled()
-			elif event.index == _mobile_joystick_touch_index:
-				_mobile_joystick_touch_index = -1
-				_reset_mobile_joystick()
-				_animate_mobile_joystick_press(false)
-				get_viewport().set_input_as_handled()
-				
-		elif event is InputEventScreenDrag:
-			if event.index == _mobile_joystick_touch_index:
-				_update_mobile_joystick(event.position - _mobile_joystick_container.global_position)
-				get_viewport().set_input_as_handled()
-				
-		# Desktop mouse emulation support for testing in editor
-		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-			if event.pressed:
-				if _mobile_joystick_touch_index == -1:
-					var global_rect = _mobile_joystick_container.get_global_rect()
-					if global_rect.has_point(event.position):
-						_mobile_joystick_touch_index = 999
-						_update_mobile_joystick(event.position - _mobile_joystick_container.global_position)
-						_animate_mobile_joystick_press(true)
-						get_viewport().set_input_as_handled()
-			elif _mobile_joystick_touch_index == 999:
-				_mobile_joystick_touch_index = -1
-				_reset_mobile_joystick()
-				_animate_mobile_joystick_press(false)
-				get_viewport().set_input_as_handled()
-				
-		elif event is InputEventMouseMotion and _mobile_joystick_touch_index == 999:
-			_update_mobile_joystick(event.position - _mobile_joystick_container.global_position)
-			get_viewport().set_input_as_handled()
-
-		
 	# Scroll wheel zoom (only allowed when seated and assembling the PC)
 	if is_assembly_mode and event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -1974,34 +1942,23 @@ func _input(event: InputEvent) -> void:
 			if vp: vp.set_input_as_handled()
 			
 	if is_crimping_mode:
-		if event is InputEventKey and event.pressed and event.keycode == KEY_E:
+		if event.is_action_pressed("interact"):
 			exit_crimping_mode()
 			var vp = get_viewport()
 			if vp: vp.set_input_as_handled()
 		return
 
 	if is_chairs3_mode:
-		if event is InputEventKey and event.pressed and event.keycode == KEY_E:
+		if event.is_action_pressed("interact"):
 			exit_chairs3_mode()
 			var vp = get_viewport()
 			if vp: vp.set_input_as_handled()
 		return
 		
-	# Handle screen drag looking around — only when mobile controls are NOT active.
-	# When mobile is active it handles camera look via _unhandled_input itself,
-	# so we must NOT consume the event here or the joystick/buttons will be blocked.
-	if event is InputEventScreenDrag and not is_crimping_mode and not _is_mobile():
-		player_body.rotate_y(-event.relative.x * sensitivity * 0.5)
-		player_camera.rotate_x(-event.relative.y * sensitivity * 0.5)
-		player_camera.rotation.x = clamp(player_camera.rotation.x, -deg_to_rad(90), deg_to_rad(90))
-		get_viewport().set_input_as_handled()
-		
 	# Mouse look: always enabled if captured, in both walking and assembly mode
-	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
-		player_body.rotate_y(-event.relative.x * sensitivity)
-		player_camera.rotate_x(-event.relative.y * sensitivity)
-		player_camera.rotation.x = clamp(player_camera.rotation.x, -deg_to_rad(90), deg_to_rad(90))
-		
+	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED and _fp:
+		_fp.apply_look(event.relative * sensitivity)
+
 	if not is_assembly_mode:
 		if event is InputEventMouseButton and event.pressed:
 			# Only capture mouse when monitor overlay is NOT active and mobile controls are NOT present
@@ -2018,7 +1975,7 @@ func _input(event: InputEvent) -> void:
 		var focus_owner = get_viewport().gui_get_focus_owner()
 		var is_typing = focus_owner and (focus_owner is LineEdit or focus_owner is TextEdit)
 		
-		if event is InputEventKey and event.pressed and event.keycode == KEY_E:
+		if event.is_action_pressed("interact"):
 			if not is_typing:
 				_handle_interact()
 				var vp = get_viewport()
@@ -2029,18 +1986,20 @@ func _input(event: InputEvent) -> void:
 				var vp = get_viewport()
 				if vp: vp.set_input_as_handled()
 	else:
+		# Interact (E key, gamepad or the touch Interact button) while assembling
+		if event.is_action_pressed("interact"):
+			var interact_focus = get_viewport().gui_get_focus_owner()
+			if not (interact_focus and (interact_focus is LineEdit or interact_focus is TextEdit)):
+				_handle_interact()
+				var vp = get_viewport()
+				if vp: vp.set_input_as_handled()
+				return
 		# Hotkeys for equipping parts in assembly mode
 		if event is InputEventKey and event.pressed:
 			var focus_owner = get_viewport().gui_get_focus_owner()
 			if focus_owner and (focus_owner is LineEdit or focus_owner is TextEdit):
 				return
-				
-			if event.keycode == KEY_E:
-				_handle_interact()
-				var vp = get_viewport()
-				if vp: vp.set_input_as_handled()
-				return
-				
+			
 			var key_idx = -1
 			if event.keycode >= KEY_1 and event.keycode <= KEY_9:
 				key_idx = event.keycode - KEY_1
@@ -2142,16 +2101,16 @@ func can_remove_part_assembly(pname: String) -> Dictionary:
 	return {"allowed": true, "reason": ""}
 
 func _setup_mobile_controls() -> void:
-	var ui_node = get_node_or_null("UI")
-	if not ui_node:
-		printerr("[Mobile] Could not find UI node to attach mobile controls")
+	if is_instance_valid(_touch):
 		return
-		
-	_build_mobile_joystick(ui_node)
-	_build_mobile_action_buttons(ui_node)
-	_update_mobile_layouts()
-	
-	print("[Mobile] Integrated mobile controls loaded successfully.")
+	_touch = TOUCH_CONTROLS_SCENE.instantiate() as TouchControls
+	add_child(_touch)
+	# Joystick / look pad / Jump / Sprint-hold / Interact / Use feed the InputMap directly.
+	# Only the context buttons and the sprint *toggle* need code hooks:
+	_touch.sprint_toggled.connect(func(on: bool): if _fp: _fp.sprint_latched = on)
+	_touch.stand_up_pressed.connect(_handle_stand_up)
+	_touch.place_part_pressed.connect(_on_mobile_place_pressed)
+	print("[Mobile] Touch controls loaded.")
 
 
 func _handle_stand_up() -> void:
@@ -2388,26 +2347,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		if vp: vp.set_input_as_handled()
 		open_pause_menu()
 		
-	# --- Integrated Mobile Camera Look ---
-	if _is_mobile():
-		var vp_size = get_viewport().get_visible_rect().size
-		if event is InputEventScreenTouch:
-			if event.pressed:
-				# Only register touch if it starts on the right half of the screen
-				if event.position.x >= vp_size.x * 0.5 and event.index != _mobile_joystick_touch_index:
-					_mobile_look_touch_index = event.index
-			elif event.index == _mobile_look_touch_index:
-				_mobile_look_touch_index = -1
-				
-		elif event is InputEventScreenDrag:
-			if event.index == _mobile_look_touch_index or (event.index != _mobile_joystick_touch_index and _mobile_look_touch_index == -1 and event.position.x >= vp_size.x * 0.5):
-				if _mobile_look_touch_index == -1:
-					_mobile_look_touch_index = event.index
-				if not is_crimping_mode:
-					player_body.rotate_y(-event.relative.x * sensitivity * 0.5)
-					player_camera.rotate_x(-event.relative.y * sensitivity * 0.5)
-					player_camera.rotation.x = clamp(player_camera.rotation.x, -deg_to_rad(90), deg_to_rad(90))
-				get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
 	if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
@@ -2444,7 +2383,6 @@ func _process(delta: float) -> void:
 	# Integrated Mobile Controls Layout & Visibility Update
 	# -----------------------------------------------------------------
 	if _is_mobile():
-		_update_mobile_layouts()
 		var show_dpad = not is_assembly_mode and not is_crimping_mode
 		if get("is_dialogue_active") != null and get("is_dialogue_active") == true:
 			show_dpad = false
@@ -2509,10 +2447,19 @@ func _process(delta: float) -> void:
 	_update_active_intermediate_lan_cable()
 	_update_arms_visibility()
 
+## Override in scenes that put a tool in the player's hand; true switches the arms to the grab pose.
+func _is_holding_tool_item() -> bool:
+	return false
+
+## The right-hand attachment point for held items, or null when there are no arms (headless).
+func _get_right_hand_socket() -> Node3D:
+	var arms := _arms_node as ViewmodelArms
+	return arms.right_socket if arms else null
+
 func _update_arms_visibility() -> void:
 	## Show arms when the player is holding/dragging any DraggableComponent,
 	## or is holding the USB cable / RJ45 cable.
-	if not _arms_node or is_assembly_mode or is_crimping_mode:
+	if not _arms_node or is_assembly_mode or is_crimping_mode or is_chairs3_mode:
 		if _arms_node:
 			_arms_node.visible = false
 		return
@@ -2529,10 +2476,13 @@ func _update_arms_visibility() -> void:
 	# Also visible when carrying a built RJ45 cable to the router
 	if Global.is_rj45_crimped and not Global.pc_ethernet_connected:
 		is_holding = true
+	# Scene-specific held tools (e.g. COC 4.4 cleaning tools) report themselves here.
+	if _is_holding_tool_item():
+		is_holding = true
 
 	# Use "grab" anim when holding (resolves to Grab.R → Rest fallback chain)
 	# Use "" when not holding — triggers Rest fallback so arms stay posed
-	_set_arms_visible(is_holding, "grab" if is_holding else "Rest")
+	_set_arms_visible(is_holding or arms_always_visible, "grab" if is_holding else "Rest")
 
 func _update_power_button_hover() -> void:
 	# Only run hover logic when not in another mode
@@ -2790,21 +2740,38 @@ func _setup_server_room_components() -> void:
 func _setup_held_usb_model() -> void:
 	if not player_camera:
 		return
-	if player_camera.has_node("HeldUSB"):
-		_held_usb_mesh = player_camera.get_node("HeldUSB")
+	var existing := _find_held_item("HeldUSB")
+	if existing:
+		_held_usb_mesh = existing
 		return
-		
+
 	var usb_scene = load("res://assets/TOOLS/USB.glb") as PackedScene
 	if usb_scene:
 		var instance = usb_scene.instantiate()
 		instance.name = "HeldUSB"
-		# Positioned on bottom-right of player camera view, rotated and scaled to match reference screenshot
+		# Fallback (no arms): bottom-right of the camera view, rotated and scaled to match the reference screenshot
 		var rot_basis = Basis(Vector3.UP, deg_to_rad(105)) * Basis(Vector3.RIGHT, deg_to_rad(-18)) * Basis(Vector3.FORWARD, deg_to_rad(8))
 		instance.transform = Transform3D(rot_basis, Vector3(0.28, -0.18, -0.42))
 		instance.scale = Vector3(0.045, 0.045, 0.045)
-		player_camera.add_child(instance)
+		_attach_held_item(instance, "usb")
 		_held_usb_mesh = instance
 		_held_usb_mesh.visible = false
+
+## Finds a held-item node whether it lives on the camera (no arms) or in a hand socket.
+func _find_held_item(item_name: String) -> Node3D:
+	if player_camera and player_camera.has_node(item_name):
+		return player_camera.get_node(item_name)
+	if _arms_node:
+		return _arms_node.find_child(item_name, true, false) as Node3D
+	return null
+
+## Puts an item in the player's hand (ViewmodelArms socket, using its grip preset so the
+## item follows the hand's bob/sway). Falls back to the camera with the transform the caller set.
+func _attach_held_item(item: Node3D, preset: String) -> void:
+	var arms := _arms_node as ViewmodelArms
+	if arms and arms.attach_item(item, preset):
+		return
+	player_camera.add_child(item)
 
 func _init_server_cables_visibility() -> void:
 	# Hide RJ45 connectors and blue cables by default
@@ -2959,10 +2926,11 @@ func _select_lan_cable(cable_type: String) -> void:
 func _setup_held_lan_cable_model() -> void:
 	if not player_camera:
 		return
-	if player_camera.has_node("HeldLANCable"):
-		_held_lan_cable_mesh = player_camera.get_node("HeldLANCable")
+	var existing := _find_held_item("HeldLANCable")
+	if existing:
+		_held_lan_cable_mesh = existing
 		return
-		
+
 	var cable_scene = load("res://assets/RJ45 Assets/RJ45-Crimpt.glb") as PackedScene
 	if cable_scene:
 		var instance = cable_scene.instantiate()
@@ -2972,7 +2940,7 @@ func _setup_held_lan_cable_model() -> void:
 			Vector3(0.35, -0.28, -0.45)
 		)
 		instance.scale = Vector3(0.25, 0.25, 0.25)
-		player_camera.add_child(instance)
+		_attach_held_item(instance, "lan_cable")
 		_held_lan_cable_mesh = instance
 		_held_lan_cable_mesh.visible = false
 
@@ -8123,434 +8091,37 @@ func _update_node_emission_multiplier(node: Node, intensity: float) -> void:
 		_update_node_emission_multiplier(child, intensity)
 
 # ===========================================================================
-# INTEGRATED MOBILE CONTROLS SYSTEM (VECTOR-DRAWN, NO EXTERNAL ASSETS)
+# MOBILE / TOUCH CONTROL VISIBILITY (controls live in scenes/player/touch_controls.tscn)
 # ===========================================================================
 
-func _update_mobile_layouts() -> void:
-	var vp = get_viewport()
-	if not vp: return
-	var vp_size = vp.get_visible_rect().size
-	if vp_size == Vector2.ZERO: return
-	
-	# Position & Size Joystick Container
-	if is_instance_valid(_mobile_joystick_container):
-		_mobile_joystick_container.position = Vector2(110, vp_size.y - 240)
-		_mobile_joystick_container.size = Vector2(190, 190)
-		
-	# Position & Size Interact Button
-	if is_instance_valid(_mobile_interact_btn):
-		_mobile_interact_btn.position = Vector2(vp_size.x - 140, vp_size.y - 120)
-		_mobile_interact_btn.size = Vector2(80, 80)
-			
-	# Position & Size Stand Up Button
-	if is_instance_valid(_mobile_stand_up_btn):
-		_mobile_stand_up_btn.position = Vector2(vp_size.x - 140, vp_size.y - 220)
-		_mobile_stand_up_btn.size = Vector2(80, 80)
-			
-	# Position & Size Place Part Button
-	if is_instance_valid(_mobile_place_btn):
-		_mobile_place_btn.position = Vector2(vp_size.x - 240, vp_size.y - 120)
-		_mobile_place_btn.size = Vector2(80, 80)
-		
-	# Position & Size Sprint Button
-	if is_instance_valid(_mobile_sprint_btn):
-		_mobile_sprint_btn.position = Vector2(vp_size.x - 240, vp_size.y - 220)
-		_mobile_sprint_btn.size = Vector2(80, 80)
-			
-	# Position & Size Pause Button
-	if is_instance_valid(_mobile_pause_btn):
-		_mobile_pause_btn.position = Vector2(vp_size.x - 85, 20)
-		_mobile_pause_btn.size = Vector2(65, 65)
-
-func _create_btn_style(bg_color: Color, border_color: Color, is_pressed: bool = false) -> StyleBoxFlat:
-	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.9, 0.9, 0.9) if is_pressed else Color.WHITE
-	style.border_width_left = 2
-	style.border_width_top = 2
-	style.border_width_right = 2
-	style.border_width_bottom = 2
-	style.border_color = border_color
-	style.corner_radius_top_left = 40
-	style.corner_radius_top_right = 40
-	style.corner_radius_bottom_left = 40
-	style.corner_radius_bottom_right = 40
-	style.anti_aliasing = true
-	style.shadow_color = Color(border_color.r, border_color.g, border_color.b, 0.15)
-	style.shadow_size = 4
-	return style
-
-func _build_mobile_action_button(
-	btn_name: String,
-	label_text: String,
-	normal_style: StyleBoxFlat,
-	pressed_style: StyleBoxFlat,
-	text_color_normal: Color,
-	parent: Node
-) -> Button:
-	var btn = Button.new()
-	btn.name = btn_name
-	btn.text = label_text
-	btn.custom_minimum_size = Vector2(80, 80)
-	btn.focus_mode = Control.FOCUS_NONE
-	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	
-	btn.add_theme_stylebox_override("normal", normal_style)
-	btn.add_theme_stylebox_override("hover", normal_style)
-	btn.add_theme_stylebox_override("pressed", pressed_style)
-	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	
-	btn.add_theme_color_override("font_color", text_color_normal)
-	btn.add_theme_color_override("font_hover_color", text_color_normal)
-	btn.add_theme_color_override("font_pressed_color", text_color_normal)
-	btn.add_theme_font_size_override("font_size", 18)
-	
-	btn.pivot_offset = Vector2(80, 80) / 2.0
-	
-	btn.button_down.connect(func():
-		var tween = btn.create_tween().set_parallel(true)
-		tween.tween_property(btn, "scale", Vector2(0.90, 0.90), 0.08).set_trans(Tween.TRANS_SINE)
-	)
-	btn.button_up.connect(func():
-		var tween = btn.create_tween().set_parallel(true)
-		tween.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	)
-	
-	parent.add_child(btn)
-	return btn
-
-func _build_mobile_joystick(parent: Node) -> void:
-	_mobile_joystick_container = Control.new()
-	_mobile_joystick_container.name = "MobileJoystickContainer"
-	_mobile_joystick_container.custom_minimum_size = Vector2(190, 190)
-	_mobile_joystick_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(_mobile_joystick_container)
-
-	var pad_size = Vector2(190, 190)
-	var nub_size = Vector2(80, 80)
-
-	_mobile_joystick_pad = Panel.new()
-	_mobile_joystick_pad.name = "JoystickPad"
-	_mobile_joystick_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	
-	var pad_style = StyleBoxFlat.new()
-	pad_style.bg_color = Color(0.03, 0.05, 0.12, 0.45)
-	pad_style.border_width_left = 3
-	pad_style.border_width_top = 3
-	pad_style.border_width_right = 3
-	pad_style.border_width_bottom = 3
-	pad_style.border_color = Color(1.0, 1.0, 1.0, 0.3)
-	pad_style.corner_radius_top_left = 95
-	pad_style.corner_radius_top_right = 95
-	pad_style.corner_radius_bottom_left = 95
-	pad_style.corner_radius_bottom_right = 95
-	pad_style.anti_aliasing = true
-	_mobile_joystick_pad.add_theme_stylebox_override("panel", pad_style)
-	_mobile_joystick_container.add_child(_mobile_joystick_pad)
-	_mobile_joystick_pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-
-	_mobile_joystick_nub = Panel.new()
-	_mobile_joystick_nub.name = "JoystickNub"
-	_mobile_joystick_nub.custom_minimum_size = nub_size
-	_mobile_joystick_nub.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_mobile_joystick_nub.pivot_offset = nub_size / 2.0
-	
-	var nub_style = StyleBoxFlat.new()
-	nub_style.bg_color = Color(1.0, 1.0, 1.0, 0.85)
-	nub_style.border_width_left = 2
-	nub_style.border_width_top = 2
-	nub_style.border_width_right = 2
-	nub_style.border_width_bottom = 2
-	nub_style.border_color = Color(0.15, 0.45, 0.9, 0.6)
-	nub_style.corner_radius_top_left = 40
-	nub_style.corner_radius_top_right = 40
-	nub_style.corner_radius_bottom_left = 40
-	nub_style.corner_radius_bottom_right = 40
-	nub_style.anti_aliasing = true
-	_mobile_joystick_nub.add_theme_stylebox_override("panel", nub_style)
-	_mobile_joystick_container.add_child(_mobile_joystick_nub)
-	
-	_mobile_joystick_origin = pad_size / 2.0
-	_mobile_joystick_nub.position = _mobile_joystick_origin - nub_size / 2.0
-
-
-func _update_mobile_joystick(touch_pos: Vector2) -> void:
-	var delta = touch_pos - _mobile_joystick_origin
-	var dist  = delta.length()
-
-	if dist > _mobile_joystick_radius:
-		delta = delta.normalized() * _mobile_joystick_radius
-
-	var nub_size = _mobile_joystick_nub.custom_minimum_size
-	_mobile_joystick_nub.position = _mobile_joystick_origin + delta - nub_size / 2.0
-	_mobile_joystick_vector = delta / _mobile_joystick_radius
-
-func _reset_mobile_joystick() -> void:
-	var nub_size = _mobile_joystick_nub.custom_minimum_size
-	_mobile_joystick_nub.position = _mobile_joystick_origin - nub_size / 2.0
-	_mobile_joystick_vector = Vector2.ZERO
-
-func _animate_mobile_joystick_press(pressed: bool) -> void:
-	if not _mobile_joystick_pad or not _mobile_joystick_nub:
-		return
-	var pad_style = _mobile_joystick_pad.get_theme_stylebox("panel") as StyleBoxFlat
-	var nub_style = _mobile_joystick_nub.get_theme_stylebox("panel") as StyleBoxFlat
-	if not pad_style or not nub_style:
-		return
-		
-	var t = create_tween().set_parallel(true)
-	if pressed:
-		t.tween_property(pad_style, "border_color", Color(0.15, 0.60, 1.0, 0.8), 0.15)
-		t.tween_property(nub_style, "bg_color", Color(0.15, 0.60, 1.0, 0.95), 0.15)
-		t.tween_property(nub_style, "border_color", Color(1.0, 1.0, 1.0, 0.9), 0.15)
-		t.tween_property(_mobile_joystick_nub, "scale", Vector2(1.1, 1.1), 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	else:
-		t.tween_property(pad_style, "border_color", Color(1.0, 1.0, 1.0, 0.3), 0.15)
-		t.tween_property(nub_style, "bg_color", Color(1.0, 1.0, 1.0, 0.85), 0.15)
-		t.tween_property(nub_style, "border_color", Color(0.15, 0.45, 0.9, 0.6), 0.15)
-		t.tween_property(_mobile_joystick_nub, "scale", Vector2(1.0, 1.0), 0.15).set_trans(Tween.TRANS_SINE)
-
-func _build_mobile_action_buttons(parent: Node) -> void:
-	# --- Interact button ---
-	var norm_interact = _create_btn_style(Color(1.0, 0.75, 0.0, 1.0), Color(0.8, 0.55, 0.0, 1.0))
-	var press_interact = _create_btn_style(Color(1.0, 0.85, 0.2, 1.0), Color(0.9, 0.65, 0.0, 1.0), true)
-	_mobile_interact_btn = _build_mobile_action_button(
-		"MobileInteractBtn",
-		"⚡ Interact",
-		norm_interact,
-		press_interact,
-		Color.BLACK,
-		parent
-	)
-	_mobile_interact_btn.pressed.connect(_handle_interact)
-
-	# --- Stand Up button ---
-	var norm_stand = _create_btn_style(Color(0.9, 0.3, 0.3, 1.0), Color(0.7, 0.2, 0.2, 1.0))
-	var press_stand = _create_btn_style(Color(1.0, 0.4, 0.4, 1.0), Color(0.8, 0.3, 0.3, 1.0), true)
-	_mobile_stand_up_btn = _build_mobile_action_button(
-		"MobileStandUpBtn",
-		"🚪 Stand Up",
-		norm_stand,
-		press_stand,
-		Color.BLACK,
-		parent
-	)
-	var stand_up_icon = load("res://assets/UI ICONS/Stand Up.png")
-	if stand_up_icon:
-		_mobile_stand_up_btn.icon = stand_up_icon
-		_mobile_stand_up_btn.expand_icon = true
-		_mobile_stand_up_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_mobile_stand_up_btn.text = ""
-	_mobile_stand_up_btn.visible = false
-	_mobile_stand_up_btn.pressed.connect(_handle_stand_up)
-
-	# --- Place Part button ---
-	var norm_place = _create_btn_style(Color(0.15, 0.75, 0.35, 1.0), Color(0.1, 0.55, 0.25, 1.0))
-	var press_place = _create_btn_style(Color(0.25, 0.85, 0.45, 1.0), Color(0.15, 0.65, 0.35, 1.0), true)
-	_mobile_place_btn = _build_mobile_action_button(
-		"MobilePlaceBtn",
-		"✓ Place Part",
-		norm_place,
-		press_place,
-		Color.BLACK,
-		parent
-	)
-	var add_icon = load("res://assets/UI ICONS/add.png")
-	if add_icon:
-		_mobile_place_btn.icon = add_icon
-		_mobile_place_btn.expand_icon = true
-		_mobile_place_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_mobile_place_btn.text = ""
-	_mobile_place_btn.visible = false
-	_mobile_place_btn.pressed.connect(_on_mobile_place_pressed)
-
-	# --- Sprint button ---
-	_sprint_btn_style_normal = _create_btn_style(Color(0.15, 0.45, 0.9, 0.35), Color(0.15, 0.45, 0.9, 0.7))
-	_sprint_btn_style_active = _create_btn_style(Color(0.0, 0.85, 1.0, 0.85), Color(1.0, 0.85, 0.2, 0.95), true)
-	_sprint_btn_style_pressed = _create_btn_style(Color(0.0, 0.85, 1.0, 0.5), Color(0.0, 0.85, 1.0, 0.8), true)
-	
-	_mobile_sprint_btn = Button.new()
-	_mobile_sprint_btn.name = "MobileSprintBtn"
-	_mobile_sprint_btn.toggle_mode = true
-	_mobile_sprint_btn.focus_mode = Control.FOCUS_NONE
-	_mobile_sprint_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	
-	var sprint_icon = load("res://assets/UI ICONS/Sprint.png")
-	if sprint_icon:
-		_mobile_sprint_btn.icon = sprint_icon
-		_mobile_sprint_btn.expand_icon = true
-		_mobile_sprint_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	else:
-		_mobile_sprint_btn.add_theme_color_override("font_color", Color.BLACK)
-		_mobile_sprint_btn.add_theme_font_size_override("font_size", 18)
-		_mobile_sprint_btn.text = "Sprint"
-		
-	_mobile_sprint_btn.add_theme_stylebox_override("normal", _sprint_btn_style_normal)
-	_mobile_sprint_btn.add_theme_stylebox_override("hover", _sprint_btn_style_normal)
-	_mobile_sprint_btn.add_theme_stylebox_override("pressed", _sprint_btn_style_pressed)
-	_mobile_sprint_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	
-	_mobile_sprint_btn.custom_minimum_size = Vector2(80, 80)
-	_mobile_sprint_btn.pivot_offset = Vector2(80, 80) / 2.0
-	
-	_mobile_sprint_btn.button_down.connect(func():
-		var tween = _mobile_sprint_btn.create_tween().set_parallel(true)
-		tween.tween_property(_mobile_sprint_btn, "scale", Vector2(0.90, 0.90), 0.08).set_trans(Tween.TRANS_SINE)
-	)
-	_mobile_sprint_btn.button_up.connect(func():
-		var tween = _mobile_sprint_btn.create_tween().set_parallel(true)
-		tween.tween_property(_mobile_sprint_btn, "scale", Vector2(1.0, 1.0), 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	)
-	
-	_mobile_sprint_btn.toggled.connect(func(toggled_on):
-		_mobile_sprint_active = toggled_on
-		_update_sprint_btn_style()
-		Global.play_click()
-	)
-	
-	parent.add_child(_mobile_sprint_btn)
-	_update_sprint_btn_style()
-
-func _build_mobile_pause_button(parent: Node) -> void:
-	_mobile_pause_btn = Button.new()
-	_mobile_pause_btn.name = "MobilePauseBtn"
-	_mobile_pause_btn.text = "||"
-	_mobile_pause_btn.custom_minimum_size = Vector2(65, 65)
-	_mobile_pause_btn.focus_mode = Control.FOCUS_NONE
-	_mobile_pause_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	
-	var norm = _create_btn_style(Color(0.15, 0.60, 1.0, 0.20), Color.BLACK)
-	norm.corner_radius_top_left = 32
-	norm.corner_radius_top_right = 32
-	norm.corner_radius_bottom_left = 32
-	norm.corner_radius_bottom_right = 32
-	
-	var press = _create_btn_style(Color(0.15, 0.60, 1.0, 0.85), Color.BLACK, true)
-	press.corner_radius_top_left = 32
-	press.corner_radius_top_right = 32
-	press.corner_radius_bottom_left = 32
-	press.corner_radius_bottom_right = 32
-	
-	_mobile_pause_btn.add_theme_stylebox_override("normal", norm)
-	_mobile_pause_btn.add_theme_stylebox_override("hover", norm)
-	_mobile_pause_btn.add_theme_stylebox_override("pressed", press)
-	_mobile_pause_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	
-	_mobile_pause_btn.add_theme_color_override("font_color", Color.BLACK)
-	_mobile_pause_btn.add_theme_color_override("font_hover_color", Color.BLACK)
-	_mobile_pause_btn.add_theme_color_override("font_pressed_color", Color(0.2, 0.2, 0.2))
-	_mobile_pause_btn.add_theme_font_size_override("font_size", 22)
-	
-	_mobile_pause_btn.pivot_offset = Vector2(65, 65) / 2.0
-	
-	_mobile_pause_btn.button_down.connect(func():
-		var tween = _mobile_pause_btn.create_tween().set_parallel(true)
-		tween.tween_property(_mobile_pause_btn, "scale", Vector2(0.90, 0.90), 0.08).set_trans(Tween.TRANS_SINE)
-	)
-	_mobile_pause_btn.button_up.connect(func():
-		var tween = _mobile_pause_btn.create_tween().set_parallel(true)
-		tween.tween_property(_mobile_pause_btn, "scale", Vector2(1.0, 1.0), 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	)
-	
-	parent.add_child(_mobile_pause_btn)
-	_mobile_pause_btn.pressed.connect(func():
-		Global.play_click()
-		open_pause_menu()
-	)
-
 func set_mobile_show_dpad(v: bool) -> void:
-	if is_instance_valid(_mobile_joystick_container):
-		_mobile_joystick_container.visible = v
-		if not v:
-			_reset_joystick_state()
+	if is_instance_valid(_touch):
+		_touch.set_joystick_visible(v)
+		_touch.show_button("jump", v)
+		_touch.show_button("use_tool", v)
 
 func set_mobile_show_interact(v: bool, label: String = "") -> void:
-	if is_instance_valid(_mobile_interact_btn):
-		_mobile_interact_btn.visible = v
+	if is_instance_valid(_touch):
+		_touch.show_button("interact", v)
 		if label != "":
-			if "sit down" in label.to_lower():
-				var sit_icon = load("res://assets/UI ICONS/Sit Down.png")
-				if sit_icon:
-					_mobile_interact_btn.icon = sit_icon
-					_mobile_interact_btn.expand_icon = true
-					_mobile_interact_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-					_mobile_interact_btn.text = ""
-				else:
-					_mobile_interact_btn.icon = null
-					_mobile_interact_btn.text = label
-			elif "interact" in label.to_lower():
-				var interact_icon = load("res://assets/UI ICONS/Interact.png")
-				if interact_icon:
-					_mobile_interact_btn.icon = interact_icon
-					_mobile_interact_btn.expand_icon = true
-					_mobile_interact_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-					_mobile_interact_btn.text = ""
-				else:
-					_mobile_interact_btn.icon = null
-					_mobile_interact_btn.text = label
-			elif "install" in label.to_lower() or "place" in label.to_lower():
-				var add_icon = load("res://assets/UI ICONS/add.png")
-				if add_icon:
-					_mobile_interact_btn.icon = add_icon
-					_mobile_interact_btn.expand_icon = true
-					_mobile_interact_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-					_mobile_interact_btn.text = ""
-				else:
-					_mobile_interact_btn.icon = null
-					_mobile_interact_btn.text = label
-			elif "remove" in label.to_lower():
-				var remove_icon = load("res://assets/UI ICONS/remove.png")
-				if remove_icon:
-					_mobile_interact_btn.icon = remove_icon
-					_mobile_interact_btn.expand_icon = true
-					_mobile_interact_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-					_mobile_interact_btn.text = ""
-				else:
-					_mobile_interact_btn.icon = null
-					_mobile_interact_btn.text = label
-			else:
-				_mobile_interact_btn.icon = null
-				_mobile_interact_btn.text = label
+			_touch.set_interact_label(label)
 
 func set_mobile_show_stand_up(v: bool) -> void:
-	if is_instance_valid(_mobile_stand_up_btn):
-		_mobile_stand_up_btn.visible = v
+	if is_instance_valid(_touch):
+		_touch.show_button("stand_up", v)
 
 func set_mobile_show_place_part(v: bool) -> void:
-	if is_instance_valid(_mobile_place_btn):
-		_mobile_place_btn.visible = v
+	if is_instance_valid(_touch):
+		_touch.show_button("place_part", v)
 
 func set_mobile_show_sprint(v: bool) -> void:
-	if is_instance_valid(_mobile_sprint_btn):
-		_mobile_sprint_btn.visible = v
-		if v:
-			_update_sprint_btn_style()
-
-func _update_sprint_btn_style() -> void:
-	if not is_instance_valid(_mobile_sprint_btn):
-		return
-	if _mobile_sprint_active:
-		if _mobile_sprint_btn.icon == null:
-			_mobile_sprint_btn.text = "🏃 Sprint: ON"
-		else:
-			_mobile_sprint_btn.text = ""
-		_mobile_sprint_btn.add_theme_stylebox_override("normal", _sprint_btn_style_active)
-		_mobile_sprint_btn.add_theme_stylebox_override("hover", _sprint_btn_style_active)
-	else:
-		if _mobile_sprint_btn.icon == null:
-			_mobile_sprint_btn.text = "🚶 Sprint: OFF"
-		else:
-			_mobile_sprint_btn.text = ""
-		_mobile_sprint_btn.add_theme_stylebox_override("normal", _sprint_btn_style_normal)
-		_mobile_sprint_btn.add_theme_stylebox_override("hover", _sprint_btn_style_normal)
+	if is_instance_valid(_touch):
+		_touch.show_button("sprint", v)
 
 func _reset_joystick_state() -> void:
-	_mobile_joystick_touch_index = -1
-	_mobile_look_touch_index = -1
-	_mobile_joystick_vector = Vector2.ZERO
-	if is_instance_valid(_mobile_joystick_nub):
-		_reset_mobile_joystick()
-	if is_instance_valid(_mobile_joystick_pad) and is_instance_valid(_mobile_joystick_nub):
-		_animate_mobile_joystick_press(false)
+	if is_instance_valid(_touch):
+		_touch.joystick.release()
+		_touch.look_pad.release()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:

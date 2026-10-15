@@ -88,6 +88,8 @@ var active_highlight_nodes: Array[Node3D] = []
 var active_highlight_color: Color = Color.WHITE
 
 # 3D Teacher & Path Guide variables
+## Use the animated low-poly Sophie instead of the static teacher model.
+@export var use_animated_teacher: bool = true
 var teacher_3d: Node3D = null
 var is_near_teacher: bool = false
 var teacher_area: Area3D = null
@@ -1808,6 +1810,30 @@ func _spawn_3d_teacher() -> void:
 				is_near_teacher = false
 				print("[Tutorial] Player left teacher")
 		)
+
+		if use_animated_teacher:
+			_install_animated_teacher()
+
+## Replaces the static teacher mesh with the animated low-poly Sophie (idle, turns to face the
+## player, gestures while the dialogue text types). The "teacher tutorial" node stays as the
+## anchor, so positioning, the sit/stand tween, the collider and the proximity area still work.
+func _install_animated_teacher() -> void:
+	if not teacher_3d or teacher_3d.has_node("AnimatedSophie"):
+		return
+	var aabb := _get_aabb_recursive(teacher_3d)
+	if aabb.size.y < 0.1:
+		return
+	var sophie := LowPolyHumanoid.new()
+	sophie.name = "AnimatedSophie"
+	sophie.apply_preset(&"sophie")
+	sophie.body_height = aabb.size.y            # local units; the parent's scale makes it world-sized
+	sophie.position = Vector3(aabb.get_center().x, aabb.position.y, aabb.get_center().z)
+	sophie.look_target = player_body
+	sophie.talk_source = _teacher_ui
+	# Hide the original static meshes (kept in the scene so this can be switched off).
+	for mesh in teacher_3d.find_children("*", "MeshInstance3D", true, false):
+		(mesh as MeshInstance3D).visible = false
+	teacher_3d.add_child(sophie)
 
 func _draw_path_to(target: Vector3) -> void:
 	_clear_path()

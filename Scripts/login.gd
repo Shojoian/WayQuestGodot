@@ -28,10 +28,6 @@ const BOLD_FONT := preload("res://FONTS/tt_bells_2/TT Bells Trial Bold.otf")
 @onready var reg_back_btn     : Button      = $RegisterPanel/PanelCard/VBox/BackBtn
 @onready var reg_status       : Label       = $RegisterPanel/PanelCard/VBox/StatusLabel
 
-# HTTPRequest nodes (added in _ready)
-var _login_http   : HTTPRequest
-var _reg_http     : HTTPRequest
-
 # ── State ─────────────────────────────────────────────────────────────────────
 var _is_requesting := false
 
@@ -88,15 +84,13 @@ func _ready() -> void:
 	var tw := create_tween()
 	tw.tween_property(self, "modulate:a", 1.0, 0.5).set_trans(Tween.TRANS_SINE)
 	
-	# Setup HTTP nodes
-	_login_http = HTTPRequest.new()
-	add_child(_login_http)
-	_login_http.request_completed.connect(_on_login_response)
-	
-	_reg_http = HTTPRequest.new()
-	add_child(_reg_http)
-	_reg_http.request_completed.connect(_on_register_response)
-	
+	# Network requests live in the AuthManager autoload; this screen only reacts to its signals.
+	AuthManager.login_succeeded.connect(_on_login_succeeded)
+	AuthManager.login_failed.connect(_on_login_failed)
+	AuthManager.register_succeeded.connect(_on_register_succeeded)
+	AuthManager.register_failed.connect(_on_register_failed)
+	AuthManager.request_slow.connect(_on_request_slow)
+
 	# Populate role dropdown
 	reg_role_select.clear()
 	for r in ROLES:
@@ -180,51 +174,31 @@ func _on_login_btn_pressed() -> void:
 	_start_status_pulse(login_status)
 	_is_requesting = true
 	login_btn.disabled = true
-	
-	# Render free instances go to sleep after 15m; add wake notice after 4s
-	if is_inside_tree() and get_tree():
-		var wake_timer = get_tree().create_timer(4.0)
-		wake_timer.timeout.connect(func():
-			if _is_requesting:
-				_set_login_status("Signing in… (Waking up server, please wait…)", false)
-		)
-	
-	var body: String = "login=" + login_str.uri_encode() + "&password=" + pw_str.uri_encode()
-	var headers: PackedStringArray = ["Content-Type: application/x-www-form-urlencoded"]
-	var err = _login_http.request(
-		Global.api_base + "/login.php",
-		headers,
-		HTTPClient.METHOD_POST,
-		body
-	)
-	if err != OK:
-		_set_login_status("Network error. Check your connection.", true)
-		_stop_status_pulse()
-		_is_requesting = false
-		login_btn.disabled = false
+	AuthManager.login(login_str, pw_str)
 
-func _on_login_response(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+func _on_login_succeeded(_user: Dictionary) -> void:
 	_stop_status_pulse()
 	_is_requesting = false
 	login_btn.disabled = false
-	
-	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
-		_set_login_status("Server unreachable. Check the server URL.", true)
-		return
-	
-	var json = JSON.parse_string(body.get_string_from_utf8())
-	if not json is Dictionary:
-		_set_login_status("Invalid server response.", true)
-		return
-	
-	if json.get("success", false):
-		Global.set_auth_from_json(json)
-		_set_login_status("Welcome, " + Global.logged_in_full_name + "!", false)
-		if is_inside_tree() and get_tree():
-			await get_tree().create_timer(0.5).timeout
+	_set_login_status("Welcome, " + Global.logged_in_full_name + "!", false)
+	# Only now does the game continue; the session is already stored by AuthManager.
+	if is_inside_tree() and get_tree():
+		await get_tree().create_timer(0.5).timeout
+	if is_inside_tree():
 		_go_to_game()
-	else:
-		_set_login_status(json.get("message", "Login failed."), true)
+
+func _on_login_failed(message: String) -> void:
+	_stop_status_pulse()
+	_is_requesting = false
+	login_btn.disabled = false
+	_set_login_status(message, true)
+
+# Free Render instances sleep after 15 minutes; tell the user why it is slow.
+func _on_request_slow(kind: StringName) -> void:
+	if kind == &"login" and _is_requesting:
+		_set_login_status("Signing in… (Waking up server, please wait…)", false)
+	elif kind == &"register" and _is_requesting:
+		_set_reg_status("Creating account… (Waking up server, please wait…)", false)
 
 # ── REGISTER ──────────────────────────────────────────────────────────────────
 
@@ -239,79 +213,41 @@ func _on_reg_back_btn_pressed() -> void:
 func _on_reg_submit_btn_pressed() -> void:
 	if _is_requesting: return
 	
-	var full_name   := reg_fullname.text.strip_edges()
-	var student_no  := reg_student_no.text.strip_edges()
-	var username    := reg_username.text.strip_edges()
-	var password    := reg_password.text
-	var confirm_pw  := reg_confirm_pw.text
 	var role_idx    := reg_role_select.selected
-	var grade       := reg_grade.text.strip_edges()
-	var section     := reg_section.text.strip_edges()
-	
-	if full_name.is_empty():
-		_set_reg_status("Full name is required.", true); return
-	if student_no.is_empty() and username.is_empty():
-		_set_reg_status("Student number or username is required.", true); return
-	if password.length() < 6:
-		_set_reg_status("Password must be at least 6 characters.", true); return
-	if password != confirm_pw:
-		_set_reg_status("Passwords do not match.", true); return
-	
 	var role_value: String = ROLES[role_idx]["value"] if role_idx >= 0 else "grade7_student"
-	
+
 	_set_reg_status("Creating account…", false)
 	_start_status_pulse(reg_status)
 	_is_requesting = true
 	reg_submit_btn.disabled = true
-	
-	# Render free instances go to sleep after 15m; add wake notice after 4s
-	var wake_timer = get_tree().create_timer(4.0)
-	wake_timer.timeout.connect(func():
-		if _is_requesting:
-			_set_reg_status("Creating account… (Waking up server, please wait…)", false)
-	)
-	
-	var body: String = (
-		"full_name=" + full_name.uri_encode() +
-		"&student_number=" + student_no.uri_encode() +
-		"&username=" + username.uri_encode() +
-		"&password=" + password.uri_encode() +
-		"&role=" + role_value.uri_encode() +
-		"&grade_level=" + grade.uri_encode() +
-		"&section=" + section.uri_encode()
-	)
-	var headers: PackedStringArray = ["Content-Type: application/x-www-form-urlencoded"]
-	var err = _reg_http.request(
-		Global.api_base + "/register.php",
-		headers,
-		HTTPClient.METHOD_POST,
-		body
-	)
-	if err != OK:
-		_set_reg_status("Network error.", true)
-		_stop_status_pulse()
-		_is_requesting = false
-		reg_submit_btn.disabled = false
+	# AuthManager validates the fields (name, id/username, password length and match).
+	AuthManager.register({
+		"full_name": reg_fullname.text,
+		"student_number": reg_student_no.text,
+		"username": reg_username.text,
+		"password": reg_password.text,
+		"confirm_password": reg_confirm_pw.text,
+		"role": role_value,
+		"grade_level": reg_grade.text,
+		"section": reg_section.text,
+	})
 
-func _on_register_response(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+func _on_register_succeeded(message: String) -> void:
 	_stop_status_pulse()
 	_is_requesting = false
 	reg_submit_btn.disabled = false
-	
-	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
-		_set_reg_status("Server unreachable.", true); return
-	
-	var json = JSON.parse_string(body.get_string_from_utf8())
-	if not json is Dictionary:
-		_set_reg_status("Invalid server response.", true); return
-	
-	if json.get("success", false):
-		_set_reg_status(json.get("message", "Registration successful!"), false)
+	_set_reg_status(message, false)
+	if is_inside_tree():
 		await get_tree().create_timer(2.0).timeout
+	if is_inside_tree():
 		register_panel.visible = false
 		login_panel.visible    = true
-	else:
-		_set_reg_status(json.get("message", "Registration failed."), true)
+
+func _on_register_failed(message: String) -> void:
+	_stop_status_pulse()
+	_is_requesting = false
+	reg_submit_btn.disabled = false
+	_set_reg_status(message, true)
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 

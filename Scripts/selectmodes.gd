@@ -81,6 +81,10 @@ func _on_button_unhover(btn: Button) -> void:
 
 # --- WAYFINDER BUTTON ---
 func _on_wayfinder_pressed() -> void:
+	# wayfinder.tscn was removed from the project; don't switch to a scene that can't load.
+	if not ResourceLoader.exists(WAYFINDER_SCENE_PATH):
+		push_warning("[SelectModes] Wayfinder scene is missing: " + WAYFINDER_SCENE_PATH)
+		return
 	print("Transitioning to Wayfinder...")
 	Global.stop_music()
 	get_tree().change_scene_to_file(WAYFINDER_SCENE_PATH)
@@ -732,6 +736,10 @@ func _show_quest_picker() -> void:
 	vbox.add_child(cancel)
 
 func _launch_simulator(quest_type: String = "") -> void:
+	# pc_quest.tscn was removed from the project; bail out instead of failing the scene change.
+	if not ResourceLoader.exists("res://scenes/pc_quest.tscn"):
+		push_warning("[SelectModes] PC Quest scene is missing: res://scenes/pc_quest.tscn")
+		return
 	print("[SelectModes] Launching PC Quest Map Mode with quest type: ", quest_type)
 	Global.reset_mode_states()
 	Global.is_simulator_mode = true

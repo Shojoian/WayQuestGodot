@@ -1217,7 +1217,7 @@ func _update_coc4_6_held_usb_visual(holding: bool) -> void:
 			held_inst.position = Vector3(0.25, -0.2, -0.4)
 			held_inst.rotation_degrees = Vector3(15, -20, 0)
 			held_inst.scale = Vector3(0.02, 0.02, 0.02)
-			player_camera.add_child(held_inst)
+			_attach_held_item(held_inst, "usb")
 			_coc4_6_held_usb_mesh = held_inst
 		else:
 			var held = MeshInstance3D.new()
@@ -3933,8 +3933,16 @@ func _setup_5s_cleaning_viewmodel() -> void:
 
 	_viewmodel_node = Node3D.new()
 	_viewmodel_node.name = "CleaningViewmodelRoot"
-	player_camera.add_child(_viewmodel_node)
-	_viewmodel_node.position = Vector3(0.35, -0.35, -0.6)
+	var hand_socket := _get_right_hand_socket()
+	if hand_socket:
+		# Tool lives in the player's right hand (follows arm bob/sway). The hand-tuned model
+		# offsets below were authored in camera space, where units are ~0.8 of a metre.
+		hand_socket.add_child(_viewmodel_node)
+		_viewmodel_node.position = Vector3.ZERO
+		_viewmodel_node.scale = Vector3(0.8, 0.8, 0.8)
+	else:
+		player_camera.add_child(_viewmodel_node)
+		_viewmodel_node.position = Vector3(0.35, -0.35, -0.6)
 	_viewmodel_node.rotation_degrees = Vector3(0, -90, 0)
 
 	_viewmodel_mesh = MeshInstance3D.new()
@@ -4122,6 +4130,9 @@ func _pickup_cleaning_tool(tool_name: String) -> void:
 
 		_viewmodel_node.add_child(loaded_model)
 		_viewmodel_active_model = loaded_model
+		if _viewmodel_node.get_parent() != player_camera:
+			# In the hand: put the model's own origin (its authored offset) in the palm.
+			_viewmodel_node.position = -(_viewmodel_node.basis * loaded_model.position) + Vector3(0.0, 0.01, -0.03)
 		print("[VIEWMODEL COC 4.4] Successfully equipped 3D model for ", friendly_name, " from ", glb_path)
 
 	_viewmodel_node.visible = true
@@ -4162,6 +4173,9 @@ func _equip_hotbar_slot(slot_idx: int) -> void:
 	if item_name == "Brush": raw_name = "Brush2"
 	_pickup_cleaning_tool(raw_name)
 	_cleaning_anim_timer = 0.0
+
+func _is_holding_tool_item() -> bool:
+	return _active_cleaning_tool != "" and _viewmodel_node != null and is_instance_valid(_viewmodel_node) and _viewmodel_node.visible
 
 func _unequip_active_tool() -> void:
 	_active_cleaning_tool = ""
@@ -7488,7 +7502,7 @@ func _handle_server_room_click() -> bool:
 			_update_task_tracker_coc3_1()
 			_refresh_checklist_items_unified_active()
 			_start_coc3_1_ups1_flashing()
-			var switch_sfx = load("res://Sounds/switch.mp3")
+			var switch_sfx = load("res://Sounds/universfield-computer-mouse-click-02-383961.mp3")
 			if switch_sfx:
 				var ap = AudioStreamPlayer.new()
 				ap.stream = switch_sfx
@@ -7531,7 +7545,7 @@ func _handle_server_room_click() -> bool:
 			_coc3_1_tasks_status[3] = true
 			_update_task_tracker_coc3_1()
 			_refresh_checklist_items_unified_active()
-			var ups_sfx = load("res://Sounds/switch.mp3")
+			var ups_sfx = load("res://Sounds/universfield-computer-mouse-click-02-383961.mp3")
 			if ups_sfx:
 				var ap = AudioStreamPlayer.new()
 				ap.stream = ups_sfx

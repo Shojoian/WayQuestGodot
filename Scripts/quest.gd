@@ -619,7 +619,7 @@ func show_quest_elements() -> void:
 	$rj45.visible = false
 	$cables.visible = false
 	$rj46.visible = false
-	$Router.visible = false
+	if has_node("Router"): $Router.visible = false
 	if has_node("CRIMPING_TOOL"):
 		get_node("CRIMPING_TOOL").visible = false
 	if has_node("rj45 socket"):
@@ -2425,10 +2425,7 @@ func _show_good_job_popup(is_post_quiz: bool = false) -> void:
 			popup_layer.queue_free()
 			_cleanup_quest_state()
 			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-			if Global.is_pc_quest_mode:
-				get_tree().change_scene_to_file("res://scenes/pc_quest.tscn")
-			else:
-				get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+			get_tree().change_scene_to_file(_menu_scene_path())
 		)
 
 func _log_exp_to_server(qt: String, time_s: float) -> void:
@@ -2518,11 +2515,17 @@ func _on_return_button_pressed() -> void:
 	if is_assembly_mode:
 		exit_assembly_mode()
 	else:
+		var target := _menu_scene_path()
 		Global.reset_mode_states()
-		if Global.is_pc_quest_mode:
-			get_tree().change_scene_to_file("res://scenes/pc_quest.tscn")
-		else:
-			get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		get_tree().change_scene_to_file(target)
+
+## Scene to return to from the quest. pc_quest.tscn was removed from the project, so the
+## PC-quest map is only used if it exists again; otherwise go back to the mode selection.
+func _menu_scene_path() -> String:
+	const PC_QUEST_SCENE := "res://scenes/pc_quest.tscn"
+	if Global.is_pc_quest_mode and ResourceLoader.exists(PC_QUEST_SCENE):
+		return PC_QUEST_SCENE
+	return "res://scenes/panoselectmodes.tscn"
 
 func _exchange_faulty_ram(ram_name: String) -> void:
 	has_exchanged_ram = true

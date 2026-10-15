@@ -1,0 +1,379 @@
+# Scripts/quiz/quiz_overlay.gd
+# Pop-quiz overlay. Created in code by QuizScheduler (no .tscn needed). It:
+#   1. takes the whole question pool, shuffles it and picks a few questions (also shuffling the
+#      answer order of each question),
+#   2. lets the player answer them (mouse/touch, or keys 1-4), showing right/wrong,
+#   3. calculates the score and points,
+#   4. hands the result to QuizSyncManager and waits for it to be saved (or queued offline),
+#   5. emits `finished(result)`; the scheduler then resumes the game.
+# The player cannot close it early: Esc is swallowed and there is no close button.
+extends CanvasLayer
+class_name QuizOverlay
+
+signal finished(result: Dictionary)
+
+const BONUS_FOR_PERFECT := 5
+
+var _questions: Array = []          # prepared questions (choices already shuffled)
+var _index: int = 0
+var _answers: Array = []
+var _points_per_correct: float = 10.0
+var _started_ms: int = 0
+var _answered: bool = false
+var _result: Dictionary = {}
+var _synced: bool = false
+var _finished_questions: bool = false
+
+# UI
+var _panel: PanelContainer
+var _title: Label
+var _progress: Label
+var _question_label: Label
+var _choice_buttons: Array[Button] = []
+var _feedback: Label
+var _next_btn: Button
+var _result_box: VBoxContainer
+var _quiz_box: VBoxContainer
+var _result_title: Label
+var _result_points: Label
+var _sync_label: Label
+var _retry_btn: Button
+var _continue_btn: Button
+
+
+## pool: array of {id, question, choices[], answer(index), category?, points?}
+func setup(pool: Array, count: int, points_per_correct: float = 10.0) -> void:
+	_points_per_correct = points_per_correct
+	var shuffled := pool.duplicate()
+	shuffled.shuffle()
+	for entry in shuffled.slice(0, clampi(count, 1, shuffled.size())):
+		_questions.append(_prepare(entry))
+
+
+func _ready() -> void:
+	layer = 100
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_build_ui()
+	_started_ms = Time.get_ticks_msec()
+	_show_question()
+
+
+func _input(event: InputEvent) -> void:
+	# The quiz is mandatory: never let Esc / the pause menu reach the game underneath.
+	if event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		return
+	if _result_box.visible or _answered:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var idx := int(event.keycode) - int(KEY_1)
+		if idx >= 0 and idx < _choice_buttons.size() and _choice_buttons[idx].visible:
+			_on_choice(idx)
+			get_viewport().set_input_as_handled()
+
+
+# ── Question preparation / scoring ──────────────────────────────────────────
+
+func _prepare(entry: Dictionary) -> Dictionary:
+	var choices: Array = entry.get("choices", []).duplicate()
+	var correct_text: String = String(choices[int(entry.get("answer", 0))])
+	choices.shuffle()
+	return {
+		"id": String(entry.get("id", "")),
+		"category": String(entry.get("category", "")),
+		"question": String(entry.get("question", "")),
+		"choices": choices,
+		"correct_index": choices.find(correct_text),
+		"points": float(entry.get("points", _points_per_correct)),
+	}
+
+
+func _calculate_result() -> Dictionary:
+	var correct := 0
+	var points := 0.0
+	for i in _answers.size():
+		if _answers[i]["correct"]:
+			correct += 1
+			points += float(_questions[i]["points"])
+	var total := _questions.size()
+	var bonus := BONUS_FOR_PERFECT if (correct == total and total > 0) else 0
+	return {
+		"session_id": Crypto.new().generate_random_bytes(12).hex_encode(),
+		"points": int(round(points)) + bonus,
+		"bonus": bonus,
+		"correct": correct,
+		"total": total,
+		"time_seconds": (Time.get_ticks_msec() - _started_ms) / 1000.0,
+		"answers": _answers,
+		"finished_at": int(Time.get_unix_time_from_system()),
+	}
+
+
+# ── Flow ────────────────────────────────────────────────────────────────────
+
+func _show_question() -> void:
+	var q: Dictionary = _questions[_index]
+	_answered = false
+	_progress.text = "Question %d of %d" % [_index + 1, _questions.size()]
+	_title.text = "⚡  Pop Quiz!" + ("   ·   " + q["category"] if q["category"] != "" else "")
+	_question_label.text = q["question"]
+	for i in _choice_buttons.size():
+		var btn := _choice_buttons[i]
+		btn.visible = i < q["choices"].size()
+		btn.disabled = false
+		btn.text = "%d.   %s" % [i + 1, q["choices"][i]] if btn.visible else ""
+		_style_choice(btn, Color(0.08, 0.14, 0.28, 0.9), Color(0.0, 0.7, 1.0, 0.45))
+	_feedback.text = ""
+	_next_btn.visible = false
+
+
+func _on_choice(i: int) -> void:
+	if _answered:
+		return
+	_answered = true
+	var q: Dictionary = _questions[_index]
+	var is_right: bool = i == int(q["correct_index"])
+	_answers.append({"id": q["id"], "chosen": q["choices"][i], "correct": is_right})
+	for b in _choice_buttons:
+		b.disabled = true
+	_style_choice(_choice_buttons[int(q["correct_index"])], Color(0.05, 0.3, 0.17, 0.95), Color(0.0, 1.0, 0.5, 1.0))
+	if not is_right:
+		_style_choice(_choice_buttons[i], Color(0.35, 0.08, 0.1, 0.95), Color(1.0, 0.35, 0.35, 1.0))
+	_feedback.text = "✔  Correct!" if is_right else "✘  Not quite. The right answer is highlighted."
+	_feedback.add_theme_color_override("font_color", Color(0.3, 1.0, 0.6) if is_right else Color(1.0, 0.5, 0.5))
+	_next_btn.text = "Next  ▶" if _index < _questions.size() - 1 else "See my score  ✔"
+	_next_btn.visible = true
+	Global.play_click()
+
+
+func _on_next() -> void:
+	if _finished_questions:
+		return                       # a fast double-click must not submit the result twice
+	Global.play_click()
+	if _index < _questions.size() - 1:
+		_index += 1
+		_show_question()
+	else:
+		_finish_questions()
+
+
+func _finish_questions() -> void:
+	_finished_questions = true
+	_next_btn.visible = false
+	_result = _calculate_result()
+	_quiz_box.visible = false
+	_result_box.visible = true
+	var correct: int = _result["correct"]
+	var total: int = _result["total"]
+	_title.text = "📋  Quiz Result"
+	_progress.text = ""
+	_result_title.text = ("🎉  Perfect!  %d / %d" if correct == total else "Score:  %d / %d") % [correct, total]
+	_result_points.text = "+%d points%s" % [_result["points"], "  (includes +%d perfect bonus)" % _result["bonus"] if _result["bonus"] > 0 else ""]
+	_send_result()
+
+
+func _send_result() -> void:
+	_set_sync("Saving your points…", Color(0.7, 0.85, 1.0))
+	_retry_btn.visible = false
+	_continue_btn.disabled = true
+	if not QuizSyncManager.sync_succeeded.is_connected(_on_sync_succeeded):
+		QuizSyncManager.sync_succeeded.connect(_on_sync_succeeded)
+		QuizSyncManager.sync_failed.connect(_on_sync_failed)
+		QuizSyncManager.sync_retrying.connect(_on_sync_retrying)
+	if _result.get("queued_once", false):
+		QuizSyncManager.flush_pending()          # retry button: just resend what is queued
+	else:
+		_result["queued_once"] = true
+		QuizSyncManager.submit(_result)
+
+
+func _is_mine(res: Dictionary) -> bool:
+	return res.get("session_id", "") == _result.get("session_id", "-")
+
+
+func _on_sync_succeeded(res: Dictionary, response: Dictionary) -> void:
+	if not _is_mine(res):
+		return
+	_synced = true
+	var total_xp := int(response.get("new_total_xp", Global.logged_in_xp))
+	_set_sync("✔  Saved!  Total XP: %d" % total_xp, Color(0.3, 1.0, 0.6))
+	_retry_btn.visible = false
+	_continue_btn.disabled = false
+	_continue_btn.text = "Continue playing  ▶"
+
+
+func _on_sync_retrying(res: Dictionary, attempt: int) -> void:
+	if _is_mine(res):
+		_set_sync("Connection problem, retrying… (%d)" % attempt, Color(1.0, 0.85, 0.4))
+
+
+func _on_sync_failed(res: Dictionary, message: String, queued: bool) -> void:
+	if not _is_mine(res):
+		return
+	_set_sync(message, Color(1.0, 0.6, 0.4))
+	# Never trap the player: the points are queued on disk, so the game can resume now.
+	_retry_btn.visible = queued
+	_continue_btn.disabled = false
+	_continue_btn.text = "Continue playing  ▶"
+
+
+func _on_continue() -> void:
+	Global.play_click()
+	finished.emit(_result)
+	queue_free()
+
+
+# ── UI construction ─────────────────────────────────────────────────────────
+
+func _build_ui() -> void:
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(root)
+
+	var dim := ColorRect.new()
+	dim.color = Color(0.0, 0.02, 0.06, 0.72)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(center)
+
+	_panel = PanelContainer.new()
+	var vp := get_viewport().get_visible_rect().size
+	_panel.custom_minimum_size = Vector2(minf(680.0, vp.x - 32.0), 0.0)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.08, 0.1, 0.15, 0.97)
+	style.set_border_width_all(3)
+	style.border_color = Color(0.0, 0.85, 1.0, 0.8)
+	style.set_corner_radius_all(16)
+	style.shadow_color = Color(0.0, 0.4, 0.8, 0.3)
+	style.shadow_size = 18
+	style.content_margin_left = 24
+	style.content_margin_right = 24
+	style.content_margin_top = 20
+	style.content_margin_bottom = 22
+	_panel.add_theme_stylebox_override("panel", style)
+	center.add_child(_panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	_panel.add_child(vbox)
+
+	_title = Label.new()
+	_title.add_theme_font_size_override("font_size", 20)
+	_title.add_theme_color_override("font_color", Color(0.35, 0.8, 1.0))
+	vbox.add_child(_title)
+
+	_progress = Label.new()
+	_progress.add_theme_font_size_override("font_size", 13)
+	_progress.add_theme_color_override("font_color", Color(0.7, 0.8, 0.9, 0.85))
+	vbox.add_child(_progress)
+
+	_quiz_box = VBoxContainer.new()
+	_quiz_box.add_theme_constant_override("separation", 10)
+	vbox.add_child(_quiz_box)
+
+	_question_label = Label.new()
+	_question_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_question_label.custom_minimum_size = Vector2(0, 56)
+	_question_label.add_theme_font_size_override("font_size", 19)
+	_question_label.add_theme_color_override("font_color", Color.WHITE)
+	_quiz_box.add_child(_question_label)
+
+	for i in 4:
+		var btn := Button.new()
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.custom_minimum_size = Vector2(0, 50)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_size_override("font_size", 15)
+		btn.add_theme_color_override("font_color", Color(0.85, 0.95, 1.0))
+		btn.add_theme_color_override("font_disabled_color", Color(0.9, 0.95, 1.0))
+		btn.pressed.connect(_on_choice.bind(i))
+		_quiz_box.add_child(btn)
+		_choice_buttons.append(btn)
+
+	_feedback = Label.new()
+	_feedback.add_theme_font_size_override("font_size", 15)
+	_quiz_box.add_child(_feedback)
+
+	_next_btn = _make_action_button("Next  ▶")
+	_next_btn.pressed.connect(_on_next)
+	_quiz_box.add_child(_next_btn)
+
+	_result_box = VBoxContainer.new()
+	_result_box.add_theme_constant_override("separation", 14)
+	_result_box.visible = false
+	vbox.add_child(_result_box)
+
+	_result_title = Label.new()
+	_result_title.add_theme_font_size_override("font_size", 26)
+	_result_title.add_theme_color_override("font_color", Color(0.3, 1.0, 0.6))
+	_result_box.add_child(_result_title)
+
+	_result_points = Label.new()
+	_result_points.add_theme_font_size_override("font_size", 18)
+	_result_points.add_theme_color_override("font_color", Color.WHITE)
+	_result_box.add_child(_result_points)
+
+	_sync_label = Label.new()
+	_sync_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_sync_label.add_theme_font_size_override("font_size", 14)
+	_result_box.add_child(_sync_label)
+
+	_retry_btn = _make_action_button("Retry now")
+	_retry_btn.visible = false
+	_retry_btn.pressed.connect(func():
+		Global.play_click()
+		_send_result())
+	_result_box.add_child(_retry_btn)
+
+	_continue_btn = _make_action_button("Continue playing  ▶")
+	_continue_btn.disabled = true
+	_continue_btn.pressed.connect(_on_continue)
+	_result_box.add_child(_continue_btn)
+
+
+func _make_action_button(text: String) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	btn.custom_minimum_size = Vector2(0, 50)
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.add_theme_font_size_override("font_size", 16)
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.1, 0.18, 0.35, 0.9)
+	normal.set_border_width_all(1)
+	normal.border_color = Color(0.35, 0.6, 1.0, 0.6)
+	normal.set_corner_radius_all(10)
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(0.18, 0.38, 0.9, 0.95)
+	var disabled := normal.duplicate() as StyleBoxFlat
+	disabled.bg_color = Color(0.1, 0.12, 0.18, 0.7)
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", normal)
+	btn.add_theme_stylebox_override("disabled", disabled)
+	return btn
+
+
+func _style_choice(btn: Button, bg: Color, border: Color) -> void:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.set_border_width_all(2)
+	s.border_color = border
+	s.set_corner_radius_all(10)
+	s.content_margin_left = 14
+	s.content_margin_right = 14
+	var hover := s.duplicate() as StyleBoxFlat
+	hover.bg_color = bg.lightened(0.12)
+	btn.add_theme_stylebox_override("normal", s)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", s)
+	btn.add_theme_stylebox_override("disabled", s)
+
+
+func _set_sync(text: String, color: Color) -> void:
+	_sync_label.text = text
+	_sync_label.add_theme_color_override("font_color", color)
