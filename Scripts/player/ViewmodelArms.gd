@@ -39,14 +39,17 @@ var left_socket: Marker3D
 
 var _sway_root: Node3D
 var _model: Node3D
-var _arm_r: Node3D
-var _arm_l: Node3D
+var _arm: Node3D
+## "right" or "left": the only hand that is drawn (set from Global.dominant_hand).
+var dominant_hand: String = "right"
 var _bob_time: float = 0.0
 var _bob_ratio: float = 0.0
 var _look_accum: Vector2 = Vector2.ZERO
 var _sway_offset: Vector3 = Vector3.ZERO
 var _impulse: Vector3 = Vector3.ZERO
 var _resting_clip: StringName = &"Rest"
+var _shown: bool = true
+var _show_amount: float = 1.0       # 1 = in view, 0 = lowered out of view
 
 
 func _ready() -> void:
@@ -55,6 +58,9 @@ func _ready() -> void:
 	_sway_root = Node3D.new()
 	_sway_root.name = "Sway"
 	add_child(_sway_root)
+	var g := get_node_or_null("/root/Global")
+	if g and g.get("dominant_hand") != null:
+		dominant_hand = "left" if str(g.get("dominant_hand")) == "left" else "right"
 	if model_scene:
 		_model = model_scene.instantiate() as Node3D
 		_model.name = "Model"
@@ -106,7 +112,11 @@ func _process(delta: float) -> void:
 	_sway_offset = _sway_offset.lerp(sway_target, clampf(delta * 14.0, 0.0, 1.0))
 	_impulse = _impulse.lerp(Vector3.ZERO, clampf(delta * settle_speed, 0.0, 1.0))
 
-	_sway_root.position = (bob + _sway_offset + _impulse) * view_scale
+	_show_amount = move_toward(_show_amount, 1.0 if _shown else 0.0, delta * 5.5)
+	visible = _show_amount > 0.01
+	# Hands slide down out of view when not needed and rise back when they are.
+	var lowered := Vector3(0.0, -0.34, 0.1) * (1.0 - _show_amount)
+	_sway_root.position = (bob + _sway_offset + _impulse + lowered) * view_scale
 
 
 func _input(event: InputEvent) -> void:
@@ -118,7 +128,7 @@ func _input(event: InputEvent) -> void:
 ## (metres, degrees): the socket is at the centre of the palm, -Z is the direction the
 ## fingers point. Add an entry here (or pass your own `grip` to attach_item) per item.
 const GRIP_PRESETS := {
-	"usb": {"pos": Vector3(0.0, 0.004, -0.035), "rot": Vector3(-8, 90, 0), "scale": 0.036, "hand": "right"},
+	"usb": {"pos": Vector3(0.0, 0.004, -0.035), "rot": Vector3(-8, 90, 0), "scale": 0.027, "hand": "right"},
 	"lan_cable": {"pos": Vector3(0.0, 0.0, -0.04), "rot": Vector3(-15, 180, 0), "scale": 0.2, "hand": "right"},
 	"tool": {"pos": Vector3(0.0, 0.0, -0.03), "rot": Vector3(0, 0, 0), "scale": 0.2, "hand": "right"},
 }
@@ -127,7 +137,7 @@ const GRIP_PRESETS := {
 ## same keys) to override. Returns false (item untouched) when there is no socket to use.
 func attach_item(item: Node3D, preset: String = "", grip: Dictionary = {}) -> bool:
 	var cfg: Dictionary = grip if not grip.is_empty() else GRIP_PRESETS.get(preset, {})
-	var socket := left_socket if cfg.get("hand", "right") == "left" else right_socket
+	var socket := right_socket
 	if socket == null or not is_instance_valid(socket):
 		return false
 	if item.get_parent():
@@ -137,6 +147,8 @@ func attach_item(item: Node3D, preset: String = "", grip: Dictionary = {}) -> bo
 	var basis := Basis.from_euler(Vector3(deg_to_rad(rot.x), deg_to_rad(rot.y), deg_to_rad(rot.z)))
 	var s: float = cfg.get("scale", 1.0)
 	item.transform = Transform3D(basis.scaled(Vector3.ONE * s), cfg.get("pos", Vector3.ZERO))
+	if dominant_hand == "left":
+		item.transform = _mirror(item.transform)
 	_overlay_item(item)
 	return true
 
@@ -162,6 +174,18 @@ func _overlay_item(node: Node) -> void:
 func detach_item(item: Node3D) -> void:
 	if item.get_parent():
 		item.get_parent().remove_child(item)
+
+
+## Shows or hides the hands with a short slide. Hidden hands cost nothing and block nothing.
+func set_shown(on: bool, instant: bool = false) -> void:
+	_shown = on
+	if instant:
+		_show_amount = 1.0 if on else 0.0
+		visible = on
+
+
+func is_shown() -> bool:
+	return _shown
 
 
 ## Plays a clip if it exists. `Use` is a one-shot that returns to the resting clip.
@@ -209,10 +233,54 @@ func _build_placeholder() -> void:
 	_model = Node3D.new()
 	_model.name = "Model"
 	_sway_root.add_child(_model)
-	_arm_r = _make_arm("ArmR", 1.0)
-	_arm_l = _make_arm("ArmL", -1.0)
-	right_socket = _arm_r.get_node("Hand/Socket") as Marker3D
-	left_socket = _arm_l.get_node("Hand/Socket") as Marker3D
+	_build_arm()
+
+
+## Builds the one visible arm (the player's dominant hand). The other hand is simply not there.
+func _build_arm() -> void:
+	_arm = _make_arm("Arm", _side())
+	right_socket = _arm.get_node("Hand/Socket") as Marker3D
+	left_socket = right_socket       # one hand only: both names point at it
+
+
+func _side() -> float:
+	return -1.0 if dominant_hand == "left" else 1.0
+
+
+## Switches to the left or right hand at runtime. Anything held moves to the new hand (mirrored).
+func set_dominant(hand: String) -> void:
+	hand = "left" if hand == "left" else "right"
+	if hand == dominant_hand:
+		return
+	if _model == null or anim_player == null or _arm == null:
+		dominant_hand = hand
+		return
+	var held: Array[Node3D] = []
+	for c in right_socket.get_children():
+		held.append(c as Node3D)
+		right_socket.remove_child(c)
+	dominant_hand = hand
+	var clip: String = anim_player.assigned_animation
+	_arm.free()
+	_arm = null
+	anim_player.stop()
+	if anim_player.has_animation_library(&""):
+		anim_player.remove_animation_library(&"")
+	_build_arm()
+	_build_animations_into(anim_player)
+	_apply_overlay_materials(_arm)
+	for it in held:
+		right_socket.add_child(it)
+		it.transform = _mirror(it.transform)
+	if clip != "" and anim_player.has_animation(clip):
+		anim_player.play(clip)
+		anim_player.advance(anim_player.current_animation_length)
+
+
+## Mirrors a transform left <-> right (flip across the YZ plane).
+func _mirror(t: Transform3D) -> Transform3D:
+	var m := Basis(Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1))
+	return Transform3D(m * t.basis, m * t.origin)
 
 
 func _make_arm(arm_name: String, side: float) -> Node3D:
@@ -223,43 +291,43 @@ func _make_arm(arm_name: String, side: float) -> Node3D:
 	arm.position = _rest_pos(side)
 	arm.rotation_degrees = _rest_rot(side)
 
-	# Sleeve + forearm, running from the elbow (towards the camera) to the wrist.
-	var sleeve := _box(arm, "Sleeve", Vector3(0.05, 0.05, 0.09) * vs, Vector3(0, 0, 0.068) * vs, sleeve_color)
+	# Sleeve + forearm, running from the elbow (far behind the camera) to the wrist.
+	var sleeve := _box(arm, "Sleeve", Vector3(0.062, 0.058, 0.30) * vs, Vector3(0, 0, 0.17) * vs, sleeve_color)
 	sleeve.set_meta("tint", sleeve_color)
-	_box(arm, "Cuff", Vector3(0.058, 0.058, 0.025) * vs, Vector3(0, 0, 0.02) * vs, sleeve_color.lightened(0.25))
-	_box(arm, "Wrist", Vector3(0.062, 0.05, 0.06) * vs, Vector3(0, 0, 0.0) * vs, skin_color)
+	_box(arm, "Cuff", Vector3(0.07, 0.066, 0.03) * vs, Vector3(0, 0, 0.03) * vs, sleeve_color.lightened(0.25))
+	_box(arm, "Wrist", Vector3(0.056, 0.046, 0.05) * vs, Vector3(0, 0, 0.0) * vs, skin_color)
 
-	# Hand: palm, four fingers and a thumb on pivots (curl them by rotating x).
+	# Hand: palm, four fingers (two segments each) and a thumb on pivots.
 	var hs := vs * HAND_SCALE
 	var hand := Node3D.new()
 	hand.name = "Hand"
 	hand.position = Vector3(0, 0, -0.03) * hs
 	arm.add_child(hand)
-	_box(hand, "Palm", Vector3(0.085, 0.04, 0.078) * hs, Vector3(0, 0, -0.037) * hs, skin_color)
+	_box(hand, "Palm", Vector3(0.082, 0.038, 0.074) * hs, Vector3(0, 0, -0.037) * hs, skin_color)
 	for i in 4:
 		var pivot := Node3D.new()
 		pivot.name = "Finger%d" % i
-		pivot.position = Vector3(FINGER_X[i], 0.004, -0.075) * hs
-		pivot.rotation_degrees.x = -28.0
+		pivot.position = Vector3(FINGER_X[i], 0.002, -0.074) * hs
+		pivot.rotation_degrees.x = REST_CURL
 		hand.add_child(pivot)
-		_box(pivot, "Bone", Vector3(0.0145, 0.016, FINGER_LEN[i]) * hs, Vector3(0, 0, -FINGER_LEN[i] * 0.5) * hs, skin_color)
-		# Fingertip segment, bent a bit further than the base.
+		_box(pivot, "Bone", Vector3(0.0165, 0.017, FINGER_LEN[i]) * hs, Vector3(0, 0, -FINGER_LEN[i] * 0.5) * hs, skin_color)
 		var tip := Node3D.new()
 		tip.name = "Tip"
 		tip.position = Vector3(0, 0, -FINGER_LEN[i]) * hs
-		tip.rotation_degrees.x = -28.0
+		tip.rotation_degrees.x = REST_CURL
 		pivot.add_child(tip)
-		_box(tip, "Bone", Vector3(0.0135, 0.014, FINGER_LEN[i] * 0.62) * hs, Vector3(0, 0, -FINGER_LEN[i] * 0.3) * hs, skin_color)
+		_box(tip, "Bone", Vector3(0.0155, 0.0155, FINGER_LEN[i] * 0.62) * hs, Vector3(0, 0, -FINGER_LEN[i] * 0.3) * hs, skin_color)
 	var thumb := Node3D.new()
 	thumb.name = "Thumb"
-	thumb.position = Vector3(-0.047 * side, 0.0, -0.035) * hs
-	thumb.rotation_degrees = Vector3(0, 35.0 * side, -20.0 * side)
+	thumb.position = Vector3(-0.045 * side, 0.004, -0.03) * hs
+	thumb.rotation_degrees = _thumb_pose(side, false)
 	hand.add_child(thumb)
-	_box(thumb, "Bone", Vector3(0.022, 0.022, 0.06) * hs, Vector3(0, 0, -0.03) * hs, skin_color)
+	_box(thumb, "Bone", Vector3(0.024, 0.024, 0.062) * hs, Vector3(0, 0, -0.031) * hs, skin_color)
 
+	# Socket sits in the hollow of the curled fingers, so a held item is inside the fist.
 	var socket := Marker3D.new()
 	socket.name = "Socket"
-	socket.position = Vector3(0, 0.0, -0.055) * hs
+	socket.position = Vector3(0, -0.022, -0.052) * hs
 	hand.add_child(socket)
 	return arm
 
@@ -276,19 +344,48 @@ func _box(parent: Node3D, node_name: String, size: Vector3, pos: Vector3, color:
 	return mi
 
 
+## Poses are for the right hand; `side` mirrors them for the left. The forearm comes up from the
+## bottom corner of the screen with the palm turned inwards, like a person's arm, not a hand
+## reaching out flat.
 func _rest_pos(side: float) -> Vector3:
-	return Vector3(0.19 * side, -0.165, -0.33) * view_scale
+	return Vector3(0.20 * side, -0.27, -0.40) * view_scale
 
 
 func _rest_rot(side: float) -> Vector3:
-	return Vector3(-8.0, -5.0 * side, 3.0 * side)
+	return Vector3(28.0, 16.0 * side, -34.0 * side)
 
 
-func _curl_keys(path_prefix: String, anim: Animation, base_deg: float, curl_deg: float, time: float) -> void:
-	# Fingers (and thumb) of one hand: rotation.x from `base_deg` to `curl_deg` at `time`.
+func _grip_pos(side: float) -> Vector3:
+	return Vector3(0.14 * side, -0.20, -0.41) * view_scale
+
+
+func _grip_rot(side: float) -> Vector3:
+	return Vector3(34.0, 20.0 * side, -30.0 * side)
+
+
+const REST_CURL := -46.0
+const GRIP_BASE := -72.0
+const GRIP_TIP := -84.0
+const THUMB_REST := Vector3(8.0, 30.0, -10.0)      # y and z flip for the left hand
+const THUMB_GRIP := Vector3(-30.0, 22.0, -52.0)
+const ARM := "Sway/Model/Arm"
+
+
+func _thumb_pose(side: float, grip: bool) -> Vector3:
+	var v := THUMB_GRIP if grip else THUMB_REST
+	return Vector3(v.x, v.y * side, v.z * side)
+
+
+func _thumb_keys(anim: Animation, side: float, grip: bool, time: float) -> void:
+	_key(anim, ARM + "/Hand/Thumb:rotation_degrees", [[0.0, _thumb_pose(side, false)], [time, _thumb_pose(side, grip)]])
+
+
+## Fingers: base joint base_a -> base_b, tip joint tip_a -> tip_b (reached at `time`).
+func _curl_keys(anim: Animation, base_a: float, base_b: float, tip_a: float, tip_b: float, time: float) -> void:
 	for i in 4:
-		var p := "%s/Finger%d:rotation_degrees" % [path_prefix, i]
-		_key(anim, p, [[0.0, Vector3(base_deg, 0, 0)], [time, Vector3(curl_deg - 6.0 * i, 0, 0)]])
+		var stagger := 4.0 * (1.5 - float(i)) * 0.5      # the index curls a little less than the pinky
+		_key(anim, "%s/Hand/Finger%d:rotation_degrees" % [ARM, i], [[0.0, Vector3(base_a, 0, 0)], [time, Vector3(base_b + stagger, 0, 0)]])
+		_key(anim, "%s/Hand/Finger%d/Tip:rotation_degrees" % [ARM, i], [[0.0, Vector3(tip_a, 0, 0)], [time, Vector3(tip_b + stagger, 0, 0)]])
 
 
 func _build_animations() -> void:
@@ -297,59 +394,45 @@ func _build_animations() -> void:
 	add_child(anim_player)
 	anim_player.root_node = anim_player.get_path_to(self)
 	anim_player.playback_default_blend_time = 0.15
+	_build_animations_into(anim_player)
 
+
+func _build_animations_into(player: AnimationPlayer) -> void:
+	var side := _side()
 	var lib := AnimationLibrary.new()
-	var rp := _rest_pos(1.0)
-	var lp := _rest_pos(-1.0)
-	var rr := _rest_rot(1.0)
-	var lr := _rest_rot(-1.0)
-	var R := "Sway/Model/ArmR"
-	var L := "Sway/Model/ArmL"
+	var rp := _rest_pos(side)
+	var rr := _rest_rot(side)
 	var vs := view_scale
 
-	# Rest: gentle breathing, relaxed fingers, looped.
+	# Rest: gentle breathing and relaxed, slightly curled fingers.
 	var rest := _new_clip(2.4, true)
-	_key(rest, R + ":position", [[0.0, rp], [1.2, rp + Vector3(0, 0.006, 0) * vs], [2.4, rp]])
-	_key(rest, L + ":position", [[0.0, lp], [1.2, lp + Vector3(0, 0.006, 0) * vs], [2.4, lp]])
-	_key(rest, R + ":rotation_degrees", [[0.0, rr], [2.4, rr]])
-	_key(rest, L + ":rotation_degrees", [[0.0, lr], [2.4, lr]])
-	_curl_keys(R + "/Hand", rest, -28.0, -28.0, 2.4)
-	_curl_keys(L + "/Hand", rest, -28.0, -28.0, 2.4)
+	_key(rest, ARM + ":position", [[0.0, rp], [1.2, rp + Vector3(0, 0.006, 0) * vs], [2.4, rp]])
+	_key(rest, ARM + ":rotation_degrees", [[0.0, rr], [2.4, rr]])
+	_curl_keys(rest, REST_CURL, REST_CURL, REST_CURL, REST_CURL, 2.4)
+	_thumb_keys(rest, side, false, 2.4)
 	lib.add_animation("Rest", rest)
 
-	# Grab.R / Grab.L: that hand comes up and forward and the fingers close around the item.
-	lib.add_animation("Grab.R", _grab_clip(true, rp, lp, rr, lr))
-	lib.add_animation("Grab.L", _grab_clip(false, rp, lp, rr, lr))
+	# Grab: the hand comes towards the middle and the fingers close around the item.
+	var grab := _new_clip(0.3, false)
+	_key(grab, ARM + ":position", [[0.0, rp], [0.3, _grip_pos(side)]])
+	_key(grab, ARM + ":rotation_degrees", [[0.0, rr], [0.3, _grip_rot(side)]])
+	_curl_keys(grab, REST_CURL, GRIP_BASE, REST_CURL, GRIP_TIP, 0.3)
+	_thumb_keys(grab, side, true, 0.3)
+	lib.add_animation("Grab.R", grab)
+	lib.add_animation("Grab.L", grab.duplicate())
 
-	# Use: right arm pushes forward and returns (one-shot) with a slight finger squeeze.
+	# Use: the hand pushes forward and returns (one-shot) with a short finger squeeze.
 	var use := _new_clip(0.35, false)
-	var thrust := rp + Vector3(-0.06, 0.05, -0.16) * vs
-	_key(use, R + ":position", [[0.0, rp], [0.12, thrust], [0.35, rp]])
-	_key(use, R + ":rotation_degrees", [[0.0, rr], [0.12, rr + Vector3(10, 0, 0)], [0.35, rr]])
-	_key(use, L + ":position", [[0.0, lp], [0.35, lp]])
-	_key(use, L + ":rotation_degrees", [[0.0, lr], [0.35, lr]])
+	var thrust := rp + Vector3(-0.07 * side, 0.05, -0.15) * vs
+	_key(use, ARM + ":position", [[0.0, rp], [0.12, thrust], [0.35, rp]])
+	_key(use, ARM + ":rotation_degrees", [[0.0, rr], [0.12, rr + Vector3(10, -6 * side, 18 * side)], [0.35, rr]])
 	for i in 4:
-		_key(use, "%s/Hand/Finger%d:rotation_degrees" % [R, i], [[0.0, Vector3(-28, 0, 0)], [0.12, Vector3(-75, 0, 0)], [0.35, Vector3(-28, 0, 0)]])
-	_curl_keys(L + "/Hand", use, -28.0, -28.0, 0.35)
+		for sub in ["", "/Tip"]:
+			_key(use, "%s/Hand/Finger%d%s:rotation_degrees" % [ARM, i, sub], [[0.0, Vector3(REST_CURL, 0, 0)], [0.12, Vector3(-60, 0, 0)], [0.35, Vector3(REST_CURL, 0, 0)]])
+	_thumb_keys(use, side, false, 0.35)
 	lib.add_animation("Use", use)
 
-	anim_player.add_animation_library("", lib)
-
-
-func _grab_clip(right: bool, rp: Vector3, lp: Vector3, rr: Vector3, lr: Vector3) -> Animation:
-	var vs := view_scale
-	var clip := _new_clip(0.3, false)
-	var raised_pos := (rp if right else lp) + Vector3(-0.10 if right else 0.10, 0.09, -0.07) * vs
-	var raised_rot := (rr if right else lr) + Vector3(14, 8 if right else -8, 0)
-	var R := "Sway/Model/ArmR"
-	var L := "Sway/Model/ArmL"
-	_key(clip, R + ":position", [[0.0, rp], [0.3, raised_pos if right else rp]])
-	_key(clip, L + ":position", [[0.0, lp], [0.3, lp if right else raised_pos]])
-	_key(clip, R + ":rotation_degrees", [[0.0, rr], [0.3, raised_rot if right else rr]])
-	_key(clip, L + ":rotation_degrees", [[0.0, lr], [0.3, lr if right else raised_rot]])
-	_curl_keys(R + "/Hand", clip, -28.0, -78.0 if right else -28.0, 0.3)
-	_curl_keys(L + "/Hand", clip, -28.0, -28.0 if right else -78.0, 0.3)
-	return clip
+	player.add_animation_library("", lib)
 
 
 func _new_clip(length: float, looped: bool) -> Animation:
@@ -383,10 +466,23 @@ func _apply_overlay_materials(node: Node) -> void:
 				mat.albedo_color = mi.get_meta("tint", skin_color)
 			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			mat.no_depth_test = true
-			mat.render_priority = 100
+			mat.render_priority = _priority_for(mi)
 			mi.set_surface_override_material(i, mat)
 	for child in node.get_children():
 		_apply_overlay_materials(child)
+
+
+## Draw order inside the hand: palm / wrist / sleeve (98) < held item (99) < fingers and thumb (100),
+## so fingers close over a held item while the back of the hand stays behind it.
+func _priority_for(mi: MeshInstance3D) -> int:
+	var n: Node = mi
+	while n != null and n != _sway_root:
+		if n.name.begins_with("Finger") or n.name == "Thumb":
+			return 100
+		n = n.get_parent()
+	if mi.name in ["Palm", "Wrist", "Sleeve", "Cuff"]:
+		return 98
+	return 100
 
 
 func _find_anim_player(root: Node) -> AnimationPlayer:

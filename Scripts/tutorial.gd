@@ -1520,6 +1520,8 @@ func _handle_interact() -> void:
 			pass
 
 func enter_assembly_mode() -> void:
+	if is_assembly_mode:
+		return
 	var allowed_steps = [
 		Step.WALK_TO_ASSEMBLY,
 		Step.ASSEMBLY_WELCOME,

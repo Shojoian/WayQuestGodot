@@ -18,12 +18,48 @@ var _confirm_restart: bool = false
 const STATIONS := [
 	["🖥", "Workstation", "AssemblyArea", Vector2(3.8, 3.2)],
 	["🧹", "Cleaning tools", "Brush", Vector2(2.4, 1.8)],
+	["🗄", "Parts cabinet", "PartsCabinet", Vector2(0.0, 6.5)],
 	["🌐", "Router & UPS", "UPS_Main", Vector2(0.0, 3.4)],
 	["🗄", "Server switch", "SERVER_SWITCH", Vector2(-3.2, -3.0)],
 ]
 
 
+## Key bindings of the Free Build extras (added to the InputMap the first time they are needed).
+const KEYS := {
+	&"toggle_workshop": KEY_TAB,
+	&"toggle_parts": KEY_P,
+	&"skip_job": KEY_X,
+}
+
+
+static func ensure_actions() -> void:
+	for action in KEYS:
+		if InputMap.has_action(action):
+			continue
+		InputMap.add_action(action)
+		var ev := InputEventKey.new()
+		ev.physical_keycode = KEYS[action]
+		InputMap.action_add_event(action, ev)
+
+
+## "[Tab]" style hint for the first key of an action, or "" on touch devices.
+static func key_hint(action: StringName) -> String:
+	if Global.is_mobile or not InputMap.has_action(action):
+		return ""
+	for ev in InputMap.action_get_events(action):
+		if ev is InputEventKey:
+			return "[%s]" % OS.get_keycode_string((ev as InputEventKey).get_physical_keycode_with_modifiers())
+	return ""
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"toggle_workshop") and not event.is_echo():
+		toggle()
+		get_viewport().set_input_as_handled()
+
+
 func setup(host_node: Node3D) -> void:
+	ensure_actions()
 	host = host_node
 	var body: Node3D = host.get("player_body")
 	if body:
@@ -35,14 +71,14 @@ func setup(host_node: Node3D) -> void:
 
 func _build() -> void:
 	_open_btn = Button.new()
-	_open_btn.text = "🛠  Workshop"
+	_open_btn.text = _open_label()
 	_open_btn.focus_mode = Control.FOCUS_NONE
 	UITheme.button(_open_btn, &"secondary", 14)
 	_open_btn.anchor_left = 0.0
 	_open_btn.anchor_top = 0.0
 	_open_btn.offset_left = 14
 	_open_btn.offset_top = 14
-	_open_btn.offset_right = 150
+	_open_btn.offset_right = 190
 	_open_btn.offset_bottom = 14 + UITheme.MIN_TOUCH
 	_open_btn.pressed.connect(toggle)
 	add_child(_open_btn)
@@ -112,16 +148,21 @@ func _build() -> void:
 func toggle() -> void:
 	Global.play_click()
 	_panel.visible = not _panel.visible
-	_open_btn.text = "✕  Close" if _panel.visible else "🛠  Workshop"
+	_open_btn.text = "✕  Close" if _panel.visible else _open_label()
 	if _panel.visible:
 		_controls_label.text = _controls_text()
+
+
+func _open_label() -> String:
+	var hint := key_hint(&"toggle_workshop")
+	return "🛠  Workshop  %s" % hint if hint != "" else "🛠  Workshop"
 
 
 func _controls_text() -> String:
 	var touch: bool = Global.is_mobile or bool(host.get("force_touch_controls"))
 	if touch:
 		return "[b]Left stick[/b] move   [b]Drag right side[/b] look\n[b]Interact[/b] button: sit, pick up, press\n[b]Use[/b] button: clean with the tool in your hand\nSit at the chair to build the PC; drag parts from the list."
-	return "[b]WASD[/b] move  [b]Mouse[/b] look  [b]Space[/b] jump  [b]Shift[/b] sprint\n[b]E[/b] interact (sit, pick up, press buttons)\n[b]1-4[/b] choose a cleaning tool, [b]Q[/b] put it away\n[b]F[/b] or [b]left click[/b] use the tool\nSit at the chair to build the PC; pick parts from the list."
+	return "[b]WASD[/b] move  [b]Mouse[/b] look  [b]Space[/b] jump  [b]Shift[/b] sprint\n[b]E[/b] interact (sit, pick up, press buttons)\n[b]1-4[/b] choose a cleaning tool, [b]Q[/b] put it away\n[b]F[/b] or [b]left click[/b] use the tool\n[b]Tab[/b] this Workshop   [b]P[/b] parts drawer\nSit at the chair to build the PC; pick parts from the list."
 
 
 func _on_restart(btn: Button) -> void:
@@ -165,7 +206,7 @@ func _travel(st: Array) -> void:
 	if cam:
 		cam.rotation.x = clampf(atan2(look_at_point.y - (stand.y + cam.position.y), Vector2(d.x, d.z).length()), -0.6, 0.4)
 	_panel.visible = false
-	_open_btn.text = "🛠  Workshop"
+	_open_btn.text = _open_label()
 
 
 ## Spiral outwards from `wanted` until the player's collision shape fits there.

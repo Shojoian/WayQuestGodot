@@ -35,9 +35,19 @@ func _polish_mode_cards() -> void:
 	var containers = find_child("ButtonContainers")
 	if not containers:
 		return
+	# The Random Quests card is added in code, right after Free Build.
+	if not containers.has_node("RandomQuest"):
+		var free_btn := containers.get_node_or_null("FreeBuild") as Button
+		if free_btn:
+			var rq_btn := Button.new()
+			rq_btn.name = "RandomQuest"
+			rq_btn.pressed.connect(_on_random_quest_pressed)
+			containers.add_child(rq_btn)
+			containers.move_child(rq_btn, free_btn.get_index() + 1)
 	var cards := {
 		"Tutorial": ["🎓", "PC Assembly Tutorial", "New here? Learn the parts and build a PC with Ms. Sophie guiding you.", &"primary"],
 		"FreeBuild": ["🛠", "Free Build", "Sandbox. Assemble, cable, clean, boot and run the server room, your way.", &"secondary"],
+		"RandomQuest": ["🎲", "Random Quests", "Sophie, John or Marie bring you surprise problems from the COCs. Diagnose, fix and earn points.", &"secondary"],
 		"QuestList": ["🎯", "Quests", "COC 1 to 4 missions with checklists. Finish them to earn XP.", &"secondary"],
 		"Back": ["←", "Back", "", &"ghost"],
 	}
@@ -860,6 +870,17 @@ func _on_free_build_pressed() -> void:
 	Global.is_simulator_mode = false
 	Global.is_tutorial_mode = false
 	Global.is_free_build = true      # sandbox with every module (assembly, cabling, cleaning, BIOS/OS, server room)
+	Global.stop_music()
+	get_tree().change_scene_to_file("res://scenes/COC_1/COC_Base.tscn")
+
+# --- RANDOM QUESTS MODE BUTTON ---
+func _on_random_quest_pressed() -> void:
+	print("Transitioning to Random Quests Mode...")
+	Global.reset_mode_states()
+	Global.is_simulator_mode = false
+	Global.is_tutorial_mode = false
+	Global.is_free_build = true      # same room and tools as Free Build
+	Global.is_random_quest = true    # plus random jobs from Sophie, John and Marie
 	Global.stop_music()
 	get_tree().change_scene_to_file("res://scenes/COC_1/COC_Base.tscn")
 

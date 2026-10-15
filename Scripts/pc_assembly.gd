@@ -9,8 +9,11 @@ const VIEWMODEL_ARMS_SCENE := preload("res://scenes/player/viewmodel_arms.tscn")
 @export var debug_mode: bool = false
 ## Show the on-screen touch controls (and mobile behaviour) on desktop for testing.
 @export var force_touch_controls: bool = false
-## Keep the first-person arms visible while walking (not only while holding an item).
-@export var arms_always_visible: bool = true
+## Build the outdoor campus and walking people around the classroom.
+@export var outdoor_scenery_enabled: bool = true
+## Keep the first-person arms in view all the time. Off by default: the hands only appear while
+## interacting or holding something, then slide away.
+@export var arms_always_visible: bool = false
 
 var parts_map: Dictionary = {}
 var is_assembly_mode: bool = false
@@ -174,8 +177,7 @@ func _ready() -> void:
 			server_cables.name = "ServerCables"
 			set_node.add_child(server_cables)
 	
-	if _is_mobile():
-		mobile_pano_sphere = Global.setup_mobile_panorama(self, "res://assets/panorama_bg.jpg", 150.0, Vector3.ZERO)
+	# The old 360 photo backdrop is gone: the world outside the windows is built by OutdoorScenery.
 	
 	# Dynamic environment overrides on mobile to prevent pitch black rooms
 	if _is_mobile():
@@ -198,6 +200,7 @@ func _ready() -> void:
 	_initialize_pc_case()
 	_setup_design_pcs()
 	_setup_pause_button()
+	_setup_outdoor_scenery()
 	_setup_parts_list_toggle()
 	_setup_server_room_components()
 	_setup_ups_main_default_visuals()
@@ -499,6 +502,14 @@ func _normalize_player_body_scale() -> void:
 	player_body.scale = Vector3.ONE
 
 
+## Procedural campus (sky, lawn, trees, buildings, people walking around) seen through the windows.
+func _setup_outdoor_scenery() -> void:
+	if not outdoor_scenery_enabled or DisplayServer.get_name() == "headless" or has_node("OutdoorScenery"):
+		return
+	var scenery := OutdoorScenery.new()
+	scenery.name = "OutdoorScenery"
+	add_child(scenery)
+
 func _setup_first_person_controller() -> void:
 	if not player_body or not player_camera:
 		return
@@ -545,7 +556,11 @@ func _apply_arms_materials(node: Node, tex: Texture2D) -> void:
 func _set_arms_visible(visible_state: bool, anim_name: String = "") -> void:
 	if not _arms_node:
 		return
-	if _arms_node.visible != visible_state:
+	var arms_vm := _arms_node as ViewmodelArms
+	if arms_vm:
+		if arms_vm.is_shown() != visible_state:
+			arms_vm.set_shown(visible_state)
+	elif _arms_node.visible != visible_state:
 		_arms_node.visible = visible_state
 	if not _arms_anim_player:
 		return
@@ -1836,7 +1851,13 @@ func _physics_process(delta: float) -> void:
 				status_label.text = ""
 
 
+var _seat_transform_saved: bool = false
+
 func enter_assembly_mode() -> void:
+	# A second call (interact + click, double tap) must not lower the player again or overwrite the
+	# stand-up transform with the already-seated one: that sank the player under the map.
+	if is_assembly_mode:
+		return
 	if assembly_start_ticks == 0:
 		assembly_start_ticks = Time.get_ticks_msec()
 	is_assembly_mode = true
@@ -1851,6 +1872,7 @@ func enter_assembly_mode() -> void:
 
 	original_camera_transform = player_camera.transform
 	original_player_transform = player_body.global_transform
+	_seat_transform_saved = true
 
 	if chair_area:
 		# Lower the player's Y by ~0.6 units from their current standing position
@@ -1887,8 +1909,14 @@ func exit_assembly_mode() -> void:
 		return_btn.text = "Back"
 	
 	# Restore player and camera transforms
-	player_body.global_transform = original_player_transform
+	# Only put the player back if they really sat down first (the CPU close-up view also sets
+	# is_assembly_mode but never saves a player transform; restoring the default one dropped
+	# the player to the world origin, under the map).
+	if _seat_transform_saved:
+		player_body.global_transform = original_player_transform
+		player_body.velocity = Vector3.ZERO
 	player_camera.transform = original_camera_transform
+	_seat_transform_saved = false
 	
 	clear_all_holograms()
 	
@@ -2460,29 +2488,36 @@ func _update_arms_visibility() -> void:
 	## Show arms when the player is holding/dragging any DraggableComponent,
 	## or is holding the USB cable / RJ45 cable.
 	if not _arms_node or is_assembly_mode or is_crimping_mode or is_chairs3_mode:
-		if _arms_node:
-			_arms_node.visible = false
+		_set_arms_visible(false)
 		return
 
-	var is_holding := false
-	# Check direct children for any actively-dragged DraggableComponent
+	# Pressing interact / use makes the hands reach out for a moment.
+	if Input.is_action_just_pressed("interact") or Input.is_action_just_pressed("use_tool"):
+		_arms_interact_timer = 1.6
+		var arms_node := _arms_node as ViewmodelArms
+		if arms_node and not _is_holding_anything_for_arms():
+			arms_node.play_clip(&"Use")
+	elif Input.is_action_pressed("use_tool"):
+		_arms_interact_timer = maxf(_arms_interact_timer, 1.0)
+	_arms_interact_timer = maxf(0.0, _arms_interact_timer - get_process_delta_time())
+
+	var is_holding := _is_holding_anything_for_arms()
+	var wanted := is_holding or _arms_interact_timer > 0.0 or arms_always_visible
+	# Use "grab" anim when holding (resolves to Grab.R → Rest fallback chain)
+	_set_arms_visible(wanted, "grab" if is_holding else "Rest")
+
+var _arms_interact_timer: float = 0.0
+
+## True while the player carries something in the hand (dragged part, USB, RJ45 cable, a tool).
+func _is_holding_anything_for_arms() -> bool:
 	for child in get_children():
 		if child is DraggableComponent and child.get("is_dragging") == true:
-			is_holding = true
-			break
-	# Also visible when player has picked up the USB drive
+			return true
 	if usb_quest_state == USBQuestState.HAS_USB:
-		is_holding = true
-	# Also visible when carrying a built RJ45 cable to the router
+		return true
 	if Global.is_rj45_crimped and not Global.pc_ethernet_connected:
-		is_holding = true
-	# Scene-specific held tools (e.g. COC 4.4 cleaning tools) report themselves here.
-	if _is_holding_tool_item():
-		is_holding = true
-
-	# Use "grab" anim when holding (resolves to Grab.R → Rest fallback chain)
-	# Use "" when not holding — triggers Rest fallback so arms stay posed
-	_set_arms_visible(is_holding or arms_always_visible, "grab" if is_holding else "Rest")
+		return true
+	return _is_holding_tool_item()
 
 func _update_power_button_hover() -> void:
 	# Only run hover logic when not in another mode

@@ -232,6 +232,8 @@ var q2_saved_sim_stage: int = -1 # -1: NOT_SAVED, other values map to SIM_STAGE
 var q2_saved_ssd_formatted: bool = false
 var q2_saved_ssd_deleted: bool = false
 var graphics_quality: int = 2 # 0: Low, 1: Medium, 2: High, 3: Ultra
+## Which hand the first-person view shows: "right" or "left".
+var dominant_hand: String = "right"
 var mouse_sensitivity: float = 0.003 # Range: 0.001 (slow) – 0.010 (fast)
 var speech_volume: float = 1.0  # Range: 0.0 (mute) - 1.0 (max)
 var music_volume: float = 0.6   # Range: 0.0 (mute) - 1.0 (max)
@@ -243,6 +245,8 @@ var is_borderless: bool = false
 var is_simulator_mode: bool = false
 ## Free Build sandbox (COC_Base scene with every module available, no quest gating).
 var is_free_build: bool = false
+## Random Quest mode: Free Build room, but with randomly generated jobs from Sophie, John and Marie.
+var is_random_quest: bool = false
 
 const PC_ASSEMBLY_SCENE := "res://scenes/pc_assembly.tscn"
 const FREE_BUILD_SCENE := "res://scenes/COC_1/COC_Base.tscn"
@@ -324,6 +328,7 @@ func save_settings() -> void:
 		var d = {
 			"graphics_quality":  graphics_quality,
 			"mouse_sensitivity": mouse_sensitivity,
+			"dominant_hand":     dominant_hand,
 			"speech_volume":     speech_volume,
 			"music_volume":      music_volume,
 			"sfx_volume":        sfx_volume,
@@ -341,6 +346,7 @@ func load_settings() -> void:
 
 	graphics_quality  = int(parsed.get("graphics_quality",  graphics_quality))
 	mouse_sensitivity = float(parsed.get("mouse_sensitivity", mouse_sensitivity))
+	dominant_hand     = "left" if str(parsed.get("dominant_hand", dominant_hand)) == "left" else "right"
 	speech_volume     = float(parsed.get("speech_volume",     speech_volume))
 	music_volume      = float(parsed.get("music_volume",      music_volume))
 	sfx_volume        = float(parsed.get("sfx_volume",        sfx_volume))
@@ -575,6 +581,7 @@ func reset_mode_states() -> void:
 	approached_quest_model = false
 	is_pc_quest_mode = false
 	is_free_build = false
+	is_random_quest = false
 	
 	# Reset AssemblyStateManager autoload arrays
 	var asm = get_node_or_null("/root/AssemblyStateManager")

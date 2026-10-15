@@ -132,7 +132,7 @@ func _is_safe_moment() -> bool:
 	var scene := get_tree().current_scene
 	if scene == null:
 		return false
-	for popup_name in ["GoodJobPopup", "TutorialExitPopupLayer", "PauseMenuCanvas", "Quiz", "ResultsOverlay"]:
+	for popup_name in ["GoodJobPopup", "TutorialExitPopupLayer", "PauseMenuCanvas", "Quiz", "ResultsOverlay", "RandomQuestDialog"]:
 		if scene.has_node(popup_name):
 			return false
 	for flag in ["is_crimping_mode", "is_chairs3_mode", "is_dialogue_active", "dialogue_cooldown_active"]:

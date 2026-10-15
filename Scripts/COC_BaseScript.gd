@@ -3976,6 +3976,17 @@ func _create_free_build_workshop() -> void:
 	ws.name = "FreeBuildWorkshop"
 	ui_node.add_child(ws)
 	ws.setup(self)
+	if not ui_node.has_node("FreeBuildPartsDrawer"):
+		var drawer := FreeBuildPartsDrawer.new()
+		drawer.name = "FreeBuildPartsDrawer"
+		ui_node.add_child(drawer)
+		drawer.setup(self)
+	# Random jobs belong to the Random Quests mode only, not to plain Free Build.
+	if Global.is_random_quest and not has_node("RandomQuestManager"):
+		var rq := RandomQuestManager.new()
+		rq.name = "RandomQuestManager"
+		add_child(rq)
+		rq.setup(self, Global.is_random_quest)
 
 ## Called when every dirt zone reaches 100%: celebrate, put the tools away and re-dust the PC.
 func _free_check_cleaning_done() -> void:

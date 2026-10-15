@@ -108,7 +108,7 @@ func _process(delta: float) -> void:
 
 
 func _on_anim_finished(anim_name: StringName) -> void:
-	if anim_name == &"talk":
+	if anim_name in [&"talk", &"cheer", &"worry", &"point"]:
 		anim_player.play(&"idle")
 
 
@@ -314,6 +314,9 @@ func _build_animations() -> void:
 	lib.add_animation(&"idle", _make_clip(3.0, true, 12, _pose_idle))
 	lib.add_animation(&"walk", _make_clip(1.0, true, 16, _pose_walk))
 	lib.add_animation(&"talk", _make_clip(1.8, false, 18, _pose_talk))
+	lib.add_animation(&"cheer", _make_clip(1.6, false, 20, _pose_cheer))
+	lib.add_animation(&"worry", _make_clip(2.0, false, 20, _pose_worry))
+	lib.add_animation(&"point", _make_clip(1.6, false, 16, _pose_point))
 	anim_player.add_animation_library(&"", lib)
 
 
@@ -370,10 +373,10 @@ func _pose_walk(t: float) -> Dictionary:
 		"Hips/ThighR": Vector3(r_thigh, 0, 0),
 		"Hips/ThighR/ShinR": Vector3(r_shin, 0, 0),
 		"Hips/ThighR/ShinR/FootR": Vector3(0.2 * sin(ph), 0, 0),
-		"Hips/Spine/ShoulderL": Vector3(-0.5 * sin(ph), 0, -0.06),
-		"Hips/Spine/ShoulderL/ForearmL": Vector3(-0.25 - 0.2 * maxf(0.0, -sin(ph)), 0, 0),
-		"Hips/Spine/ShoulderR": Vector3(0.5 * sin(ph), 0, 0.06),
-		"Hips/Spine/ShoulderR/ForearmR": Vector3(-0.25 - 0.2 * maxf(0.0, sin(ph)), 0, 0),
+		"Hips/Spine/ShoulderL": Vector3(0.5 * sin(ph), 0, -0.06),
+		"Hips/Spine/ShoulderL/ForearmL": Vector3(0.25 + 0.2 * maxf(0.0, -sin(ph)), 0, 0),
+		"Hips/Spine/ShoulderR": Vector3(-0.5 * sin(ph), 0, 0.06),
+		"Hips/Spine/ShoulderR/ForearmR": Vector3(0.25 + 0.2 * maxf(0.0, sin(ph)), 0, 0),
 	}
 
 
@@ -386,7 +389,53 @@ func _pose_talk(t: float) -> Dictionary:
 		"Hips/Spine": Vector3(0.02, 0.1 * env, 0),
 		"Hips/Spine/Neck/Head": Vector3(0.12 * nod * env, -0.1 * env, 0),
 		"Hips/Spine/ShoulderL": Vector3(0, 0, -0.08),
-		"Hips/Spine/ShoulderR": Vector3(-1.0 * env, 0, 0.25 * env + 0.08),
-		"Hips/Spine/ShoulderR/ForearmR": Vector3(-1.1 * env - 0.1, 0, 0),
+		"Hips/Spine/ShoulderR": Vector3(1.0 * env, 0, 0.25 * env + 0.08),
+		"Hips/Spine/ShoulderR/ForearmR": Vector3(1.1 * env + 0.1, 0, 0),
 		"Hips/Spine/ShoulderR/ForearmR/HandR": Vector3(0, 0, 0.35 * sin(u * TAU * 3.0) * env),
+	}
+
+
+## Both arms up and a little hop.
+func _pose_cheer(t: float) -> Dictionary:
+	var u := t / 1.6
+	var env := sin(clampf(u, 0.0, 1.0) * PI)
+	var hop := absf(sin(u * TAU * 2.0)) * env
+	return {
+		"hips_y": HIPS_Y + 0.05 * hop,
+		"Hips/Spine": Vector3(-0.05 * env, 0, 0),
+		"Hips/Spine/Neck/Head": Vector3(-0.15 * env, 0, 0),
+		"Hips/Spine/ShoulderL": Vector3(2.7 * env, 0, -0.35 * env - 0.08),
+		"Hips/Spine/ShoulderL/ForearmL": Vector3(0.3 * env, 0, 0),
+		"Hips/Spine/ShoulderR": Vector3(2.7 * env, 0, 0.35 * env + 0.08),
+		"Hips/Spine/ShoulderR/ForearmR": Vector3(0.3 * env, 0, 0),
+	}
+
+
+## Hand to the head, shaking it: "oh no".
+func _pose_worry(t: float) -> Dictionary:
+	var u := t / 2.0
+	var env := sin(clampf(u, 0.0, 1.0) * PI)
+	var shake := sin(u * TAU * 3.0) * env
+	return {
+		"hips_y": HIPS_Y,
+		"Hips/Spine": Vector3(0.06 * env, 0, 0),
+		"Hips/Spine/Neck/Head": Vector3(0.1 * env, 0.25 * shake, 0),
+		"Hips/Spine/ShoulderL": Vector3(0, 0, -0.08),
+		"Hips/Spine/ShoulderR": Vector3(1.6 * env, 0, 0.3 * env + 0.08),
+		"Hips/Spine/ShoulderR/ForearmR": Vector3(1.9 * env, 0, 0),
+	}
+
+
+## Right arm stretched out towards something, with a small nudge.
+func _pose_point(t: float) -> Dictionary:
+	var u := t / 1.6
+	var env := clampf(sin(clampf(u, 0.0, 1.0) * PI) * 1.8, 0.0, 1.0)
+	var nudge := sin(u * TAU * 2.0) * 0.08 * env
+	return {
+		"hips_y": HIPS_Y,
+		"Hips/Spine": Vector3(0.03 * env, -0.12 * env, 0),
+		"Hips/Spine/Neck/Head": Vector3(0.0, 0.1 * env, 0),
+		"Hips/Spine/ShoulderL": Vector3(0, 0, -0.08),
+		"Hips/Spine/ShoulderR": Vector3(1.5 * env + nudge, 0, 0.1 * env + 0.08),
+		"Hips/Spine/ShoulderR/ForearmR": Vector3(0.1 * env, 0, 0),
 	}

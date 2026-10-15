@@ -410,6 +410,27 @@ func _ready() -> void:
 	sens_pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	sens_row.add_child(sens_pct)
 	
+	# Dominant hand row: which hand the first-person view shows
+	var hand_label = Label.new()
+	hand_label.text = "✋  DOMINANT HAND"
+	hand_label.label_settings = label_settings_normal
+	settings_vbox.add_child(hand_label)
+	var hand_row = HBoxContainer.new()
+	hand_row.add_theme_constant_override("separation", 12)
+	settings_vbox.add_child(hand_row)
+	var hand_group := ButtonGroup.new()
+	for h in ["right", "left"]:
+		var hb := Button.new()
+		hb.text = "Right hand" if h == "right" else "Left hand"
+		hb.toggle_mode = true
+		hb.button_group = hand_group
+		hb.button_pressed = Global.dominant_hand == h
+		hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hb.custom_minimum_size.y = 44
+		hb.focus_mode = Control.FOCUS_NONE
+		hb.pressed.connect(_on_dominant_hand_chosen.bind(h))
+		hand_row.add_child(hb)
+
 	# Separator 5
 	var separator5 = HSeparator.new()
 	separator5.modulate = Color(0.3, 0.5, 0.8, 0.4)
@@ -1008,6 +1029,14 @@ func _on_speech_volume_changed(value: float) -> void:
 	# Play TTS volume preview with the friendly, natural female teacher voice
 	TTSManager.stop()
 	TTSManager.speak("Voice volume " + str(int(value * 100)) + " percent.", "sophie")
+
+func _on_dominant_hand_chosen(hand: String) -> void:
+	Global.dominant_hand = hand
+	Global.save_settings()
+	var scene := get_tree().current_scene
+	var arms = scene.get("_arms_node") if scene else null
+	if arms and arms.has_method("set_dominant"):
+		arms.call("set_dominant", hand)
 
 func _on_sensitivity_changed(value: float) -> void:
 	Global.mouse_sensitivity = value
