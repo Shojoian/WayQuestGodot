@@ -22,6 +22,7 @@ config/icon="res://icon.svg"
 
 Global="*uid://chcpcswdkga07"
 AuthManager="*res://Scripts/AuthManager.gd"
+QuizHistory="*res://Scripts/quiz/quiz_history.gd"
 QuizSyncManager="*res://Scripts/quiz/quiz_sync_manager.gd"
 QuizScheduler="*res://Scripts/quiz/quiz_scheduler.gd"
 AssemblyStateManager="*res://Scripts/AssemblyStateManager.gd"

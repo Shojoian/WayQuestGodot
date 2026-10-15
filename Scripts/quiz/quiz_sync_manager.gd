@@ -152,6 +152,7 @@ func _finish_success(result: Dictionary, response: Dictionary) -> void:
 	_in_flight = false
 	_pending.erase(result)
 	_save_pending()
+	QuizHistory.mark_synced(String(result.get("session_id", "")))
 	# Keep the in-game XP in step with the server.
 	if response.has("new_total_xp"):
 		Global.logged_in_xp = int(response["new_total_xp"])

@@ -151,7 +151,9 @@ func _on_settings_pressed() -> void:
 		print("Settings scene not found!")
 
 func _on_pc_assembly_pressed() -> void:
-	Global.change_scene_smooth("res://scenes/pc_assembly.tscn", 0.4, 0.4)
+	Global.reset_mode_states()
+	Global.is_free_build = true
+	Global.change_scene_smooth(Global.main_pc_scene_path(), 0.4, 0.4)
 
 func _on_exit_pressed() -> void:
 	get_tree().quit()
@@ -266,6 +268,17 @@ func _setup_profile_card() -> void:
 	exp_lbl.add_theme_font_size_override("font_size", 12)
 	vbox.add_child(exp_lbl)
 	
+	# Profile Button (overview, quiz history, COC progress, leaderboard)
+	var profile_btn = Button.new()
+	profile_btn.text = "👤 Profile"
+	profile_btn.focus_mode = Control.FOCUS_NONE
+	UITheme.button(profile_btn, &"primary", 12)
+	profile_btn.custom_minimum_size.y = 32
+	profile_btn.pressed.connect(func():
+		Global.play_click()
+		ProfileScreen.open(self))
+	vbox.add_child(profile_btn)
+
 	# Quiz Button
 	var quiz_btn_style = StyleBoxFlat.new()
 	quiz_btn_style.bg_color = Color(0.04, 0.22, 0.14, 0.9)

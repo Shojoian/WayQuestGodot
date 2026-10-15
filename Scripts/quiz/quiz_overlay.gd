@@ -81,6 +81,7 @@ func _prepare(entry: Dictionary) -> Dictionary:
 	return {
 		"id": String(entry.get("id", "")),
 		"category": String(entry.get("category", "")),
+		"coc": String(entry.get("coc", "")),
 		"question": String(entry.get("question", "")),
 		"choices": choices,
 		"correct_index": choices.find(correct_text),
@@ -115,7 +116,8 @@ func _show_question() -> void:
 	var q: Dictionary = _questions[_index]
 	_answered = false
 	_progress.text = "Question %d of %d" % [_index + 1, _questions.size()]
-	_title.text = "⚡  Pop Quiz!" + ("   ·   " + q["category"] if q["category"] != "" else "")
+	var tag: String = q["coc"] if q["coc"] != "" and q["coc"] != "General" else q["category"]
+	_title.text = "⚡  Pop Quiz!" + ("   ·   " + tag if tag != "" else "")
 	_question_label.text = q["question"]
 	for i in _choice_buttons.size():
 		var btn := _choice_buttons[i]
@@ -133,7 +135,7 @@ func _on_choice(i: int) -> void:
 	_answered = true
 	var q: Dictionary = _questions[_index]
 	var is_right: bool = i == int(q["correct_index"])
-	_answers.append({"id": q["id"], "chosen": q["choices"][i], "correct": is_right})
+	_answers.append({"id": q["id"], "coc": q["coc"], "category": q["category"], "chosen": q["choices"][i], "correct": is_right})
 	for b in _choice_buttons:
 		b.disabled = true
 	_style_choice(_choice_buttons[int(q["correct_index"])], Color(0.05, 0.3, 0.17, 0.95), Color(0.0, 1.0, 0.5, 1.0))
@@ -161,6 +163,7 @@ func _finish_questions() -> void:
 	_finished_questions = true
 	_next_btn.visible = false
 	_result = _calculate_result()
+	QuizHistory.record(_result)            # shows up in the profile
 	_quiz_box.visible = false
 	_result_box.visible = true
 	var correct: int = _result["correct"]

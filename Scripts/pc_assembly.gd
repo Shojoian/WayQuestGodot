@@ -253,7 +253,7 @@ func _ready() -> void:
 	# Auto-populate the inventory with all parts if it is empty so the player already has them
 	var sm = get_state_manager()
 	if sm and sm.inventory.is_empty():
-		if not scene_file_path.ends_with("COC_Base.tscn"):
+		if not scene_file_path.ends_with("COC_Base.tscn") or Global.is_free_build:
 			_prepopulate_inventory_for_testing()
 			
 	# In headless mode (testing), spawn all draggables right away

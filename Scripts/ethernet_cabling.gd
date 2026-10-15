@@ -616,7 +616,7 @@ func _on_reset_pressed():
 
 func _on_back_pressed():
 	_play_sfx(PICKUP_SOUND)
-	get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn")
+	get_tree().change_scene_to_file(Global.main_pc_scene_path())
 
 func _on_verify_pressed():
 	_play_sfx(PICKUP_SOUND)
@@ -645,7 +645,7 @@ func _on_verify_pressed():
 		t.tween_property(main_container, "modulate", Color.GREEN, 0.3)
 		t.tween_property(main_container, "modulate", Color.WHITE, 0.3)
 		t.tween_callback(func():
-			get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn")
+			get_tree().change_scene_to_file(Global.main_pc_scene_path())
 		).set_delay(1.0)
 	else:
 		status_label.text = "WIRING FAULT: Cross-talk or incorrect layout detected. Check your T568A target pin colors!"

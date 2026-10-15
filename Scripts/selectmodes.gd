@@ -21,11 +21,62 @@ func _ready() -> void:
 	if bg:
 		bg.visible = false
 	
+	_polish_mode_cards()
+
 	# Connect hover animations ONCE here — _update_layout is called repeatedly
 	call_deferred("_connect_button_hovers")
 	
 	Global.orientation_changed.connect(_update_layout)
 	_update_layout(Global.is_portrait)
+
+## Turns the four plain buttons into cards that say what each mode is, so players can choose
+## without guessing. Text is built into the button's children; the button keeps its signals.
+func _polish_mode_cards() -> void:
+	var containers = find_child("ButtonContainers")
+	if not containers:
+		return
+	var cards := {
+		"Tutorial": ["🎓", "PC Assembly Tutorial", "New here? Learn the parts and build a PC with Ms. Sophie guiding you.", &"primary"],
+		"FreeBuild": ["🛠", "Free Build", "Sandbox. Assemble, cable, clean, boot and run the server room, your way.", &"secondary"],
+		"QuestList": ["🎯", "Quests", "COC 1 to 4 missions with checklists. Finish them to earn XP.", &"secondary"],
+		"Back": ["←", "Back", "", &"ghost"],
+	}
+	containers.add_theme_constant_override("separation", 10)
+	for btn in containers.get_children():
+		if not (btn is Button) or not cards.has(btn.name):
+			continue
+		var c: Array = cards[btn.name]
+		btn.text = ""
+		btn.focus_mode = Control.FOCUS_ALL
+		UITheme.button(btn, c[3], 16)
+		btn.custom_minimum_size.y = 84 if c[2] != "" else 48
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.set_anchors_preset(Control.PRESET_FULL_RECT)
+		row.offset_left = 16
+		row.offset_right = -16
+		row.add_theme_constant_override("separation", 14)
+		btn.add_child(row)
+		var icon := UITheme.label(c[0], 30, UITheme.TEXT)
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		icon.custom_minimum_size.x = 44
+		icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.add_child(icon)
+		var col := VBoxContainer.new()
+		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.alignment = BoxContainer.ALIGNMENT_CENTER
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		col.add_theme_constant_override("separation", 2)
+		row.add_child(col)
+		var title := UITheme.label(c[1], 18, UITheme.TEXT)
+		title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(title)
+		if c[2] != "":
+			var desc := UITheme.label(c[2], 12, UITheme.MUTED)
+			desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			col.add_child(desc)
 
 func _update_layout(is_portrait: bool) -> void:
 	var panel = get_node_or_null("MenuPanel")
@@ -34,23 +85,23 @@ func _update_layout(is_portrait: bool) -> void:
 	if is_portrait:
 		# Portrait: wider panel, label sits just above the panel
 		if panel:
-			panel.offset_left = -200
-			panel.offset_right = 200
-			panel.offset_top = -220
-			panel.offset_bottom = 220
+			panel.offset_left = -230
+			panel.offset_right = 230
+			panel.offset_top = -270
+			panel.offset_bottom = 270
 		if label:
-			label.offset_top = -290
-			label.offset_bottom = -213
+			label.offset_top = -345
+			label.offset_bottom = -268
 	else:
 		# Landscape: standard panel, label floats just above it
 		if panel:
-			panel.offset_left = -180
-			panel.offset_right = 180
-			panel.offset_top = -200
-			panel.offset_bottom = 200
+			panel.offset_left = -270
+			panel.offset_right = 270
+			panel.offset_top = -235
+			panel.offset_bottom = 255
 		if label:
-			label.offset_top = -270
-			label.offset_bottom = -193
+			label.offset_top = -315
+			label.offset_bottom = -238
 
 	# Update layout-dependent properties only (not signal connections)
 	var containers = find_child("ButtonContainers")
@@ -452,12 +503,8 @@ func _rebuild_quest_list_items() -> void:
 		hbox.add_theme_constant_override("separation", 14)
 		card.add_child(hbox)
 
-		# 3. Quest Image - Black/Empty Area
-		var img_rect = ColorRect.new()
-		img_rect.color = Color(0, 0, 0, 1)
-		img_rect.custom_minimum_size = Vector2(110, 85) if not is_portrait else Vector2(90, 75)
-		img_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		hbox.add_child(img_rect)
+		# 3. Badge tile showing which COC / quest this is (replaces the empty black picture)
+		hbox.add_child(_quest_badge(q["name"], is_portrait))
 
 		# Center: Mission Name, Mission Description, Progress Bar
 		var center_vbox = VBoxContainer.new()
@@ -471,6 +518,19 @@ func _rebuild_quest_list_items() -> void:
 		title.add_theme_font_size_override("font_size", 16 if not is_portrait else 18)
 		title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
 		center_vbox.add_child(title)
+
+		# Status chip: players see at a glance what is done
+		var status_text := "Not started"
+		var status_color: Color = UITheme.MUTED
+		if progress_val >= 100.0:
+			status_text = "✔ Completed"
+			status_color = UITheme.GOOD
+		elif progress_val > 0.0:
+			status_text = "In progress"
+			status_color = UITheme.ACCENT
+		var status_chip := UITheme.chip(status_text, status_color, 11)
+		status_chip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		center_vbox.add_child(status_chip)
 
 		# 5. Mission Description
 		var desc = Label.new()
@@ -735,6 +795,43 @@ func _show_quest_picker() -> void:
 	)
 	vbox.add_child(cancel)
 
+## Square badge with the quest code, coloured by COC group.
+func _quest_badge(quest_name: String, is_portrait: bool) -> Control:
+	var top := "QUEST"
+	var bottom := ""
+	var color := Color(0.3, 0.8, 0.5)
+	var parts := quest_name.split(" ")
+	if quest_name.begins_with("COC") and parts.size() >= 2:
+		top = "COC"
+		bottom = parts[1]
+		match bottom.substr(0, 1):
+			"1": color = Color(0.3, 0.6, 1.0)
+			"2": color = Color(0.2, 0.85, 0.8)
+			"3": color = Color(0.7, 0.5, 1.0)
+			"4": color = Color(1.0, 0.65, 0.25)
+	elif quest_name.begins_with("Quest") and parts.size() >= 2:
+		bottom = parts[1].replace(":", "")
+	var tile := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(color, 0.18)
+	style.set_border_width_all(2)
+	style.border_color = Color(color, 0.8)
+	style.set_corner_radius_all(12)
+	tile.add_theme_stylebox_override("panel", style)
+	tile.custom_minimum_size = Vector2(86, 86) if not is_portrait else Vector2(74, 74)
+	tile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var box := VBoxContainer.new()
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 0)
+	tile.add_child(box)
+	var t := UITheme.label(top, 12, Color(color, 0.9))
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(t)
+	var b := UITheme.label(bottom, 26, color.lightened(0.3))
+	b.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(b)
+	return tile
+
 func _launch_simulator(quest_type: String = "") -> void:
 	# pc_quest.tscn was removed from the project; bail out instead of failing the scene change.
 	if not ResourceLoader.exists("res://scenes/pc_quest.tscn"):
@@ -762,8 +859,9 @@ func _on_free_build_pressed() -> void:
 	Global.reset_mode_states()
 	Global.is_simulator_mode = false
 	Global.is_tutorial_mode = false
+	Global.is_free_build = true      # sandbox with every module (assembly, cabling, cleaning, BIOS/OS, server room)
 	Global.stop_music()
-	get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn")
+	get_tree().change_scene_to_file("res://scenes/COC_1/COC_Base.tscn")
 
 # --- BACK NAVIGATION ---
 func _on_back_pressed() -> void:

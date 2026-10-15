@@ -85,7 +85,7 @@ func start_quiz() -> void:
 
 	_overlay = OverlayScript.new()
 	_overlay.name = "RandomQuizOverlay"
-	_overlay.setup(pool, questions_per_quiz, float(pool_meta.get("points_per_correct", 10)))
+	_overlay.setup(_select_questions(pool), questions_per_quiz, float(pool_meta.get("points_per_correct", 10)))
 	_overlay.finished.connect(_on_overlay_finished)
 	get_tree().root.add_child(_overlay)
 	quiz_started.emit()
@@ -143,6 +143,36 @@ func _is_safe_moment() -> bool:
 		if ui != null and is_instance_valid(ui):
 			return false
 	return true
+
+
+## Random pick that avoids repeating recent questions. While the player is inside a COC quest,
+## up to two of the questions come from that COC so the quiz feels relevant; the rest is random.
+func _select_questions(pool: Array) -> Array:
+	var recent := QuizHistory.recent_question_ids()
+	var fresh: Array = pool.filter(func(q): return not recent.has(String(q.get("id", ""))))
+	if fresh.size() < questions_per_quiz:
+		fresh = pool.duplicate()
+	var picked: Array = []
+	var coc := _current_coc_label()
+	if coc != "":
+		var related: Array = fresh.filter(func(q): return String(q.get("coc", "")) == coc)
+		related.shuffle()
+		picked.append_array(related.slice(0, mini(2, questions_per_quiz)))
+	fresh.shuffle()
+	for q in fresh:
+		if picked.size() >= questions_per_quiz:
+			break
+		if not picked.has(q):
+			picked.append(q)
+	return picked
+
+
+## "COC 4.4" when the player is in simulator quest 44, "" otherwise (free build, old quests).
+func _current_coc_label() -> String:
+	var id: int = Global.active_simulator_quest
+	if id >= 11 and id <= 46 and id % 10 != 0:
+		return "COC %d.%d" % [id / 10, id % 10]
+	return ""
 
 
 func _release_game_inputs() -> void:

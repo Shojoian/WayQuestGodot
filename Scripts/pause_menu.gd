@@ -207,6 +207,13 @@ func _ready() -> void:
 	_style_button(btn_menu, btn_normal, btn_hover, btn_pressed)
 	btn_menu.pressed.connect(_on_back_to_menu_pressed)
 	pause_vbox.add_child(btn_menu)
+
+	var resume_hint = Label.new()
+	resume_hint.text = "Press Esc to resume"
+	resume_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	resume_hint.add_theme_font_size_override("font_size", 12)
+	resume_hint.add_theme_color_override("font_color", Color(0.7, 0.8, 0.9, 0.7))
+	pause_vbox.add_child(resume_hint)
 	
 	# --------------------
 	# 2. SETTINGS PANEL
@@ -858,46 +865,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			resume_game()
 
 func _on_profile_pressed() -> void:
+	# The profile (overview, quiz history, COC progress, leaderboard) lives in ProfileScreen now.
 	Global.play_click()
-	pause_title.visible = false
-	pause_panel.visible = false
-	profile_panel.visible = true
-
-	# ── Populate avatar card ──
-	if _profile_name_label:
-		_profile_name_label.text = Global.logged_in_full_name
-
-	var role_str = _get_friendly_role(Global.logged_in_role)
-	# Build class line — grade_level already contains "Grade X" from the server
-	var class_str = ""
-	if Global.logged_in_grade_level != "" and Global.logged_in_section != "":
-		class_str = "%s  ·  %s" % [Global.logged_in_grade_level, Global.logged_in_section]
-	elif Global.logged_in_grade_level != "":
-		class_str = Global.logged_in_grade_level
-	elif Global.logged_in_section != "":
-		class_str = Global.logged_in_section
-
-	if profile_details_lbl:
-		if class_str != "":
-			profile_details_lbl.text = "%s  |  %s" % [role_str, class_str]
-		else:
-			profile_details_lbl.text = role_str
-
-	# ── Populate XP bar (500 XP per tier) ──
-	var current_xp = Global.logged_in_xp
-	if _profile_xp_label:
-		_profile_xp_label.text = "%d XP" % current_xp
-	if _profile_xp_bar:
-		var tier_size: float = 500.0
-		_profile_xp_bar.max_value = tier_size
-		_profile_xp_bar.value = float(current_xp % int(tier_size))
-
-	# ── Fetch leaderboard ──
-	leaderboard_status_lbl.text = "⏳  Loading leaderboard..."
-	for child in leaderboard_list.get_children():
-		child.queue_free()
-	var url = Global.api_base + "/leaderboard.php"
-	leaderboard_http.request(url)
+	ProfileScreen.open(self)
 
 func _on_leaderboard_loaded(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:

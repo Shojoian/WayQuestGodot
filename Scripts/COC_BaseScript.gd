@@ -5,6 +5,8 @@ extends "res://Scripts/pcAssemblyScript.gd"
 
 # Quest Active Mode
 var is_coc1_1: bool = false
+## Free Build sandbox: no quest, no checklist; every module is available (see free_build_* funcs).
+var is_free_build: bool = false
 var is_coc1_2: bool = false
 
 # --- Task Tracker UI References ---
@@ -336,6 +338,7 @@ var is_looking_at_power_cable: bool = false
 var _power_cable_interacted: bool = false
 
 func _ready() -> void:
+	is_free_build = Global.is_free_build
 	# Determine active quest
 	if Global.active_simulator_quest == 11:
 		is_coc1_1 = true
@@ -380,7 +383,8 @@ func _ready() -> void:
 
 	# Always pre-register all 9 parts as installed for COC_Base.tscn by default!
 	# This guarantees COC_Base.tscn starts fully assembled regardless of where or how it is opened.
-	_pre_register_all_parts()
+	if not is_free_build:
+		_pre_register_all_parts()
 
 	super._ready()
 
@@ -388,9 +392,12 @@ func _ready() -> void:
 	_configure_dirt_pc_case_isolation()
 
 	_setup_power_cable_colliders()
+	if is_free_build:
+		_setup_free_build_environment()
 
-	# Remove Inventory UI elements from COC_Base
-	_remove_inventory_ui()
+	# Remove Inventory UI elements from COC_Base (Free Build keeps its inventory)
+	if not is_free_build:
+		_remove_inventory_ui()
 
 	var ui_node = get_node_or_null("UI")
 	if is_coc1_1:
@@ -466,7 +473,9 @@ func _remove_inventory_ui() -> void:
 	inventory_button = null
 
 func toggle_server_inventory() -> void:
-	# Inventory is completely disabled/removed in COC_Base
+	# Inventory is completely disabled/removed in COC_Base, but Free Build uses it
+	if is_free_build:
+		super.toggle_server_inventory()
 	return
 
 func _pre_register_all_parts() -> void:
@@ -479,6 +488,9 @@ func _pre_register_all_parts() -> void:
 			sm.register_installed_part(p)
 
 func _prepopulate_inventory_for_testing() -> void:
+	if is_free_build:
+		super._prepopulate_inventory_for_testing()
+		return
 	print("[COC DIAGNOSTIC] _prepopulate_inventory_for_testing overridden call (preventing part removal)")
 	var sm = get_state_manager()
 	if sm: sm.inventory.clear()
@@ -2330,6 +2342,7 @@ func _process(delta: float) -> void:
 
 	_process_power_cable_raycast()
 	_process_5s_cleaning_lmb_input(delta)
+	_free_build_prompt_update()
 
 	if is_coc4_5:
 		if _coc4_5_router_power_cycling:
@@ -3519,8 +3532,8 @@ func _process_power_cable_raycast() -> void:
 					_hovered_coc4_5_router_power = true
 				elif col_node and (col_node.name == "Power_Cycle_Router" or col_node.name == "Interact_Power_Router" or col_node.name.to_lower().contains("router")):
 					_hovered_coc4_5_router_power = true
-			# Check 5S Cleaning & Side Panel targeting for COC 4.4
-			if is_coc4_4:
+			# Check 5S Cleaning & Side Panel targeting for COC 4.4 (and the Free Build cleaning module)
+			if is_coc4_4 or is_free_build:
 				var c_lower = col.name.to_lower()
 				# Task 2: Cable is unplugged -> Player must aim at the Side Panel to remove it
 				if _coc4_4_tasks_status[0] and not _coc4_4_tasks_status[1]:
@@ -3640,7 +3653,7 @@ func _process_power_cable_raycast() -> void:
 					return
 
 	# Robust proximity/aim ray fallback for COC 4.4 Task 3 (5S Cleaning) to prevent missing/occlusion
-	if is_coc4_4 and _coc4_4_tasks_status[1] and not _coc4_4_tasks_status[2] and not _is_aiming_at_dirt_target and _hovered_cleaning_tool == "" and player_camera:
+	if (is_coc4_4 or is_free_build) and _coc4_4_tasks_status[1] and not _coc4_4_tasks_status[2] and not _is_aiming_at_dirt_target and _hovered_cleaning_tool == "" and player_camera:
 		var dirt_root = find_child("Dirt_PC_Case", true, false)
 		if dirt_root:
 			var ray_dir = player_camera.project_ray_normal(center_pos)
@@ -3925,6 +3938,116 @@ func _interact_power_cable() -> void:
 		_refresh_checklist_items_unified_active()
 
 # ------------------------------------------------------------------------------
+# FREE BUILD MODULE: 5S CLEANING (no quest gating, replayable)
+# ------------------------------------------------------------------------------
+var _free_cleaning_celebrating: bool = false
+var _free_prompt_shown: bool = false
+
+func _setup_free_build_environment() -> void:
+	# Tools on the desk + the dusty PC case, usable straight away.
+	for t_name in ["Air_Sprayer", "Brush2", "Brush", "Cleaning_Spray", "Microfiber_Cloth"]:
+		var t_node = find_child(t_name, true, false)
+		if t_node:
+			if "visible" in t_node: t_node.visible = true
+			for c in t_node.get_children():
+				if "visible" in c: c.visible = true
+				if c is CollisionShape3D or c is CollisionPolygon3D: c.disabled = false
+				if c is Area3D:
+					c.monitoring = true
+					c.monitorable = true
+	_setup_dirt_pc_case_meshes_and_materials()
+	# The cleaning code is written as "step 3 of the 4.4 quest": mark the earlier steps as done so
+	# the hotbar, tool pick-up and dirt targeting are active, and never advance past step 3.
+	_coc4_4_tasks_status = [true, true, false, false, false]
+	_collected_tools = []
+	_active_cleaning_tool = ""
+	_coc4_4_selected_hotbar_slot = 0
+	_coc4_4_cleaning_completed = false
+	_setup_coc4_4_dust_emitter()
+	_update_cleaning_hotbar_ui()
+	_create_free_build_workshop()
+
+## Adds the Workshop button/panel (travel, quick actions, controls help) to the HUD.
+func _create_free_build_workshop() -> void:
+	var ui_node = get_node_or_null("UI")
+	if ui_node == null or ui_node.has_node("FreeBuildWorkshop"):
+		return
+	var ws := FreeBuildWorkshop.new()
+	ws.name = "FreeBuildWorkshop"
+	ui_node.add_child(ws)
+	ws.setup(self)
+
+## Called when every dirt zone reaches 100%: celebrate, put the tools away and re-dust the PC.
+func _free_check_cleaning_done() -> void:
+	if _free_cleaning_celebrating:
+		return
+	for k in _dirt_node_progress.keys():
+		if _dirt_node_progress[k] < 100.0:
+			return
+	_free_cleaning_celebrating = true
+	_unequip_active_tool()
+	_show_free_toast("✨ Spotless! The PC is clean. It will get dusty again in a moment so you can practise more.", 4.0)
+	Global.play_click()
+	get_tree().create_timer(5.0).timeout.connect(_free_redust)
+
+func _free_redust() -> void:
+	_free_cleaning_celebrating = false
+	if not is_inside_tree():
+		return
+	_setup_dirt_pc_case_meshes_and_materials()
+	for k in _dirt_node_progress.keys():
+		_dirt_node_progress[k] = 0.0
+	_coc4_4_cleaning_completed = false
+	var dirt_root = find_child("Dirt_PC_Case", true, false)
+	if dirt_root:
+		for n in dirt_root.find_children("*", "MeshInstance3D", true, false):
+			(n as MeshInstance3D).visible = true
+	_show_free_toast("🧽 The PC is dusty again. Pick up a tool from the desk to clean it.", 3.0)
+
+## Context prompt for Free Build (pick-up hint); clears itself when no longer relevant.
+func _free_build_prompt_update() -> void:
+	if not is_free_build:
+		return
+	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+	if status_label == null:
+		return
+	if _hovered_cleaning_tool != "":
+		status_label.text = "Press [E] to pick up " + _hovered_cleaning_tool.replace("_", " ").replace("2", "")
+		status_label.modulate = Color(0.3, 0.9, 1.0)
+		_free_prompt_shown = true
+	elif _free_prompt_shown:
+		status_label.text = ""
+		_free_prompt_shown = false
+
+func _show_free_toast(text: String, seconds: float = 3.0) -> void:
+	var ui_node = get_node_or_null("UI")
+	if ui_node == null:
+		return
+	var old = ui_node.get_node_or_null("FreeBuildToast")
+	if old:
+		old.queue_free()
+	var panel := PanelContainer.new()
+	panel.name = "FreeBuildToast"
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_theme_stylebox_override("panel", UITheme.panel(12, Color(0.04, 0.12, 0.2, 0.95), Color(0.0, 0.85, 1.0, 0.7), 12))
+	panel.anchor_left = 0.5
+	panel.anchor_right = 0.5
+	panel.anchor_top = 0.0
+	panel.anchor_bottom = 0.0
+	panel.offset_top = 70
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	var lbl := UITheme.label(text, 15, UITheme.TEXT)
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.custom_minimum_size.x = 380
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	panel.add_child(lbl)
+	ui_node.add_child(panel)
+	var tw := create_tween()
+	tw.tween_interval(seconds)
+	tw.tween_property(panel, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(panel.queue_free)
+
+# ------------------------------------------------------------------------------
 # 5S CLEANING GAMEPLAY MECHANICS (COC 4.4 TASK 3)
 # ------------------------------------------------------------------------------
 func _setup_5s_cleaning_viewmodel() -> void:
@@ -4140,7 +4263,7 @@ func _pickup_cleaning_tool(tool_name: String) -> void:
 	_update_cleaning_hotbar_ui()
 
 func _equip_hotbar_slot(slot_idx: int) -> void:
-	if not is_coc4_4: return
+	if not (is_coc4_4 or is_free_build): return
 	if not _coc4_4_tasks_status[1] or _coc4_4_tasks_status[3]: return
 
 	# If Task 4 (Side panel phase)
@@ -4212,6 +4335,10 @@ func _update_cleaning_hotbar_ui() -> void:
 			old_node.queue_free()
 			old_node = ui_node.get_node_or_null(old_name)
 
+	# Free Build: the hotbar only appears once you have picked up a tool
+	if is_free_build and _collected_tools.is_empty():
+		return
+
 	if is_coc4_5:
 		if _coc4_5_tasks_status[0]: return
 		var bar_panel = PanelContainer.new()
@@ -4278,7 +4405,7 @@ func _update_cleaning_hotbar_ui() -> void:
 		ui_node.add_child(bar_panel)
 		return
 
-	if not is_coc4_4: return
+	if not (is_coc4_4 or is_free_build): return
 	# Hotbar ONLY appears after side panel is removed (Task 2 complete) and before reinstallation (Task 4 complete)!
 	if not _coc4_4_tasks_status[1] or _coc4_4_tasks_status[3]: return
 
@@ -4489,13 +4616,14 @@ func _update_cleaning_hotbar_ui() -> void:
 	ui_node.add_child(bar_panel)
 
 func _process_5s_cleaning_lmb_input(delta: float) -> void:
-	if not is_coc4_4 or _coc4_4_tasks_status[3]: return
+	if not (is_coc4_4 or is_free_build) or _coc4_4_tasks_status[3]: return
 	if _active_cleaning_tool == "": return
 
 	if _coc4_4_spray_warning_cooldown > 0.0:
 		_coc4_4_spray_warning_cooldown -= delta
 
-	var is_lmb_pressed = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	# Left mouse button, or the use_tool action (F key / touch Use button) so touch players can clean too
+	var is_lmb_pressed = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_action_pressed("use_tool")
 	var is_lmb_just_pressed = is_lmb_pressed and not _cleaning_lmb_was_pressed
 	_cleaning_lmb_was_pressed = is_lmb_pressed
 
@@ -4704,7 +4832,8 @@ func _configure_dirt_pc_case_isolation() -> void:
 	var dirt_pc_case = find_child("Dirt_PC_Case", true, false)
 	if not dirt_pc_case: return
 
-	dirt_pc_case.visible = is_coc4_4
+	var dirt_on := is_coc4_4 or is_free_build
+	dirt_pc_case.visible = dirt_on
 
 	var nodes_to_process: Array[Node] = [dirt_pc_case]
 	var idx = 0
@@ -4716,14 +4845,14 @@ func _configure_dirt_pc_case_isolation() -> void:
 
 	for node in nodes_to_process:
 		if node != dirt_pc_case and "visible" in node:
-			node.visible = is_coc4_4
+			node.visible = dirt_on
 		if node is Area3D:
-			(node as Area3D).monitoring = is_coc4_4
-			(node as Area3D).monitorable = is_coc4_4
+			(node as Area3D).monitoring = dirt_on
+			(node as Area3D).monitorable = dirt_on
 		if node is CollisionShape3D:
-			(node as CollisionShape3D).disabled = not is_coc4_4
+			(node as CollisionShape3D).disabled = not dirt_on
 		if node is CollisionPolygon3D:
-			(node as CollisionPolygon3D).disabled = not is_coc4_4
+			(node as CollisionPolygon3D).disabled = not dirt_on
 
 func _setup_dirt_pc_case_meshes_and_materials() -> void:
 	var dirt_root = find_child("Dirt_PC_Case", true, false)
@@ -4909,6 +5038,9 @@ func _update_cleaning_progress_hud() -> void:
 
 func _check_5s_cleaning_completion() -> void:
 	if _coc4_4_cleaning_completed: return
+	if is_free_build:
+		_free_check_cleaning_done()
+		return
 	var all_clean = true
 	for k in _dirt_node_progress.keys():
 		if _dirt_node_progress[k] < 100.0:
@@ -5222,7 +5354,7 @@ func _boot_coc4_4_pc() -> void:
 		ap.finished.connect(ap.queue_free)
 
 func _setup_coc4_4_dust_emitter() -> void:
-	if not is_coc4_4: return
+	if not (is_coc4_4 or is_free_build): return
 	var existing = get_node_or_null("COC4_4_DustEmitter")
 	if existing and is_instance_valid(existing):
 		existing.queue_free()
@@ -6256,6 +6388,11 @@ func _handle_interact() -> void:
 
 		return
 
+	if is_free_build and _hovered_cleaning_tool != "":
+		_pickup_cleaning_tool(_hovered_cleaning_tool)
+		_hovered_cleaning_tool = ""
+		return
+
 	if is_coc4_4:
 		# Lockout all gameplay interactions once Quest is completed
 		if _coc4_4_tasks_status[4]:
@@ -6461,7 +6598,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 
-	if is_coc4_4:
+	if is_coc4_4 or is_free_build:
 		if _coc4_4_tasks_status[1] and not _coc4_4_tasks_status[3]:
 			if event is InputEventKey and event.pressed:
 				var k = (event as InputEventKey).keycode
@@ -6888,6 +7025,9 @@ func _do_install_selected_part() -> void:
 	_on_part_snapped(pname)
 
 func _on_part_snapped(pname: String) -> void:
+	if is_free_build:
+		super._on_part_snapped(pname)
+		return
 	if not is_coc1_1: return
 	update_hud()
 	_update_task_tracker_coc1_1()
@@ -7249,6 +7389,9 @@ func _toggle_ups_main() -> void:
 			_refresh_checklist_items_unified_active()
 
 func _press_power_button() -> void:
+	if is_free_build:
+		super._press_power_button()
+		return
 	if is_coc1_1:
 		return
 	if not ups_main_power_on:
@@ -7788,6 +7931,9 @@ func _handle_server_room_click() -> bool:
 	return super._handle_server_room_click()
 
 func _interact_main_pc_monitor() -> void:
+	if is_free_build:
+		super._interact_main_pc_monitor()
+		return
 	if not Global.is_pc_power_on:
 		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 		if status_label:
@@ -15136,6 +15282,9 @@ var _coc2_2_lan_configured: bool = false
 var _coc2_2_logged_in: bool = false
 
 func _interact_rj45_socket(target_type: String) -> void:
+	if is_free_build:
+		super._interact_rj45_socket(target_type)
+		return
 	if not is_coc2_2: return
 	var cm = get_node_or_null("CableManager")
 	Global.play_click()

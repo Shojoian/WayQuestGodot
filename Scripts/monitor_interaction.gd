@@ -338,7 +338,7 @@ func _on_back_pressed():
 	elif Global.is_tutorial_mode:
 		get_tree().change_scene_to_file("res://scenes/tutorial.tscn")
 	else:
-		get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn")
+		get_tree().change_scene_to_file(Global.main_pc_scene_path())
 
 func _on_terminal_submit(text: String):
 	var display = $Windows/Terminal/Display
@@ -396,7 +396,7 @@ func _on_terminal_submit(text: String):
 				elif Global.is_tutorial_mode:
 					get_tree().change_scene_to_file("res://scenes/tutorial.tscn")
 				else:
-					get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn")
+					get_tree().change_scene_to_file(Global.main_pc_scene_path())
 			)
 			return
 		_: 
@@ -1299,7 +1299,7 @@ func _on_start_menu_shutdown_pressed() -> void:
 			elif Global.is_tutorial_mode:
 				get_tree().change_scene_to_file("res://scenes/tutorial.tscn")
 			else:
-				get_tree().change_scene_to_file("res://scenes/pc_assembly.tscn")
+				get_tree().change_scene_to_file(Global.main_pc_scene_path())
 		)
 	)
 

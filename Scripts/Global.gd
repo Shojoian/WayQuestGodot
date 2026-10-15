@@ -241,6 +241,16 @@ var is_borderless: bool = false
 
 # --- WAYSIMULATOR STATE VARIABLES ---
 var is_simulator_mode: bool = false
+## Free Build sandbox (COC_Base scene with every module available, no quest gating).
+var is_free_build: bool = false
+
+const PC_ASSEMBLY_SCENE := "res://scenes/pc_assembly.tscn"
+const FREE_BUILD_SCENE := "res://scenes/COC_1/COC_Base.tscn"
+
+## The scene that hosts the main PC workstation: the Free Build sandbox when that mode is active,
+## otherwise the classic assembly scene. Monitor / cabling scenes return here.
+func main_pc_scene_path() -> String:
+	return FREE_BUILD_SCENE if is_free_build else PC_ASSEMBLY_SCENE
 var simulator_quest_type: String = "" # "rj45", "assembly", or "os"
 var active_simulator_quest: int = 0
 var quest_start_time_global: float = 0.0
@@ -564,6 +574,7 @@ func reset_mode_states() -> void:
 	quest_start_time_global = 0.0
 	approached_quest_model = false
 	is_pc_quest_mode = false
+	is_free_build = false
 	
 	# Reset AssemblyStateManager autoload arrays
 	var asm = get_node_or_null("/root/AssemblyStateManager")
