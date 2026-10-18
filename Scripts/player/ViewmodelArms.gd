@@ -40,6 +40,24 @@ var left_socket: Marker3D
 var _sway_root: Node3D
 var _model: Node3D
 var _arm: Node3D
+## Blender-made arm (assets/viewmodel/arm_fp.glb): skinned mesh, fingers curled by code from `grip`.
+const ARM_GLB := "res://assets/viewmodel/arm_fp.glb"
+var _skel: Skeleton3D
+var _finger_bones: Array[int] = []
+var _finger_tip_bones: Array[int] = []
+var _thumb_bones: Array[int] = []       # [Thumb, ThumbTip]
+## 0 = relaxed hand, 1 = fist closed around an item. Animated by the clips.
+var grip: float = 0.0
+var squeeze: float = 0.0
+## 0..1: index finger out, other fingers curled (pressing a button).
+var point: float = 0.0
+## Working motion while a tool is in use: &"brush", &"wipe", &"spray", &"blow" or &"" (none).
+var work_kind: StringName = &""
+var _work_amount: float = 0.0
+var _work_phase: float = 0.0
+var _work_squeeze: float = 0.0
+## One-shot interaction clips. Each also returns to the resting clip when it ends.
+const ACTION_CLIPS: Array[StringName] = [&"Use", &"Push", &"Insert", &"Plug", &"Pickup"]                 # extra short curl used by the Use clip
 ## "right" or "left": the only hand that is drawn (set from Global.dominant_hand).
 var dominant_hand: String = "right"
 var _bob_time: float = 0.0
@@ -116,7 +134,35 @@ func _process(delta: float) -> void:
 	visible = _show_amount > 0.01
 	# Hands slide down out of view when not needed and rise back when they are.
 	var lowered := Vector3(0.0, -0.34, 0.1) * (1.0 - _show_amount)
-	_sway_root.position = (bob + _sway_offset + _impulse + lowered) * view_scale
+	var work_pos := Vector3.ZERO
+	var work_rot := Vector3.ZERO
+	_work_amount = move_toward(_work_amount, 1.0 if work_kind != &"" else 0.0, delta * 6.0)
+	_work_squeeze = 0.0
+	if _work_amount > 0.001:
+		var w := _work_amount
+		match work_kind:
+			&"brush":          # short vertical strokes with a flick of the wrist
+				_work_phase += delta * 15.0
+				work_pos = Vector3(0.0, sin(_work_phase) * 0.04, sin(_work_phase * 0.5) * 0.02) * w
+				work_rot = Vector3(sin(_work_phase) * 0.14, 0.0, sin(_work_phase + 0.8) * 0.05) * w
+			&"wipe":           # side to side across the surface
+				_work_phase += delta * 11.0
+				work_pos = Vector3(sin(_work_phase) * 0.07, 0.0, sin(_work_phase * 0.5) * 0.015) * w
+				work_rot = Vector3(0.0, sin(_work_phase) * 0.12, sin(_work_phase) * 0.18) * w
+			&"spray":          # a trigger pump every half second: finger squeeze and a small recoil
+				_work_phase += delta * 12.0
+				var pulse := maxf(0.0, sin(_work_phase))
+				work_pos = Vector3(0.0, 0.0, pulse * 0.025) * w
+				work_rot = Vector3(-pulse * 0.07, 0.0, 0.0) * w
+				_work_squeeze = pulse * w
+			&"blow":           # a steady squeeze with a light tremor
+				_work_phase += delta * 40.0
+				work_pos = Vector3(sin(_work_phase) * 0.004, sin(_work_phase * 1.3) * 0.004, 0.012) * w
+				work_rot = Vector3(-0.04, 0.0, 0.0) * w
+				_work_squeeze = w
+	_sway_root.position = (bob + _sway_offset + _impulse + lowered + work_pos) * view_scale
+	_sway_root.rotation = work_rot
+	_pose_fingers()
 
 
 func _input(event: InputEvent) -> void:
@@ -133,9 +179,78 @@ const GRIP_PRESETS := {
 	"tool": {"pos": Vector3(0.0, 0.0, -0.03), "rot": Vector3(0, 0, 0), "scale": 0.2, "hand": "right"},
 }
 
+## How each held thing is gripped. The hand is a fist around the item's long axis, so the long axis
+## runs across the knuckles (hand-local X, pointing up on screen). `len` = length in metres,
+## `grip` = where the fist sits along it (0 = bottom end, 1 = top end), `flip` swaps which model end
+## is "up", `twist` turns the item about its own axis (degrees), `shift` nudges it (hand space).
+const ITEM_SPECS := {
+	"usb": {"len": 0.10, "grip": 0.30, "flip": false, "twist": 0.0},
+	"lan_cable": {"len": 0.16, "grip": 0.30, "flip": false, "twist": 0.0},
+	"Brush2": {"len": 0.24, "grip": 0.28, "flip": false, "twist": 0.0},
+	"Brush": {"len": 0.24, "grip": 0.28, "flip": false, "twist": 0.0},
+	"Cleaning_Spray": {"len": 0.21, "grip": 0.40, "flip": false, "twist": 0.0},
+	"Air_Sprayer": {"len": 0.18, "grip": 0.40, "flip": false, "twist": 0.0},
+	"Microfiber_Cloth": {"len": 0.16, "grip": 0.50, "flip": false, "twist": 0.0},
+}
+const DEFAULT_SPEC := {"len": 0.15, "grip": 0.40, "flip": false, "twist": 0.0}
+
+
+## Bounds of every mesh under `node`, in `node`'s own space.
+func _items_aabb(node: Node3D, xf: Transform3D = Transform3D.IDENTITY, acc: Array = []) -> AABB:
+	for c in node.get_children():
+		var n3 := c as Node3D
+		if n3 == null:
+			continue
+		var cx := xf * n3.transform
+		if n3 is MeshInstance3D and (n3 as MeshInstance3D).mesh and n3.visible:
+			var b: AABB = cx * (n3 as MeshInstance3D).get_aabb()
+			if acc.is_empty():
+				acc.append(b)
+			else:
+				acc[0] = (acc[0] as AABB).merge(b)
+		_items_aabb(n3, cx, acc)
+	return acc[0] if not acc.is_empty() else AABB()
+
+
+## Puts `container` (a node whose children are the item's meshes) in the fist and sizes, turns and
+## places it from its mesh bounds. Returns {top, axis, scale} in container space (top = the "up"
+## end, handy for a spray nozzle), or {} when there is no hand to use.
+func hold_item(container: Node3D, key: String) -> Dictionary:
+	if right_socket == null or not is_instance_valid(right_socket):
+		return {}
+	var spec: Dictionary = ITEM_SPECS.get(key, DEFAULT_SPEC)
+	if container.get_parent() != right_socket:
+		if container.get_parent():
+			container.get_parent().remove_child(container)
+		right_socket.add_child(container)
+	container.transform = Transform3D.IDENTITY
+	var box := _items_aabb(container)
+	if box.size.length() < 0.00001:
+		return {}
+	var ax := 0
+	if box.size.y >= box.size.x and box.size.y >= box.size.z:
+		ax = 1
+	elif box.size.z >= box.size.x and box.size.z >= box.size.y:
+		ax = 2
+	var a := Vector3.ZERO
+	a[ax] = -1.0 if spec["flip"] else 1.0
+	var length: float = box.size[ax]
+	var grip_local := box.get_center() + a * ((float(spec["grip"]) - 0.5) * length)
+	var up := Vector3(-1, 0, 0)
+	var q := Quaternion(a, up) if a.dot(up) > -0.999 else Quaternion(Vector3.BACK, PI)
+	q = Quaternion(up, deg_to_rad(float(spec["twist"]))) * q
+	var s: float = float(spec["len"]) * view_scale / length
+	var b := Basis(q).scaled(Vector3.ONE * s)
+	container.transform = Transform3D(b, -(b * grip_local))
+	_overlay_item(container)
+	return {"top": box.get_center() + a * (length * 0.5), "axis": a, "scale": s}
+
+
 ## Puts `item` in a hand. `preset` is a key of GRIP_PRESETS; pass `grip` (a Dictionary with the
 ## same keys) to override. Returns false (item untouched) when there is no socket to use.
 func attach_item(item: Node3D, preset: String = "", grip: Dictionary = {}) -> bool:
+	if _uses_glb() and grip.is_empty() and ITEM_SPECS.has(preset):
+		return not hold_item(item, preset).is_empty()
 	var cfg: Dictionary = grip if not grip.is_empty() else GRIP_PRESETS.get(preset, {})
 	var socket := right_socket
 	if socket == null or not is_instance_valid(socket):
@@ -147,7 +262,7 @@ func attach_item(item: Node3D, preset: String = "", grip: Dictionary = {}) -> bo
 	var basis := Basis.from_euler(Vector3(deg_to_rad(rot.x), deg_to_rad(rot.y), deg_to_rad(rot.z)))
 	var s: float = cfg.get("scale", 1.0)
 	item.transform = Transform3D(basis.scaled(Vector3.ONE * s), cfg.get("pos", Vector3.ZERO))
-	if dominant_hand == "left":
+	if dominant_hand == "left" and not _uses_glb():
 		item.transform = _mirror(item.transform)
 	_overlay_item(item)
 	return true
@@ -184,6 +299,27 @@ func set_shown(on: bool, instant: bool = false) -> void:
 		visible = on
 
 
+## Plays an interaction clip: &"Push" (point and press a button), &"Insert" (USB), &"Plug" (cable),
+## &"Pickup" (reach and grab), &"Use". Falls back to Use when the clip does not exist.
+## Starts or stops the working motion of the tool in the fist (&"" stops it).
+func set_work(kind: StringName) -> void:
+	work_kind = kind
+
+
+func play_action(kind: StringName) -> void:
+	if anim_player == null:
+		return
+	var clip := kind if anim_player.has_animation(kind) else &"Use"
+	if anim_player.current_animation == String(clip) and anim_player.is_playing():
+		return       # already doing it (the generic key-press guess and the real event can both ask)
+	if anim_player.has_animation(clip):
+		anim_player.play(clip)
+
+
+func is_action_playing() -> bool:
+	return anim_player != null and anim_player.is_playing() and anim_player.current_animation in ACTION_CLIPS
+
+
 func is_shown() -> bool:
 	return _shown
 
@@ -192,7 +328,7 @@ func is_shown() -> bool:
 func play_clip(clip: StringName) -> void:
 	if anim_player == null or not anim_player.has_animation(clip):
 		return
-	if clip != &"Use":
+	if not (clip in ACTION_CLIPS):
 		_resting_clip = clip
 	# `assigned_animation` keeps the clip name after a one-shot (Grab.R) finished and the arm is
 	# holding its last pose; `current_animation` would be empty then and restart the clip every call.
@@ -201,7 +337,7 @@ func play_clip(clip: StringName) -> void:
 
 
 func _on_anim_finished(anim_name: StringName) -> void:
-	if anim_name == &"Use":
+	if anim_name in ACTION_CLIPS:
 		play_clip(_resting_clip)
 
 
@@ -271,7 +407,8 @@ func set_dominant(hand: String) -> void:
 	_apply_overlay_materials(_arm)
 	for it in held:
 		right_socket.add_child(it)
-		it.transform = _mirror(it.transform)
+		if not _uses_glb():
+			it.transform = _mirror(it.transform)
 	if clip != "" and anim_player.has_animation(clip):
 		anim_player.play(clip)
 		anim_player.advance(anim_player.current_animation_length)
@@ -283,7 +420,67 @@ func _mirror(t: Transform3D) -> Transform3D:
 	return Transform3D(m * t.basis, m * t.origin)
 
 
+func _uses_glb() -> bool:
+	return _skel != null
+
+
+func _make_arm_glb(arm_name: String, side: float) -> Node3D:
+	var scene := (load(ARM_GLB) as PackedScene).instantiate() as Node3D
+	var arm := Node3D.new()
+	arm.name = arm_name
+	_model.add_child(arm)
+	arm.position = _rest_pos(side)
+	arm.rotation_degrees = _rest_rot(side)
+	# Mirroring the whole arm (negative X scale) gives the left hand; held items follow it.
+	arm.scale = Vector3(side, 1.0, 1.0)
+	scene.scale = Vector3.ONE * view_scale
+	arm.add_child(scene)
+	_skel = scene.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	_finger_bones.clear()
+	_finger_tip_bones.clear()
+	for i in 4:
+		_finger_bones.append(_skel.find_bone("Finger%d" % i))
+		_finger_tip_bones.append(_skel.find_bone("Finger%dTip" % i))
+	_thumb_bones = [_skel.find_bone("Thumb"), _skel.find_bone("ThumbTip")]
+	# Socket in the hollow of the curled fingers (arm-local metres, scaled with the arm).
+	var hand := Node3D.new()
+	hand.name = "Hand"
+	arm.add_child(hand)
+	var socket := Marker3D.new()
+	socket.name = "Socket"
+	socket.position = Vector3(0, -0.034, -0.105) * view_scale
+	hand.add_child(socket)
+	return arm
+
+
+## Curls the fingers of the glb arm from `grip` (and the short `squeeze` of the Use clip).
+func _pose_fingers() -> void:
+	if _skel == null:
+		return
+	var t := clampf(grip, 0.0, 1.0)
+	var tt_amt := maxf(t, clampf(point, 0.0, 1.0) * 0.8)       # the thumb tucks in while pointing
+	for i in 4:
+		var stagger := 4.0 * (1.5 - float(i)) * 0.5
+		var base := lerpf(REST_CURL, GRIP_BASE, t) + stagger * t + (squeeze + _work_squeeze) * -22.0
+		var tip := lerpf(REST_CURL, GRIP_TIP, t) + stagger * t + (squeeze + _work_squeeze) * -22.0
+		if i == 0:
+			base = lerpf(base, -4.0, clampf(point, 0.0, 1.0))
+			tip = lerpf(tip, -2.0, clampf(point, 0.0, 1.0))
+		else:
+			base = lerpf(base, GRIP_BASE, clampf(point, 0.0, 1.0))
+			tip = lerpf(tip, GRIP_TIP, clampf(point, 0.0, 1.0))
+		_skel.set_bone_pose_rotation(_finger_bones[i], Quaternion(Vector3.RIGHT, deg_to_rad(base)))
+		_skel.set_bone_pose_rotation(_finger_tip_bones[i], Quaternion(Vector3.RIGHT, deg_to_rad(tip)))
+	# Thumb: folds over the item. Its rest pose has a small outward angle that is kept.
+	var th := _skel.get_bone_rest(_thumb_bones[0]).basis.get_rotation_quaternion()
+	_skel.set_bone_pose_rotation(_thumb_bones[0], th * Quaternion(Vector3.RIGHT, deg_to_rad(lerpf(-8.0, -38.0, tt_amt))) * Quaternion(Vector3.BACK, deg_to_rad(lerpf(0.0, 28.0, tt_amt))))
+	var tt := _skel.get_bone_rest(_thumb_bones[1]).basis.get_rotation_quaternion()
+	_skel.set_bone_pose_rotation(_thumb_bones[1], tt * Quaternion(Vector3.RIGHT, deg_to_rad(lerpf(-6.0, -40.0, tt_amt))))
+
+
 func _make_arm(arm_name: String, side: float) -> Node3D:
+	if ResourceLoader.exists(ARM_GLB):
+		return _make_arm_glb(arm_name, side)
 	var vs := view_scale
 	var arm := Node3D.new()
 	arm.name = arm_name
@@ -356,11 +553,11 @@ func _rest_rot(side: float) -> Vector3:
 
 
 func _grip_pos(side: float) -> Vector3:
-	return Vector3(0.14 * side, -0.20, -0.41) * view_scale
+	return Vector3(0.17 * side, -0.25, -0.42) * view_scale
 
 
 func _grip_rot(side: float) -> Vector3:
-	return Vector3(34.0, 20.0 * side, -30.0 * side)
+	return Vector3(28.0, 10.0 * side, -82.0 * side)
 
 
 const REST_CURL := -46.0
@@ -388,6 +585,63 @@ func _curl_keys(anim: Animation, base_a: float, base_b: float, tip_a: float, tip
 		_key(anim, "%s/Hand/Finger%d/Tip:rotation_degrees" % [ARM, i], [[0.0, Vector3(tip_a, 0, 0)], [time, Vector3(tip_b + stagger, 0, 0)]])
 
 
+## Interaction clips (glb arm): button push, USB insert, cable plug, pick-up.
+func _add_action_clips(lib: AnimationLibrary, side: float) -> void:
+	var vs := view_scale
+	var rp := _rest_pos(side)
+	var rr := _rest_rot(side)
+	var gp := _grip_pos(side)
+	var gr := _grip_rot(side)
+
+	# Push: lift the hand, point with the index finger, jab forward twice, lower again.
+	var push := _new_clip(1.0, false)
+	var up := rp + Vector3(-0.08 * side, 0.12, -0.08) * vs
+	var up_r := rr + Vector3(-14, -8 * side, 22 * side)
+	var jab := up + Vector3(0, 0, -0.13) * vs
+	var jab_r := up_r + Vector3(4, 0, 0)
+	_key(push, ARM + ":position", [[0.0, rp], [0.22, up], [0.34, jab], [0.42, up + Vector3(0, 0, -0.04) * vs], [0.52, jab], [0.7, up], [1.0, rp]])
+	_key(push, ARM + ":rotation_degrees", [[0.0, rr], [0.22, up_r], [0.34, jab_r], [0.52, jab_r], [0.7, up_r], [1.0, rr]])
+	_key(push, ":point", [[0.0, 0.0], [0.2, 1.0], [0.7, 1.0], [1.0, 0.0]])
+	_key(push, ":grip", [[0.0, 0.0], [1.0, 0.0]])
+	_key(push, ":squeeze", [[0.0, 0.0], [1.0, 0.0]])
+	lib.add_animation("Push", push)
+
+	# Insert (USB): the item in the fist comes up to the port, turns slightly and slides in.
+	var ins := _new_clip(1.3, false)
+	var i1 := gp + Vector3(-0.10 * side, 0.12, -0.14) * vs
+	var i1r := gr + Vector3(12, -6 * side, 18 * side)
+	var i2 := i1 + Vector3(0, 0, -0.10) * vs
+	var i3 := i2 + Vector3(0, -0.005, -0.05) * vs
+	_key(ins, ARM + ":position", [[0.0, gp], [0.3, i1], [0.55, i2], [0.68, i3], [0.95, i3], [1.3, gp]])
+	_key(ins, ARM + ":rotation_degrees", [[0.0, gr], [0.3, i1r], [0.55, i1r + Vector3(0, 0, 10 * side)], [0.68, i1r + Vector3(0, 0, 10 * side)], [1.3, gr]])
+	_key(ins, ":grip", [[0.0, 1.0], [1.3, 1.0]])
+	_key(ins, ":point", [[0.0, 0.0], [1.3, 0.0]])
+	_key(ins, ":squeeze", [[0.0, 0.0], [1.3, 0.0]])
+	lib.add_animation("Insert", ins)
+
+	# Plug (cable): reach out, push the plug in, a small wiggle to seat it, pull the hand back.
+	var plug := _new_clip(1.4, false)
+	var p1 := gp + Vector3(-0.12 * side, 0.04, -0.18) * vs
+	var p1r := gr + Vector3(6, -10 * side, 8 * side)
+	var p2 := p1 + Vector3(0, 0, -0.12) * vs
+	_key(plug, ARM + ":position", [[0.0, gp], [0.3, p1], [0.55, p2], [0.66, p2 + Vector3(0, 0, 0.02) * vs], [1.0, p2], [1.4, gp]])
+	_key(plug, ARM + ":rotation_degrees", [[0.0, gr], [0.3, p1r], [0.55, p1r], [0.7, p1r + Vector3(0, 8 * side, 0)], [0.8, p1r + Vector3(0, -8 * side, 0)], [0.9, p1r + Vector3(0, 4 * side, 0)], [1.0, p1r], [1.4, gr]])
+	_key(plug, ":grip", [[0.0, 1.0], [1.4, 1.0]])
+	_key(plug, ":point", [[0.0, 0.0], [1.4, 0.0]])
+	_key(plug, ":squeeze", [[0.0, 0.0], [1.4, 0.0]])
+	lib.add_animation("Plug", plug)
+
+	# Pickup: reach down and forward, close the fist, lift it to the carrying pose.
+	var pick := _new_clip(0.8, false)
+	var reach := rp + Vector3(-0.04 * side, -0.02, -0.16) * vs
+	_key(pick, ARM + ":position", [[0.0, rp], [0.2, reach], [0.34, reach], [0.7, gp]])
+	_key(pick, ARM + ":rotation_degrees", [[0.0, rr], [0.2, rr + Vector3(-10, 0, 0)], [0.34, rr + Vector3(-10, 0, 0)], [0.7, gr]])
+	_key(pick, ":grip", [[0.0, 0.0], [0.2, 0.0], [0.36, 1.0], [0.8, 1.0]])
+	_key(pick, ":point", [[0.0, 0.0], [0.8, 0.0]])
+	_key(pick, ":squeeze", [[0.0, 0.0], [0.8, 0.0]])
+	lib.add_animation("Pickup", pick)
+
+
 func _build_animations() -> void:
 	anim_player = AnimationPlayer.new()
 	anim_player.name = "AnimationPlayer"
@@ -408,16 +662,24 @@ func _build_animations_into(player: AnimationPlayer) -> void:
 	var rest := _new_clip(2.4, true)
 	_key(rest, ARM + ":position", [[0.0, rp], [1.2, rp + Vector3(0, 0.006, 0) * vs], [2.4, rp]])
 	_key(rest, ARM + ":rotation_degrees", [[0.0, rr], [2.4, rr]])
-	_curl_keys(rest, REST_CURL, REST_CURL, REST_CURL, REST_CURL, 2.4)
-	_thumb_keys(rest, side, false, 2.4)
+	if _uses_glb():
+		_key(rest, ":grip", [[0.0, 0.0], [2.4, 0.0]])
+		_key(rest, ":squeeze", [[0.0, 0.0], [2.4, 0.0]])
+	else:
+		_curl_keys(rest, REST_CURL, REST_CURL, REST_CURL, REST_CURL, 2.4)
+		_thumb_keys(rest, side, false, 2.4)
 	lib.add_animation("Rest", rest)
 
 	# Grab: the hand comes towards the middle and the fingers close around the item.
 	var grab := _new_clip(0.3, false)
 	_key(grab, ARM + ":position", [[0.0, rp], [0.3, _grip_pos(side)]])
 	_key(grab, ARM + ":rotation_degrees", [[0.0, rr], [0.3, _grip_rot(side)]])
-	_curl_keys(grab, REST_CURL, GRIP_BASE, REST_CURL, GRIP_TIP, 0.3)
-	_thumb_keys(grab, side, true, 0.3)
+	if _uses_glb():
+		_key(grab, ":grip", [[0.0, 0.0], [0.3, 1.0]])
+		_key(grab, ":squeeze", [[0.0, 0.0], [0.3, 0.0]])
+	else:
+		_curl_keys(grab, REST_CURL, GRIP_BASE, REST_CURL, GRIP_TIP, 0.3)
+		_thumb_keys(grab, side, true, 0.3)
 	lib.add_animation("Grab.R", grab)
 	lib.add_animation("Grab.L", grab.duplicate())
 
@@ -426,11 +688,21 @@ func _build_animations_into(player: AnimationPlayer) -> void:
 	var thrust := rp + Vector3(-0.07 * side, 0.05, -0.15) * vs
 	_key(use, ARM + ":position", [[0.0, rp], [0.12, thrust], [0.35, rp]])
 	_key(use, ARM + ":rotation_degrees", [[0.0, rr], [0.12, rr + Vector3(10, -6 * side, 18 * side)], [0.35, rr]])
-	for i in 4:
-		for sub in ["", "/Tip"]:
-			_key(use, "%s/Hand/Finger%d%s:rotation_degrees" % [ARM, i, sub], [[0.0, Vector3(REST_CURL, 0, 0)], [0.12, Vector3(-60, 0, 0)], [0.35, Vector3(REST_CURL, 0, 0)]])
-	_thumb_keys(use, side, false, 0.35)
+	if _uses_glb():
+		_key(use, ":grip", [[0.0, 0.0], [0.35, 0.0]])
+		_key(use, ":squeeze", [[0.0, 0.0], [0.12, 1.0], [0.35, 0.0]])
+	else:
+		for i in 4:
+			for sub in ["", "/Tip"]:
+				_key(use, "%s/Hand/Finger%d%s:rotation_degrees" % [ARM, i, sub], [[0.0, Vector3(REST_CURL, 0, 0)], [0.12, Vector3(-60, 0, 0)], [0.35, Vector3(REST_CURL, 0, 0)]])
+		_thumb_keys(use, side, false, 0.35)
 	lib.add_animation("Use", use)
+
+	if _uses_glb():
+		_add_action_clips(lib, side)
+	else:
+		for k in [&"Push", &"Insert", &"Plug", &"Pickup"]:
+			lib.add_animation(k, use.duplicate())
 
 	player.add_animation_library("", lib)
 
@@ -465,7 +737,12 @@ func _apply_overlay_materials(node: Node) -> void:
 				mat = StandardMaterial3D.new()
 				mat.albedo_color = mi.get_meta("tint", skin_color)
 			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			mat.no_depth_test = true
+			if mi.name in ["ArmMesh", "FingerMesh"]:
+				mat.vertex_color_use_as_albedo = true
+				mat.albedo_color = Color.WHITE
+			# The skinned arm is one mesh, so it needs its own depth test to draw its fingers in
+			# the right order; held items (priority 99, no depth test) are drawn over it.
+			mat.no_depth_test = not (mi.name in ["ArmMesh", "FingerMesh"])
 			mat.render_priority = _priority_for(mi)
 			mi.set_surface_override_material(i, mat)
 	for child in node.get_children():
@@ -475,6 +752,10 @@ func _apply_overlay_materials(node: Node) -> void:
 ## Draw order inside the hand: palm / wrist / sleeve (98) < held item (99) < fingers and thumb (100),
 ## so fingers close over a held item while the back of the hand stays behind it.
 func _priority_for(mi: MeshInstance3D) -> int:
+	if mi.name == "ArmMesh":
+		return 98          # held items (99) are drawn over the palm and forearm...
+	if mi.name == "FingerMesh":
+		return 100         # ...and the fingers and thumb close over the item
 	var n: Node = mi
 	while n != null and n != _sway_root:
 		if n.name.begins_with("Finger") or n.name == "Thumb":

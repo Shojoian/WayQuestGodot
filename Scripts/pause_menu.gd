@@ -54,7 +54,7 @@ func _ready() -> void:
 	add_child(backdrop)
 	
 	# Load title font and setup LabelSettings
-	var title_font = load("res://FONTS/tt_bells_2/TT Bells Trial Black.otf")
+	var title_font = load("res://assets/ui/font_bold.tres")
 	var label_settings_title = LabelSettings.new()
 	label_settings_title.font = title_font
 	label_settings_title.font_size = 56
@@ -743,6 +743,19 @@ func _ready() -> void:
 	btn_take_quizzes.add_theme_font_size_override("font_size", 15)
 	btn_take_quizzes.pressed.connect(_on_take_quizzes_pressed)
 	profile_vbox.add_child(btn_take_quizzes)
+
+	var btn_bank := Button.new()
+	btn_bank.text = "🗂  Quiz Bank  (%d waiting)" % QuizInbox.count()
+	btn_bank.custom_minimum_size = Vector2(0, 44)
+	btn_bank.focus_mode = Control.FOCUS_NONE
+	UITheme.button(btn_bank, &"secondary", 15)
+	btn_bank.pressed.connect(func():
+		Global.play_click()
+		QuizInbox.open_bank())
+	QuizInbox.changed.connect(func():
+		if is_instance_valid(btn_bank):
+			btn_bank.text = "🗂  Quiz Bank  (%d waiting)" % QuizInbox.count())
+	profile_vbox.add_child(btn_bank)
 
 	# ── Leaderboard Section ──
 	var divider_rect = ColorRect.new()

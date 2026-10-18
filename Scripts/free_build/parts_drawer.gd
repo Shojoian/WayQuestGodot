@@ -98,7 +98,8 @@ func _process(delta: float) -> void:
 		return
 	# Hide the whole drawer while a popup/monitor is up or a quiz covers the screen.
 	var busy: bool = host.get("is_crimping_mode") == true or host.get("is_chairs3_mode") == true
-	visible = not busy
+	# While seated the HUD already lists the parts on the left, so the drawer steps aside.
+	visible = not busy and host.get("is_assembly_mode") != true
 	if _open:
 		_refresh()
 
@@ -220,35 +221,30 @@ func _place_cabinet() -> void:
 		return
 	var space := host.get_world_3d().direct_space_state
 	var origin := area.global_position
-	var ray := PhysicsRayQueryParameters3D.create(Vector3(origin.x, FLOOR_Y + 3.0, origin.z), Vector3(origin.x, FLOOR_Y + 3.0, origin.z - 60.0))
+	# East wall: find it with a ray, then look for a free stretch of it near the workstation.
+	var ray := PhysicsRayQueryParameters3D.create(Vector3(origin.x, FLOOR_Y + 3.0, origin.z), Vector3(origin.x + 60.0, FLOOR_Y + 3.0, origin.z))
 	var hit := space.intersect_ray(ray)
-	var wall_z: float = (hit["position"] as Vector3).z if not hit.is_empty() else origin.z - 7.0
-	var best := Vector3.INF
-	var best_score := -1e9
+	var wall_x: float = (hit["position"] as Vector3).x if not hit.is_empty() else origin.x + 14.0
 	var player: Node3D = host.get("player_body") as Node3D
 	var box := BoxShape3D.new()
-	box.size = Vector3(5.2, 4.0, 3.0)
+	box.size = Vector3(3.0, 4.0, 5.2)
 	var q := PhysicsShapeQueryParameters3D.new()
 	q.shape = box
 	if player is CollisionObject3D:
 		q.exclude = [(player as CollisionObject3D).get_rid()]
-	var x := origin.x - 16.0
-	while x <= origin.x + 14.0:
-		var c := Vector3(x, FLOOR_Y + 2.4, wall_z + 1.7)
-		q.transform = Transform3D(Basis.IDENTITY, c)
-		var free: bool = space.intersect_shape(q, 1).is_empty()
-		# Keep the way to the workstation free: prefer spots that are far from it and from the spawn.
-		if free:
-			var score := Vector2(x, c.z).distance_to(Vector2(origin.x, origin.z))
-			if player:
-				score += Vector2(x, c.z).distance_to(Vector2(player.global_position.x, player.global_position.z)) * 0.5
-			score -= absf(x - origin.x) * 0.0
-			if score > best_score and Vector2(x, c.z).distance_to(Vector2(origin.x, origin.z)) > 8.0:
-				best_score = score
-				best = Vector3(x, FLOOR_Y, wall_z + 1.35)
-		x += 1.0
+	var best := Vector3.INF
+	var best_d := 1e9
+	var z := origin.z + 5.0
+	while z <= origin.z + 40.0:
+		q.transform = Transform3D(Basis.IDENTITY, Vector3(wall_x - 1.7, FLOOR_Y + 2.4, z))
+		if space.intersect_shape(q, 1).is_empty():
+			var d := absf(z - origin.z)
+			if d < best_d:
+				best_d = d
+				best = Vector3(wall_x - 1.35, FLOOR_Y, z)
+		z += 1.0
 	if best == Vector3.INF:
-		best = Vector3(origin.x - 12.0, FLOOR_Y, wall_z + 1.35)
+		best = Vector3(wall_x - 1.35, FLOOR_Y, origin.z + 12.0)
 	_build_cabinet(best)
 
 
@@ -281,9 +277,9 @@ func _build_cabinet(spot: Vector3) -> void:
 	lb.no_depth_test = false
 	_cabinet.add_child(lb)
 	_cabinet.scale = Vector3.ONE * 3.0
-	# Against the wall, drawers facing into the room (+Z).
+	# Against the east wall, drawers facing into the room (-X).
 	_cabinet.global_position = spot
-	_cabinet.rotation = Vector3.ZERO
+	_cabinet.rotation_degrees = Vector3(0, -90, 0)
 
 
 func _slide_cabinet(opened: bool) -> void:

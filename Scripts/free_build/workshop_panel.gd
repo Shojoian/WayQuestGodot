@@ -18,7 +18,7 @@ var _confirm_restart: bool = false
 const STATIONS := [
 	["🖥", "Workstation", "AssemblyArea", Vector2(3.8, 3.2)],
 	["🧹", "Cleaning tools", "Brush", Vector2(2.4, 1.8)],
-	["🗄", "Parts cabinet", "PartsCabinet", Vector2(0.0, 6.5)],
+	["🗄", "Parts cabinet", "PartsCabinet", Vector2(-6.5, 0.0)],
 	["🌐", "Router & UPS", "UPS_Main", Vector2(0.0, 3.4)],
 	["🗄", "Server switch", "SERVER_SWITCH", Vector2(-3.2, -3.0)],
 ]
@@ -143,6 +143,15 @@ func _build() -> void:
 	_controls_label.add_theme_color_override("default_color", UITheme.MUTED)
 	_controls_label.text = _controls_text()
 	v.add_child(_controls_label)
+
+
+func _process(_delta: float) -> void:
+	if host == null or _open_btn == null:
+		return
+	var seated: bool = host.get("is_assembly_mode") == true
+	_open_btn.visible = not seated
+	if seated and _panel.visible:
+		_panel.visible = false
 
 
 func toggle() -> void:

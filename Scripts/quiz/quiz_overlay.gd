@@ -11,6 +11,13 @@ extends CanvasLayer
 class_name QuizOverlay
 
 signal finished(result: Dictionary)
+## The player chose "Save for later": the quiz stays in the Quiz Bank.
+signal postponed
+
+## Set by the scheduler when this quiz came from the Quiz Bank.
+var quiz_id: String = ""
+var allow_later: bool = false
+var _later_btn: Button
 
 const BONUS_FOR_PERFECT := 5
 
@@ -62,6 +69,8 @@ func _input(event: InputEvent) -> void:
 	# The quiz is mandatory: never let Esc / the pause menu reach the game underneath.
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
+		if allow_later and not _finished_questions and not _result_box.visible:
+			_on_later()
 		return
 	if _result_box.visible or _answered:
 		return
@@ -107,6 +116,7 @@ func _calculate_result() -> Dictionary:
 		"time_seconds": (Time.get_ticks_msec() - _started_ms) / 1000.0,
 		"answers": _answers,
 		"finished_at": int(Time.get_unix_time_from_system()),
+		"inbox_id": quiz_id,
 	}
 
 
@@ -220,6 +230,12 @@ func _on_sync_failed(res: Dictionary, message: String, queued: bool) -> void:
 	_continue_btn.text = "Continue playing  ▶"
 
 
+func _on_later() -> void:
+	Global.play_click()
+	postponed.emit()
+	queue_free()
+
+
 func _on_continue() -> void:
 	Global.play_click()
 	finished.emit(_result)
@@ -305,6 +321,15 @@ func _build_ui() -> void:
 	_next_btn = _make_action_button("Next  ▶")
 	_next_btn.pressed.connect(_on_next)
 	_quiz_box.add_child(_next_btn)
+
+	_later_btn = Button.new()
+	_later_btn.text = "Save for later"
+	_later_btn.flat = true
+	_later_btn.focus_mode = Control.FOCUS_NONE
+	_later_btn.visible = allow_later
+	_later_btn.add_theme_color_override("font_color", Color(0.7, 0.8, 0.9, 0.85))
+	_later_btn.pressed.connect(_on_later)
+	_quiz_box.add_child(_later_btn)
 
 	_result_box = VBoxContainer.new()
 	_result_box.add_theme_constant_override("separation", 14)

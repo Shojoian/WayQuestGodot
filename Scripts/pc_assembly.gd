@@ -200,6 +200,10 @@ func _ready() -> void:
 	_initialize_pc_case()
 	_setup_design_pcs()
 	_setup_pause_button()
+	if get_node_or_null("UI") and not get_node("UI").has_node("HudPolish"):
+		var polish := HudPolish.new()
+		polish.name = "HudPolish"
+		get_node("UI").add_child(polish)
 	_setup_outdoor_scenery()
 	_setup_parts_list_toggle()
 	_setup_server_room_components()
@@ -509,6 +513,11 @@ func _setup_outdoor_scenery() -> void:
 	var scenery := OutdoorScenery.new()
 	scenery.name = "OutdoorScenery"
 	add_child(scenery)
+	# The classroom itself: lighting, floor, decor (only where the classroom model is present).
+	if get_node_or_null("schoolroom1_nochairs") and not has_node("RoomUpgrade"):
+		var room := RoomUpgrade.new()
+		room.name = "RoomUpgrade"
+		add_child(room)
 
 func _setup_first_person_controller() -> void:
 	if not player_body or not player_camera:
@@ -564,7 +573,9 @@ func _set_arms_visible(visible_state: bool, anim_name: String = "") -> void:
 		_arms_node.visible = visible_state
 	if not _arms_anim_player:
 		return
-	# Let the one-shot "Use" swing finish before returning to rest/grab poses.
+	# Let a one-shot action (Use, Push, Insert, Plug, Pickup) finish before returning to rest/grab poses.
+	if arms_vm and arms_vm.is_action_playing():
+		return
 	if _arms_anim_player.current_animation == "Use" and _arms_anim_player.is_playing():
 		return
 	if visible_state:
@@ -2160,10 +2171,19 @@ func _insert_usb() -> void:
 			status_label.text = "You must pick up the USB from the desk first!"
 			status_label.modulate = Color(1.0, 0.4, 0.4)
 		return
-		
+	if _usb_inserting:
+		return
+	_usb_inserting = true
+	_arm_action(&"Insert")
+	if _arms_node:
+		await get_tree().create_timer(0.62).timeout      # the drive reaches the port at about 0.65 s
+	_usb_inserting = false
+	if usb_quest_state != USBQuestState.HAS_USB:
+		return
+
 	if _held_usb_mesh:
 		_held_usb_mesh.visible = false
-		
+
 	var target_usb = usb_node
 	if not target_usb:
 		target_usb = get_node_or_null("AssemblyArea/USB_PC")
@@ -2199,6 +2219,7 @@ func _insert_usb() -> void:
 			status_label.modulate = Color.GREEN
 
 func _press_power_button() -> void:
+	_arm_action(&"Push")
 	if not ups_main_power_on:
 		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 		if status_label:
@@ -2495,8 +2516,11 @@ func _update_arms_visibility() -> void:
 	if Input.is_action_just_pressed("interact") or Input.is_action_just_pressed("use_tool"):
 		_arms_interact_timer = 1.6
 		var arms_node := _arms_node as ViewmodelArms
-		if arms_node and not _is_holding_anything_for_arms():
-			arms_node.play_clip(&"Use")
+		if arms_node:
+			var kind := _arm_action_for_interact()
+			if kind != &"Use" or not _is_holding_anything_for_arms():
+				arms_node.play_action(kind)
+				_arms_interact_timer = 2.2
 	elif Input.is_action_pressed("use_tool"):
 		_arms_interact_timer = maxf(_arms_interact_timer, 1.0)
 	_arms_interact_timer = maxf(0.0, _arms_interact_timer - get_process_delta_time())
@@ -2507,6 +2531,62 @@ func _update_arms_visibility() -> void:
 	_set_arms_visible(wanted, "grab" if is_holding else "Rest")
 
 var _arms_interact_timer: float = 0.0
+
+## Which interaction clip fits what the player is doing: insert the USB they hold, plug the cable
+## they hold, press whatever button they look at, pick up a loose item, or the generic Use.
+## Plays an arm action now (the event itself asked for it) and keeps the hand visible for it.
+func _arm_action(kind: StringName) -> void:
+	var arms := _arms_node as ViewmodelArms
+	if arms == null:
+		return
+	arms.play_action(kind)
+	_arms_interact_timer = 2.4
+
+
+var _usb_inserting: bool = false
+
+func _arm_action_for_interact() -> StringName:
+	var near_pc := false
+	var aa := get_node_or_null("AssemblyArea") as Node3D
+	if aa and player_body:
+		near_pc = player_body.global_position.distance_to(aa.global_position) < 9.0
+	if usb_quest_state == USBQuestState.HAS_USB and near_pc:
+		return &"Insert"
+	if Global.is_rj45_crimped and not Global.pc_ethernet_connected and near_pc:
+		return &"Plug"
+	if _is_holding_tool_item():
+		return &"Use"
+	var target := _interact_target_name()
+	for w in ["button", "switch", "ups", "power", "monitor", "keyboard", "mouse", "router", "socket", "port", "key"]:
+		if target.contains(w):
+			return &"Push"
+	for w in ["usb", "cable", "brush", "spray", "cloth", "sprayer", "tool", "panel"]:
+		if target.contains(w):
+			return &"Pickup"
+	return &"Use"
+
+
+## Lower-case name of the thing under the crosshair (its own name plus its parents'), or "".
+func _interact_target_name() -> String:
+	if player_camera == null:
+		return ""
+	var from := player_camera.global_position
+	var to := from - player_camera.global_transform.basis.z.normalized() * 8.0
+	var q := PhysicsRayQueryParameters3D.create(from, to)
+	q.collide_with_areas = true
+	if player_body is CollisionObject3D:
+		q.exclude = [(player_body as CollisionObject3D).get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty():
+		return ""
+	var n := hit["collider"] as Node
+	var s := ""
+	for i in 3:
+		if n == null:
+			break
+		s += String(n.name).to_lower() + " "
+		n = n.get_parent()
+	return s
 
 ## True while the player carries something in the hand (dragged part, USB, RJ45 cable, a tool).
 func _is_holding_anything_for_arms() -> bool:
@@ -3363,6 +3443,7 @@ func _set_light_indicator_color(col: Color) -> void:
 	light_child.omni_range = 1.0
 
 func _toggle_ups_main() -> void:
+	_arm_action(&"Push")
 	ups_main_power_on = not ups_main_power_on
 	var ups_yellow = get_node_or_null("UPS_Main/LIGHT_YELLOW_UPS2")
 	if not ups_yellow: ups_yellow = get_node_or_null("UPS_Main/LIGHT_YELLOW_UPS_Main")
@@ -3398,6 +3479,7 @@ func _toggle_ups_main() -> void:
 		ap.finished.connect(ap.queue_free)
 
 func _interact_rj45_socket(side: String) -> void:
+	_arm_action(&"Plug")
 	if not Global.is_rj45_crimped:
 		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 		if status_label:
@@ -3591,6 +3673,7 @@ var connected_pc2_side: bool = false
 var active_cable_pair_index: int = 0
 
 func _interact_lan_port(pc_index: int, target_side: String) -> bool:
+	_arm_action(&"Plug")
 	if not is_holding_lan_cable:
 		return false
 		
@@ -3825,6 +3908,7 @@ func _show_full_blue_cable(mesh_name: String) -> void:
 		if cable: cable.visible = true
 
 func _toggle_server_switch() -> void:
+	_arm_action(&"Push")
 	server_switch_power_on = not server_switch_power_on
 	var switch_parent = get_node_or_null("SERVER_SWITCH")
 	if not switch_parent:
@@ -3869,6 +3953,7 @@ func _update_server_light_blinking(delta: float) -> void:
 		light_node.visible = true
 
 func _toggle_ups(ups_name: String, ups_index: int) -> void:
+	_arm_action(&"Push")
 	var ups_parent = get_node_or_null(ups_name)
 	if not ups_parent:
 		return
@@ -3916,6 +4001,7 @@ func _toggle_ups(ups_name: String, ups_index: int) -> void:
 		print("[Server Room] " + ups_name + " powered OFF.")
 
 func _toggle_pc(pc_name: String, pc_index: int) -> void:
+	_arm_action(&"Push")
 	var is_ups_on = _get_ups_power(pc_index)
 	if not is_ups_on:
 		print("[Server Room] Cannot turn on " + pc_name + " — UPS" + str(pc_index) + " is OFF.")
@@ -6286,7 +6372,7 @@ func _toggle_pc1_tools_menu() -> void:
 	
 	var style = StyleBoxFlat.new()
 	style.bg_color = Color(0.12, 0.14, 0.18, 0.98)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -9838,7 +9924,7 @@ func _open_pc2_domain_login_screen() -> void:
 	
 	var style = StyleBoxFlat.new()
 	style.bg_color = Color(0.1, 0.12, 0.16, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -10234,8 +10320,8 @@ func _toggle_task_checklist_overlay(root: Control) -> void:
 	panel.pivot_offset = Vector2(0, 0)
 	
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -10632,6 +10718,7 @@ func _show_final_assessment_complete_dialog() -> void:
 # --- Restored Base System Functions ---
 
 func _pickup_usb_desk() -> void:
+	_arm_action(&"Pickup")
 	if usb_quest_state != USBQuestState.NOT_STARTED:
 		return
 	usb_quest_state = USBQuestState.HAS_USB
@@ -10662,6 +10749,7 @@ func _pickup_usb_desk() -> void:
 		status_label.modulate = Color(0.3, 0.8, 1.0)
 
 func _pickup_usb_pc() -> void:
+	_arm_action(&"Pickup")
 	if usb_quest_state != USBQuestState.INSERTED:
 		return
 	usb_quest_state = USBQuestState.HAS_USB

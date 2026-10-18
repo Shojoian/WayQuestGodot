@@ -4,7 +4,7 @@ extends Control
 
 # ── Scene Paths ───────────────────────────────────────────────────────────────
 const SPLASH_SCENE := "res://scenes/splash_screen.tscn"
-const BOLD_FONT := preload("res://FONTS/tt_bells_2/TT Bells Trial Bold.otf")
+const BOLD_FONT := preload("res://assets/ui/font_bold.tres")
 
 # ── UI Node Refs ──────────────────────────────────────────────────────────────
 @onready var login_panel      : Control     = $LoginPanel

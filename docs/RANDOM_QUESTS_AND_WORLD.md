@@ -38,3 +38,8 @@ Arms are hidden until you interact, use a tool or hold something, then slide in 
 and slide away again about 1.6 s later. Held items use per-item grip presets (`GRIP_PRESETS`).
 
 Only the dominant hand is drawn. Pause menu → Settings → Dominant hand (right or left); it is saved in `settings.dat` and applies at once. The arm rises from the bottom corner with the palm turned in, and the fingers close around held items (items are mirrored for the left hand).
+
+## Interaction animations, room and UI polish
+- **Arm actions** (`ViewmodelArms.play_action`): `Push` (lift the hand, point with the index finger, jab twice), `Insert` (USB: the item in the fist comes up to the port, turns and slides in), `Plug` (cable: reach, push, wiggle to seat), `Pickup` (reach, close the fist, lift), plus the generic `Use`. `pc_assembly._arm_action_for_interact()` picks one from what you hold and what is under the crosshair.
+- **Classroom** (`Scripts/world/RoomUpgrade.gd`): neutral warm lighting (the green ceiling was sky ground-colour bounce), ceiling light panels with real lights, tiled gloss floor, baseboards, plants, bins, a working wall clock and two posters, tone mapping and glow.
+- **UI**: one game-wide theme (`assets/ui/wayquest_theme.tres`, regenerate with `godot --headless --path . -s tools/build_ui_theme.gd`) and system sans fonts instead of the serif; `HudPolish` restyles the in-game HUD (pause and inventory buttons, crosshair, status bar, parts list, checklists) and shows an interaction prompt under the crosshair.

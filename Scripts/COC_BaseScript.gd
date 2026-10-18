@@ -287,6 +287,8 @@ var _coc4_6_pc_power_material: StandardMaterial3D = null
 var _active_cleaning_tool: String = "" # "Air_Sprayer", "Brush2", "Cleaning_Spray", "Microfiber_Cloth"
 var _cleaning_hotbar_slot: String = "" # Stores side panel or active tool
 var _viewmodel_node: Node3D = null
+var _tool_in_hand: bool = false
+var _tool_grip_base: Transform3D = Transform3D.IDENTITY
 var _viewmodel_mesh: MeshInstance3D = null
 var _viewmodel_active_model: Node3D = null
 var _cleaning_particles: GPUParticles3D = null
@@ -1362,8 +1364,8 @@ func _toggle_task_checklist_overlay(root: Node) -> void:
 		panel.pivot_offset = Vector2(0, 0)
 	
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -1683,8 +1685,8 @@ func _create_task_tracker_ui_coc1_1() -> void:
 	_update_task_tracker_position()
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -2014,8 +2016,8 @@ func _create_task_tracker_ui_coc1_2(parent: Node = null) -> void:
 	_update_task_tracker_position()
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -3880,6 +3882,7 @@ func _process_power_cable_raycast() -> void:
 	is_looking_at_power_cable = false
 
 func _interact_power_cable() -> void:
+	_arm_action(&"Plug")
 	print("[DEBUG] Power Cable unplugged/interacted!")
 	_power_cable_interacted = true
 	is_looking_at_power_cable = false
@@ -4264,14 +4267,48 @@ func _pickup_cleaning_tool(tool_name: String) -> void:
 
 		_viewmodel_node.add_child(loaded_model)
 		_viewmodel_active_model = loaded_model
-		if _viewmodel_node.get_parent() != player_camera:
-			# In the hand: put the model's own origin (its authored offset) in the palm.
+		_tool_in_hand = false
+		var arms_vm := _arms_node as ViewmodelArms
+		if _viewmodel_node.get_parent() != player_camera and arms_vm and friendly_name != "Side Panel":
+			# In the fist: the hand sizes, turns and places the tool from its own mesh bounds.
+			loaded_model.transform = Transform3D.IDENTITY
+			var info := arms_vm.hold_item(_viewmodel_node, tool_name)
+			if not info.is_empty():
+				_tool_in_hand = true
+				_tool_grip_base = _viewmodel_node.transform
+				if _cleaning_particles:
+					_cleaning_particles.position = info["top"]
+					(_cleaning_particles.process_material as ParticleProcessMaterial).direction = info["axis"]
+		elif _viewmodel_node.get_parent() != player_camera:
+			# Side panel: carried with the model's own offset in the palm.
 			_viewmodel_node.position = -(_viewmodel_node.basis * loaded_model.position) + Vector3(0.0, 0.01, -0.03)
 		print("[VIEWMODEL COC 4.4] Successfully equipped 3D model for ", friendly_name, " from ", glb_path)
 
 	_viewmodel_node.visible = true
 	_cleaning_anim_timer = 0.0
 	_update_cleaning_hotbar_ui()
+
+## Working motion of a tool held in the fist (brush strokes, spray pumps, cloth wipes), in hand space.
+func _update_tool_wobble(delta: float) -> void:
+	if _viewmodel_node == null or not is_instance_valid(_viewmodel_node):
+		return
+	_viewmodel_node.position = _tool_grip_base.origin
+	var arms := _arms_node as ViewmodelArms
+	if arms == null:
+		return
+	var kind: StringName = &""
+	if _cleaning_anim_timer > 0.0:
+		var act := _active_cleaning_tool.to_lower()
+		if act.contains("cloth") or act.contains("microfiber"):
+			kind = &"wipe"
+		elif act.contains("brush"):
+			kind = &"brush"
+		elif act.contains("air"):
+			kind = &"blow"
+		elif act.contains("spray"):
+			kind = &"spray"
+	arms.set_work(kind)
+
 
 func _equip_hotbar_slot(slot_idx: int) -> void:
 	if not (is_coc4_4 or is_free_build): return
@@ -4313,6 +4350,10 @@ func _is_holding_tool_item() -> bool:
 
 func _unequip_active_tool() -> void:
 	_active_cleaning_tool = ""
+	_tool_in_hand = false
+	var arms_off := _arms_node as ViewmodelArms
+	if arms_off:
+		arms_off.set_work(&"")
 	_coc4_4_selected_hotbar_slot = 0
 	_viewmodel_active_model = null
 	if _viewmodel_node:
@@ -4642,6 +4683,10 @@ func _process_5s_cleaning_lmb_input(delta: float) -> void:
 	if not active_model or not is_instance_valid(active_model):
 		active_model = _viewmodel_node.get_node_or_null("ActiveViewModelModel") if _viewmodel_node else null
 		_viewmodel_active_model = active_model
+	if _tool_in_hand:
+		# The fist owns the tool's pose; only a small working motion is added on top of it.
+		_update_tool_wobble(delta)
+		active_model = null
 
 	# In Task 4 (Reinstall Side Panel), handle holding viewmodel and click to reinstall
 	if _coc4_4_cleaning_completed and not _coc4_4_tasks_status[3]:
@@ -5440,8 +5485,8 @@ func _create_task_tracker_ui_coc4_4() -> void:
 	_update_task_tracker_position()
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -7310,6 +7355,7 @@ func _insert_usb() -> void:
 			_update_task_tracker_coc1_3()
 
 func _toggle_ups(ups_name: String, ups_index: int) -> void:
+	_arm_action(&"Push")
 	if is_coc1_1:
 		return
 	super._toggle_ups(ups_name, ups_index)
@@ -7364,6 +7410,7 @@ func open_pause_menu() -> void:
 		pm.layer = 150
 
 func _toggle_pc(pc_name: String, pc_index: int) -> void:
+	_arm_action(&"Push")
 	super._toggle_pc(pc_name, pc_index)
 	if is_coc4_1:
 		_check_coc4_1_task1_hook()
@@ -7371,6 +7418,7 @@ func _toggle_pc(pc_name: String, pc_index: int) -> void:
 		_check_coc4_2_hardware_hook()
 
 func _toggle_ups_main() -> void:
+	_arm_action(&"Push")
 	if is_coc1_1:
 		return
 	super._toggle_ups_main()
@@ -7400,6 +7448,7 @@ func _toggle_ups_main() -> void:
 			_refresh_checklist_items_unified_active()
 
 func _press_power_button() -> void:
+	_arm_action(&"Push")
 	if is_free_build:
 		super._press_power_button()
 		return
@@ -8388,8 +8437,8 @@ func _create_task_tracker_ui_coc4_5() -> void:
 	_update_task_tracker_position()
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -11366,8 +11415,8 @@ func _create_task_tracker_ui_coc1_3(parent: Control = null) -> void:
 		_task_tracker_panel.offset_bottom = 320
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -12228,8 +12277,8 @@ func _create_task_tracker_ui_coc1_4(parent: Control = null) -> void:
 		_task_tracker_panel.offset_bottom = 290
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -13438,8 +13487,8 @@ func _create_task_tracker_ui_coc1_5(parent: Control = null) -> void:
 		_task_tracker_panel.offset_bottom = 295
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -14954,8 +15003,8 @@ func _create_task_tracker_ui_coc2_1() -> void:
 	_update_task_tracker_position()
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -15293,6 +15342,7 @@ var _coc2_2_lan_configured: bool = false
 var _coc2_2_logged_in: bool = false
 
 func _interact_rj45_socket(target_type: String) -> void:
+	_arm_action(&"Plug")
 	if is_free_build:
 		super._interact_rj45_socket(target_type)
 		return
@@ -15448,8 +15498,8 @@ func _create_task_tracker_ui_coc2_2() -> void:
 	_update_task_tracker_position()
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -16667,8 +16717,8 @@ func _create_task_tracker_ui_coc2_3() -> void:
 	_update_task_tracker_position()
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -17854,8 +17904,8 @@ func _create_task_tracker_ui_coc2_4() -> void:
 	_update_task_tracker_position()
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -19616,8 +19666,8 @@ func _create_task_tracker_ui_coc3_1() -> void:
 	_update_task_tracker_position()
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -19774,8 +19824,8 @@ func _create_task_tracker_ui_coc3_2() -> void:
 	_update_task_tracker_position()
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -19926,8 +19976,8 @@ func _create_task_tracker_ui_coc3_3() -> void:
 	_update_task_tracker_position()
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -20103,8 +20153,8 @@ func _create_task_tracker_ui_coc3_4() -> void:
 	_update_task_tracker_position()
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -20280,8 +20330,8 @@ func _create_task_tracker_ui_coc3_5() -> void:
 	_update_task_tracker_position()
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -27708,7 +27758,7 @@ func _open_pc2_domain_login_screen() -> void:
 
 	var style = StyleBoxFlat.new()
 	style.bg_color = Color(0.1, 0.12, 0.16, 0.98)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -28443,8 +28493,8 @@ func _create_task_tracker_ui_coc4_1() -> void:
 	_update_task_tracker_position()
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -30675,8 +30725,8 @@ func _create_task_tracker_ui_coc4_2() -> void:
 	_update_task_tracker_position()
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -32567,8 +32617,8 @@ func _create_task_tracker_ui_coc4_3() -> void:
 	_update_task_tracker_position()
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -34751,8 +34801,8 @@ func _create_task_tracker_ui_coc4_6() -> void:
 	_update_task_tracker_position()
 
 	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.18, 0.95)
-	style.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	style.bg_color = Color(0.035, 0.07, 0.16, 0.96)
+	style.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	style.border_width_left = 1
 	style.border_width_top = 1
 	style.border_width_right = 1
@@ -35370,7 +35420,7 @@ func _show_coc4_6_this_pc_context_menu(root: Control, global_pos: Vector2) -> vo
 
 	var sb = StyleBoxFlat.new()
 	sb.bg_color = Color(0.18, 0.22, 0.28, 0.98)
-	sb.border_color = Color(0.3, 0.4, 0.5, 0.9)
+	sb.border_color = Color(0.3, 0.45, 0.7, 0.5)
 	sb.border_width_left = 1
 	sb.border_width_top = 1
 	sb.border_width_right = 1

@@ -61,10 +61,29 @@ func _process(delta: float) -> void:
 			return
 		_armed = true
 		quiz_requested.emit()
-	if _is_safe_moment():
-		start_quiz()
-	else:
-		_retry_in = retry_seconds
+	# Random quizzes go to the Quiz Bank (with a notification) instead of interrupting play.
+	_deliver_to_bank()
+
+
+## Puts a fresh random quiz in the player's Quiz Bank and notifies them.
+func _deliver_to_bank() -> void:
+	var pool := _load_questions()
+	if pool.is_empty():
+		push_warning("QuizScheduler: no questions in %s; quiz skipped." % question_file)
+		_schedule_next()
+		return
+	QuizInbox.add(_select_questions(pool), _current_coc_label())
+	_schedule_next()
+
+
+## Opens a quiz from the Quiz Bank. It leaves the bank when finished; "Save for later" keeps it.
+func start_from_inbox(id: String) -> void:
+	if _active:
+		return
+	var quiz := QuizInbox.get_quiz(id)
+	if quiz.is_empty():
+		return
+	_begin_overlay(quiz["questions"], int((quiz["questions"] as Array).size()), id)
 
 
 ## Starts a quiz right now (also handy for testing). Does nothing if one is already open.
@@ -76,6 +95,10 @@ func start_quiz() -> void:
 		push_warning("QuizScheduler: no questions in %s; quiz skipped." % question_file)
 		_schedule_next()
 		return
+	_begin_overlay(_select_questions(pool), questions_per_quiz, "")
+
+
+func _begin_overlay(questions: Array, count: int, inbox_id: String) -> void:
 	_active = true
 	_prev_paused = get_tree().paused
 	_prev_mouse_mode = Input.mouse_mode
@@ -85,8 +108,11 @@ func start_quiz() -> void:
 
 	_overlay = OverlayScript.new()
 	_overlay.name = "RandomQuizOverlay"
-	_overlay.setup(_select_questions(pool), questions_per_quiz, float(pool_meta.get("points_per_correct", 10)))
+	_overlay.quiz_id = inbox_id
+	_overlay.allow_later = inbox_id != ""
+	_overlay.setup(questions, count, float(pool_meta.get("points_per_correct", 10)))
 	_overlay.finished.connect(_on_overlay_finished)
+	_overlay.postponed.connect(_on_overlay_postponed)
 	get_tree().root.add_child(_overlay)
 	quiz_started.emit()
 
@@ -101,7 +127,15 @@ func reset_countdown() -> void:
 var pool_meta: Dictionary = {}
 
 
+func _on_overlay_postponed() -> void:
+	_overlay = null
+	get_tree().paused = _prev_paused
+	Global.set_mouse_mode(_prev_mouse_mode)
+	_active = false
+
+
 func _on_overlay_finished(result: Dictionary) -> void:
+	QuizInbox.remove(String(result.get("inbox_id", "")))
 	_overlay = null
 	get_tree().paused = _prev_paused                 # resume the game loop
 	Global.set_mouse_mode(_prev_mouse_mode)

@@ -205,11 +205,11 @@ func _build() -> void:
 	var neck := _joint(spine, "Neck", Vector3(0, 0.52, 0))
 	_box(neck, Vector3(0.08, 0.08, 0.08), Vector3(0, 0.02, 0), skin_color)
 	var head := _joint(neck, "Head", Vector3(0, 0.05, 0))
-	_box(head, Vector3(0.2, 0.24, 0.22), Vector3(0, 0.12, 0), skin_color)
+	_part(head, "Head", skin_color)
+	_part(head, "FaceWhite", Color(0.96, 0.96, 0.98))
+	_part(head, "FaceDark", Color(0.1, 0.09, 0.11))
+	_part(head, "Brows", hair_color.darkened(0.1))
 	_build_hair(head)
-	_box(head, Vector3(0.05, 0.06, 0.06), Vector3(0, 0.1, -0.13), skin_color.darkened(0.12))
-	_box(head, Vector3(0.04, 0.04, 0.02), Vector3(-0.05, 0.16, -0.11), Color(0.08, 0.08, 0.1))
-	_box(head, Vector3(0.04, 0.04, 0.02), Vector3(0.05, 0.16, -0.11), Color(0.08, 0.08, 0.1))
 	if glasses:
 		var frame := Color(0.07, 0.07, 0.09)
 		for sx in [-1, 1]:
@@ -236,7 +236,7 @@ func _build() -> void:
 			forearm = _joint(shoulder, "Forearm" + tag, Vector3(0, -0.29, 0))
 			_box(forearm, Vector3(0.09, 0.26, 0.09), Vector3(0, -0.13, 0), skin_color)
 		var hand := _joint(forearm, "Hand" + tag, Vector3(0, -0.27, 0))
-		_box(hand, Vector3(0.09, 0.1, 0.06), Vector3(0, -0.05, 0), skin_color)
+		_part(hand, "Hand", skin_color)
 		var socket := Marker3D.new()
 		socket.name = "Socket" + tag
 		socket.position = Vector3(0, -0.08, -0.02)
@@ -259,7 +259,8 @@ func _build() -> void:
 			shin = _joint(thigh, "Shin" + tag, Vector3(0, -0.42, 0))
 			_box(shin, Vector3(0.12, 0.4, 0.12), Vector3(0, -0.2, 0), pants_color)
 		var foot := _joint(shin, "Foot" + tag, Vector3(0, -0.4, 0))
-		_box(foot, Vector3(0.11, 0.07, 0.24), Vector3(0, -0.035, -0.05), shoes_color)
+		_part(foot, "Sole", Color(0.22, 0.22, 0.24))
+		_part(foot, "Shoe", shoes_color)
 		if heels:
 			_box(foot, Vector3(0.05, 0.05, 0.05), Vector3(0, -0.02, 0.06), shoes_color.lightened(0.1))
 
@@ -288,11 +289,95 @@ func _joint(parent: Node3D, joint_name: String, pos: Vector3) -> Node3D:
 	return j
 
 
+## Hand-made parts (assets/characters/char_parts.glb, built in Blender): head, face details, hand, shoe.
+const PARTS_GLB := "res://assets/characters/char_parts.glb"
+static var _part_meshes: Dictionary = {}
+static var _rbox_cache: Dictionary = {}
+
+
+## Adds the Blender mesh `part_name` to `parent` (origin = the joint), tinted with `color`.
+func _part(parent: Node3D, part_name: String, color: Color) -> MeshInstance3D:
+	if _part_meshes.is_empty() and ResourceLoader.exists(PARTS_GLB):
+		var scene := (load(PARTS_GLB) as PackedScene).instantiate()
+		for mi in scene.find_children("*", "MeshInstance3D", true, false):
+			_part_meshes[mi.name] = (mi as MeshInstance3D).mesh
+		scene.free()
+	var inst := MeshInstance3D.new()
+	inst.name = part_name
+	if _part_meshes.has(part_name):
+		inst.mesh = _part_meshes[part_name]
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = 0.9
+	inst.material_override = mat
+	parent.add_child(inst)
+	return inst
+
+
+static func _axv(a: int, va: float, b: int, vb: float, c: int, vc: float) -> Vector3:
+	var v := Vector3.ZERO
+	v[a] = va
+	v[b] = vb
+	v[c] = vc
+	return v
+
+
+static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
+	# Godot's front faces are clockwise, so the geometric normal must point INTO the box (the box is
+	# centred on the origin).
+	if (b - a).cross(c - a).dot(a + b + c) > 0.0:
+		var t := b
+		b = c
+		c = t
+	st.add_vertex(a)
+	st.add_vertex(b)
+	st.add_vertex(c)
+
+
+## A box with chamfered edges: catches the light along every edge, which reads as soft and toy-like.
+static func _rounded_box(size: Vector3) -> ArrayMesh:
+	var key := "%.3f,%.3f,%.3f" % [size.x, size.y, size.z]
+	if _rbox_cache.has(key):
+		return _rbox_cache[key]
+	var h := size * 0.5
+	var bev := clampf(minf(h.x, minf(h.y, h.z)) * 0.35, 0.0, 0.012)
+	var i := h - Vector3.ONE * bev
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)      # flat shading: each chamfer face keeps its own normal
+	var sg := [-1.0, 1.0]
+	for a in 3:
+		var b := (a + 1) % 3
+		var c := (a + 2) % 3
+		for sa in sg:
+			# face
+			var q: Array[Vector3] = []
+			for sb_sc in [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]:
+				q.append(_axv(a, sa * h[a], b, sb_sc[0] * i[b], c, sb_sc[1] * i[c]))
+			_tri(st, q[0], q[1], q[2])
+			_tri(st, q[0], q[2], q[3])
+			# edge strip towards axis b
+			for sb in sg:
+				var p0 := _axv(a, sa * h[a], b, sb * i[b], c, -i[c])
+				var p1 := _axv(a, sa * h[a], b, sb * i[b], c, i[c])
+				var p2 := _axv(a, sa * i[a], b, sb * h[b], c, i[c])
+				var p3 := _axv(a, sa * i[a], b, sb * h[b], c, -i[c])
+				_tri(st, p0, p1, p2)
+				_tri(st, p0, p2, p3)
+	# corners
+	for sx in sg:
+		for sy in sg:
+			for sz in sg:
+				_tri(st, Vector3(sx * h.x, sy * i.y, sz * i.z), Vector3(sx * i.x, sy * h.y, sz * i.z), Vector3(sx * i.x, sy * i.y, sz * h.z))
+	st.generate_normals()
+	var mesh := st.commit()
+	_rbox_cache[key] = mesh
+	return mesh
+
+
 func _box(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	mi.mesh = mesh
+	mi.mesh = _rounded_box(size)
 	mi.position = pos
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
