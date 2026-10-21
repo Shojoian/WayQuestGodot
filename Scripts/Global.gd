@@ -27,7 +27,7 @@ var image_cache: Dictionary = {}
 var connection_cache: Dictionary = {}
 var schedule_cache: Dictionary = {}
 var is_preloaded: bool = false
-var api_base_url: String = "https://wayquest.onrender.com/"
+var api_base_url: String = "https://wayquest.site/"
 var base_github_url: String = "https://raw.githubusercontent.com/MystPh/Panosphere/main/Panospheres/"
 
 func save_image_to_disk_cache(photo_path: String, bytes: PackedByteArray) -> void:
@@ -95,7 +95,7 @@ func load_json_caches() -> bool:
 	return nodes_data.size() > 0
 
 # --- AUTH / LOGIN STATE ---
-var api_base: String = "https://wayquest.onrender.com/api"  # Change to your server URL
+var api_base: String = "https://wayquest.site/api"  # Change to your server URL
 var logged_in_user_id: int = -1
 var logged_in_full_name: String = ""
 var logged_in_role: String = ""  # grade7_student | seniorhigh_student | teacher | admin

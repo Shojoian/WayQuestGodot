@@ -2,15 +2,12 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bx06ro34i72me"
+uid="uid://gdtpamrc5hu0"
 path.s3tc="res://.godot/imported/Inventory_lambert1_baseColor.jpg-653a740a76756ebca756da0931f6c697.s3tc.ctex"
 path.etc2="res://.godot/imported/Inventory_lambert1_baseColor.jpg-653a740a76756ebca756da0931f6c697.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
-}
-generator_parameters={
-"md5": "4b7d51e03da3401ce41cb732d243ac7a"
 }
 
 [deps]
@@ -22,6 +19,7 @@ dest_files=["res://.godot/imported/Inventory_lambert1_baseColor.jpg-653a740a7675
 
 compress/mode=2
 compress/high_quality=false
+compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
@@ -30,6 +28,8 @@ compress/normal_map=0
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
+mipmaps/preserve_alpha_test_coverage=false
+mipmaps/alpha_test_threshold=0.5
 roughness/mode=0
 roughness/src_normal=""
 process/channel_remap/red=0
