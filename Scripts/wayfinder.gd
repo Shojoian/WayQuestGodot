@@ -22,7 +22,6 @@ extends Node3D
 @export var map_panel: Control
 @export var map_nodes_parent: Control
 @export var current_location_pin: Label
-@export var aiven_overlay: AivenOverlay
 @export var zoom_label: Label
 @export var mini_map: Control # MiniMap instance
 @export var campus_map: Control # CampusMap instance
@@ -45,7 +44,10 @@ const SELECT_MODES = "res://scenes/panoselectmodes.tscn"
 @export_group("Settings")
 @export var look_sensitivity := 0.15
 @export var api_base_url := "https://wayquest.site/"
-@export var base_github_url := "https://wayquest.site/Panospheres/"
+@export var pano_base_url := "https://wayquest.site/Panospheres/"
+var base_github_url: String:
+	get: return pano_base_url
+	set(v): pano_base_url = v
 @export var hotspot_radius := 4.5
 @export var hotspot_height := -1.5
 
@@ -122,7 +124,7 @@ var destination_pin_label: Label = null
 
 func _ready() -> void:
 	api_base_url = Global.api_base_url
-	base_github_url = Global.base_github_url
+	pano_base_url = Global.pano_base_url
 	_bind_nodes()
 	_initialize_material()
 	_setup_connections()
@@ -276,7 +278,8 @@ func _bind_nodes():
 	if not camera: camera = $Camera3D
 	if not pano_sphere: pano_sphere = $PanoSphere
 	if not pano_sphere_back: pano_sphere_back = $PanoSphereBack
-	if not api_loader: api_loader = $AivenLoader
+	if not api_loader:
+		api_loader = get_node_or_null("ApiLoader")
 	if not image_loader: image_loader = $ImageDownloader
 	if not connection_loader: connection_loader = $ConnectionLoader
 	
@@ -288,7 +291,6 @@ func _bind_nodes():
 	if not campus_map: campus_map = get_node_or_null("UI/MapPanel/VBoxContainer/CampusMap")
 	if not map_nodes_parent: map_nodes_parent = $UI/MapPanel/VBoxContainer/MapScrollContainer/MapAspectRatio/MapTexture/MapNodes
 	if not current_location_pin: current_location_pin = $UI/MapPanel/VBoxContainer/MapScrollContainer/MapAspectRatio/MapTexture/CurrentPin
-	if not aiven_overlay: aiven_overlay = $UI/HUD/AivenOverlay
 	if not zoom_label: zoom_label = get_node_or_null("UI/HUD/ZoomControls/ZoomLabel")
 	zoom_controls = get_node_or_null("UI/HUD/ZoomControls")
 	
@@ -360,12 +362,20 @@ func _bind_nodes():
 			hud_schedule_btn.pressed.connect(Global.play_click)
 
 func _initialize_material():
+	if pano_sphere and pano_sphere.mesh is SphereMesh:
+		pano_sphere.mesh.radial_segments = 128
+		pano_sphere.mesh.rings = 64
+	if pano_sphere_back and pano_sphere_back.mesh is SphereMesh:
+		pano_sphere_back.mesh.radial_segments = 128
+		pano_sphere_back.mesh.rings = 64
+
 	var mat_front = StandardMaterial3D.new()
 	mat_front.cull_mode = BaseMaterial3D.CULL_FRONT
 	mat_front.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat_front.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat_front.render_priority = -1 
 	mat_front.albedo_color = Color.BLACK # Start black to avoid white flash
+	mat_front.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	pano_sphere.set_surface_override_material(0, mat_front)
 	
 	var mat_back = StandardMaterial3D.new()
@@ -373,6 +383,7 @@ func _initialize_material():
 	mat_back.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat_back.render_priority = -2 
 	mat_back.albedo_color = Color.BLACK
+	mat_back.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	pano_sphere_back.set_surface_override_material(0, mat_back)
 
 func _setup_connections():
@@ -462,9 +473,7 @@ func fetch_all_nodes():
 		
 		node_count_label.text = str(nodes_data.size()) + " Locations"
 		
-		if aiven_overlay:
-			aiven_overlay.set_health(1.0)
-			aiven_overlay.set_details("Sync: %d Nodes" % nodes_data.size())
+
 		
 		if map_panel and map_panel.visible:
 			_spawn_map_nodes()
@@ -486,9 +495,7 @@ func _on_api_data_received(_result, response_code, _headers, body):
 				
 			node_count_label.text = str(nodes_data.size()) + " Locations"
 			
-			if aiven_overlay:
-				aiven_overlay.set_health(1.0)
-				aiven_overlay.set_details("Sync: %d Nodes" % nodes_data.size())
+
 			
 			if map_panel and map_panel.visible:
 				_spawn_map_nodes()
@@ -497,8 +504,7 @@ func _on_api_data_received(_result, response_code, _headers, body):
 				load_location(first_id)
 	else:
 		loading_indicator.text = "⚠ Connection Failed (%d)" % response_code
-		if aiven_overlay:
-			aiven_overlay.set_health(0.0)
+
 
 func _on_image_downloaded(_result, response_code, _headers, body):
 	if response_code == 200:
@@ -507,17 +513,16 @@ func _on_image_downloaded(_result, response_code, _headers, body):
 		if error != OK: error = image.load_png_from_buffer(body)
 
 		if error == OK:
+			image.generate_mipmaps()
 			var tex = ImageTexture.create_from_image(image)
 			var path = nodes_data[loading_node_id]["photo_path"]
 			image_cache[path] = tex
 
 			_apply_texture(tex)
-			if aiven_overlay: aiven_overlay.set_health(1.0)
 		else:
 			loading_indicator.text = "⚠ Image Format Error"
 	else:
 		loading_indicator.text = "⚠ Image Failed (%d)" % response_code
-		if aiven_overlay: aiven_overlay.set_health(0.5)
 
 func _apply_texture(new_tex: Texture2D):
 	if transition_tween: transition_tween.kill()
@@ -1301,7 +1306,7 @@ func load_location(node_id, click_pos: Vector3 = Vector3.ZERO):
 		loading_indicator.text = "⟳ Loading..."
 		loading_indicator.visible = true
 		image_loader.cancel_request()
-		image_loader.request(base_github_url + data["photo_path"])
+		image_loader.request(pano_base_url + data["photo_path"])
 
 	# 2. HANDLE HOTSPOT LOADING
 	if not connection_cache.has(loading_node_id):
@@ -1768,7 +1773,7 @@ func _setup_navigation_ui() -> void:
 		map_nodes_parent.add_sibling(destination_pin)
 
 func _set_hud_visible(v: bool) -> void:
-	for node_path in ["UI/HUD/TopBar", "UI/HUD/BottomBar", "UI/HUD/MiniMap", "UI/HUD/ZoomControls", "UI/HUD/AivenOverlay"]:
+	for node_path in ["UI/HUD/TopBar", "UI/HUD/BottomBar", "UI/HUD/MiniMap", "UI/HUD/ZoomControls"]:
 		var node = get_node_or_null(node_path)
 		if node:
 			node.visible = v
@@ -1968,11 +1973,10 @@ func _update_layout(is_portrait_in: bool) -> void:
 	var top_bar = get_node_or_null("UI/HUD/TopBar")
 	var bottom_bar = get_node_or_null("UI/HUD/BottomBar")
 	var title_label = get_node_or_null("UI/HUD/TopBar/HBoxContainer/TitleLabel")
-	var overlay = get_node_or_null("UI/HUD/AivenOverlay")
 	var mini_map_node = get_node_or_null("UI/HUD/MiniMap")
 	
 	print("[DEBUG Layout] _update_layout called. is_portrait: ", is_portrait_in)
-	print("[DEBUG Layout] overlay: ", overlay, " | mini_map_node: ", mini_map_node)
+	print("[DEBUG Layout] mini_map_node: ", mini_map_node)
 	
 	# CRITICAL: Ensure hidden overlay panels NEVER intercept touch/mouse events.
 	# Setting anchor_top/bottom on an invisible PanelContainer makes it full-height,
@@ -1988,16 +1992,7 @@ func _update_layout(is_portrait_in: bool) -> void:
 		if bottom_bar: bottom_bar.custom_minimum_size.y = 130
 		
 		if title_label: title_label.visible = false
-		if overlay:
-			overlay.anchor_left   = 0.0
-			overlay.anchor_right  = 0.0
-			overlay.anchor_top    = 1.0
-			overlay.anchor_bottom = 1.0
-			overlay.offset_left   = 10
-			overlay.offset_top    = -210
-			overlay.offset_right  = 150
-			overlay.offset_bottom = -150
-			overlay.scale = Vector2(1.2, 1.2)
+
 		
 		# MiniMap: top-left in portrait
 		if mini_map_node:
@@ -2038,16 +2033,7 @@ func _update_layout(is_portrait_in: bool) -> void:
 		if bottom_bar: bottom_bar.custom_minimum_size.y = 80
 		
 		if title_label: title_label.visible = true
-		if overlay:
-			overlay.anchor_left   = 0.0
-			overlay.anchor_right  = 0.0
-			overlay.anchor_top    = 1.0
-			overlay.anchor_bottom = 1.0
-			overlay.offset_left   = 20
-			overlay.offset_top    = -160
-			overlay.offset_right  = 160
-			overlay.offset_bottom = -100
-			overlay.scale = Vector2(1, 1)
+
 		
 		# MiniMap: top-left, standard
 		if mini_map_node:

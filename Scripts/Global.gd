@@ -29,7 +29,10 @@ var connection_cache: Dictionary = {}
 var schedule_cache: Dictionary = {}
 var is_preloaded: bool = false
 var api_base_url: String = "https://wayquest.site/"
-var base_github_url: String = "https://wayquest.site/Panospheres/"
+var pano_base_url: String = "https://wayquest.site/Panospheres/"
+var base_github_url: String:
+	get: return pano_base_url
+	set(v): pano_base_url = v
 
 func save_image_to_disk_cache(photo_path: String, bytes: PackedByteArray) -> void:
 	if not DirAccess.dir_exists_absolute(CACHE_DIR):
@@ -46,6 +49,7 @@ func load_image_from_disk_cache(photo_path: String) -> Texture2D:
 	var image = Image.new()
 	var err = image.load(disk_path)
 	if err == OK:
+		image.generate_mipmaps()
 		return ImageTexture.create_from_image(image)
 	return null
 
@@ -364,12 +368,12 @@ func apply_graphics_settings(level: int) -> void:
 	
 	match level:
 		0: # Low
-			vp.scaling_3d_scale = 0.50
+			vp.scaling_3d_scale = 0.85
 			vp.msaa_3d = Viewport.MSAA_DISABLED
 			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 			vp.use_debanding = false
 		1: # Medium
-			vp.scaling_3d_scale = 0.75
+			vp.scaling_3d_scale = 1.00
 			vp.msaa_3d = Viewport.MSAA_DISABLED
 			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 			vp.use_debanding = true
@@ -610,11 +614,14 @@ func setup_mobile_panorama(parent: Node, texture_path: String, radius: float = 1
 	var sphere_mesh = SphereMesh.new()
 	sphere_mesh.radius = radius
 	sphere_mesh.height = radius * 2.0
+	sphere_mesh.radial_segments = 128
+	sphere_mesh.rings = 64
 	sphere.mesh = sphere_mesh
 	
 	var material = StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.cull_mode = BaseMaterial3D.CULL_FRONT
+	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	
 	var tex = load(texture_path)
 	if tex:

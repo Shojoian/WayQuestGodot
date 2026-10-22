@@ -278,7 +278,7 @@ func _process_disk_cache_queue() -> void:
 func _build_task_queue() -> void:
 	task_queue.clear()
 	
-	var base_github_url = Global.base_github_url
+	var pano_base_url = Global.pano_base_url
 	var api_base_url = Global.api_base_url
 	
 	# Prepare folders
@@ -307,7 +307,7 @@ func _build_task_queue() -> void:
 		if path != "":
 			task_queue.append({
 				"type": "image",
-				"url": base_github_url + path,
+				"url": pano_base_url + path,
 				"photo_path": path
 			})
 			
@@ -403,6 +403,7 @@ func _on_task_completed(req: HTTPRequest, task: Dictionary, result: int, respons
 				if err != OK:
 					err = img.load_png_from_buffer(body)
 				if err == OK:
+					img.generate_mipmaps()
 					var tex = ImageTexture.create_from_image(img)
 					Global.image_cache[task["photo_path"]] = tex
 					Global.save_image_to_disk_cache(task["photo_path"], body)
