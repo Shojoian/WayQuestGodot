@@ -9,7 +9,7 @@ extends Control
 @export_file("*.json") var data_path: String = "res://wayquest_map_data.json"
 
 @export_group("Scaling Settings")
-@export var rotation_offset: float = 148.0
+@export var rotation_offset: float = 178.0
 @export var map_zoom: float = 1.0
 @export var rotate_map: bool = false
 @export var db_min := Vector2(0, 0)
@@ -22,7 +22,7 @@ extends Control
 @onready var player_icon: Node2D = %PlayerArrow
 @onready var line_2d: Line2D = %Line2D
 
-var map_size := Vector2(1024, 799)
+var map_size := Vector2(1024, 1024)
 var current_node_pos := Vector2.ZERO
 var _tween: Tween = null
 
@@ -46,7 +46,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_set_ignore_mouse_recursive(self)
 
-	map_size = Vector2(1024, 799) * map_zoom
+	map_size = Vector2(1024, 1024) * map_zoom
 	if campus_drawer and campus_drawer.has_method("setup"):
 		campus_drawer.setup(map_size, data_path)
 	
@@ -76,7 +76,7 @@ func update_player_position(map_x: float, map_y: float) -> void:
 ## Updates map and arrow orientation.
 func update_rotation(angle_degrees: float) -> void:
 	_bind_nodes_if_needed()
-	var total_rot := angle_degrees + rotation_offset
+	var total_rot := -(angle_degrees + rotation_offset)
 	if rotate_map:
 		if rotation_pivot: rotation_pivot.rotation_degrees = -total_rot
 		if player_arrow: player_arrow.rotation_degrees = 0.0
@@ -105,11 +105,17 @@ func _update_panning(db_pos: Vector2, instant: bool) -> void:
 			map_container.position = target_local_pos
 
 func _db_to_map_pixels(db_pos: Vector2) -> Vector2:
-	var dx := db_max.x - db_min.x
-	var dy := db_max.y - db_min.y
-	var nx := (db_pos.x - db_min.x) / dx if dx != 0.0 else 0.5
-	var ny := (db_pos.y - db_min.y) / dy if dy != 0.0 else 0.5
-	return Vector2(nx * map_size.x, ny * map_size.y)
+
+
+
+
+	if db_pos.x > 1.0 or db_pos.y > 1.0:
+		var mx := (db_pos.x / 2171.0) * 1024.0 - 983.6544
+		var my := (db_pos.y / 1679.0) * 799.0 - 39.6304
+		var px := 713.0 + (mx * 0.802252 - my * -0.454656)
+		var py := 42.0 + (mx * -0.454656 + my * 0.802252)
+		return Vector2((px / 1024.0) * map_size.x, (py / 1024.0) * map_size.y)
+	return Vector2(db_pos.x * map_size.x, db_pos.y * map_size.y)
 
 func draw_path(db_points: Array, color: Color = Color(0.15, 0.45, 1.0, 1.0)) -> void:
 	_bind_nodes_if_needed()

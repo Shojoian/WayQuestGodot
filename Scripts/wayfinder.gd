@@ -44,8 +44,8 @@ const SELECT_MODES = "res://scenes/panoselectmodes.tscn"
 # --- SETTINGS ---
 @export_group("Settings")
 @export var look_sensitivity := 0.15
-@export var api_base_url := "https://wayquest.onrender.com/"
-@export var base_github_url := "https://raw.githubusercontent.com/MystPh/Panosphere/main/Panospheres/"
+@export var api_base_url := "https://wayquest.site/"
+@export var base_github_url := "https://wayquest.site/Panospheres/"
 @export var hotspot_radius := 4.5
 @export var hotspot_height := -1.5
 
@@ -193,8 +193,8 @@ func _process(delta: float) -> void:
 	if mini_map:
 		mini_map.update_rotation(yaw)
 	if campus_map and campus_map.has_method("update_player_rotation"):
-		var rot_offset: float = mini_map.rotation_offset if mini_map else 148.0
-		campus_map.update_player_rotation(yaw + rot_offset)
+		var rot_offset: float = mini_map.rotation_offset if mini_map else 178.0
+		campus_map.update_player_rotation(-(yaw + rot_offset))
 	
 	if map_open and fov_cone_node:
 		var normal_angle = wrapf(-yaw, 0.0, 360.0)
@@ -698,8 +698,8 @@ func open_map():
 	if campus_map and campus_map.has_method("update_player_position") and nodes_data.has(current_node_id):
 		var d = nodes_data[current_node_id]
 		campus_map.update_player_position(float(d.get("map_x", 0)), float(d.get("map_y", 0)))
-		var rot_offset: float = mini_map.rotation_offset if mini_map else 148.0
-		campus_map.update_player_rotation(yaw + rot_offset)
+		var rot_offset: float = mini_map.rotation_offset if mini_map else 178.0
+		campus_map.update_player_rotation(-(yaw + rot_offset))
 	_spawn_map_nodes()
 	_update_map_pin()
 
@@ -1779,7 +1779,7 @@ func _set_hud_visible(v: bool) -> void:
 
 func _update_quest_marker(data: Dictionary) -> void:
 	if not quest_marker_btn: return
-	var is_quest_str = str(data.get("is_quest", 0)).to_lower()
+	var is_quest_str = str(data.get("is_quest", data.get("is_quest_node", 0))).to_lower()
 	var quest_enabled = (is_quest_str == "1" or is_quest_str == "true")
 	quest_marker_btn.visible = quest_enabled
 	if quest_enabled:

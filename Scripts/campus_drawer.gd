@@ -7,7 +7,7 @@ const BLDG_LINE := Color(0.12, 0.25, 0.55, 1.0)
 const SHADOW := Color(0.04, 0.1, 0.24, 0.35)
 const DOT := Color(0.15, 0.45, 1.0, 1.0)
 
-var map_size := Vector2(1024, 799)
+var map_size := Vector2(1024, 1024)
 var _campus := PackedVector2Array()
 var _buildings: Array = []
 var _markers: Array = []
@@ -22,20 +22,20 @@ func setup(p_map_size: Vector2, data_path: String = "res://wayquest_map_data.jso
 	_campus.clear()
 	for p in d["campus"]:
 		# 180 degree rotation matching campus_map.gd
-		_campus.append(Vector2(1.0 - float(p[0]), 1.0 - float(p[1])) * map_size)
+		_campus.append(Vector2(float(p[0]), float(p[1])) * map_size)
 	
 	_buildings.clear()
 	for b in d["buildings"]:
 		var orig_center := Vector2(b["center"][0], b["center"][1])
 		var poly := PackedVector2Array()
 		for pt in b["points"]:
-			poly.append(Vector2(1.0 - float(pt[0]), 1.0 - float(pt[1])) * map_size)
+			poly.append(Vector2(float(pt[0]), float(pt[1])) * map_size)
 		_buildings.append({
 			"id": int(b["id"]),
 			"source_name": str(b.get("source_name", "")),
 			"name": str(b.get("name", "")),
 			"poly": poly,
-			"center": Vector2(1.0 - orig_center.x, 1.0 - orig_center.y) * map_size
+			"center": orig_center * map_size
 		})
 	queue_redraw()
 

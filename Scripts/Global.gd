@@ -28,8 +28,8 @@ var image_cache: Dictionary = {}
 var connection_cache: Dictionary = {}
 var schedule_cache: Dictionary = {}
 var is_preloaded: bool = false
-var api_base_url: String = "https://wayquest.onrender.com/"
-var base_github_url: String = "https://raw.githubusercontent.com/MystPh/Panosphere/main/Panospheres/"
+var api_base_url: String = "https://wayquest.site/"
+var base_github_url: String = "https://wayquest.site/Panospheres/"
 
 func save_image_to_disk_cache(photo_path: String, bytes: PackedByteArray) -> void:
 	if not DirAccess.dir_exists_absolute(CACHE_DIR):

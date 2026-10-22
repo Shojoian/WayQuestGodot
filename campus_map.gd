@@ -20,7 +20,7 @@ const BLDG_LINE := Color(0.12, 0.25, 0.55, 1.0)
 const SHADOW := Color(0.04, 0.1, 0.24, 0.35)
 const DOT := Color(0.15, 0.45, 1.0, 1.0)
 
-var _img_size := Vector2(1024, 799)
+var _img_size := Vector2(1024, 1024)
 var _campus := PackedVector2Array()   # normalized 0..1
 var _buildings: Array = []            # {id, source_name, name, poly, center}
 var _hovered := -1
@@ -53,7 +53,7 @@ func _load_data() -> void:
 			"source_name": str(b.get("source_name", "")),
 			"name": str(b.get("name", "")),
 			"poly": _to_poly(b["points"]),
-			"center": Vector2(1.0 - orig_center.x, 1.0 - orig_center.y),
+			"center": orig_center,
 		})
 	queue_redraw()
 
@@ -72,7 +72,7 @@ func _to_poly(arr: Array) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	for p in arr:
 		# 180 degree rotation: x -> 1.0 - x, y -> 1.0 - y
-		out.append(Vector2(1.0 - float(p[0]), 1.0 - float(p[1])))
+		out.append(Vector2(float(p[0]), float(p[1])))
 	return out
 
 
@@ -90,7 +90,7 @@ func draw_path(db_points: Array, color: Color = Color(0.15, 0.45, 1.0, 1.0)) -> 
 	_route_points.clear()
 	_route_color = color
 	for p in db_points:
-		var np: Vector2 = Vector2(p.x / 2000.0, p.y / 2000.0) if (p.x > 1.0 or p.y > 1.0) else Vector2(p.x, p.y)
+		var np: Vector2 = _db_to_norm(Vector2(p.x, p.y))
 		_route_points.append(np)
 	queue_redraw()
 
@@ -113,6 +113,15 @@ func update_player_rotation(angle_degrees: float) -> void:
 # --- coordinate helpers: keep aspect ratio, centered in the control ---
 func _scale() -> float:
 	return minf(size.x / _img_size.x, size.y / _img_size.y)
+
+func _db_to_norm(p: Vector2) -> Vector2:
+	if p.x <= 1.0 and p.y <= 1.0:
+		return p
+	var mx := (p.x / 2171.0) * 1024.0 - 983.6544
+	var my := (p.y / 1679.0) * 799.0 - 39.6304
+	var px := 713.0 + (mx * 0.802252 - my * -0.454656)
+	var py := 42.0 + (mx * -0.454656 + my * 0.802252)
+	return Vector2(px / 1024.0, py / 1024.0)
 
 func _offset() -> Vector2:
 	return (size - _img_size * _scale()) * 0.5
@@ -171,7 +180,7 @@ func _draw() -> void:
 		var norm_pos := Vector2.ZERO
 		# Handle both normalized (0..1) and raw DB coordinates (0..2000)
 		if _player_pos.x > 1.0 or _player_pos.y > 1.0:
-			norm_pos = Vector2(_player_pos.x / 2000.0, _player_pos.y / 2000.0)
+			norm_pos = _db_to_norm(_player_pos)
 		else:
 			norm_pos = _player_pos
 		norm_pos.x = clampf(norm_pos.x, 0.0, 1.0)
