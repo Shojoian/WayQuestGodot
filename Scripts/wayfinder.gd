@@ -44,7 +44,7 @@ const SELECT_MODES = "res://scenes/panoselectmodes.tscn"
 @export_group("Settings")
 @export var look_sensitivity := 0.15
 @export var api_base_url := "https://wayquest.site/"
-@export var pano_base_url := "https://wayquest.site/Panospheres/"
+@export var pano_base_url := "https://wayquest.site/backend/panosphere.php?file="
 var base_github_url: String:
 	get: return pano_base_url
 	set(v): pano_base_url = v
@@ -517,6 +517,8 @@ func _on_image_downloaded(_result, response_code, _headers, body):
 			var tex = ImageTexture.create_from_image(image)
 			var path = nodes_data[loading_node_id]["photo_path"]
 			image_cache[path] = tex
+			Global.image_cache[path] = tex
+			Global.save_image_to_disk_cache(path, body)
 
 			_apply_texture(tex)
 		else:
@@ -1302,6 +1304,16 @@ func load_location(node_id, click_pos: Vector3 = Vector3.ZERO):
 	# 1. HANDLE IMAGE LOADING
 	if image_cache.has(data["photo_path"]):
 		_apply_texture(image_cache[data["photo_path"]])
+	elif Global.has_image_in_disk_cache(data["photo_path"]):
+		var cached_tex = Global.load_image_from_disk_cache(data["photo_path"])
+		if cached_tex:
+			image_cache[data["photo_path"]] = cached_tex
+			_apply_texture(cached_tex)
+		else:
+			loading_indicator.text = "Loading..."
+			loading_indicator.visible = true
+			image_loader.cancel_request()
+			image_loader.request(pano_base_url + data["photo_path"])
 	else:
 		loading_indicator.text = "⟳ Loading..."
 		loading_indicator.visible = true

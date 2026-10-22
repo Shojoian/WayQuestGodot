@@ -29,7 +29,7 @@ var connection_cache: Dictionary = {}
 var schedule_cache: Dictionary = {}
 var is_preloaded: bool = false
 var api_base_url: String = "https://wayquest.site/"
-var pano_base_url: String = "https://wayquest.site/Panospheres/"
+var pano_base_url: String = "https://wayquest.site/backend/panosphere.php?file="
 var base_github_url: String:
 	get: return pano_base_url
 	set(v): pano_base_url = v
@@ -43,9 +43,9 @@ func save_image_to_disk_cache(photo_path: String, bytes: PackedByteArray) -> voi
 		f.store_buffer(bytes)
 
 func load_image_from_disk_cache(photo_path: String) -> Texture2D:
-	var disk_path = CACHE_DIR + photo_path
-	if not FileAccess.file_exists(disk_path):
+	if not has_image_in_disk_cache(photo_path):
 		return null
+	var disk_path = CACHE_DIR + photo_path
 	var image = Image.new()
 	var err = image.load(disk_path)
 	if err == OK:
@@ -54,7 +54,18 @@ func load_image_from_disk_cache(photo_path: String) -> Texture2D:
 	return null
 
 func has_image_in_disk_cache(photo_path: String) -> bool:
-	return FileAccess.file_exists(CACHE_DIR + photo_path)
+	var disk_path = CACHE_DIR + photo_path
+	if not FileAccess.file_exists(disk_path):
+		return false
+	var f = FileAccess.open(disk_path, FileAccess.READ)
+	if f:
+		var sz = f.get_length()
+		f.close()
+		# 8K panospheres are 8-14 MB. Files under 1.5MB are CDN downscaled thumbnails or corrupt downloads.
+		if sz < 1500000:
+			DirAccess.remove_absolute(disk_path)
+			return false
+	return true
 
 func save_json_caches() -> void:
 	var f_nodes = FileAccess.open("user://nodes_cache.dat", FileAccess.WRITE)
