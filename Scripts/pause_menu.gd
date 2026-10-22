@@ -704,17 +704,18 @@ func _ready() -> void:
 	quiz_btn_hover.bg_color = Color(0.08, 0.45, 0.26, 0.95)
 	quiz_btn_hover.border_color = Color(0.0, 1.0, 0.5, 1.0)
 
-	var btn_take_quizzes = Button.new()
-	btn_take_quizzes.text = "📝  Take Quizzes"
-	btn_take_quizzes.custom_minimum_size = Vector2(0, 44)
-	btn_take_quizzes.add_theme_stylebox_override("normal", quiz_btn_style)
-	btn_take_quizzes.add_theme_stylebox_override("hover", quiz_btn_hover)
-	btn_take_quizzes.add_theme_stylebox_override("pressed", quiz_btn_style)
-	btn_take_quizzes.add_theme_color_override("font_color", Color(0.8, 1.0, 0.9))
-	btn_take_quizzes.add_theme_color_override("font_hover_color", Color.WHITE)
-	btn_take_quizzes.add_theme_font_size_override("font_size", 15)
-	btn_take_quizzes.pressed.connect(_on_take_quizzes_pressed)
-	profile_vbox.add_child(btn_take_quizzes)
+	if ResourceLoader.exists("res://scenes/quiz.tscn"):
+		var btn_take_quizzes = Button.new()
+		btn_take_quizzes.text = "📝  Take Quizzes"
+		btn_take_quizzes.custom_minimum_size = Vector2(0, 44)
+		btn_take_quizzes.add_theme_stylebox_override("normal", quiz_btn_style)
+		btn_take_quizzes.add_theme_stylebox_override("hover", quiz_btn_hover)
+		btn_take_quizzes.add_theme_stylebox_override("pressed", quiz_btn_style)
+		btn_take_quizzes.add_theme_color_override("font_color", Color(0.8, 1.0, 0.9))
+		btn_take_quizzes.add_theme_color_override("font_hover_color", Color.WHITE)
+		btn_take_quizzes.add_theme_font_size_override("font_size", 15)
+		btn_take_quizzes.pressed.connect(_on_take_quizzes_pressed)
+		profile_vbox.add_child(btn_take_quizzes)
 
 	# ── Leaderboard Section ──
 	var divider_rect = ColorRect.new()

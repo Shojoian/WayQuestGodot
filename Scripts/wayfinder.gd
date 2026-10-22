@@ -1938,7 +1938,10 @@ func _launch_quest(quest_type: String) -> void:
 	print("[WayFinder] Launching WaySimulator with quest type: ", quest_type)
 	Global.simulator_quest_type = quest_type
 	Global.is_simulator_mode = true
-	get_tree().change_scene_to_file("res://scenes/waysimulator.tscn")
+	if ResourceLoader.exists("res://scenes/waysimulator.tscn"):
+		get_tree().change_scene_to_file("res://scenes/waysimulator.tscn")
+	else:
+		print("[WayFinder] WaySimulator scene is not available.")
 
 func _go_back():
 	print("WayFinder: Navigating back to Mode Selection...")

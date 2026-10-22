@@ -109,9 +109,6 @@ func _on_settings_pressed() -> void:
 	else:
 		print("Settings scene not found!")
 
-func _on_pc_assembly_pressed() -> void:
-	Global.change_scene_smooth("res://scenes/pc_assembly.tscn", 0.4, 0.4)
-
 func _on_exit_pressed() -> void:
 	get_tree().quit()
 
