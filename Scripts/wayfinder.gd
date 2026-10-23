@@ -65,9 +65,16 @@ var nodes_data := {}           # Stores all location metadata
 var image_cache := {}          # Cache for downloaded textures
 var connection_cache := {}     # Cache for connection data
 
+# Prefetch state for seamless background neighbor loading
+var prefetch_loader: HTTPRequest = null
+var prefetch_queue: Array = []
+var prefetch_busy: bool = false
+var current_prefetch_path: String = ""
+
 # --- RUNTIME STATE ---
 var loading_node_id := -1
 var current_node_id := -1
+var previous_node_id := -1
 var connection_request_node_id := -1  # Tracks which node the connection HTTP request was made for
 var yaw := 0.0
 var pitch := 0.0
@@ -516,8 +523,8 @@ func _on_image_downloaded(_result, response_code, _headers, body):
 			image.generate_mipmaps()
 			var tex = ImageTexture.create_from_image(image)
 			var path = nodes_data[loading_node_id]["photo_path"]
-			image_cache[path] = tex
-			Global.image_cache[path] = tex
+			Global.cache_texture_in_memory(path, tex)
+			image_cache = Global.image_cache
 			Global.save_image_to_disk_cache(path, body)
 
 			_apply_texture(tex)
@@ -527,69 +534,46 @@ func _on_image_downloaded(_result, response_code, _headers, body):
 		loading_indicator.text = "⚠ Image Failed (%d)" % response_code
 
 func _apply_texture(new_tex: Texture2D):
-	if transition_tween: transition_tween.kill()
+	if transition_tween and transition_tween.is_valid():
+		transition_tween.kill()
 	
 	var mat_front = pano_sphere.get_active_material(0)
-	var mat_back = pano_sphere_back.get_active_material(0)
-	
-	# Capture the target ID for the callback to avoid race conditions
 	var target_id = loading_node_id
 	
-	# --- FIRST LOAD: no previous scene to zoom out from, just fade in ---
+	# --- FIRST LOAD: no previous scene, fade in smoothly ---
 	if mat_front.albedo_texture == null:
 		_finalize_navigation(target_id)
 		mat_front.albedo_texture = new_tex
 		mat_front.albedo_color = Color(1, 1, 1, 0)
 		pano_sphere.visible = true
-		pano_sphere_back.visible = false
+		if pano_sphere_back: pano_sphere_back.visible = false
 		
 		transition_tween = create_tween()
-		transition_tween.tween_property(mat_front, "albedo_color:a", 1.0, 0.5)\
+		transition_tween.tween_property(mat_front, "albedo_color:a", 1.0, 0.4)\
 			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		return
 	
-	# --- SUBSEQUENT LOADS: sequential seamless transition ---
-	
-	# 1. Prepare back sphere with CURRENT state (old scene)
-	mat_back.albedo_texture = mat_front.albedo_texture
-	mat_back.albedo_color = Color(1, 1, 1, 1)
-	pano_sphere_back.rotation = pano_sphere.rotation
-	pano_sphere_back.visible = true
-	
-	# 2. Keep front sphere as it is (old scene) during zoom in
-	# but ensure it's visible and opaque
-	mat_front.albedo_color = Color(1, 1, 1, 1)
-	pano_sphere.visible = true
-	
+	# --- SUBSEQUENT LOADS: Smooth motion push (ZERO BLACK SCREEN, ZERO GHOSTING) ---
 	var snap_fov = target_fov
-	var zoomed_in_fov = max(snap_fov - 12.0, min_fov)
+	var zoomed_in_fov = max(snap_fov - 6.0, min_fov)
 	
 	transition_tween = create_tween()
 	
-	# Step 1: Zoom in the old scene (on mat_front/mat_back)
-	transition_tween.tween_property(self, "target_fov", zoomed_in_fov, 0.3)\
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	# Step 1: Smoothly push forward towards the arrow (0.12s)
+	transition_tween.tween_property(self, "target_fov", zoomed_in_fov, 0.12)\
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	
-	# Step 2: At peak, swap the texture and state
-	transition_tween.tween_callback(func():
-		# Swap texture and hide mat_front so we see mat_back (which still has old scene)
+	# Step 2: At peak of forward push, swap texture and finalize navigation
+	transition_tween.chain().tween_callback(func():
 		mat_front.albedo_texture = new_tex
-		mat_front.albedo_color.a = 0.0
+		mat_front.albedo_color = Color(1, 1, 1, 1)
+		if pano_sphere_back: pano_sphere_back.visible = false
 		_finalize_navigation(target_id)
 	)
 	
-	# Step 3: Fade in the new scene over the old one
-	transition_tween.tween_property(mat_front, "albedo_color:a", 1.0, 0.15)\
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	
-	# Step 4: Zoom back out to normal view
-	transition_tween.tween_property(self, "target_fov", snap_fov, 0.35)\
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	
-	# Cleanup
-	transition_tween.tween_callback(func():
-		pano_sphere_back.visible = false
-	)
+	# Step 3: Smoothly ease FOV back to normal view (0.16s)
+	transition_tween.chain().tween_property(self, "target_fov", snap_fov, 0.16)\
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 func _finalize_navigation(node_id: int):
 	var data = nodes_data[node_id]
@@ -602,8 +586,6 @@ func _finalize_navigation(node_id: int):
 	# 2. Update Metadata
 	var node_type = data.get("type", data.get("node_type", "")).to_lower()
 	is_room_view = (node_type == "room")
-	if is_room_view:
-		room_base_yaw = target_yaw
 	
 	# 3. Update UI
 	location_label.text = data["display_name"]
@@ -611,29 +593,33 @@ func _finalize_navigation(node_id: int):
 	if hud_schedule_btn:
 		hud_schedule_btn.visible = (node_id != -1)
 	
-	# Update MiniMap
-	var mx = float(data.get("map_x", 0))
-	var my = float(data.get("map_y", 0))
-	if mini_map:
-		print("DEBUG: Navigating to Node ", node_id, " | Map Coords: (", mx, ", ", my, ")")
-		mini_map.update_player_position(mx, my)
-	if campus_map and campus_map.has_method("update_player_position"):
-		campus_map.update_player_position(mx, my)
-	
 	# Advance active route (before hotspots so the next-hop arrow is marked)
 	if route_navigator:
 		route_navigator.on_arrived(node_id)
 	
-	# 4. Handle Hotspots
+	# 4. Handle Hotspots & Automatically Align to Face the Next Arrow
 	clear_hotspots()
 	if connection_cache.has(node_id):
 		var conns = connection_cache[node_id]
 		for conn in conns:
 			spawn_hotspot(conn["to_node_id"], conn["direction_angle"])
-	else:
-		# If connections haven't arrived yet, the loader will handle it when it returns
-		# because current_node_id is now set correctly.
-		pass
+		_prefetch_neighbor_nodes(conns)
+		_align_to_forward_path(node_id, previous_node_id)
+	
+	if is_room_view:
+		room_base_yaw = target_yaw
+	
+	# Update MiniMap position & rotation
+	var mx = float(data.get("map_x", 0))
+	var my = float(data.get("map_y", 0))
+	if mini_map:
+		mini_map.update_player_position(mx, my)
+		mini_map.update_rotation(yaw)
+	if campus_map and campus_map.has_method("update_player_position"):
+		campus_map.update_player_position(mx, my)
+	if campus_map and campus_map.has_method("update_player_rotation"):
+		var rot_offset: float = mini_map.rotation_offset if mini_map else 178.0
+		campus_map.update_player_rotation(-(yaw + rot_offset))
 	
 	# 5. Update Quest Marker
 	_update_quest_marker(data)
@@ -650,8 +636,117 @@ func _on_connections_received(_result, response_code, _headers, body):
 			if req_id == current_node_id:
 				for conn in connections:
 					spawn_hotspot(conn["to_node_id"], conn["direction_angle"])
+				_prefetch_neighbor_nodes(connections)
+				_align_to_forward_path(current_node_id, previous_node_id)
 	else:
 		print("Hotspots failed: ", response_code)
+
+func _align_to_forward_path(node_id: int, from_id: int) -> void:
+	if not connection_cache.has(node_id):
+		return
+		
+	var conns: Array = connection_cache[node_id]
+	if conns.is_empty():
+		return
+		
+	var target_angle: float = -999.0
+	
+	# 1. If an active route is guiding the player, face the next hop arrow!
+	if route_navigator and route_navigator.is_active():
+		var next_id = route_navigator.next_hop()
+		if next_id != -1:
+			for c in conns:
+				if int(c.get("to_node_id", -1)) == next_id:
+					target_angle = float(c.get("direction_angle", 0))
+					break
+					
+	# 2. Otherwise, find forward connection(s) to automatically face the NEXT arrow!
+	if target_angle == -999.0:
+		var forward_conns: Array = []
+		var back_angle: float = -999.0
+		for c in conns:
+			var to_id = int(c.get("to_node_id", -1))
+			if from_id != -1 and to_id == from_id:
+				back_angle = float(c.get("direction_angle", 0))
+			else:
+				forward_conns.append(c)
+				
+		if not forward_conns.is_empty():
+			if forward_conns.size() == 1:
+				# Exactly one forward connection along the path: turn and face this next arrow!
+				target_angle = float(forward_conns[0].get("direction_angle", 0))
+			else:
+				# Multiple forward connections (e.g. fork or hallway intersection):
+				if back_angle != -999.0:
+					# Continue straight ahead in direction of travel (180 deg from entry)
+					var ideal_forward = wrapf(back_angle + 180.0, 0.0, 360.0)
+					var best_diff: float = 999.0
+					var best_angle: float = float(forward_conns[0].get("direction_angle", 0))
+					for fc in forward_conns:
+						var a = float(fc.get("direction_angle", 0))
+						var diff = absf(wrapf(a - ideal_forward, -180.0, 180.0))
+						if diff < best_diff:
+							best_diff = diff
+							best_angle = a
+					target_angle = best_angle
+				else:
+					target_angle = float(forward_conns[0].get("direction_angle", 0))
+		elif back_angle != -999.0:
+			# Dead end / only connection is back to entry: face into the room (opposite the door)
+			target_angle = wrapf(back_angle + 180.0, 0.0, 360.0)
+			
+	if target_angle != -999.0:
+		var rad = deg_to_rad(90.0 - target_angle)
+		var look_dir = Vector3(-cos(rad), 0.0, sin(rad))
+		if look_dir.length_squared() > 0.01:
+			var target_transform = Transform3D.IDENTITY.looking_at(look_dir, Vector3.UP)
+			var arrow_yaw = rad_to_deg(target_transform.basis.get_euler().y)
+			target_yaw = wrapf(arrow_yaw, -180.0, 180.0)
+			target_pitch = 0.0
+
+func _prefetch_neighbor_nodes(conns: Array) -> void:
+	prefetch_queue.clear()
+	for conn in conns:
+		var target_id = int(conn.get("to_node_id", -1))
+		if nodes_data.has(target_id):
+			var path = nodes_data[target_id].get("photo_path", "")
+			if path != "" and not Global.has_image_in_disk_cache(path):
+				if not prefetch_queue.has(path):
+					prefetch_queue.append(path)
+	_pump_prefetch()
+
+func _pump_prefetch() -> void:
+	if prefetch_busy or prefetch_queue.is_empty():
+		return
+	if not prefetch_loader:
+		prefetch_loader = HTTPRequest.new()
+		prefetch_loader.name = "PrefetchLoader"
+		prefetch_loader.timeout = 25.0
+		add_child(prefetch_loader)
+		prefetch_loader.request_completed.connect(_on_prefetch_downloaded)
+		
+	var next_path = prefetch_queue.pop_front()
+	if Global.has_image_in_disk_cache(next_path):
+		_pump_prefetch()
+		return
+		
+	prefetch_busy = true
+	current_prefetch_path = next_path
+	var url = pano_base_url + next_path
+	var err = prefetch_loader.request(url)
+	if err != OK:
+		prefetch_busy = false
+		current_prefetch_path = ""
+		_pump_prefetch()
+
+func _on_prefetch_downloaded(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	prefetch_busy = false
+	if result == HTTPRequest.RESULT_SUCCESS and response_code == 200:
+		if body.size() > 4096 and current_prefetch_path != "":
+			Global.save_image_to_disk_cache(current_prefetch_path, body)
+			print("[Prefetch] Successfully cached neighbor photo: ", current_prefetch_path)
+	current_prefetch_path = ""
+	_pump_prefetch()
 
 
 # --- MAP SYSTEM ---
@@ -1298,8 +1393,30 @@ func _open_weekly_schedule_popup(landmark_name: String, json: Array):
 
 func load_location(node_id, click_pos: Vector3 = Vector3.ZERO):
 	last_click_pos = click_pos
+	if current_node_id != -1 and current_node_id != int(node_id):
+		previous_node_id = current_node_id
 	loading_node_id = int(node_id)
 	var data = nodes_data[loading_node_id]
+
+	# Rotate character & camera to face the direction of the arrow pressed
+	if click_pos != Vector3.ZERO:
+		var look_dir = Vector3(click_pos.x, 0.0, click_pos.z)
+		if look_dir.length_squared() > 0.01:
+			var target_transform = Transform3D.IDENTITY.looking_at(look_dir, Vector3.UP)
+			target_yaw = wrapf(rad_to_deg(target_transform.basis.get_euler().y), -180.0, 180.0)
+			target_pitch = clamp(target_pitch * 0.3, -15.0, 15.0)
+	elif current_node_id != -1 and current_node_id != loading_node_id:
+		# If transitioning between directly connected nodes via UI/Map, align to that connection
+		if connection_cache.has(current_node_id):
+			for conn in connection_cache[current_node_id]:
+				if int(conn.get("to_node_id", -1)) == loading_node_id:
+					var angle = float(conn.get("direction_angle", 0))
+					var rad = deg_to_rad(90.0 - angle)
+					var look_dir = Vector3(-cos(rad), 0.0, sin(rad))
+					var target_transform = Transform3D.IDENTITY.looking_at(look_dir, Vector3.UP)
+					target_yaw = wrapf(rad_to_deg(target_transform.basis.get_euler().y), -180.0, 180.0)
+					target_pitch = clamp(target_pitch * 0.3, -15.0, 15.0)
+					break
 
 	# 1. HANDLE IMAGE LOADING
 	if image_cache.has(data["photo_path"]):
@@ -1307,7 +1424,7 @@ func load_location(node_id, click_pos: Vector3 = Vector3.ZERO):
 	elif Global.has_image_in_disk_cache(data["photo_path"]):
 		var cached_tex = Global.load_image_from_disk_cache(data["photo_path"])
 		if cached_tex:
-			image_cache[data["photo_path"]] = cached_tex
+			image_cache = Global.image_cache
 			_apply_texture(cached_tex)
 		else:
 			loading_indicator.text = "Loading..."
@@ -1345,6 +1462,7 @@ func spawn_hotspot(target_id, angle_deg):
 	hotspot.look_at(look_target, Vector3.UP)
 	
 	hotspot.set_meta("target_node_id", target_id)
+	hotspot.set_meta("direction_angle", angle_deg)
 
 	# Set label on hotspot if it has one
 	if hotspot.has_node("Label3D") and nodes_data.has(int(target_id)):
@@ -1547,6 +1665,60 @@ func _input(event: InputEvent) -> void:
 					close_search()
 				else:
 					_go_back()
+			KEY_UP, KEY_W:
+				_navigate_forward_hotspot()
+			KEY_DOWN, KEY_S:
+				_navigate_backward_hotspot()
+			KEY_LEFT, KEY_A:
+				target_yaw += 35.0
+			KEY_RIGHT, KEY_D:
+				target_yaw -= 35.0
+
+func _navigate_forward_hotspot() -> void:
+	if transition_tween and transition_tween.is_valid() and transition_tween.is_running():
+		return
+	var forward = -camera.global_transform.basis.z
+	forward.y = 0.0
+	forward = forward.normalized()
+	
+	var best_hotspot: Node3D = null
+	var best_dot: float = 0.2
+	for child in get_children():
+		if child.has_meta("target_node_id") and not child.is_queued_for_deletion():
+			var dir = child.global_position.normalized()
+			dir.y = 0.0
+			dir = dir.normalized()
+			var d = forward.dot(dir)
+			if d > best_dot:
+				best_dot = d
+				best_hotspot = child
+				
+	if best_hotspot:
+		load_location(best_hotspot.get_meta("target_node_id"), best_hotspot.global_position)
+
+func _navigate_backward_hotspot() -> void:
+	if transition_tween and transition_tween.is_valid() and transition_tween.is_running():
+		return
+	var forward = -camera.global_transform.basis.z
+	forward.y = 0.0
+	forward = forward.normalized()
+	
+	var best_hotspot: Node3D = null
+	var best_dot: float = -0.2
+	for child in get_children():
+		if child.has_meta("target_node_id") and not child.is_queued_for_deletion():
+			var dir = child.global_position.normalized()
+			dir.y = 0.0
+			dir = dir.normalized()
+			var d = forward.dot(dir)
+			if d < best_dot:
+				best_dot = d
+				best_hotspot = child
+				
+	if best_hotspot:
+		load_location(best_hotspot.get_meta("target_node_id"), best_hotspot.global_position)
+	else:
+		target_yaw = wrapf(target_yaw + 180.0, -180.0, 180.0)
 
 func _update_compass():
 	var degrees: float = rad_to_deg(camera.rotation.y)
@@ -1562,6 +1734,10 @@ func _update_compass():
 	compass_label.text = "⊕ " + direction + "  " + ("%.0f" % normal_angle) + "°"
 
 func check_for_hotspot_click(screen_pos):
+	# Ignore clicks while a smooth transition is already active
+	if transition_tween and transition_tween.is_valid() and transition_tween.is_running():
+		return
+		
 	var from = camera.project_ray_origin(screen_pos)
 	var to = from + camera.project_ray_normal(screen_pos) * 50.0
 	var space_state = get_world_3d().direct_space_state

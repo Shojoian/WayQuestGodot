@@ -34,6 +34,20 @@ var base_github_url: String:
 	get: return pano_base_url
 	set(v): pano_base_url = v
 
+const MAX_MEMORY_TEXTURES: int = 6
+var _texture_lru_keys: Array = []
+
+func cache_texture_in_memory(photo_path: String, tex: Texture2D) -> void:
+	if tex == null or photo_path == "":
+		return
+	image_cache[photo_path] = tex
+	_texture_lru_keys.erase(photo_path)
+	_texture_lru_keys.push_back(photo_path)
+	while _texture_lru_keys.size() > MAX_MEMORY_TEXTURES:
+		var oldest_key = _texture_lru_keys.pop_front()
+		if oldest_key != photo_path:
+			image_cache.erase(oldest_key)
+
 func save_image_to_disk_cache(photo_path: String, bytes: PackedByteArray) -> void:
 	if not DirAccess.dir_exists_absolute(CACHE_DIR):
 		DirAccess.make_dir_recursive_absolute(CACHE_DIR)
@@ -43,6 +57,10 @@ func save_image_to_disk_cache(photo_path: String, bytes: PackedByteArray) -> voi
 		f.store_buffer(bytes)
 
 func load_image_from_disk_cache(photo_path: String) -> Texture2D:
+	if image_cache.has(photo_path):
+		_texture_lru_keys.erase(photo_path)
+		_texture_lru_keys.push_back(photo_path)
+		return image_cache[photo_path]
 	if not has_image_in_disk_cache(photo_path):
 		return null
 	var disk_path = CACHE_DIR + photo_path
@@ -50,7 +68,9 @@ func load_image_from_disk_cache(photo_path: String) -> Texture2D:
 	var err = image.load(disk_path)
 	if err == OK:
 		image.generate_mipmaps()
-		return ImageTexture.create_from_image(image)
+		var tex = ImageTexture.create_from_image(image)
+		cache_texture_in_memory(photo_path, tex)
+		return tex
 	return null
 
 func has_image_in_disk_cache(photo_path: String) -> bool:
@@ -61,8 +81,8 @@ func has_image_in_disk_cache(photo_path: String) -> bool:
 	if f:
 		var sz = f.get_length()
 		f.close()
-		# 8K panospheres are 8-14 MB. Files under 1.5MB are CDN downscaled thumbnails or corrupt downloads.
-		if sz < 1500000:
+		# Corrupted downloads or 404 HTML error responses are typically under 4KB
+		if sz < 4096:
 			DirAccess.remove_absolute(disk_path)
 			return false
 	return true
@@ -79,6 +99,50 @@ func save_json_caches() -> void:
 	var f_schedules = FileAccess.open("user://schedules_cache.dat", FileAccess.WRITE)
 	if f_schedules:
 		f_schedules.store_string(JSON.stringify(schedule_cache))
+
+var _bg_conn_http: HTTPRequest = null
+var _bg_conn_queue: Array = []
+var _bg_conn_busy: bool = false
+var _bg_conn_current_id: int = -1
+
+func sync_connections_in_background() -> void:
+	if _bg_conn_busy:
+		return
+	_bg_conn_queue.clear()
+	for nid in nodes_data:
+		if not connection_cache.has(nid):
+			_bg_conn_queue.append(nid)
+	if _bg_conn_queue.is_empty():
+		return
+	_pump_bg_conn_sync()
+
+func _pump_bg_conn_sync() -> void:
+	if _bg_conn_queue.is_empty():
+		_bg_conn_busy = false
+		save_json_caches()
+		return
+	if not _bg_conn_http:
+		_bg_conn_http = HTTPRequest.new()
+		_bg_conn_http.name = "BgConnectionSync"
+		_bg_conn_http.timeout = 10.0
+		add_child(_bg_conn_http)
+		_bg_conn_http.request_completed.connect(_on_bg_conn_received)
+		
+	_bg_conn_busy = true
+	_bg_conn_current_id = _bg_conn_queue.pop_front()
+	var url = api_base_url + "get_connections.php?from_node_id=" + str(_bg_conn_current_id)
+	var err = _bg_conn_http.request(url)
+	if err != OK:
+		_bg_conn_busy = false
+		_pump_bg_conn_sync()
+
+func _on_bg_conn_received(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if result == HTTPRequest.RESULT_SUCCESS and response_code == 200:
+		var conns = JSON.parse_string(body.get_string_from_utf8())
+		if conns != null and _bg_conn_current_id != -1:
+			connection_cache[_bg_conn_current_id] = conns
+	_bg_conn_busy = false
+	_pump_bg_conn_sync()
 
 func load_json_caches() -> bool:
 	if not FileAccess.file_exists("user://nodes_cache.dat"):
