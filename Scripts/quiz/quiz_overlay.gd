@@ -19,7 +19,7 @@ var quiz_id: String = ""
 var allow_later: bool = false
 var _later_btn: Button
 
-const BONUS_FOR_PERFECT := 5
+const BONUS_FOR_PERFECT := 0      # the server pays each question's XP and nothing extra
 
 var _questions: Array = []          # prepared questions (choices already shuffled)
 var _index: int = 0
@@ -84,16 +84,26 @@ func _input(event: InputEvent) -> void:
 # ── Question preparation / scoring ──────────────────────────────────────────
 
 func _prepare(entry: Dictionary) -> Dictionary:
-	var choices: Array = entry.get("choices", []).duplicate()
-	var correct_text: String = String(choices[int(entry.get("answer", 0))])
-	choices.shuffle()
+	# Shuffle the answer order but remember each choice's original letter (A-D): the server grades
+	# by letter, so the letter of what the player picked is what gets sent.
+	var raw: Array = entry.get("choices", [])
+	var order: Array = range(raw.size())
+	order.shuffle()
+	var choices: Array = []
+	var letters: Array = []
+	for oi in order:
+		choices.append(raw[oi])
+		letters.append("ABCD"[int(oi)])
 	return {
+		"db_id": int(entry.get("db_id", 0)),
+		"quiz_id": int(entry.get("quiz_id", 0)),
+		"letters": letters,
 		"id": String(entry.get("id", "")),
 		"category": String(entry.get("category", "")),
 		"coc": String(entry.get("coc", "")),
 		"question": String(entry.get("question", "")),
 		"choices": choices,
-		"correct_index": choices.find(correct_text),
+		"correct_index": order.find(int(entry.get("answer", 0))),
 		"points": float(entry.get("points", _points_per_correct)),
 	}
 
@@ -117,6 +127,8 @@ func _calculate_result() -> Dictionary:
 		"answers": _answers,
 		"finished_at": int(Time.get_unix_time_from_system()),
 		"inbox_id": quiz_id,
+		"quiz_id": int(_questions[0]["quiz_id"]) if not _questions.is_empty() else 0,
+		"user_id": Global.logged_in_user_id,
 	}
 
 
@@ -145,7 +157,7 @@ func _on_choice(i: int) -> void:
 	_answered = true
 	var q: Dictionary = _questions[_index]
 	var is_right: bool = i == int(q["correct_index"])
-	_answers.append({"id": q["id"], "coc": q["coc"], "category": q["category"], "chosen": q["choices"][i], "correct": is_right})
+	_answers.append({"id": q["id"], "db_id": q["db_id"], "letter": q["letters"][i], "coc": q["coc"], "category": q["category"], "chosen": q["choices"][i], "correct": is_right})
 	for b in _choice_buttons:
 		b.disabled = true
 	_style_choice(_choice_buttons[int(q["correct_index"])], Color(0.05, 0.3, 0.17, 0.95), Color(0.0, 1.0, 0.5, 1.0))
@@ -198,6 +210,10 @@ func _send_result() -> void:
 	else:
 		_result["queued_once"] = true
 		QuizSyncManager.submit(_result)
+	# The result is already saved on disk by submit(), so a slow or missing connection must not
+	# keep the player here: they can continue while it is sent in the background.
+	_continue_btn.disabled = false
+	_continue_btn.text = "Continue playing  ▶"
 
 
 func _is_mine(res: Dictionary) -> bool:
@@ -209,6 +225,7 @@ func _on_sync_succeeded(res: Dictionary, response: Dictionary) -> void:
 		return
 	_synced = true
 	var total_xp := int(response.get("new_total_xp", Global.logged_in_xp))
+	_result_points.text = "+%d XP  (%d / %d correct)" % [int(response.get("exp_earned", _result["points"])), int(response.get("score", _result["correct"])), int(response.get("total", _result["total"]))]
 	_set_sync("✔  Saved!  Total XP: %d" % total_xp, Color(0.3, 1.0, 0.6))
 	_retry_btn.visible = false
 	_continue_btn.disabled = false

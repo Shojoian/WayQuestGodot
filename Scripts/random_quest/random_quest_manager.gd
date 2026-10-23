@@ -691,7 +691,7 @@ func _complete_job() -> void:
 	_close_dialog(false)
 	_success_burst()
 	var base_pts: int = int(problem.get("points", 10))
-	var pts := maxi(3, base_pts - 3 * _wrongs)
+	var pts := base_pts          # the server grades the job and pays its fixed XP
 	points_total += pts
 	_last_points = pts
 	jobs_done += 1
@@ -703,8 +703,12 @@ func _complete_job() -> void:
 		"total": 1,
 		"time_seconds": (Time.get_ticks_msec() - _job_started_ms) / 1000.0,
 		"finished_at": int(Time.get_unix_time_from_system()),
+		"quiz_id": int(problem.get("quiz_id", 0)),
+		"user_id": Global.logged_in_user_id,
 		"answers": [{
 			"id": String(problem["id"]),
+			"db_id": int(problem.get("db_id", 0)),
+			"letter": "ABCD"[int(problem["answer"])],
 			"coc": String(problem["coc"]),
 			"category": "Random Quest",
 			"correct": _wrongs == 0,

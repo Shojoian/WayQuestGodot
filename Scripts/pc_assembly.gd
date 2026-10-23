@@ -1824,7 +1824,7 @@ func _physics_process(delta: float) -> void:
 				pass # Handled by _update_power_button_hover in _process
 			elif usb_quest_state == USBQuestState.INSERTED and is_near_usb_insert:
 				status_label.text = "USB inserted successfully"
-			elif is_near_chair and Global.active_simulator_quest != 35:
+			elif can_sit_at_chair() and Global.active_simulator_quest != 35:
 				status_label.text = "Press [E] to Sit Down and Assemble PC"
 			elif is_near_chairs3:
 				status_label.text = "Press [E] to Sit Down and view PC Parts Info"
@@ -1863,12 +1863,29 @@ func _physics_process(delta: float) -> void:
 
 
 var _seat_transform_saved: bool = false
+## How close (horizontally, world units; about 0.9 m) the player must be to the chair to sit.
+const SIT_RANGE := 3.2
+
+
+func _chair_distance() -> float:
+	if chair_area == null or player_body == null:
+		return INF
+	var d := chair_area.global_position - player_body.global_position
+	return Vector2(d.x, d.z).length()
+
+
+## True when the player is next to the chair (the big trigger area alone reached across the desk).
+func can_sit_at_chair() -> bool:
+	return is_near_chair and _chair_distance() <= SIT_RANGE
+
 
 func enter_assembly_mode() -> void:
 	# A second call (interact + click, double tap) must not lower the player again or overwrite the
 	# stand-up transform with the already-seated one: that sank the player under the map.
 	if is_assembly_mode:
 		return
+	if chair_area and _chair_distance() > SIT_RANGE:
+		return          # too far from the chair (e.g. a stale proximity flag or a click across the room)
 	if assembly_start_ticks == 0:
 		assembly_start_ticks = Time.get_ticks_msec()
 	is_assembly_mode = true
@@ -2004,9 +2021,8 @@ func _input(event: InputEvent) -> void:
 			if not (pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay)) and not (pc2_monitor_overlay and is_instance_valid(pc2_monitor_overlay)):
 				if Input.get_mouse_mode() == Input.MOUSE_MODE_VISIBLE and not _is_mobile():
 					Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-			if is_near_chair and not _is_mobile():
-				enter_assembly_mode()
-			elif is_near_rj45 and is_looking_at_rj45 and not Global.is_rj45_crimped and not _is_mobile():
+			# Sitting is only on Interact (E / touch button), never on a stray mouse click.
+			if is_near_rj45 and is_looking_at_rj45 and not Global.is_rj45_crimped and not _is_mobile():
 				enter_crimping_mode()
 			elif is_near_chairs3 and not _is_mobile():
 				enter_chairs3_mode()
@@ -2078,7 +2094,7 @@ func _handle_interact() -> void:
 			_press_power_button()
 			return
 			
-		if is_near_chair:
+		if can_sit_at_chair():
 			enter_assembly_mode()
 			return
 		elif is_near_chairs3:
@@ -10855,23 +10871,10 @@ func exit_chairs3_mode() -> void:
 	_close_pc_parts_popup()
 
 func _log_activity_to_server(activity_type: String, elapsed_time: float) -> void:
+	# Queued and retried by QuizSyncManager, so a dropped connection never loses the XP.
 	if not Global.is_logged_in():
 		return
-	if not tracking_http:
-		return
-		
-	var body = (
-		"token=" + Global.auth_token.uri_encode() +
-		"&quest_type=" + activity_type.uri_encode() +
-		"&time_seconds=" + str(elapsed_time).uri_encode()
-	)
-	var headers = ["Content-Type: application/x-www-form-urlencoded"]
-	tracking_http.request(
-		Global.api_base + "/exp_log.php",
-		headers,
-		HTTPClient.METHOD_POST,
-		body
-	)
+	QuizSyncManager.submit_activity(activity_type, elapsed_time)
 	print("[Tracking] Logging activity: ", activity_type, " duration: ", elapsed_time)
 
 func _on_tracking_request_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:

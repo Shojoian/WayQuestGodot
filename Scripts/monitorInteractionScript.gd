@@ -5,23 +5,10 @@ extends "res://Scripts/monitor_interaction.gd"
 # --- Server Tracking Helper Methods ---
 
 func _log_activity_to_server(activity_type: String, elapsed_time: float) -> void:
+	# Queued and retried by QuizSyncManager, so a dropped connection never loses the XP.
 	if not Global.is_logged_in():
 		return
-	if not tracking_http:
-		return
-		
-	var body = (
-		"token=" + Global.auth_token.uri_encode() +
-		"&quest_type=" + activity_type.uri_encode() +
-		"&time_seconds=" + str(elapsed_time).uri_encode()
-	)
-	var headers = ["Content-Type: application/x-www-form-urlencoded"]
-	tracking_http.request(
-		Global.api_base + "/exp_log.php",
-		headers,
-		HTTPClient.METHOD_POST,
-		body
-	)
+	QuizSyncManager.submit_activity(activity_type, elapsed_time)
 	print("[Tracking] Logging activity: ", activity_type, " duration: ", elapsed_time)
 
 func _on_tracking_request_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:

@@ -467,6 +467,25 @@ func _update_filter_button_styles() -> void:
 			child.add_theme_stylebox_override("hover",   sb)
 			child.add_theme_stylebox_override("pressed", sb)
 
+func _quest_done(q_id: int) -> bool:
+	if q_id == 2 and Global.quest2_completed:
+		return true
+	return Global.get_quest_progress(q_id) >= 100.0
+
+
+## Missions unlock in order: each one needs the one before it in the list. Teachers and admins
+## can open any mission.
+func _locked_by(index: int) -> String:
+	if Global.is_teacher() or Global.is_admin():
+		return ""
+	if index <= 0:
+		return ""
+	var prev: Dictionary = _available_quests[index - 1]
+	if _quest_done(int(prev["id"])) or Global.get_quest_progress(int(_available_quests[index]["id"])) > 0.0:
+		return ""
+	return String(prev["name"])
+
+
 func _rebuild_quest_list_items() -> void:
 	if not _quest_list_overlay or not is_instance_valid(_quest_list_overlay): return
 	var cards_vbox = _quest_list_overlay.find_child("CardsVBox", true, false)
@@ -478,7 +497,9 @@ func _rebuild_quest_list_items() -> void:
 	var is_portrait = Global.is_portrait
 	var count = 0
 
-	for q in _available_quests:
+	for qi in _available_quests.size():
+		var q: Dictionary = _available_quests[qi]
+		var locked_by := _locked_by(qi)
 		var categories: Array = q["categories"]
 		if _selected_filter != "All Quests" and not categories.has(_selected_filter):
 			continue
@@ -538,6 +559,9 @@ func _rebuild_quest_list_items() -> void:
 		elif progress_val > 0.0:
 			status_text = "In progress"
 			status_color = UITheme.ACCENT
+		if locked_by != "":
+			status_text = "🔒 Locked: finish \"%s\" first" % locked_by.split(" — ")[0]
+			status_color = UITheme.MUTED
 		var status_chip := UITheme.chip(status_text, status_color, 11)
 		status_chip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		center_vbox.add_child(status_chip)
@@ -606,6 +630,11 @@ func _rebuild_quest_list_items() -> void:
 		enter_btn.add_theme_stylebox_override("hover",   eb_hov)
 		enter_btn.add_theme_stylebox_override("pressed", eb_norm)
 		hbox.add_child(enter_btn)
+		if locked_by != "":
+			enter_btn.text = "🔒"
+			enter_btn.disabled = true
+			enter_btn.tooltip_text = "Finish \"%s\" first" % locked_by
+			card.modulate = Color(1, 1, 1, 0.55)
 
 		enter_btn.pressed.connect(func():
 			Global.play_click()

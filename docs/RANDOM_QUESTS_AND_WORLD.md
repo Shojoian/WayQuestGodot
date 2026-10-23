@@ -10,11 +10,10 @@ A job runs like this:
 2. **Fault appears** at the PC, UPS, switch or workbench as a ⚠ marker with an animated effect:
    `smoke`, `sparks`, `flicker`, `shake`, `overheat`, `blink` (link light), `unplug` (swinging cable).
 3. **Inspect**: walk close, press Interact (E) or tap *Inspect*, answer the diagnosis question.
-   Wrong answers show a hint, the giver looks worried and the job pays 3 points less per mistake.
+   Wrong answers show a hint and the giver looks worried; the job pays its fixed XP when done.
 4. **Repair**: hold the button (or the Interact key) while a repair animation plays
    (`wrench`, `cable`, `clean`, `swap`). The giver cheers when it is done.
-5. Points are saved like a pop quiz: they show up in the profile history and sync to the account
-   (only when logged in). Answers are recorded with category *Random Quest*.
+5. Each job is a one-question quiz in the database; XP is graded and paid by the server (see docs/backend/README.md). Answers are recorded with category *Random Quest*.
 
 Jobs only run in the Random Quests mode (plain Free Build has none). *Skip job* drops the current one.
 New NPC animation clips for this: `cheer`, `worry`, `point` (in `LowPolyHumanoid`).

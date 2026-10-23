@@ -1,18 +1,15 @@
 # Scripts/quiz/quiz_sync_manager.gd
-# Autoload "QuizSyncManager": sends earned quiz points to the website backend.
+# Autoload "QuizSyncManager": sends finished quizzes and random-quest jobs to the website backend
+# through its existing grading endpoint, the same one the class quizzes use:
 #
-# Request (POST, application/x-www-form-urlencoded) to {Global.api_base}{ENDPOINT_PATH}:
-#   token        session token (same one the other endpoints use) -- also sent as a Bearer header
-#   session_id   unique id of this quiz attempt; the server should ignore repeats (idempotent)
-#   points       points earned by this attempt
-#   correct      number of correct answers
-#   total        number of questions
-#   time_seconds how long the attempt took
-#   answers      JSON array: [{"id": "hw-001", "chosen": "CPU", "correct": true}, ...]
-#                so the server can re-check the score itself instead of trusting `points`
-# Expected JSON reply:  {"success": true, "new_total_xp": 1234}      (new_total_xp optional)
-#                       {"success": false, "message": "..."}
+#   POST {Global.api_base}/quiz_submit.php   (application/x-www-form-urlencoded)
+#     token         the session token from login
+#     quiz_id       the bank quiz (see docs/backend/seed_quiz_bank.sql: 100.. bank, 300.. jobs)
+#     answers       JSON {"<question_id>": "A".."D", ...}: the letter the player picked
+#     time_seconds  how long it took
+#   Reply: {"success": true, "score": 3, "total": 3, "exp_earned": 30, "new_total_xp": 1234}
 #
+# The server grades the answers and adds the XP itself; the game only shows what it answers.
 # Offline / failure behaviour: a result is saved to user://quiz_pending.json before it is sent,
 # retried a couple of times, and if the server still cannot be reached it stays queued and is
 # re-sent on the next quiz, after the next login, or when flush_pending() is called. The game is
@@ -24,10 +21,14 @@ signal sync_retrying(result: Dictionary, attempt: int)
 signal sync_succeeded(result: Dictionary, response: Dictionary)
 ## `queued` is true when the result was saved and will be retried later.
 signal sync_failed(result: Dictionary, message: String, queued: bool)
+## An activity (PC Assembly, RJ45 Crimping, OS Installation, quests) was logged by exp_log.php.
+signal activity_synced(quest_type: String, response: Dictionary)
 
-const ENDPOINT_PATH := "/quiz_points.php"
+const ACTIVITY_PATH := "/exp_log.php"
+
+const ENDPOINT_PATH := "/quiz_submit.php"
 const PENDING_FILE := "user://quiz_pending.json"
-const REQUEST_TIMEOUT_SECONDS := 20.0
+const REQUEST_TIMEOUT_SECONDS := 12.0
 const MAX_ATTEMPTS_PER_SEND := 3
 const RETRY_DELAYS := [2.0, 5.0]
 ## A result the server keeps rejecting is dropped after this many separate send rounds.
@@ -35,6 +36,9 @@ const MAX_STORED_ROUNDS := 5
 
 var _pending: Array = []
 var _in_flight: bool = false
+## Results that already failed during the current flush. They are skipped until the next flush so
+## one result the server rejects can never block the ones queued behind it.
+var _tried_this_round: Array = []
 
 
 func _ready() -> void:
@@ -43,6 +47,15 @@ func _ready() -> void:
 	AuthManager.login_succeeded.connect(func(_u): flush_pending())
 	# Re-send anything left over from an earlier session once the game is up.
 	get_tree().create_timer(3.0).timeout.connect(flush_pending)
+	# Keep trying in the background while anything is waiting (a lost connection comes back).
+	var t := Timer.new()
+	t.wait_time = 90.0
+	t.autostart = true
+	t.process_mode = Node.PROCESS_MODE_ALWAYS
+	t.timeout.connect(func():
+		if not _pending.is_empty() and not _in_flight:
+			flush_pending())
+	add_child(t)
 
 
 ## Queue `result` (see quiz_overlay.gd for its fields) and try to send it now.
@@ -55,13 +68,55 @@ func submit(result: Dictionary) -> void:
 	_pump()
 
 
-## Tries to send everything that is still queued.
-func flush_pending() -> void:
+## Queues a finished activity for exp_log.php (the server works out the XP from the time) and
+## sends it now. Like quizzes, it survives being offline and is re-sent later.
+func submit_activity(quest_type: String, time_seconds: float) -> void:
+	if not AuthManager.is_logged_in():
+		return
+	_pending.append({
+		"kind": "activity",
+		"quest_type": quest_type,
+		"time_seconds": time_seconds,
+		"user_id": Global.logged_in_user_id,
+		"session_id": _new_session_id(),
+		"rounds": 0,
+	})
+	_save_pending()
 	_pump()
 
 
+## Tries to send everything that is still queued.
+func flush_pending() -> void:
+	_tried_this_round.clear()
+	_pump()
+
+
+## Results waiting for the signed-in player (other accounts' results on this device are not counted).
 func pending_count() -> int:
-	return _pending.size()
+	return pending_for_current_user().size()
+
+
+func pending_for_current_user() -> Array:
+	return _pending.filter(func(r): return _belongs_to_current(r))
+
+
+## Why a queued result has not been sent yet ("" when it simply has not been tried).
+func last_error(result: Dictionary) -> String:
+	return String(result.get("last_error", ""))
+
+
+## Removes a queued result for good (the player chose to discard it).
+func discard(session_id: String) -> void:
+	for r in _pending:
+		if String(r.get("session_id", "")) == session_id:
+			_pending.erase(r)
+			_save_pending()
+			return
+
+
+func _belongs_to_current(r: Dictionary) -> bool:
+	var owner := int(r.get("user_id", 0))
+	return owner == 0 or owner == Global.logged_in_user_id
 
 
 # ── Sending ─────────────────────────────────────────────────────────────────
@@ -69,12 +124,21 @@ func pending_count() -> int:
 func _pump() -> void:
 	if _in_flight or _pending.is_empty():
 		return
-	var result: Dictionary = _pending[0]
+	# A queue can hold results of another account that used this device: only send the current
+	# player's, keep the others for when they sign in.
+	var result: Dictionary = {}
+	for r in _pending:
+		if _tried_this_round.has(String(r.get("session_id", ""))):
+			continue
+		if _belongs_to_current(r) or not AuthManager.is_logged_in():
+			result = r
+			break
+	if result.is_empty():
+		return
 	if not AuthManager.is_logged_in():
 		sync_failed.emit(result, "You are not signed in. Your points are saved and will sync after you log in.", true)
 		return
 	_in_flight = true
-	result["rounds"] = int(result["rounds"]) + 1
 	sync_started.emit(result)
 	_send(result, 1)
 
@@ -85,20 +149,36 @@ func _send(result: Dictionary, attempt: int) -> void:
 	http.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(http)
 	http.request_completed.connect(_on_completed.bind(result, attempt, http))
-	var form := {
+	if String(result.get("kind", "")) == "activity":
+		_post(http, ACTIVITY_PATH, {
+			"token": AuthManager.get_token(),
+			"quest_type": String(result.get("quest_type", "")),
+			"time_seconds": str(snappedf(float(result.get("time_seconds", 0.0)), 0.001)),
+		}, result, attempt)
+		return
+	var quiz_id := int(result.get("quiz_id", 0))
+	var picked := {}
+	for a in result.get("answers", []):
+		if int(a.get("db_id", 0)) > 0 and String(a.get("letter", "")) != "":
+			picked[str(int(a["db_id"]))] = String(a["letter"])
+	if quiz_id <= 0 or picked.is_empty():
+		http.queue_free()
+		_discard(result, "This quiz has no online copy, so its points could not be sent.")
+		return
+	_post(http, ENDPOINT_PATH, {
 		"token": AuthManager.get_token(),
-		"session_id": String(result["session_id"]),
-		"points": str(int(result.get("points", 0))),
-		"correct": str(int(result.get("correct", 0))),
-		"total": str(int(result.get("total", 0))),
+		"quiz_id": str(quiz_id),
+		"answers": JSON.stringify(picked),
 		"time_seconds": str(snappedf(float(result.get("time_seconds", 0.0)), 0.01)),
-		"answers": JSON.stringify(result.get("answers", [])),
-	}
+	}, result, attempt)
+
+
+func _post(http: HTTPRequest, path: String, form: Dictionary, result: Dictionary, attempt: int) -> void:
 	var parts := PackedStringArray()
 	for key in form:
 		parts.append("%s=%s" % [String(key).uri_encode(), String(form[key]).uri_encode()])
 	var err := http.request(
-		Global.api_base + ENDPOINT_PATH,
+		Global.api_base + path,
 		PackedStringArray([
 			"Content-Type: application/x-www-form-urlencoded",
 			"Authorization: Bearer " + AuthManager.get_token(),
@@ -116,7 +196,7 @@ func _on_completed(net_result: int, code: int, _headers: PackedStringArray, body
 		_handle_failure(result, attempt, "Could not reach the server.", true)
 		return
 	if code == 401 or code == 403:
-		_handle_failure(result, attempt, "Your session has expired. Please log in again.", false)
+		_auth_failure(result)
 		return
 	if code >= 500:
 		_handle_failure(result, attempt, "The server had a problem (%d)." % code, true)
@@ -126,10 +206,58 @@ func _on_completed(net_result: int, code: int, _headers: PackedStringArray, body
 		_handle_failure(result, attempt, "Unexpected server response (%d)." % code, false)
 		return
 	var data: Dictionary = parsed
+	print("[QuizSync] %s reply: %s" % [_describe(result), body.get_string_from_utf8().left(300)])
 	if data.get("success", false) or data.get("duplicate", false):
-		_finish_success(result, data)
-	else:
-		_handle_failure(result, attempt, String(data.get("message", "The server rejected the quiz result.")), false)
+		if String(result.get("kind", "")) == "activity":
+			_finish_activity(result, data)
+		else:
+			_finish_success(result, data)
+		return
+	var msg := String(data.get("message", "The server rejected the result."))
+	if msg.to_lower().contains("token"):
+		_auth_failure(result)          # expired session: keep everything until the player signs in again
+		return
+	if msg.to_lower().contains("not found"):
+		msg += " (the online quiz bank is not set up yet: import docs/backend/seed_quiz_bank.sql)"
+	print("[QuizSync] rejected: ", msg)
+	# Only a real rejection counts towards dropping a result; being offline never does.
+	result["rounds"] = int(result.get("rounds", 0)) + 1
+	_handle_failure(result, attempt, msg, false)
+
+
+func _describe(result: Dictionary) -> String:
+	if String(result.get("kind", "")) == "activity":
+		return "activity '%s'" % String(result.get("quest_type", ""))
+	return "quiz_id=%s" % str(result.get("quiz_id", ""))
+
+
+## The server no longer accepts the session token. Nothing is dropped: the queue waits for the
+## next login (login_succeeded flushes it).
+func _auth_failure(result: Dictionary) -> void:
+	_in_flight = false
+	result["last_error"] = "Session expired: sign in again."
+	_save_pending()
+	sync_failed.emit(result, "Your session has expired. Sign in again; your points are saved and will be sent then.", true)
+
+
+func _finish_activity(result: Dictionary, response: Dictionary) -> void:
+	_in_flight = false
+	_pending.erase(result)
+	_save_pending()
+	if response.has("new_total_xp"):
+		Global.logged_in_xp = int(response["new_total_xp"])
+		Global._save_auth()
+	activity_synced.emit(String(result.get("quest_type", "")), response)
+	_pump()
+
+
+## Drops a result that can never be sent (no online copy of its quiz) instead of retrying forever.
+func _discard(result: Dictionary, message: String) -> void:
+	_in_flight = false
+	_pending.erase(result)
+	_save_pending()
+	sync_failed.emit(result, message, false)
+	_pump()
 
 
 func _handle_failure(result: Dictionary, attempt: int, message: String, retryable: bool) -> void:
@@ -139,6 +267,8 @@ func _handle_failure(result: Dictionary, attempt: int, message: String, retryabl
 		get_tree().create_timer(delay).timeout.connect(func(): _send(result, attempt + 1))
 		return
 	_in_flight = false
+	result["last_error"] = message
+	_tried_this_round.append(String(result.get("session_id", "")))
 	if int(result.get("rounds", 0)) >= MAX_STORED_ROUNDS:
 		_pending.erase(result)           # give up on a result the server never accepts
 		_save_pending()
@@ -146,18 +276,26 @@ func _handle_failure(result: Dictionary, attempt: int, message: String, retryabl
 	else:
 		_save_pending()
 		sync_failed.emit(result, message + " Your points are saved and will sync later.", true)
+	# A connection problem will hit every result the same way, so stop; a rejection of this one
+	# result must not hold back the others.
+	if not retryable:
+		_pump()
 
 
 func _finish_success(result: Dictionary, response: Dictionary) -> void:
 	_in_flight = false
+	_tried_this_round.erase(String(result.get("session_id", "")))
 	_pending.erase(result)
 	_save_pending()
-	QuizHistory.mark_synced(String(result.get("session_id", "")))
-	# Keep the in-game XP in step with the server.
+	# The server graded it: show its XP and score, and keep the in-game XP in step with it.
+	var earned := int(response.get("exp_earned", result.get("points", 0)))
+	result["points"] = earned
+	QuizHistory.apply_server_result(String(result.get("session_id", "")), earned, int(response.get("score", result.get("correct", 0))), int(response.get("total", result.get("total", 0))))
 	if response.has("new_total_xp"):
 		Global.logged_in_xp = int(response["new_total_xp"])
 	else:
-		Global.logged_in_xp += int(result.get("points", 0))
+		Global.logged_in_xp += earned
+	Global._save_auth()
 	sync_succeeded.emit(result, response)
 	_pump()                              # send the next queued result, if any
 
@@ -178,7 +316,12 @@ func _load_pending() -> void:
 		return
 	var parsed: Variant = JSON.parse_string(f.get_as_text())
 	if parsed is Array:
-		_pending = parsed
+		# Results saved by the old build (no quiz_id, sent to the removed quiz_points.php) can never
+		# be graded by the server: drop them instead of showing them as "waiting" forever.
+		_pending = (parsed as Array).filter(func(r): return r is Dictionary and (String(r.get("kind", "")) == "activity" or int(r.get("quiz_id", 0)) > 0))
+		if _pending.size() != (parsed as Array).size():
+			print("[QuizSync] dropped %d old-format results" % ((parsed as Array).size() - _pending.size()))
+			_save_pending()
 
 
 func _new_session_id() -> String:

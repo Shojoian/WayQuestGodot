@@ -13,6 +13,8 @@ signal quiz_finished(result: Dictionary)       # after the overlay closed and th
 const OverlayScript := preload("res://Scripts/quiz/quiz_overlay.gd")
 
 @export var enabled: bool = true
+## Random quizzes on a timer during play. Off: a quiz is given only when a mission is finished.
+@export var random_during_play: bool = false
 @export var min_interval_seconds: float = 300.0     # 5 minutes
 @export var max_interval_seconds: float = 600.0     # 10 minutes
 ## Questions per pop quiz.
@@ -43,10 +45,11 @@ const _GAME_ACTIONS := [
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_schedule_next()
+	Global.mission_completed.connect(_on_mission_completed)
 
 
 func _process(delta: float) -> void:
-	if not enabled or _active:
+	if not enabled or not random_during_play or _active:
 		return
 	# Count only real gameplay time.
 	if get_tree().paused or not _in_gameplay_scene():
@@ -65,6 +68,26 @@ func _process(delta: float) -> void:
 	_deliver_to_bank()
 
 
+var _last_mission_quiz: Dictionary = {}     # quest_id -> ticks, so one finish gives one quiz
+
+
+## A mission was finished: put a quiz about it in the Quiz Bank (with a notification).
+func _on_mission_completed(quest_id: int) -> void:
+	if not enabled or not AuthManager.is_logged_in() or Global.is_tutorial_mode:
+		return
+	var now := Time.get_ticks_msec()
+	if now - int(_last_mission_quiz.get(quest_id, -100000)) < 20000:
+		return
+	_last_mission_quiz[quest_id] = now
+	var coc := ""
+	if quest_id >= 11 and quest_id <= 46 and quest_id % 10 != 0:
+		coc = "COC %d.%d" % [quest_id / 10, quest_id % 10]
+	var pool := _load_questions()
+	var picked := _select_questions(pool, coc)
+	if not picked.is_empty():
+		QuizInbox.add(picked, coc)
+
+
 ## Puts a fresh random quiz in the player's Quiz Bank and notifies them.
 func _deliver_to_bank() -> void:
 	var pool := _load_questions()
@@ -72,7 +95,9 @@ func _deliver_to_bank() -> void:
 		push_warning("QuizScheduler: no questions in %s; quiz skipped." % question_file)
 		_schedule_next()
 		return
-	QuizInbox.add(_select_questions(pool), _current_coc_label())
+	var picked := _select_questions(pool)
+	if not picked.is_empty():
+		QuizInbox.add(picked, _current_coc_label())
 	_schedule_next()
 
 
@@ -179,26 +204,40 @@ func _is_safe_moment() -> bool:
 	return true
 
 
-## Random pick that avoids repeating recent questions. While the player is inside a COC quest,
-## up to two of the questions come from that COC so the quiz feels relevant; the rest is random.
-func _select_questions(pool: Array) -> Array:
+## One whole bank quiz (the questions that share a quiz_id, 4 to 5 of them). The server grades a
+## quiz by all of its questions, so a delivered quiz is never a mix. Prefers the quiz of the COC the
+## player is working on, and avoids quizzes they answered recently.
+func _select_questions(pool: Array, coc_override: String = "") -> Array:
+	var groups := {}
+	for q in pool:
+		var gid := int(q.get("quiz_id", 0))
+		if gid > 0:
+			if not groups.has(gid):
+				groups[gid] = []
+			groups[gid].append(q)
+	if groups.is_empty():
+		return []
 	var recent := QuizHistory.recent_question_ids()
-	var fresh: Array = pool.filter(func(q): return not recent.has(String(q.get("id", ""))))
-	if fresh.size() < questions_per_quiz:
-		fresh = pool.duplicate()
-	var picked: Array = []
-	var coc := _current_coc_label()
+	var fresh: Array = []
+	for gid in groups:
+		var seen := false
+		for q in groups[gid]:
+			if recent.has(String(q.get("id", ""))):
+				seen = true
+				break
+		if not seen:
+			fresh.append(gid)
+	var coc := coc_override if coc_override != "" else _current_coc_label()
 	if coc != "":
-		var related: Array = fresh.filter(func(q): return String(q.get("coc", "")) == coc)
-		related.shuffle()
-		picked.append_array(related.slice(0, mini(2, questions_per_quiz)))
-	fresh.shuffle()
-	for q in fresh:
-		if picked.size() >= questions_per_quiz:
-			break
-		if not picked.has(q):
-			picked.append(q)
-	return picked
+		# The quiz of the mission just finished, even if it was answered before.
+		for gid in groups:
+			if coc_override != "" and String((groups[gid][0] as Dictionary).get("coc", "")) == coc:
+				return groups[gid]
+		for gid in fresh:
+			if String((groups[gid][0] as Dictionary).get("coc", "")) == coc:
+				return groups[gid]
+	var ids: Array = fresh if not fresh.is_empty() else groups.keys()
+	return groups[ids[randi() % ids.size()]]
 
 
 ## "COC 4.4" when the player is in simulator quest 44, "" otherwise (free build, old quests).

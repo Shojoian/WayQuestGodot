@@ -1,0 +1,54 @@
+# Backend setup for quiz and job points
+
+## Why points were not syncing
+The game sent pop-quiz results to `POST /api/quiz_points.php`. That endpoint was never part of the
+backend, and the database has no table for random quizzes, so every request failed and the result
+stayed in the offline queue (the dev machine had over a hundred waiting).
+
+## What it does now
+Quiz Bank quizzes and Random Quest jobs are sent to the backend's **existing** grading endpoint,
+`POST /api/quiz_submit.php`, exactly like the class quizzes:
+
+| Field | Value |
+|---|---|
+| `token` | session token from login |
+| `quiz_id` | a row in `quizzes` |
+| `answers` | JSON `{"<question_id>": "A".."D"}` |
+| `time_seconds` | duration |
+
+The server grades by `quiz_questions.correct_choice`, writes `quiz_attempts` and `exp_logs`, adds the
+XP to `users.xp_points`, and answers `{success, score, total, exp_earned, new_total_xp}`. The game
+shows those numbers, stores them in the profile history and updates the player's XP.
+
+## Activity XP
+PC Assembly, RJ45 Crimping, OS Installation and quest results go to the existing `exp_log.php`
+(`token`, `quest_type`, `time_seconds`) through the same offline queue, so they are retried too.
+An expired session never drops anything: the queue waits for the next sign-in. Only a result the
+server itself rejects five times is dropped.
+
+## One step for you: import the bank
+The questions have to exist in the database so the server can grade them:
+
+```
+mysql -h <host> -u <user> -p WayQuest < docs/backend/seed_quiz_bank.sql
+```
+
+It adds 26 bank quizzes (`quiz_id` 100 to 125, titles start with `[Bank]`), 24 one-question job quizzes
+(300 to 323) and their 140 questions (ids 1000+ and 3000+). It is safe to run again. It uses teacher
+`28` (`Teacher Test`) as the owner; change `TEACHER_ID` in `tools/gen_quiz_seed.py` and regenerate if
+needed. The game hides `[Bank]` quizzes from the class quiz list. If your teacher web page lists every
+quiz, filter titles that start with `[Bank]` there too.
+
+After editing `data/quiz_questions.json` or `data/random_quests.json`, run `python tools/gen_quiz_seed.py`
+and import the new SQL.
+
+## Checking it
+- Finish a bank quiz in the game; the console prints `[QuizSync] quiz_id=... reply: {...}`.
+- A reply of `Quiz not found` means the seed was not imported. `Invalid token` means the session expired:
+  sign in again and the queued results are sent.
+- Results of another account on the same device stay queued until that account signs in.
+
+## Not verified
+The backend source is not in this repo, so `quiz_submit.php` was matched to the database dump and to how
+the class quizzes already call it, then tested against a local stand-in that grades the same way. If the
+real script also requires things like enrollment in a subject, those quizzes need `subject_id` set.

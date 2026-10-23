@@ -490,22 +490,21 @@ func _complete_quest() -> void:
 	_show_results_screen(is_new_record)
 
 func _log_exp_to_server(qt: String, time_s: float) -> void:
-	if not _exp_http: return
-	var body = (
-		"token=" + Global.auth_token.uri_encode() +
-		"&quest_type=" + qt.uri_encode() +
-		"&time_seconds=" + str(time_s).uri_encode()
-	)
-	var headers = ["Content-Type: application/x-www-form-urlencoded"]
-	_exp_http.request(
-		Global.api_base + "/exp_log.php",
-		headers,
-		HTTPClient.METHOD_POST,
-		body
-	)
+	# Queued and retried by QuizSyncManager; the reply comes back through activity_synced.
+	if not QuizSyncManager.activity_synced.is_connected(_on_activity_synced):
+		QuizSyncManager.activity_synced.connect(_on_activity_synced)
+	QuizSyncManager.submit_activity(qt, time_s)
+
+
+func _on_activity_synced(_qt: String, data: Dictionary) -> void:
+	_apply_exp_reply(data)
+
 
 func _on_exp_logged(_result: int, _code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
-	var json = JSON.parse_string(body.get_string_from_utf8())
+	_apply_exp_reply(JSON.parse_string(body.get_string_from_utf8()))
+
+
+func _apply_exp_reply(json: Variant) -> void:
 	if json is Dictionary and json.get("success", false):
 		_exp_earned_this_run = int(json.get("exp_earned", 0))
 		Global.logged_in_xp  = int(json.get("new_total_xp", Global.logged_in_xp))

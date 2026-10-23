@@ -206,7 +206,7 @@ func _travel(st: Array) -> void:
 		stand = look_at_point + Vector3((st[3] as Vector2).x, 0.0, (st[3] as Vector2).y)
 	else:
 		return
-	stand.y = _spawn_xform.origin.y if _spawn_xform != Transform3D.IDENTITY else body.global_position.y
+	stand.y = body.global_position.y      # same floor height the player is standing on now
 	stand = _free_spot_near(body, stand)
 	body.global_position = stand
 	body.velocity = Vector3.ZERO

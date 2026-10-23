@@ -81,7 +81,7 @@ func _update_prompt() -> void:
 	var busy: bool = _host.get("is_assembly_mode") == true or _host.get("is_crimping_mode") == true or _host.get("is_chairs3_mode") == true or get_tree().paused
 	if not busy:
 		var key := "Tap Interact" if Global.is_mobile else "[E]"
-		if _host.get("is_near_chair") == true:
+		if _host.has_method("can_sit_at_chair") and _host.call("can_sit_at_chair"):
 			text = "%s  Sit down" % key
 		elif _host.get("is_near_power_button") == true and _host.get("_power_button_is_hovered") == true:
 			text = "%s  Press the power button" % key

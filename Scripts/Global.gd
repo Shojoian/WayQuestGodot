@@ -301,12 +301,17 @@ func get_quest_progress(quest_id: int) -> float:
 		return float(quest_progress[str(quest_id)])
 	return 0.0
 
+## Fired every time a mission (COC quest or story quest) is finished, also on replays.
+signal mission_completed(quest_id: int)
+
 func update_quest_progress(quest_id: int, pct: float) -> void:
 	pct = clampf(pct, 0.0, 100.0)
 	var current = get_quest_progress(quest_id)
 	if pct > current:
 		quest_progress[quest_id] = pct
 		_save_quest_progress()
+	if pct >= 100.0:
+		mission_completed.emit(quest_id)
 
 func _save_quest_progress() -> void:
 	var f = FileAccess.open("user://quest_progress.dat", FileAccess.WRITE)

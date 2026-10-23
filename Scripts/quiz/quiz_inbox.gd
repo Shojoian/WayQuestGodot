@@ -171,7 +171,7 @@ func _notify(quiz: Dictionary) -> void:
 	_build_layer()
 	var n := (quiz["questions"] as Array).size()
 	_toast_quiz_id = String(quiz["id"])
-	_toast_text.text = "%d question%s%s. Answer it now or any time later." % [n, "" if n == 1 else "s", ("  ·  " + String(quiz["coc"])) if String(quiz["coc"]) != "" else ""]
+	_toast_text.text = "Mission complete! %d question%s%s. Answer now or any time later." % [n, "" if n == 1 else "s", (" about " + String(quiz["coc"])) if String(quiz["coc"]) != "" else ""]
 	_toast.visible = true
 	_toast.modulate.a = 0.0
 	_toast.offset_left = -330

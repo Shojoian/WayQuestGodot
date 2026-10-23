@@ -58,6 +58,19 @@ func record(result: Dictionary) -> void:
 	changed.emit()
 
 
+## The server graded the attempt: store its XP (and score) instead of the provisional local one.
+func apply_server_result(session_id: String, points: int, correct: int, total: int) -> void:
+	for e in _entries:
+		if e["session_id"] == session_id:
+			e["points"] = points
+			e["correct"] = correct
+			e["total"] = total
+			e["synced"] = true
+			_save()
+			changed.emit()
+			return
+
+
 func mark_synced(session_id: String) -> void:
 	for e in _entries:
 		if e["session_id"] == session_id and not e["synced"]:

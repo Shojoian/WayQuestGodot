@@ -2112,6 +2112,8 @@ func _update_task_tracker_coc1_2() -> void:
 func enter_assembly_mode() -> void:
 	if is_coc4_5 or is_coc4_6:
 		return
+	if _free_blocked("seat"):
+		return
 	super.enter_assembly_mode()
 	if is_coc1_1 and _coc1_1_phase < 2:
 		_coc1_1_phase = 2 # Advance to Disassembly phase once seated at chair
@@ -3250,8 +3252,8 @@ func _process_power_cable_raycast() -> void:
 			if plug_check:
 				var c_pos = player_camera.global_position
 				var c_fwd = -player_camera.global_transform.basis.z.normalized()
-				if c_pos.distance_to(plug_check.global_position) < 8.0:
-					if c_fwd.dot((plug_check.global_position - c_pos).normalized()) > 0.35:
+				if c_pos.distance_to(plug_check.global_position) < 6.0:
+					if c_fwd.dot((plug_check.global_position - c_pos).normalized()) > 0.8:
 						hit_power = true
 
 		var power_unplugged = _coc1_1_power_unplugged
@@ -3451,7 +3453,7 @@ func _process_power_cable_raycast() -> void:
 				var dist = cam_pos.distance_to(usb_desk.global_position)
 				if dist < 6.0:
 					var to_target = (usb_desk.global_position - cam_pos).normalized()
-					if cam_forward.dot(to_target) > 0.35 or dist < 2.5 or is_near_usb:
+					if cam_forward.dot(to_target) > 0.85:
 						_hovered_coc4_6_usb_desk = true
 						hovered_server_button = "USB_DESK"
 						return
@@ -3466,7 +3468,7 @@ func _process_power_cable_raycast() -> void:
 				var dist = cam_pos.distance_to(usb_pc.global_position)
 				if dist < 6.0:
 					var to_target = (usb_pc.global_position - cam_pos).normalized()
-					if cam_forward.dot(to_target) > 0.35 or dist < 2.5 or is_near_usb_insert:
+					if cam_forward.dot(to_target) > 0.85:
 						_hovered_coc4_6_usb_pc = true
 						hovered_server_button = "USB_PC"
 						return
@@ -3482,7 +3484,7 @@ func _process_power_cable_raycast() -> void:
 				var dist = cam_pos.distance_to(ups_btn.global_position)
 				if dist < 6.0:
 					var to_target = (ups_btn.global_position - cam_pos).normalized()
-					if cam_forward.dot(to_target) > 0.35 or dist < 2.5:
+					if cam_forward.dot(to_target) > 0.85:
 						_hovered_coc4_6_ups_power = true
 						hovered_server_button = "POWER_BUTTON_UPS_Main"
 						return
@@ -3497,7 +3499,7 @@ func _process_power_cable_raycast() -> void:
 				var dist = cam_pos.distance_to(pwr_btn.global_position)
 				if dist < 6.0:
 					var to_target = (pwr_btn.global_position - cam_pos).normalized()
-					if cam_forward.dot(to_target) > 0.35 or dist < 2.5:
+					if cam_forward.dot(to_target) > 0.85:
 						_hovered_coc4_6_power_btn = true
 						hovered_server_button = "POWER_BUTTON_MAIN_PC"
 						return
@@ -3512,7 +3514,7 @@ func _process_power_cable_raycast() -> void:
 				var dist = cam_pos.distance_to(mon.global_position)
 				if dist < 6.0:
 					var to_target = (mon.global_position - cam_pos).normalized()
-					if cam_forward.dot(to_target) > 0.35 or dist < 2.5:
+					if cam_forward.dot(to_target) > 0.85:
 						_hovered_coc4_6_monitor = true
 						hovered_server_button = "MAIN_PC_MONITOR"
 						return
@@ -3698,7 +3700,7 @@ func _process_power_cable_raycast() -> void:
 			var dist = cam_pos.distance_to(target_pos)
 			if dist < 5.0:
 				var to_target = (target_pos - cam_pos).normalized()
-				if cam_forward.dot(to_target) > 0.40:
+				if cam_forward.dot(to_target) > 0.8:
 					_hovered_side_panel = true
 					_hovered_case_for_reinstall = false
 					_hovered_cleaning_tool = ""
@@ -3717,7 +3719,7 @@ func _process_power_cable_raycast() -> void:
 			var dist = cam_pos.distance_to(target_pos)
 			if dist < 4.8:
 				var to_target = (target_pos - cam_pos).normalized()
-				if cam_forward.dot(to_target) > 0.35:
+				if cam_forward.dot(to_target) > 0.8:
 					_hovered_case_for_reinstall = true
 					return
 
@@ -3734,7 +3736,7 @@ func _process_power_cable_raycast() -> void:
 			var dist = cam_pos.distance_to(target_pos)
 			if dist < 6.0:
 				var to_target = (target_pos - cam_pos).normalized()
-				if cam_forward.dot(to_target) > 0.40:
+				if cam_forward.dot(to_target) > 0.8:
 					hovered_server_button = "POWER_BUTTON_UPS_Main"
 					return
 
@@ -3751,7 +3753,7 @@ func _process_power_cable_raycast() -> void:
 			var dist = cam_pos.distance_to(target_pos)
 			if dist < 6.0:
 				var to_target = (target_pos - cam_pos).normalized()
-				if cam_forward.dot(to_target) > 0.40:
+				if cam_forward.dot(to_target) > 0.8:
 					hovered_server_button = "POWER_BUTTON_MAIN_PC"
 					return
 
@@ -3766,7 +3768,7 @@ func _process_power_cable_raycast() -> void:
 		var dist = cam_pos.distance_to(target_pos)
 		if dist < 8.0:
 			var to_target = (target_pos - cam_pos).normalized()
-			if cam_forward.dot(to_target) > 0.35:
+			if cam_forward.dot(to_target) > 0.8:
 				is_looking_at_power_cable = true
 				return
 
@@ -3784,7 +3786,7 @@ func _process_power_cable_raycast() -> void:
 				var dist = cam_pos.distance_to(vga_target.global_position)
 				if dist < 8.0:
 					var to_target = (vga_target.global_position - cam_pos).normalized()
-					if cam_forward.dot(to_target) > 0.35:
+					if cam_forward.dot(to_target) > 0.8:
 						if status_bar:
 							status_bar.text = "Press [E] to reconnect VGA Cable"
 							status_bar.visible = true
@@ -3834,7 +3836,7 @@ func _process_power_cable_raycast() -> void:
 				var dist = cam_pos.distance_to(plug_target.global_position)
 				if dist < 8.0:
 					var to_target = (plug_target.global_position - cam_pos).normalized()
-					if cam_forward.dot(to_target) > 0.35:
+					if cam_forward.dot(to_target) > 0.8:
 						if status_bar:
 							status_bar.text = "Press [E] to plug in Power Plug"
 							status_bar.visible = true
@@ -4033,6 +4035,52 @@ func _free_build_prompt_update() -> void:
 		status_label.text = ""
 		_free_prompt_shown = false
 
+## Free Build: what the player is busy with right now ("" when free). `starting` is the activity
+## being started, so switching within the same activity (another cleaning tool) is allowed.
+func _free_busy_reason(starting: String) -> String:
+	var busy := [
+		["seat", is_assembly_mode, "sitting at the workstation (stand up first)"],
+		["crimp", is_crimping_mode, "crimping a cable (finish or exit first)"],
+		["info", is_chairs3_mode, "looking at the parts info (stand up first)"],
+		["tool", _active_cleaning_tool != "", "holding the %s (press Q to put it away)" % _active_cleaning_tool],
+		["usb", usb_quest_state == USBQuestState.HAS_USB, "carrying the USB drive (insert it first)"],
+		["cable", _is_carrying_cable(), "carrying the network cable (plug it in first)"],
+	]
+	for b in busy:
+		if b[1] and b[0] != starting:
+			return b[2]
+	return ""
+
+
+func _is_carrying_cable() -> bool:
+	var cm = get_node_or_null("CableManager")
+	return cm != null and int(cm.get("current_state")) == 1      # CableState.CABLE_HELD
+
+
+## Free Build allows one activity at a time: returns true (and tells the player why) when
+## `starting` has to wait for something else to be finished.
+func _free_blocked(starting: String) -> bool:
+	if not is_free_build:
+		return false
+	var why := _free_busy_reason(starting)
+	if why == "":
+		return false
+	_show_free_toast("One thing at a time: you are %s." % why, 2.4)
+	return true
+
+
+func enter_chairs3_mode() -> void:
+	if _free_blocked("info"):
+		return
+	super.enter_chairs3_mode()
+
+
+func pick_up_rj45_cable() -> void:
+	if _free_blocked("cable"):
+		return
+	super.pick_up_rj45_cable()
+
+
 func _show_free_toast(text: String, seconds: float = 3.0) -> void:
 	var ui_node = get_node_or_null("UI")
 	if ui_node == null:
@@ -4112,6 +4160,8 @@ func _setup_5s_cleaning_viewmodel() -> void:
 	_cleaning_particles.draw_pass_1 = p_draw_mesh
 
 func _pickup_cleaning_tool(tool_name: String) -> void:
+	if _free_blocked("tool"):
+		return
 	_setup_5s_cleaning_viewmodel()
 
 	var friendly_name = tool_name.replace("_", " ")
@@ -4312,6 +4362,8 @@ func _update_tool_wobble(delta: float) -> void:
 
 func _equip_hotbar_slot(slot_idx: int) -> void:
 	if not (is_coc4_4 or is_free_build): return
+	if _free_blocked("tool"):
+		return
 	if not _coc4_4_tasks_status[1] or _coc4_4_tasks_status[3]: return
 
 	# If Task 4 (Side panel phase)
@@ -5627,6 +5679,7 @@ func _update_task_tracker_coc4_4() -> void:
 	_update_task_tracker_position()
 
 func _show_coc4_4_quest_complete_modal() -> void:
+	Global.update_quest_progress(44, 100.0)
 	_is_coc4_4_completed = true
 	if player_body:
 		player_body.velocity = Vector3.ZERO
@@ -6209,6 +6262,14 @@ func _process_coc1_1_disassembly_raycast() -> void:
 			status_label.text = "Aim at a component with crosshair and press [E] to remove it."
 			status_label.modulate = Color(0.3, 0.9, 1.0)
 
+## Tells the player which step comes first when they try one out of order.
+func _coc_step_hint(text: String) -> void:
+	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+	if status_label:
+		status_label.text = "⚠  " + text
+		status_label.modulate = Color(1.0, 0.75, 0.3)
+
+
 func _handle_interact() -> void:
 	if is_coc4_6:
 		if _coc4_6_tasks_status[4]:
@@ -6221,7 +6282,7 @@ func _handle_interact() -> void:
 			var dist_desk = 999.0
 			if usb_desk and player_camera:
 				dist_desk = player_camera.global_position.distance_to(usb_desk.global_position)
-			if _hovered_coc4_6_usb_desk or hovered_server_button == "USB_DESK" or is_near_usb or dist_desk < 4.0:
+			if _hovered_coc4_6_usb_desk or hovered_server_button == "USB_DESK":
 				_coc4_6_usb_picked_up = true
 				if usb_desk and "visible" in usb_desk: usb_desk.visible = false
 
@@ -6240,6 +6301,8 @@ func _handle_interact() -> void:
 				if status_label:
 					status_label.text = "Aim at PC USB port and press [E] to insert"
 					status_label.modulate = Color(0.3, 0.9, 1.0)
+			else:
+				_coc_step_hint("First pick up the Recovery USB drive from the desk.")
 			return
 
 		# Stage 2 — Insert Recovery USB into Main PC
@@ -6249,7 +6312,7 @@ func _handle_interact() -> void:
 			var dist_pc = 999.0
 			if usb_pc and player_camera:
 				dist_pc = player_camera.global_position.distance_to(usb_pc.global_position)
-			if _hovered_coc4_6_usb_pc or hovered_server_button == "USB_PC" or is_near_usb_insert or dist_pc < 4.0:
+			if _hovered_coc4_6_usb_pc or hovered_server_button == "USB_PC":
 				_coc4_6_usb_inserted = true
 				_update_coc4_6_held_usb_visual(false)
 
@@ -6276,6 +6339,8 @@ func _handle_interact() -> void:
 				if status_label:
 					status_label.text = "Turn ON UPS Main Power Switch"
 					status_label.modulate = Color(0.3, 0.9, 1.0)
+			else:
+				_coc_step_hint("Insert the Recovery USB into the Main PC's USB port first.")
 			return
 
 		# Stage 3 — Turn ON UPS Main Power Switch (Unlocked ONLY after USB is inserted)
@@ -6338,6 +6403,12 @@ func _handle_interact() -> void:
 
 		# Task 1: Connect RJ45 Cable (Two-step placement)
 		if not _coc4_5_tasks_status[0]:
+			if not _coc4_5_pc_side_connected and not _hovered_coc4_5_pc_socket:
+				_coc_step_hint("Aim at the PC's network port to plug in the RJ45 cable.")
+				return
+			if _coc4_5_pc_side_connected and not _hovered_coc4_5_router_socket:
+				_coc_step_hint("Now aim at the router's port to plug in the other end.")
+				return
 			if not _coc4_5_pc_side_connected:
 				_coc4_5_pc_side_connected = true
 
@@ -6514,7 +6585,7 @@ func _handle_interact() -> void:
 		return
 	if is_coc1_1:
 		# VGA Cable Unplug
-		if _coc1_1_targeted_cable_type == "vga" or (not _coc1_1_vga_disconnected and _coc1_1_power_unplugged):
+		if _coc1_1_targeted_cable_type == "vga":
 			_coc1_1_vga_disconnected = true
 			_setup_box_clipping_shader("all")
 
@@ -6548,7 +6619,7 @@ func _handle_interact() -> void:
 			return
 
 		# Power Cable Unplug
-		if _coc1_1_targeted_cable_type == "power" or _coc1_1_targeted_cable_type == "clip" or not _coc1_1_power_unplugged:
+		if _coc1_1_targeted_cable_type == "power" or _coc1_1_targeted_cable_type == "clip":
 			_coc1_1_power_unplugged = true
 			_coc1_1_clips_disconnected = true
 			_setup_box_clipping_shader("all")
@@ -7318,6 +7389,8 @@ func _show_coc1_1_completion_popup() -> void:
 # COC 1.2 FLOW OVERRIDES
 # ------------------------------------------------------------------------------
 func _pickup_usb_desk() -> void:
+	if _free_blocked("usb"):
+		return
 	super._pickup_usb_desk()
 	if is_coc1_2:
 		_stop_coc1_2_usb_flashing()
@@ -7325,6 +7398,8 @@ func _pickup_usb_desk() -> void:
 		_stop_coc1_3_usb_flashing()
 
 func _pickup_usb_pc() -> void:
+	if _free_blocked("usb"):
+		return
 	if is_coc1_3:
 		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 		if status_label:
@@ -7992,6 +8067,8 @@ func _handle_server_room_click() -> bool:
 
 func _interact_main_pc_monitor() -> void:
 	if is_free_build:
+		if _free_blocked("monitor"):
+			return
 		super._interact_main_pc_monitor()
 		return
 	if not Global.is_pc_power_on:
@@ -14748,6 +14825,8 @@ var _coc2_1_task_errors: Array = [false, false, false, false, false, false]
 var _is_coc2_1_completed: bool = false
 
 func enter_crimping_mode() -> void:
+	if _free_blocked("crimp"):
+		return
 	if is_coc2_1:
 		if _coc2_1_rj45_cooldown > 0.0:
 			return
@@ -23861,6 +23940,7 @@ func _show_coc3_1_completion_modal(_target_container: Control = null) -> void:
 	)
 
 func _show_coc3_2_completion_modal(target_container: Control = null) -> void:
+	Global.update_quest_progress(32, 100.0)
 	_is_coc3_2_completed = true
 
 	# Close Server Manager window if open
@@ -25278,6 +25358,7 @@ func _render_new_user_wizard_step(container: VBoxContainer, state: Dictionary, d
 	container.add_child(btn_hbox)
 
 func _show_coc3_3_completion_modal(target_container: Control = null) -> void:
+	Global.update_quest_progress(33, 100.0)
 	if _is_coc3_3_completed:
 		return
 	_is_coc3_3_completed = true
@@ -27920,6 +28001,7 @@ func _handle_pc2_cmd_command(cmd_str: String, rtl: RichTextLabel) -> void:
 		Global.pc2_cmd_verified = true
 
 func _show_coc3_5_completion_modal(target_container: Control = null) -> void:
+	Global.update_quest_progress(35, 100.0)
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_coc3_5_tasks_status[4] = true
 	_update_task_tracker_coc3_5()
@@ -30141,6 +30223,7 @@ func _check_coc4_1_overall_completion() -> void:
 	)
 
 func _show_coc4_1_completion_modal(parent_root: Node) -> void:
+	Global.update_quest_progress(41, 100.0)
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_stop_coc4_1_pc2_flashing()
 	_stop_coc4_1_ups2_flashing()
@@ -32011,6 +32094,7 @@ func _check_coc4_2_overall_completion() -> void:
 	)
 
 func _show_coc4_2_completion_modal(parent_root: Node) -> void:
+	Global.update_quest_progress(42, 100.0)
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_is_coc4_2_completed = true
 	_stop_coc4_2_pc2_flashing()
@@ -34348,6 +34432,7 @@ func _check_coc4_3_overall_completion() -> void:
 	)
 
 func _show_coc4_3_completion_modal(parent_root: Node) -> void:
+	Global.update_quest_progress(43, 100.0)
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_is_coc4_3_completed = true
 	_stop_coc4_3_pc2_flashing()

@@ -57,7 +57,7 @@ func _ready() -> void:
 	_build()
 	_show_tab(_current_tab)
 	QuizHistory.changed.connect(_refresh_data_pages)
-	Global.xp_updated.connect(func(_x): _refresh_data_pages())
+	Global.xp_updated.connect(_on_xp_changed)
 	_focus_first_tab.call_deferred()
 
 
@@ -138,6 +138,10 @@ func _build() -> void:
 		page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		scroll.add_child(page)
 		_pages.append(scroll)
+	_refresh_data_pages()
+
+
+func _on_xp_changed(_x: int) -> void:
 	_refresh_data_pages()
 
 
@@ -243,8 +247,33 @@ func _fill_overview(page: VBoxContainer) -> void:
 		UITheme.button(sync_btn, &"secondary", 13)
 		sync_btn.pressed.connect(func():
 			Global.play_click()
-			QuizSyncManager.flush_pending())
+			QuizSyncManager.flush_pending()
+			get_tree().create_timer(2.5).timeout.connect(_refresh_data_pages))
 		wrow.add_child(sync_btn)
+		# One line per waiting result: what it is and why it has not gone through yet.
+		for r in QuizSyncManager.pending_for_current_user():
+			var line := HBoxContainer.new()
+			line.add_theme_constant_override("separation", 8)
+			page.add_child(line)
+			var what := ""
+			if String(r.get("kind", "")) == "activity":
+				what = "Activity: %s" % String(r.get("quest_type", ""))
+			else:
+				what = "Quiz %s  ·  %d question%s" % [str(int(r.get("quiz_id", 0))), (r.get("answers", []) as Array).size(), "" if (r.get("answers", []) as Array).size() == 1 else "s"]
+			var why := QuizSyncManager.last_error(r)
+			var l := UITheme.label(what + ("   —   " + why if why != "" else "   —   not sent yet"), 12, UITheme.MUTED)
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			line.add_child(l)
+			var drop := Button.new()
+			drop.text = "Discard"
+			UITheme.button(drop, &"ghost", 12)
+			var sid := String(r.get("session_id", ""))
+			drop.pressed.connect(func():
+				Global.play_click()
+				QuizSyncManager.discard(sid)
+				_refresh_data_pages())
+			line.add_child(drop)
 
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 10)

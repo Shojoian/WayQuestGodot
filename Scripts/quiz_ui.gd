@@ -281,7 +281,7 @@ func _on_http_response(result: int, code: int, _h: PackedStringArray, body: Pack
 
 	match _pending_action:
 		"list":
-			_quizzes = json.get("quizzes", [])
+			_quizzes = (json.get("quizzes", []) as Array).filter(func(qz): return not String(qz.get("title", "")).begins_with("[Bank]"))
 			_build_quiz_list()
 		"quiz":
 			_questions  = json.get("questions", [])

@@ -752,9 +752,11 @@ func _ready() -> void:
 	btn_bank.pressed.connect(func():
 		Global.play_click()
 		QuizInbox.open_bank())
-	QuizInbox.changed.connect(func():
+	var refresh_bank := func():
 		if is_instance_valid(btn_bank):
-			btn_bank.text = "🗂  Quiz Bank  (%d waiting)" % QuizInbox.count())
+			btn_bank.text = "🗂  Quiz Bank  (%d waiting)" % QuizInbox.count()
+	QuizInbox.changed.connect(refresh_bank)
+	btn_bank.tree_exiting.connect(func(): QuizInbox.changed.disconnect(refresh_bank))
 	profile_vbox.add_child(btn_bank)
 
 	# ── Leaderboard Section ──
