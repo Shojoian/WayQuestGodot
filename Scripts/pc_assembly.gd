@@ -422,14 +422,7 @@ func _ready() -> void:
 	add_child(monitor_area)
 	monitor_area.global_position = $AssemblyArea.global_position
 	
-	monitor_area.body_entered.connect(func(body):
-		if body == player_body:
-			is_near_monitor = true
-	)
-	monitor_area.body_exited.connect(func(body):
-		if body == player_body:
-			is_near_monitor = false
-	)
+	# is_near_monitor is set every frame from is_aiming_at_main_monitor() (aim at the real screen).
 
 	# Connect Global signal to trigger success audio chime on OS completion
 	if not Global.os_installed_completed.is_connected(_on_os_installed_completed):
@@ -1787,9 +1780,10 @@ func _physics_process(delta: float) -> void:
 		var cam_forward = -player_camera.global_transform.basis.z.normalized()
 		var to_table = (table_pos - cam_pos).normalized()
 		var dot = cam_forward.dot(to_table)
-		is_looking_at_rj45 = (dot > 0.45)
+		is_looking_at_rj45 = dot > 0.6 and _rj45_distance() <= CRIMP_RANGE
 	else:
 		is_looking_at_rj45 = false
+	is_near_monitor = is_aiming_at_main_monitor()
 
 	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if status_label:
@@ -1871,6 +1865,63 @@ func _chair_distance() -> float:
 	if chair_area == null or player_body == null:
 		return INF
 	var d := chair_area.global_position - player_body.global_position
+	return Vector2(d.x, d.z).length()
+
+
+## How far (world units, camera to screen) the main PC monitor can be used from.
+const MONITOR_RANGE := 5.5
+var _monitor_box_cache: AABB = AABB()
+var _monitor_box_ready: bool = false
+
+
+## The main PC screen as a world box: the "Pantalla" mesh, or a 2.9 x 1.7 panel at the marker.
+func _main_monitor_box() -> AABB:
+	if _monitor_box_ready:
+		return _monitor_box_cache
+	_monitor_box_ready = true
+	var screen := get_node_or_null("AssemblyArea/Sketchfab_Model/Pantalla") as VisualInstance3D
+	if screen:
+		_monitor_box_cache = screen.global_transform * screen.get_aabb()
+		return _monitor_box_cache
+	var marker := get_node_or_null("AssemblyArea/Monitor_Screen_Main_PC") as Node3D
+	if marker:
+		_monitor_box_cache = AABB(marker.global_position - Vector3(1.45, 0.85, 0.05), Vector3(2.9, 1.7, 0.1))
+	else:
+		_monitor_box_cache = AABB(Vector3.INF, Vector3.ZERO)
+	return _monitor_box_cache
+
+
+## True when the crosshair is on the main PC screen, from its front side and within MONITOR_RANGE.
+## The one hitbox every mode (tutorial, quests, COCs, Free Build, Random Quests) uses for the monitor.
+func is_aiming_at_main_monitor() -> bool:
+	if player_camera == null or is_assembly_mode:
+		return false
+	var box := _main_monitor_box()
+	if box.size == Vector3.ZERO:
+		return false
+	var cam := player_camera.global_position
+	var center := box.get_center()
+	if cam.distance_to(center) > MONITOR_RANGE:
+		return false
+	# Front side: the thin axis of the screen, on the side away from the desk.
+	var axis := box.get_shortest_axis_index()
+	var desk := get_node_or_null("AssemblyArea") as Node3D
+	if desk:
+		var back := signf(desk.global_position[axis] - center[axis])
+		if back != 0.0 and signf(cam[axis] - center[axis]) == back:
+			return false
+	var hit = box.grow(0.15).intersects_ray(cam, -player_camera.global_transform.basis.z)
+	return hit != null
+
+
+## How close (horizontally, world units) the player must be to the RJ45 crimping table.
+const CRIMP_RANGE := 3.5
+
+
+func _rj45_distance() -> float:
+	if rj45_area == null or player_body == null:
+		return INF
+	var d := rj45_area.global_position - player_body.global_position
 	return Vector2(d.x, d.z).length()
 
 
@@ -2021,11 +2072,7 @@ func _input(event: InputEvent) -> void:
 			if not (pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay)) and not (pc2_monitor_overlay and is_instance_valid(pc2_monitor_overlay)):
 				if Input.get_mouse_mode() == Input.MOUSE_MODE_VISIBLE and not _is_mobile():
 					Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-			# Sitting is only on Interact (E / touch button), never on a stray mouse click.
-			if is_near_rj45 and is_looking_at_rj45 and not Global.is_rj45_crimped and not _is_mobile():
-				enter_crimping_mode()
-			elif is_near_chairs3 and not _is_mobile():
-				enter_chairs3_mode()
+			# Sitting and crimping are only on Interact (E / touch button), never on a stray mouse click.
 				
 		var focus_owner = get_viewport().gui_get_focus_owner()
 		var is_typing = focus_owner and (focus_owner is LineEdit or focus_owner is TextEdit)
@@ -3219,6 +3266,8 @@ func _update_server_room_hover() -> void:
 			if not node: node = get_node_or_null("Router/RJ45_TO_PC_Main_PC_Socket")
 		if not node:
 			node = _find_node_recursive(self, c["id"])
+		if c["id"] == "MAIN_PC_MONITOR":
+			continue          # handled below with the screen hitbox
 		if node and player_body:
 			var dist = cam_pos.distance_to(node.global_position)
 			if dist < 5.0:
@@ -3228,6 +3277,8 @@ func _update_server_room_hover() -> void:
 					best_dot = dot
 					best_btn = c["id"]
 					
+	if best_dot < 0.97 and is_aiming_at_main_monitor() and has_node("AssemblyArea/Monitor_Screen_Main_PC"):
+		best_btn = "MAIN_PC_MONITOR"
 	hovered_server_button = best_btn
 	
 	if hovered_server_button != "":

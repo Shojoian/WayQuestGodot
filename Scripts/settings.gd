@@ -48,6 +48,7 @@ func _ready() -> void:
 		if pct: pct.text = "%d%%" % int(Global.speech_volume * 100)
 		speech_slider.value_changed.connect(_on_speech_volume_changed)
 	
+	_initialize_hand_setting()
 	if not Global.is_mobile:
 		_initialize_screen_settings()
 	
@@ -57,6 +58,43 @@ func _ready() -> void:
 		back_btn.mouse_entered.connect(_on_button_hover.bind(back_btn))
 		back_btn.mouse_exited.connect(_on_button_unhover.bind(back_btn))
 		back_btn.pivot_offset = back_btn.size / 2
+
+## Dominant hand row: which hand the first-person view shows (same setting as the pause menu).
+func _initialize_hand_setting() -> void:
+	var scroll_vbox = get_node_or_null("MenuPanel/MarginContainer/VBoxContainer/ScrollContainer/ScrollVBox")
+	if not scroll_vbox:
+		return
+	var label_settings_normal = LabelSettings.new()
+	label_settings_normal.font_color = Color(0.8, 0.9, 1, 0.9)
+	var hand_label = Label.new()
+	hand_label.text = "✋  DOMINANT HAND"
+	hand_label.label_settings = label_settings_normal
+	scroll_vbox.add_child(hand_label)
+	var hand_row = HBoxContainer.new()
+	hand_row.add_theme_constant_override("separation", 12)
+	scroll_vbox.add_child(hand_row)
+	var hand_group := ButtonGroup.new()
+	for h in ["right", "left"]:
+		var hb := Button.new()
+		hb.name = "RightHandButton" if h == "right" else "LeftHandButton"
+		hb.text = "Right hand" if h == "right" else "Left hand"
+		hb.toggle_mode = true
+		hb.button_group = hand_group
+		hb.button_pressed = Global.dominant_hand == h
+		hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hb.custom_minimum_size.y = 44
+		hb.focus_mode = Control.FOCUS_NONE
+		hb.pressed.connect(_on_dominant_hand_chosen.bind(h))
+		hand_row.add_child(hb)
+	var sep = HSeparator.new()
+	scroll_vbox.add_child(sep)
+
+
+func _on_dominant_hand_chosen(hand: String) -> void:
+	Global.play_click()
+	Global.dominant_hand = hand
+	Global.save_settings()
+
 
 func _initialize_screen_settings() -> void:
 	var scroll_vbox = get_node_or_null("MenuPanel/MarginContainer/VBoxContainer/ScrollContainer/ScrollVBox")

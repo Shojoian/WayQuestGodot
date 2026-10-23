@@ -401,9 +401,26 @@ func _spawn_quest_model(quest_id: int) -> void:
 			-center.z * scale_val
 		)
 		_create_static_collision(quest_model_instance)
+		_install_animated_instructor(quest_id, 6.2)    # same world scale as the other characters
 		print("[Quest] Spawned quest model: ", path, " scale: ", scale_val, " position: ", quest_model_instance.position)
 	else:
 		printerr("[Quest] Failed to load quest model at: ", path)
+
+## Shows the instructor as the same animated low-poly character used everywhere else (John for
+## Quest 1, Marie for Quest 2). The old static model stays only for its collision and size.
+func _install_animated_instructor(quest_id: int, height: float) -> void:
+	if quest_model_instance == null or height < 0.1:
+		return
+	for mesh in quest_model_instance.find_children("*", "MeshInstance3D", true, false):
+		(mesh as MeshInstance3D).visible = false
+	var npc := LowPolyHumanoid.new()
+	npc.name = "AnimatedInstructor"
+	npc.apply_preset(&"john" if quest_id == 1 else &"marie")
+	npc.body_height = height * (npc.body_height / 1.75)     # keeps each preset's own height
+	npc.look_target = player_body
+	npc.talk_source = _teacher_ui
+	quest_model_stand.add_child(npc)
+
 
 func _create_static_collision(node: Node) -> void:
 	if node is MeshInstance3D:

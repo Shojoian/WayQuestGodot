@@ -460,6 +460,14 @@ func _ready() -> void:
 		_setup_coc1_2_environment()
 		if ui_node: _setup_task_checklist_ui(ui_node)
 
+	# The mission's instructor stands in the room (Sophie for COC 1 and 4, John for COC 2, Marie for COC 3).
+	var qid: int = Global.active_simulator_quest
+	if not is_free_build and qid >= 11 and qid <= 46 and DisplayServer.get_name() != "headless":
+		var anchor := get_node_or_null("AssemblyArea") as Node3D
+		if anchor == null:
+			anchor = find_child("SERVER_SWITCH", true, false) as Node3D
+		MissionInstructor.new().setup(self, MissionInstructor.preset_for_quest(qid), anchor)
+
 func _remove_inventory_ui() -> void:
 	var ui_node = get_node_or_null("UI")
 	if ui_node:
@@ -918,42 +926,7 @@ func _set_power_cycle_router_active(active: bool) -> void:
 			area.collision_mask = 0
 
 func _is_player_facing_monitor_front() -> bool:
-	if not player_camera:
-		return false
-
-	var mon_node = get_node_or_null("AssemblyArea/Monitor_Screen_Main_PC")
-	if not mon_node: mon_node = get_node_or_null("AssemblyArea/Monitor_Main_PC")
-	if not mon_node: mon_node = find_child("Monitor_Main_PC", true, false)
-	if not mon_node:
-		return false
-
-	var cam_pos = player_camera.global_position
-	var mon_pos = mon_node.global_position
-	var dist = cam_pos.distance_to(mon_pos)
-	if dist > 4.5:
-		return false
-
-	var cam_forward = -player_camera.global_transform.basis.z.normalized()
-	var to_mon = (mon_pos - cam_pos).normalized()
-	var aim_dot = cam_forward.dot(to_mon)
-	if aim_dot < 0.70:
-		return false
-
-	# Position check: Ensure player is not behind the desk / PC case
-	var mon_to_cam = (cam_pos - mon_pos).normalized()
-	var desk_node = get_node_or_null("AssemblyArea")
-	if desk_node:
-		var rel_pos = (cam_pos - desk_node.global_position)
-		if rel_pos.z < -1.2:
-			return false
-
-	# Vector check: Player camera must face towards the front of the monitor screen
-	var mon_front = mon_node.global_transform.basis.z.normalized()
-	var pos_dot = mon_front.dot(mon_to_cam)
-	if mon_to_cam.z < 0.0 and pos_dot < -0.2:
-		return false
-
-	return true
+	return is_aiming_at_main_monitor()
 
 func _setup_coc4_5_environment() -> void:
 	# Initial Power State: UPS Main and Main PC start OFF
@@ -2088,6 +2061,23 @@ func _create_task_tracker_ui_coc1_2(parent: Node = null) -> void:
 
 	_update_task_tracker_coc1_2()
 
+## COC 1.2 steps 1-3 (USB in, UPS on, PC on) follow the real state of the room, so doing them
+## in another order, or undoing one (UPS or PC turned off), is tracked correctly.
+func _sync_coc1_2_step() -> void:
+	if not is_coc1_2 or _coc1_2_step > 3:
+		return
+	var step := 0
+	if usb_quest_state == USBQuestState.INSERTED:
+		step = 1
+		if ups_main_power_on:
+			step = 2
+			if Global.is_pc_power_on:
+				step = 3
+	if step != _coc1_2_step:
+		_coc1_2_step = step
+		_update_task_tracker_coc1_2()
+
+
 func _update_task_tracker_coc1_2() -> void:
 	_update_task_tracker_position()
 	for i in range(_task_step_labels.size()):
@@ -2975,23 +2965,16 @@ func _process(delta: float) -> void:
 		if not is_assembly_mode and player_camera:
 			var monitor_node = get_node_or_null("AssemblyArea/Monitor_Screen_Main_PC")
 			if not monitor_node: monitor_node = get_node_or_null("Monitor_Screen_Main_PC")
-			if monitor_node:
-				var cam_pos = player_camera.global_position
-				var cam_forward = -player_camera.global_transform.basis.z.normalized()
-				var dist = cam_pos.distance_to(monitor_node.global_position)
-				if dist < 6.0:
-					var to_target = (monitor_node.global_position - cam_pos).normalized()
-					var dot = cam_forward.dot(to_target)
-					if dot > 0.75 and hovered_server_button == "":
-						hovered_server_button = "MAIN_PC_MONITOR"
-						var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
-						if status_label:
-							if Global.is_pc_power_on:
-								status_label.text = "Press [E] to Interact with Monitor Screen"
-								status_label.modulate = Color.GREEN
-							else:
-								status_label.text = "Turn on the PC power button first!"
-								status_label.modulate = Color.RED
+			if monitor_node and is_aiming_at_main_monitor() and hovered_server_button == "":
+				hovered_server_button = "MAIN_PC_MONITOR"
+				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+				if status_label:
+					if Global.is_pc_power_on:
+						status_label.text = "Press [E] to Interact with Monitor Screen"
+						status_label.modulate = Color.GREEN
+					else:
+						status_label.text = "Turn on the PC power button first!"
+						status_label.modulate = Color.RED
 
 func _setup_power_cable_colliders() -> void:
 	var power_cable_area = get_node_or_null("AssemblyArea/PowerCable_Plug_Area")
@@ -3509,15 +3492,9 @@ func _process_power_cable_raycast() -> void:
 			var mon = get_node_or_null("AssemblyArea/Monitor_Screen_Main_PC")
 			if not mon: mon = find_child("Monitor_Screen_Main_PC", true, false)
 			if mon and _is_player_facing_monitor_front():
-				var cam_pos = player_camera.global_position
-				var cam_forward = -player_camera.global_transform.basis.z.normalized()
-				var dist = cam_pos.distance_to(mon.global_position)
-				if dist < 6.0:
-					var to_target = (mon.global_position - cam_pos).normalized()
-					if cam_forward.dot(to_target) > 0.85:
-						_hovered_coc4_6_monitor = true
-						hovered_server_button = "MAIN_PC_MONITOR"
-						return
+				_hovered_coc4_6_monitor = true
+				hovered_server_button = "MAIN_PC_MONITOR"
+				return
 
 		# CRITICAL: Always return here so COC 4.6 strictly isolates interaction to valid quest targets only
 		hovered_server_button = ""
@@ -4081,8 +4058,8 @@ func pick_up_rj45_cable() -> void:
 	super.pick_up_rj45_cable()
 
 
-func _show_free_toast(text: String, seconds: float = 3.0) -> void:
-	var ui_node = get_node_or_null("UI")
+func _show_free_toast(text: String, seconds: float = 3.0, host: Node = null) -> void:
+	var ui_node = host if host else get_node_or_null("UI")
 	if ui_node == null:
 		return
 	var old = ui_node.get_node_or_null("FreeBuildToast")
@@ -7400,7 +7377,7 @@ func _pickup_usb_desk() -> void:
 func _pickup_usb_pc() -> void:
 	if _free_blocked("usb"):
 		return
-	if is_coc1_3:
+	if is_coc1_3 or (is_coc1_2 and _coc1_2_step < 6):
 		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 		if status_label:
 			status_label.text = "USB Drive is inserted in PC. Proceed to power on PC!"
@@ -7420,9 +7397,7 @@ func _insert_usb() -> void:
 	super._insert_usb()
 	if is_coc1_2:
 		_stop_coc1_2_usb_flashing()
-		if usb_quest_state == USBQuestState.INSERTED and _coc1_2_step == 0:
-			_coc1_2_step = 1
-			_update_task_tracker_coc1_2()
+		_sync_coc1_2_step()
 	elif is_coc1_3:
 		_stop_coc1_3_usb_flashing()
 		if usb_quest_state == USBQuestState.INSERTED and _coc1_3_step == 0:
@@ -7497,9 +7472,12 @@ func _toggle_ups_main() -> void:
 	if is_coc1_1:
 		return
 	super._toggle_ups_main()
-	if is_coc1_2 and ups_main_power_on and _coc1_2_step == 1:
-		_coc1_2_step = 2
-		_update_task_tracker_coc1_2()
+	if is_coc1_2:
+		if not ups_main_power_on and Global.is_pc_power_on:
+			Global.is_pc_power_on = false          # no UPS power, so the PC goes off too
+			_set_pc_power_visuals(false)
+			_set_light_indicator_color(Color.RED)
+		_sync_coc1_2_step()
 	elif is_coc1_3 and ups_main_power_on and _coc1_3_step == 1:
 		_coc1_3_step = 2
 		_update_task_tracker_coc1_3()
@@ -7540,9 +7518,8 @@ func _press_power_button() -> void:
 	_set_pc_power_visuals(Global.is_pc_power_on)
 	_set_light_indicator_color(Color.GREEN if Global.is_pc_power_on else Color.RED)
 
-	if is_coc1_2 and Global.is_pc_power_on and _coc1_2_step == 2:
-		_coc1_2_step = 3
-		_update_task_tracker_coc1_2()
+	if is_coc1_2:
+		_sync_coc1_2_step()
 	elif is_coc1_3 and Global.is_pc_power_on and _coc1_3_step == 2:
 		_coc1_3_step = 3
 		_update_task_tracker_coc1_3()
@@ -10005,6 +9982,9 @@ func _setup_pc2_style_desktop_ui(root: Control) -> void:
 	var rufus_icon = _create_pc2_desktop_icon("Rufus / USB Tool", "res://assets/installer_icon.png")
 	icons_container.add_child(rufus_icon)
 	rufus_icon.pressed.connect(func():
+		if is_coc1_2 and _coc1_2_step < 4:
+			_show_free_toast("Open 'This PC' first and check that the USB drive (E:) is detected.", 3.0, root)
+			return
 		_open_uac_prompt(root)
 	)
 
@@ -11177,7 +11157,7 @@ func _open_format_warning_popup() -> void:
 
 	ok_btn.pressed.connect(func():
 		_warning_dialog_window.queue_free()
-		if is_coc1_2 and _coc1_2_step < 5:
+		if is_coc1_2 and _coc1_2_step == 4:
 			_coc1_2_step = 5
 			_update_task_tracker_coc1_2()
 		_start_flashing_progress_flow()
@@ -14827,6 +14807,8 @@ var _is_coc2_1_completed: bool = false
 func enter_crimping_mode() -> void:
 	if _free_blocked("crimp"):
 		return
+	if is_free_build and _rj45_distance() > CRIMP_RANGE:
+		return          # too far from the crimping table
 	if is_coc2_1:
 		if _coc2_1_rj45_cooldown > 0.0:
 			return
