@@ -70,6 +70,8 @@ var prefetch_loader: HTTPRequest = null
 var prefetch_queue: Array = []
 var prefetch_busy: bool = false
 var current_prefetch_path: String = ""
+var current_nav_direction: int = 0  # 0 = Left/Right (Existing), 1 = Forward, -1 = Backward
+var current_move_dir: Vector3 = Vector3.ZERO
 
 # --- RUNTIME STATE ---
 var loading_node_id := -1
@@ -91,6 +93,7 @@ var active_schedule_popup: ColorRect = null
 
 @export_group("Damping Settings")
 @export var damping := 10.0
+@export var turn_damping := 2.8
 var target_yaw := 0.0
 var target_pitch := 0.0
 
@@ -192,9 +195,10 @@ func _process(delta: float) -> void:
 		target_yaw = clamp(target_yaw, room_base_yaw - 90.0, room_base_yaw + 90.0)
 		target_pitch = clamp(target_pitch, -60.0, 60.0)
 	
-	# Smoothly interpolate rotation
-	yaw = lerp_angle(deg_to_rad(yaw), deg_to_rad(target_yaw), damping * delta)
-	pitch = lerp(pitch, target_pitch, damping * delta)
+	# Smoothly interpolate rotation (slow, cinematic damping for turns, snappy for manual drag)
+	var active_damping = damping if is_dragging else turn_damping
+	yaw = lerp_angle(deg_to_rad(yaw), deg_to_rad(target_yaw), active_damping * delta)
+	pitch = lerp(pitch, target_pitch, active_damping * delta)
 	
 	yaw = rad_to_deg(yaw)
 	camera.rotation_degrees = Vector3(pitch, yaw, 0)
@@ -542,6 +546,7 @@ func _apply_texture(new_tex: Texture2D):
 	
 	# --- FIRST LOAD: no previous scene, fade in smoothly ---
 	if mat_front.albedo_texture == null:
+		camera.position = Vector3.ZERO
 		_finalize_navigation(target_id)
 		mat_front.albedo_texture = new_tex
 		mat_front.albedo_color = Color(1, 1, 1, 0)
@@ -553,27 +558,81 @@ func _apply_texture(new_tex: Texture2D):
 			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		return
 	
-	# --- SUBSEQUENT LOADS: Smooth motion push (ZERO BLACK SCREEN, ZERO GHOSTING) ---
 	var snap_fov = target_fov
-	var zoomed_in_fov = max(snap_fov - 6.0, min_fov)
-	
 	transition_tween = create_tween()
-	
-	# Step 1: Smoothly push forward towards the arrow (0.12s)
-	transition_tween.tween_property(self, "target_fov", zoomed_in_fov, 0.12)\
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	
-	# Step 2: At peak of forward push, swap texture and finalize navigation
-	transition_tween.chain().tween_callback(func():
-		mat_front.albedo_texture = new_tex
-		mat_front.albedo_color = Color(1, 1, 1, 1)
-		if pano_sphere_back: pano_sphere_back.visible = false
-		_finalize_navigation(target_id)
-	)
-	
-	# Step 3: Smoothly ease FOV back to normal view (0.16s)
-	transition_tween.chain().tween_property(self, "target_fov", snap_fov, 0.16)\
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+	# =========================================================================
+	# 1. FORWARD MOVEMENT TRANSITION EFFECT (ARROWS REMAIN 100% FIXED IN PLACE)
+	# =========================================================================
+	if current_nav_direction == 1 and current_move_dir != Vector3.ZERO:
+		camera.position = Vector3.ZERO
+		var zoomed_in_fov = max(snap_fov - 8.0, min_fov)
+		
+		# Step 1: Smooth forward FOV surge towards the arrow (0.35s)
+		# Camera position stays at Vector3.ZERO so arrow stays completely fixed in place
+		transition_tween.tween_property(self, "target_fov", zoomed_in_fov, 0.35)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		
+		# Step 2: Swap texture at peak of surge and finalize navigation
+		transition_tween.chain().tween_callback(func():
+			mat_front.albedo_texture = new_tex
+			mat_front.albedo_color = Color(1, 1, 1, 1)
+			if pano_sphere_back: pano_sphere_back.visible = false
+			camera.position = Vector3.ZERO
+			_finalize_navigation(target_id)
+		)
+		
+		# Step 3: Smoothly ease FOV back to normal view (0.40s)
+		transition_tween.chain().tween_property(self, "target_fov", snap_fov, 0.40)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+	# =========================================================================
+	# 2. BACKWARD MOVEMENT TRANSITION EFFECT (ARROWS REMAIN 100% FIXED IN PLACE)
+	# =========================================================================
+	elif current_nav_direction == -1 and current_move_dir != Vector3.ZERO:
+		camera.position = Vector3.ZERO
+		var pulled_fov = min(snap_fov + 6.0, max_fov)
+		
+		# Step 1: Smooth backward FOV pull (0.35s)
+		transition_tween.tween_property(self, "target_fov", pulled_fov, 0.35)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		
+		# Step 2: Swap texture at peak of pull and finalize navigation
+		transition_tween.chain().tween_callback(func():
+			mat_front.albedo_texture = new_tex
+			mat_front.albedo_color = Color(1, 1, 1, 1)
+			if pano_sphere_back: pano_sphere_back.visible = false
+			camera.position = Vector3.ZERO
+			_finalize_navigation(target_id)
+		)
+		
+		# Step 3: Smoothly ease FOV back to normal view (0.40s)
+		transition_tween.chain().tween_property(self, "target_fov", snap_fov, 0.40)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+	# =========================================================================
+	# 3. LEFT AND RIGHT MOVEMENTS (KEEP EXISTING TRANSITIONS AS THEY ARE)
+	# =========================================================================
+	else:
+		camera.position = Vector3.ZERO
+		var zoomed_in_fov = max(snap_fov - 6.0, min_fov)
+		
+		# Step 1: Smoothly push forward towards the arrow (0.12s)
+		transition_tween.tween_property(self, "target_fov", zoomed_in_fov, 0.12)\
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		
+		# Step 2: At peak of forward push, swap texture and finalize navigation
+		transition_tween.chain().tween_callback(func():
+			mat_front.albedo_texture = new_tex
+			mat_front.albedo_color = Color(1, 1, 1, 1)
+			if pano_sphere_back: pano_sphere_back.visible = false
+			camera.position = Vector3.ZERO
+			_finalize_navigation(target_id)
+		)
+		
+		# Step 3: Smoothly ease FOV back to normal view (0.16s)
+		transition_tween.chain().tween_property(self, "target_fov", snap_fov, 0.16)\
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 func _finalize_navigation(node_id: int):
 	var data = nodes_data[node_id]
@@ -1397,6 +1456,37 @@ func load_location(node_id, click_pos: Vector3 = Vector3.ZERO):
 		previous_node_id = current_node_id
 	loading_node_id = int(node_id)
 	var data = nodes_data[loading_node_id]
+
+	# Classify movement direction (Forward, Backward, Left/Right) relative to current camera heading
+	var cam_forward = -camera.global_transform.basis.z
+	cam_forward.y = 0.0
+	cam_forward = cam_forward.normalized()
+	
+	var move_dir := Vector3.ZERO
+	if click_pos != Vector3.ZERO:
+		move_dir = Vector3(click_pos.x, 0.0, click_pos.z).normalized()
+	elif current_node_id != -1 and connection_cache.has(current_node_id):
+		for conn in connection_cache[current_node_id]:
+			if int(conn.get("to_node_id", -1)) == loading_node_id:
+				var angle = float(conn.get("direction_angle", 0))
+				var rad = deg_to_rad(90.0 - angle)
+				move_dir = Vector3(-cos(rad), 0.0, sin(rad)).normalized()
+				break
+
+	if move_dir != Vector3.ZERO and cam_forward.length_squared() > 0.01:
+		var dot = cam_forward.dot(move_dir)
+		if dot > 0.35:
+			current_nav_direction = 1  # FORWARD
+			current_move_dir = move_dir
+		elif dot < -0.35:
+			current_nav_direction = -1 # BACKWARD
+			current_move_dir = move_dir
+		else:
+			current_nav_direction = 0  # LEFT / RIGHT (keep existing transition)
+			current_move_dir = move_dir
+	else:
+		current_nav_direction = 0
+		current_move_dir = Vector3.ZERO
 
 	# Rotate character & camera to face the direction of the arrow pressed
 	if click_pos != Vector3.ZERO:
