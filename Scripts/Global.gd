@@ -385,8 +385,12 @@ func clear_pano_spheres() -> void:
 	active_pano_spheres.clear()
 
 func check_orientation() -> void:
-	var size = get_viewport().get_visible_rect().size
-	var new_portrait = size.x < size.y
+	var win := get_window()
+	var new_portrait = win.size.x < win.size.y
+	# Swap the 1152x648 base in portrait, else a phone scales it below 1x and the UI looks tiny.
+	var base := Vector2i(648, 1152) if new_portrait else Vector2i(1152, 648)
+	if win.content_scale_size != base:
+		win.content_scale_size = base
 	is_portrait = new_portrait
 	orientation_changed.emit(is_portrait)
 
