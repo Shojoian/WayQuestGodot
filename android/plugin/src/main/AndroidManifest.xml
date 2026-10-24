@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.wayfinder.sensors">
+
+    <uses-sdk android:minSdkVersion="24" />
+
+    <!-- Optional: the app still works from GPS alone on a phone without a compass. -->
+    <uses-feature
+        android:name="android.hardware.sensor.compass"
+        android:required="false" />
+
+    <!-- The phone's own position fix (startLocation). Asked for at runtime. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-feature
+        android:name="android.hardware.location.gps"
+        android:required="false" />
+
+    <application>
+        <!-- This is how Godot 4.2+ discovers a v2 plugin: the meta-data name is
+             org.godotengine.plugin.v2.<PluginName>, the value is the init class. -->
+        <meta-data
+            android:name="org.godotengine.plugin.v2.WayFinderSensors"
+            android:value="org.wayfinder.sensors.WayFinderSensors" />
+    </application>
+
+</manifest>

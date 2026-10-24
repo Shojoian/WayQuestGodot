@@ -1,3 +1,8 @@
 # Godot 4+ specific ignores
 .godot/
-/android/
+# Android build template (Project > Install Android Build Template); the
+# plugin source in android/plugin/ is kept.
+/android/build/
+/android/.build_version
+# godot-lib cache for android/build_plugin.ps1
+/build/

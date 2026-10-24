@@ -26,6 +26,7 @@ config/icon="res://icon.svg"
 
 Global="*uid://chcpcswdkga07"
 TTSManager="*res://Scripts/TTSManager.gd"
+GodotAIBridgeRuntime="*uid://cxy63xjgf3h0m"
 
 [display]
 
@@ -33,6 +34,10 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation="landscape"
 window/vsync/vsync_mode=0
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/godot_ai_bridge/plugin.cfg", "res://addons/wayfinder_sensors/plugin.cfg")
 
 [input_devices]
 

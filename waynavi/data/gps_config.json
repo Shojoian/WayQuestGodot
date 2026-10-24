@@ -1,0 +1,19 @@
+{
+  "mode": "auto",
+  "api": true,
+  "fallback_to_demo": true,
+  "accuracy_m": 10,
+  "lat": null,
+  "lng": null,
+  "heading_deg": null,
+  "feed_url": "",
+  "feed_seconds": 2,
+  "_help": {
+    "mode": "auto | manual | feed | api | demo",
+    "lat_lng": "Set a fixed position here to pin the blue dot, e.g. 15.8975 / 120.5848.",
+    "heading_deg": "Optional compass heading (0 = north) for the compass card. Leave null when unknown; the card then shows the bearing to your destination.",
+    "feed_url": "A URL polled every feed_seconds for {\"lat\":..,\"lng\":..,\"accuracy_m\":..,\"heading_deg\":..}, e.g. a phone GPS bridge on your LAN.",
+    "api": "false disables the IP geolocation lookup.",
+    "fallback_to_demo": "false keeps an off-campus IP fix instead of the campus demo spot."
+  }
+}

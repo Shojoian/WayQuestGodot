@@ -2,6 +2,7 @@ extends Control
 
 # Using string paths resolved at runtime avoids compile-time circular dependency loops
 const WAYFINDER_SCENE_PATH = "res://scenes/wayfinder.tscn"
+const WAYNAVI_SCENE_PATH = "res://waynavi/scenes/waynavi.tscn"
 const MAIN_MENU_PATH = "res://scenes/panomenu.tscn"
 
 @export_file("*.tscn") var simulation_scene_path: String
@@ -84,6 +85,13 @@ func _on_wayfinder_pressed() -> void:
 
 func _on_start_pressed() -> void:
 	_on_wayfinder_pressed()
+
+# --- WAYNAVI BUTTON ---
+func _on_waynavi_pressed() -> void:
+	print("Transitioning to WayNavi...")
+	Global.stop_music()
+	Global.clear_pano_spheres()
+	get_tree().change_scene_to_file(WAYNAVI_SCENE_PATH)
 
 
 
