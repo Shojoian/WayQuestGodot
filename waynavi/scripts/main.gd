@@ -40,6 +40,17 @@ const GpsScript := preload("res://waynavi/scripts/gps_service.gd")
 const CompassScript := preload("res://waynavi/scripts/compass_badge.gd")
 ## Pure walking rules (arrival, reroute, step progress, line cleanup).
 const Guide := preload("res://waynavi/scripts/route_guidance.gd")
+## Heading low-pass used for the compass dial (see motion_filters.gd).
+const Filters := preload("res://waynavi/scripts/motion_filters.gd")
+## The bottom sheet may cover at most this share of the screen; beyond it the
+## sheet's middle (steps, building details) scrolls instead of growing.
+const SHEET_MAX_FRAC := 0.46
+## Never squeeze the scrolling part below this, even on a short screen.
+const SHEET_MIN_BODY_PX := 96.0
+## Without a phone compass the dial shows the walking direction: the route a
+## few metres ahead of the walker, which is steady, unlike the straight bearing
+## to a door that swings wildly when you are a few metres from it.
+const AHEAD_M := 8.0
 
 var data: CampusData
 var map: CampusMapView
@@ -110,6 +121,28 @@ var _compass_wrap: PanelContainer
 var _compass_dial: Control
 var _compass_head: Label
 var _compass_cap: Label
+## Compass smoothing: the dial and needle ease toward their targets each frame.
+var _dial_filter = Filters.HeadingFilter.new()
+var _needle_filter = Filters.HeadingFilter.new()
+var _dial_target := 0.0
+var _needle_target := NAN
+## True when the target is the phone's heading (already smoothed by GpsService).
+var _dial_live := false
+var _dial_mode := ""
+var _dial_drawn := -999.0
+var _needle_drawn := NAN
+## Marker snapping: the fix projected onto the route line while it is within
+## the GPS error of it. Progress, arrival and the drawn dot use this point;
+## rerouting still uses the raw fix so walking away is noticed.
+var _snap_px := Vector2.ZERO
+var _snapped := false
+## Footprint of the destination building (empty when it has none).
+var _dest_poly := PackedVector2Array()
+## The scrolling middle of the bottom sheet and the row of the current step.
+var _sheet_scroll: ScrollContainer
+var _sheet_body: VBoxContainer
+var _current_step_row: Control
+var _sheet_fit_queued := false
 
 
 func _ready() -> void:
@@ -146,6 +179,10 @@ func _ready() -> void:
 	poll.autostart = true
 	poll.timeout.connect(_sync_names)
 	add_child(poll)
+
+
+func _process(delta: float) -> void:
+	_tick_compass(delta)
 
 
 ## Pulls the building registry from the web admin on start and every
@@ -212,9 +249,12 @@ func _apply_layout(is_portrait: bool) -> void:
 	for c: Control in [_top_stack, _sheet_wrap]:
 		c.anchor_right = 1.0 if is_portrait else 0.0
 		c.offset_right = -MARGIN if is_portrait else MARGIN + LANDSCAPE_COL_W
+	# keep the sheet's buttons clear of the Android gesture / navigation bar
+	_sheet_wrap.offset_bottom = -MARGIN - _bottom_inset()
 	var toast_wrap := _toast.get_parent() as Control
 	toast_wrap.offset_left = 40 if is_portrait else MARGIN * 2 + LANDSCAPE_COL_W
 	toast_wrap.offset_bottom = -150 if is_portrait else -MARGIN
+	_queue_sheet_fit()
 	if is_portrait:
 		_compass_wrap.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		_compass_wrap.position = Vector2(MARGIN, 131)
@@ -222,6 +262,21 @@ func _apply_layout(is_portrait: bool) -> void:
 		# top right, above the zoom column
 		_compass_wrap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 		_compass_wrap.position = Vector2(size.x - _compass_wrap.size.x - MARGIN, MARGIN)
+
+
+## Height of the system bar at the bottom of a phone screen, in this
+## control's units; 0 on desktop.
+func _bottom_inset() -> float:
+	if not Global.is_mobile:
+		return 0.0
+	var safe := DisplayServer.get_display_safe_area()
+	var win := DisplayServer.window_get_size()
+	if win.y <= 0 or safe.size.y <= 0:
+		return 0.0
+	var px := float(win.y - safe.end.y)
+	if px <= 0.0 or px > win.y * 0.15:
+		return 0.0
+	return px * (size.y / float(win.y))
 
 
 ## Shown until a map dataset exists in res://waynavi/data/, so an empty project explains
@@ -628,6 +683,17 @@ func _label(text: String, font_size: int, color: Color, bold: bool = false) -> L
 	return l
 
 
+## A label that wraps onto more lines instead of widening its container. In the
+## bottom sheet every free-text line uses this: a long building name or step
+## used to push the card wider than the screen, so rows ran into each other.
+func _wrap_label(text: String, font_size: int, color: Color, bold: bool = false) -> Label:
+	var l := _label(text, font_size, color, bold)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.custom_minimum_size = Vector2(1, 0)
+	return l
+
+
 func _round_button(glyph: String, tip: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = glyph
@@ -785,7 +851,12 @@ func _select_office(office: Dictionary, animate: bool = true) -> void:
 	_step_index = 0
 	_off_m = 0.0
 	_off_streak = 0
+	_snapped = false
+	_dest_poly = PackedVector2Array()
+	if office.has("pos"):
+		_dest_poly = data.footprint_at(office["pos"] as Vector2)
 	_compute_route(office, animate)
+	_update_snap()
 	_refresh_sheet()
 
 
@@ -880,7 +951,14 @@ func _compute_route(office: Dictionary, animate: bool) -> void:
 	var pts := PackedVector2Array([_gps_px, _route_start])
 	pts.append_array(data.path_points(_route_ids))
 	# coincident points draw as a cap or a doubled line, so drop them first
-	_route_pts = Guide.dedupe(pts, 0.6)
+	pts = Guide.dedupe(pts, 0.6)
+	# Walkways digitised against a wall would draw the route along (or over)
+	# the building edge: centre the line in the walkway, clear of the walls.
+	# The destination's own footprint is exempt - the door stub must reach it.
+	var door_poly := _dest_poly
+	if door_poly.is_empty() and data.nodes.has(_goal_node):
+		door_poly = data.footprint_at(data.nodes[_goal_node]["pos"] as Vector2)
+	_route_pts = Guide.dedupe(data.centre_route(pts, door_poly), 0.6)
 	_steps = _build_steps(_route_ids, _goal_node)
 	# The line starts where the walker stands, so a fresh route starts at its
 	# first step: keeping the old arc/index would pick a later step of a list
@@ -900,6 +978,7 @@ func _compute_route(office: Dictionary, animate: bool) -> void:
 		return
 	map.route_ids = _route_ids
 	map.route_pts = _route_pts
+	map.route_passed = 0.0
 	map.route_connector = _start_offset > 0.5
 	map.route_unmapped_leg = _unmapped_leg > 0.01
 	map.start_node = _start_node
@@ -939,6 +1018,7 @@ func _show_destination_only(target: String) -> void:
 	map.route_connector = false
 	map.route_unmapped_leg = false
 	map.route_progress = 1.0
+	map.route_passed = 0.0
 	map.dest_node = target
 	map.highlight_node = target
 	map.dest_text = str(_dest.get("name", ""))
@@ -1099,12 +1179,66 @@ func _refresh_sheet() -> void:
 	if _sheet_box == null:
 		return
 	_clear(_sheet_box)
+	_sheet_scroll = null
+	_sheet_body = null
+	_current_step_row = null
 	_update_compass()
 	_sheet_sig = _sheet_signature()
 	if not _dest.is_empty():
 		_build_route_sheet()
+	else:
+		_build_idle_sheet()
+	_queue_sheet_fit()
+
+
+func _queue_sheet_fit() -> void:
+	if _sheet_fit_queued or _sheet_wrap == null:
 		return
-	_build_idle_sheet()
+	_sheet_fit_queued = true
+	_fit_sheet.call_deferred()
+
+
+## Caps the bottom sheet at SHEET_MAX_FRAC of the screen. The header (name,
+## distance) and the buttons stay put; only the middle - the route steps and
+## building details - scrolls, so nothing is pushed off screen or drawn on top
+## of something else however long the instructions get. Also keeps the toast
+## floating just above the sheet instead of over its text.
+func _fit_sheet() -> void:
+	_sheet_fit_queued = false
+	var sc := _sheet_scroll
+	var body := _sheet_body
+	if sc != null and body != null:
+		# wrapped labels only know their height once they have a width
+		await get_tree().process_frame
+		if not is_instance_valid(sc) or not is_instance_valid(body) or sc != _sheet_scroll:
+			return
+		var content_h := body.get_combined_minimum_size().y
+		var rest_h := _sheet_wrap.get_combined_minimum_size().y - sc.get_combined_minimum_size().y
+		var max_h := size.y * SHEET_MAX_FRAC - rest_h
+		var h := minf(content_h, maxf(max_h, SHEET_MIN_BODY_PX))
+		sc.custom_minimum_size = Vector2(0.0, h)
+		sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if content_h > h + 0.5 \
+			else ScrollContainer.SCROLL_MODE_DISABLED
+		_place_toast(rest_h + h)
+		var row := _current_step_row
+		if row != null and content_h > h + 0.5:
+			await get_tree().process_frame
+			if is_instance_valid(sc) and is_instance_valid(row) and sc == _sheet_scroll:
+				sc.ensure_control_visible(row)
+		return
+	await get_tree().process_frame
+	_place_toast(_sheet_wrap.get_combined_minimum_size().y)
+
+
+## Floats the toast a little above the sheet in portrait (it used to sit at a
+## fixed height, on top of the sheet's text once the sheet grew).
+func _place_toast(sheet_h: float) -> void:
+	if _toast == null or _sheet_wrap == null:
+		return
+	var toast_wrap := _toast.get_parent() as Control
+	if toast_wrap == null or not Global.is_portrait:
+		return
+	toast_wrap.offset_bottom = -(sheet_h + MARGIN + _bottom_inset() + 12.0)
 
 
 ## Rebuilds the card only when the text it shows has actually changed: the GPS
@@ -1132,12 +1266,13 @@ func _remaining_m() -> float:
 
 func _build_idle_sheet() -> void:
 	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
 	_sheet_box.add_child(h)
 	h.add_child(_label("Where to?", 19, C_TEXT, true))
-	var sp := Control.new()
-	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(sp)
-	h.add_child(_label("tap a building or search", 12, C_MUTED))
+	var hint := _wrap_label("tap a building or search", 12, C_MUTED)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(hint)
 
 	# where the app currently thinks you are
 	var loc := HBoxContainer.new()
@@ -1157,7 +1292,7 @@ func _build_idle_sheet() -> void:
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	loc.add_child(info)
 	info.add_child(_label("Your location", 14, C_TEXT, true))
-	info.add_child(_label(_gps_detail(), 11, C_MUTED))
+	info.add_child(_wrap_label(_gps_detail(), 11, C_MUTED))
 	var find := _button("Locate", false, _locate)
 	find.add_theme_font_size_override("font_size", 12)
 	find.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1193,6 +1328,12 @@ func _build_idle_sheet() -> void:
 	for o in picked:
 		var b := _button(str(o["name"]), false, _select_office.bind(o, true))
 		b.name = "chip"
+		# a very long name is shortened instead of widening the sheet
+		var natural_w := b.get_combined_minimum_size().x
+		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		b.clip_text = true
+		b.custom_minimum_size = Vector2(minf(natural_w, 260.0), 0)
+		b.tooltip_text = str(o["name"])
 		chips.add_child(b)
 
 
@@ -1215,17 +1356,17 @@ func _build_route_sheet() -> void:
 	titles.add_theme_constant_override("separation", 1)
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(titles)
-	titles.add_child(_label(name, 19, C_TEXT, true))
+	titles.add_child(_wrap_label(name, 19, C_TEXT, true))
 	var summary := CampusData.building_summary(_dest.get("info", {}))
 	if summary != "":
-		titles.add_child(_label(summary, 12, C_MUTED))
+		titles.add_child(_wrap_label(summary, 12, C_MUTED))
 	if not _gps_ok:
-		titles.add_child(_label("Waiting for a location fix", 13, C_MUTED))
+		titles.add_child(_wrap_label("Waiting for a location fix", 13, C_MUTED))
 	elif not _on_campus:
-		titles.add_child(_label("%s from campus - no walking route" %
+		titles.add_child(_wrap_label("%s from campus - no walking route" %
 			CampusData.format_distance(data.distance_to_campus_m(_gps_px)), 13, C_MUTED))
 	elif _arrived:
-		titles.add_child(_label("You have arrived", 13, C_GOOD))
+		titles.add_child(_wrap_label("You have arrived", 13, C_GOOD))
 	elif _route_total > 0.0:
 		var left := _remaining_m()
 		var summary_text := "%s walk | %s" % [
@@ -1234,40 +1375,63 @@ func _build_route_sheet() -> void:
 		if left < _route_total - 2.0:
 			summary_text = "%s left | %s" % [
 				CampusData.format_distance(left), CampusData.format_time(left)]
-		titles.add_child(_label(summary_text, 13, C_MUTED))
+		titles.add_child(_wrap_label(summary_text, 13, C_MUTED))
 	else:
-		titles.add_child(_label("No mapped walking path from here", 13, C_MUTED))
+		titles.add_child(_wrap_label("No mapped walking path from here", 13, C_MUTED))
+
+	# Everything between the header and the buttons scrolls as one block once
+	# it would make the sheet taller than SHEET_MAX_FRAC (see _fit_sheet), so a
+	# long step list can no longer squeeze or cover the building details.
+	_sheet_scroll = ScrollContainer.new()
+	_sheet_scroll.name = "SheetBody"
+	_sheet_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_sheet_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_sheet_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sheet_box.add_child(_sheet_scroll)
+	_sheet_body = VBoxContainer.new()
+	_sheet_body.add_theme_constant_override("separation", 10)
+	_sheet_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# room for the scrollbar so it never sits on top of the text
+	var body_pad := MarginContainer.new()
+	body_pad.add_theme_constant_override("margin_right", 6)
+	body_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body_pad.mouse_filter = Control.MOUSE_FILTER_PASS
+	_sheet_scroll.add_child(body_pad)
+	body_pad.add_child(_sheet_body)
 
 	var from_row := HBoxContainer.new()
 	from_row.add_theme_constant_override("separation", 6)
-	_sheet_box.add_child(from_row)
+	_sheet_body.add_child(from_row)
 	var from_text := "From your location" if _gps_ok else "From " + _node_name(_start_node)
-	var from_label := _label(from_text, 12, C_MUTED)
-	from_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var from_label := _wrap_label(from_text, 12, C_MUTED)
+	from_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	from_row.add_child(from_label)
 	var here := _button("Locate", false, _locate)
 	here.add_theme_font_size_override("font_size", 12)
+	here.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	from_row.add_child(here)
 
 	if _unmapped_leg > 0.01:
-		_sheet_box.add_child(_label(
+		_sheet_body.add_child(_wrap_label(
 			"* The last %s to this entrance are not mapped as walkways." %
 			CampusData.format_distance(_unmapped_leg), 11, C_AMBER))
 
 	if _arrived:
-		_sheet_box.add_child(_arrival_card())
+		_sheet_body.add_child(_arrival_card())
 	elif not _steps.is_empty():
-		var sc := ScrollContainer.new()
-		# three whole rows: a half-clipped row reads as a rendering bug
-		sc.custom_minimum_size = Vector2(0, minf(42.0 * _steps.size(), 126.0))
-		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		_sheet_box.add_child(sc)
 		var list := VBoxContainer.new()
-		list.add_theme_constant_override("separation", 2)
+		list.add_theme_constant_override("separation", 4)
 		list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sc.add_child(list)
+		_sheet_body.add_child(list)
 		for i in _steps.size():
-			list.add_child(_step_row(_steps[i], i))
+			var row := _step_row(_steps[i], i)
+			if i == _step_index and not _arrived:
+				_current_step_row = row
+			list.add_child(row)
+
+	var floors := _floors_block(_dest.get("info", {}))
+	if floors != null:
+		_sheet_body.add_child(floors)
 
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 8)
@@ -1298,19 +1462,59 @@ func _arrival_card() -> Control:
 	v.add_theme_constant_override("separation", 2)
 	box.add_child(v)
 	v.add_child(_label("You have arrived", 17, C_TEXT, true))
-	v.add_child(_label("%s is right here." % str(_dest.get("name", "Your destination")),
+	v.add_child(_wrap_label("%s is right here." % str(_dest.get("name", "Your destination")),
 		12, C_MUTED))
 	return box
+
+
+## "Floors & rooms" for the destination, one wrapped line per floor, from the
+## registry's floor layout. Null when the building has no layout.
+func _floors_block(info: Dictionary) -> Control:
+	var grid: Variant = info.get("layout")
+	if typeof(grid) != TYPE_ARRAY or (grid as Array).is_empty():
+		return null
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var any := false
+	var floor_no := 0
+	for floor_rooms in grid:
+		floor_no += 1
+		if typeof(floor_rooms) != TYPE_ARRAY:
+			continue
+		var names: PackedStringArray = []
+		for r in floor_rooms:
+			var s := str(r).strip_edges()
+			if s != "":
+				names.append(s)
+		if names.is_empty():
+			continue
+		if not any:
+			box.add_child(_label("Floors & rooms", 13, C_TEXT, true))
+			any = true
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 8)
+		box.add_child(line)
+		var tag := _label("Floor %d" % floor_no, 11, C_AMBER, true)
+		tag.custom_minimum_size = Vector2(52, 0)
+		tag.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		line.add_child(tag)
+		line.add_child(_wrap_label(", ".join(names), 12, C_MUTED))
+	return box if any else null
 
 
 func _step_row(step: Dictionary, index: int) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
+	# a minimum, not a fixed height: a step that wraps to two lines grows the
+	# row instead of spilling into the next one
 	row.custom_minimum_size = Vector2(0, 40)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	var badge := Panel.new()
 	badge.custom_minimum_size = Vector2(22, 22)
 	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE  # let a drag scroll the list
 	var bs := StyleBoxFlat.new()
 	bs.set_corner_radius_all(11)
 	var kind := str(step["kind"])
@@ -1346,7 +1550,8 @@ func _step_row(step: Dictionary, index: int) -> Control:
 		ink = Color(C_MUTED.r, C_MUTED.g, C_MUTED.b, 0.6)
 	elif current and kind == "walk":
 		ink = C_TEXT
-	texts.add_child(_label(str(step["text"]), 14, ink, current))
+	texts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	texts.add_child(_wrap_label(str(step["text"]), 14, ink, current))
 	var d := float(step["dist"])
 	# the step being walked counts down to its corner, so a long straight leg
 	# does not look like a direction that never changes
@@ -1374,8 +1579,12 @@ func _on_gps_fix(fix: Dictionary) -> void:
 	_update_gps_pill()
 	if not _dest.is_empty():
 		_maybe_recompute()
+		_update_snap()
 		_update_progress()
 		_check_arrival()
+	else:
+		_update_snap()
+	_update_compass()
 		if OS.is_debug_build():
 			print("[gps] to goal %.0f m | off line %.0f m | left %.0f m | step %d/%d%s" % [
 				_gps_px.distance_to(data.nodes[_goal_node]["pos"]) * data.metres_per_pixel()
@@ -1450,7 +1659,9 @@ func _maybe_recompute() -> void:
 func _update_progress() -> void:
 	if _route_pts.size() < 2 or not _gps_ok or _route_total <= 0.0:
 		return
-	_route_arc_m = Guide.arc_length_at(_route_pts, _gps_px) * data.metres_per_pixel()
+	var here := _walker_px()
+	var arc_px := Guide.arc_length_at(_route_pts, here)
+	_route_arc_m = arc_px * data.metres_per_pixel()
 	if _arrived:
 		_route_arc_m = _route_total
 	_step_index = Guide.step_index(_steps, _route_arc_m, _step_index)
@@ -1459,21 +1670,56 @@ func _update_progress() -> void:
 		line_px += _route_pts[i - 1].distance_to(_route_pts[i])
 	var frac := 1.0
 	if line_px > 0.0001:
-		frac = clampf(Guide.arc_length_at(_route_pts, _gps_px) / line_px, 0.0, 1.0)
-	if map != null and not (_reveal_tween != null and _reveal_tween.is_running()):
-		map.route_progress = frac
+		frac = clampf(arc_px / line_px, 0.0, 1.0)
+	if _arrived:
+		frac = 1.0
+	if map != null:
+		# route_progress is the draw-on reveal; how far the walker has come is
+		# route_passed, drawn muted so the bright line starts at the dot
+		map.route_passed = frac
+		map.queue_redraw()
+
+
+## The position guidance works from: the fix snapped onto the route line when
+## it is within GPS error of it, otherwise the raw fix.
+func _walker_px() -> Vector2:
+	return _snap_px if _snapped else _gps_px
+
+
+## Marker snapping. GPS error is mostly sideways noise; while the fix is within
+## that error of the route, the walker is taken to be on the route. Progress,
+## the step list and arrival then advance smoothly, and the dot sits on the
+## line instead of wandering beside it. Farther away the raw fix is used, so
+## leaving the route still shows (and _maybe_recompute still reroutes).
+func _update_snap() -> void:
+	_snapped = false
+	_snap_px = _gps_px
+	if _gps_ok and not _dest.is_empty() and not _arrived and _route_pts.size() > 1:
+		var acc := float(_gps_fix.get("accuracy_m", 0.0))
+		var off := Guide.distance_to_polyline(_route_pts, _gps_px) * data.metres_per_pixel()
+		if Guide.should_snap(off, acc):
+			_snap_px = Guide.closest_point_on_polyline(_route_pts, _gps_px)
+			_snapped = true
+	if map != null:
+		map.gps_px = _snap_px
 		map.queue_redraw()
 
 
 ## Timer tick while a route is open: standing still stops the fix stream, so
-## without this the three arrival checks would never complete at the door.
+## without this the arrival checks would never complete at the door.
 func _on_arrival_tick() -> void:
 	if _dest.is_empty() or _arrived or not _gps_ok:
 		return
 	_check_arrival()
 
 
-## Arrival: three fixes in a row inside max(8 m, 1.5 x accuracy) of the goal.
+## Arrival. Any of these, on ARRIVE_FIXES checks (a miss only steps back one):
+##   - the walker is within the arrival radius of the door, i.e. the GPS
+##     accuracy capped to 6..15 m (measured from the snapped position);
+##   - the fix is snapped to the route and less than ARRIVE_ROUTE_LEFT_M of it
+##     is left (the walker stopped just short of the door);
+##   - the raw fix is inside the destination's footprint near the end of the
+##     route (indoors, where GPS is coarse and lands inside the walls).
 func _check_arrival() -> void:
 	if _dest.is_empty() or _arrived:
 		return
@@ -1483,10 +1729,18 @@ func _check_arrival() -> void:
 		_arrive_streak = 0
 		return
 	var acc := float(_gps_fix.get("accuracy_m", 0.0))
-	var d: float = _gps_px.distance_to(data.nodes[_goal_node]["pos"]) \
+	var d: float = _walker_px().distance_to(data.nodes[_goal_node]["pos"]) \
 		* data.metres_per_pixel()
-	_arrive_streak = Guide.arrival_update(_arrive_streak, Guide.arrival_hit(d, acc))
-	if Guide.arrived(_arrive_streak, d, acc):
+	var left := _remaining_m() if _route_total > 0.0 else INF
+	var inside := Guide.arrival_hit(d, acc)
+	if not inside and _snapped and left <= Guide.ARRIVE_ROUTE_LEFT_M:
+		inside = true
+	if not inside and _dest_poly.size() >= 3 \
+			and Geometry2D.is_point_in_polygon(_gps_px, _dest_poly) \
+			and (left <= Guide.ARRIVE_FOOTPRINT_LEFT_M or not _snapped):
+		inside = true
+	_arrive_streak = Guide.arrival_update(_arrive_streak, inside)
+	if inside and _arrive_streak >= Guide.ARRIVE_FIXES:
 		_set_arrived()
 
 
@@ -1496,6 +1750,7 @@ func _set_arrived() -> void:
 	_arrived = true
 	_route_arc_m = _route_total
 	_step_index = maxi(_steps.size() - 1, 0)
+	_update_snap()  # arrived: the dot goes back to the plain fix
 	if OS.is_debug_build():
 		print("[route] arrived at %s after %.0f m" % [
 			str(_dest.get("name", _goal_node)), _route_total])
@@ -1503,6 +1758,7 @@ func _set_arrived() -> void:
 		if _reveal_tween != null and _reveal_tween.is_valid():
 			_reveal_tween.kill()
 		map.route_progress = 1.0
+		map.route_passed = 1.0
 		map.queue_redraw()
 	_refresh_sheet()
 	_toast_msg("You have arrived at " + str(_dest.get("name", "your destination")))
@@ -1690,12 +1946,15 @@ func _clear_route() -> void:
 	_off_m = 0.0
 	_off_streak = 0
 	_goal_node = ""
+	_dest_poly = PackedVector2Array()
 	_door_pick.reset()
 	if _reveal_tween != null and _reveal_tween.is_valid():
 		_reveal_tween.kill()
+	_update_snap()
 	if map != null:
 		map.route_ids = []
 		map.route_pts = PackedVector2Array()
+		map.route_passed = 0.0
 		map.route_connector = false
 		map.route_unmapped_leg = false
 		map.dest_node = ""
@@ -1710,38 +1969,102 @@ func _clear_route() -> void:
 # ---------------------------------------------------------------- compass ---
 
 ## Keeps the dial honest. A device heading wins when one exists (a phone bridge
-## or the feed can supply `heading_deg`); otherwise the dial shows the bearing to
-## the destination, and with no destination it is simply north-up. The amber
-## needle is only drawn for a real heading, where it adds information.
+## or the feed can supply `heading_deg`); otherwise the dial shows the walking
+## direction to the destination, and with no destination it is simply north-up.
+## The amber needle is only drawn for a real heading, where it adds information.
+##
+## This only sets the targets; _tick_compass eases the dial toward them every
+## frame, so neither a jittery fix nor a noisy sensor can make it shake.
 func _update_compass() -> void:
 	if _compass_dial == null:
 		return
 	var fix_heading := float(_gps_fix.get("heading_deg", -1.0))
 	var has_heading := _gps_ok and fix_heading >= 0.0
-	var dest_bearing := NAN
-	if _gps_ok and not _dest.is_empty() and _dest.has("pos"):
-		dest_bearing = _bearing(_gps_px, _dest["pos"] as Vector2)
+	var walk_bearing := _walk_bearing()
 
 	var shown := 0.0
 	var caption := "north up"
 	var needle := NAN
+	var mode := "north"
 	if has_heading:
 		shown = fix_heading
 		caption = "facing"
-		if not is_nan(dest_bearing):
-			needle = dest_bearing
-	elif not is_nan(dest_bearing):
-		shown = dest_bearing
+		mode = "facing"
+		if not is_nan(walk_bearing):
+			needle = walk_bearing
+	elif not is_nan(walk_bearing):
+		shown = walk_bearing
 		caption = "to " + str(_dest.get("name", "destination"))
-	elif _gps_ok:
-		caption = "north up"
+		mode = "to:" + str(_dest.get("name", ""))
 
+	# the dial changed meaning (new destination, compass came on): jump, do
+	# not sweep across the card
+	if mode != _dial_mode:
+		_dial_mode = mode
+		_dial_filter.snap(shown)
+		_needle_filter.snap(-1.0 if is_nan(needle) else needle)
+	_dial_target = shown
+	_dial_live = has_heading
+	_needle_target = needle
+	if _compass_cap != null:
+		_compass_cap.text = caption if _gps_ok else "no location yet"
+	_tick_compass(0.0)
+
+
+## Eases the dial and needle toward their targets (called every frame). The
+## phone heading arrives already low-passed from GpsService, so it is drawn as
+## is; the GPS-derived walking direction is smoothed here.
+func _tick_compass(delta: float) -> void:
+	if _compass_dial == null:
+		return
+	var shown := _dial_target
+	if _dial_live:
+		_dial_filter.snap(_dial_target)
+	else:
+		shown = _dial_filter.update(_dial_target, delta)
+	var needle := NAN
+	if not is_nan(_needle_target):
+		needle = _needle_filter.update(_needle_target, delta)
+	if map != null:
+		# the blue beam on the dot follows the same smoothed phone heading
+		var cone := shown if _dial_live else -1.0
+		if absf(cone - map.gps_heading_deg) > 0.05:
+			map.gps_heading_deg = cone
+			map.queue_redraw()
+	var moved := absf(wrapf(shown - _dial_drawn, -180.0, 180.0)) > 0.05
+	var needle_moved := is_nan(needle) != is_nan(_needle_drawn) \
+		or (not is_nan(needle) and absf(wrapf(needle - _needle_drawn, -180.0, 180.0)) > 0.05)
+	if not moved and not needle_moved:
+		return
+	_dial_drawn = shown
+	_needle_drawn = needle
 	_compass_dial.set_directions(shown, needle)
 	if _compass_head != null:
 		var deg := int(round(fposmod(shown, 360.0))) % 360
 		_compass_head.text = "%d° %s" % [deg, _cardinal_short(shown)]
-	if _compass_cap != null:
-		_compass_cap.text = caption if _gps_ok else "no location yet"
+
+
+## Which way to walk now, degrees from north (NAN when there is no route or
+## fix). Taken from the route a few metres ahead of the walker: the straight
+## bearing to the door swings through large angles with every small step once
+## you are close, which is what made the dial spin near a destination.
+func _walk_bearing() -> float:
+	if not _gps_ok or _dest.is_empty() or _arrived:
+		return NAN
+	var mpp := data.metres_per_pixel()
+	var here := _walker_px()
+	if _route_pts.size() > 1:
+		var arc_px := Guide.arc_length_at(_route_pts, here)
+		var ahead := Guide.point_at_arc(_route_pts, arc_px + AHEAD_M / mpp)
+		if ahead.distance_to(here) * mpp > 1.5:
+			return _bearing(here, ahead)
+	if _dest.has("pos"):
+		var target := _dest["pos"] as Vector2
+		# within a few metres the bearing is noise; hold the last one
+		if target.distance_to(here) * mpp > 4.0:
+			return _bearing(here, target)
+		return _dial_target if _dial_mode.begins_with("to:") else NAN
+	return NAN
 
 
 static func _cardinal_short(bearing: float) -> String:

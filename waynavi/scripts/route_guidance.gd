@@ -5,12 +5,30 @@ extends RefCounted
 ## cleaned before drawing. No scene tree, no data files — so `test_routes.gd`
 ## can exercise every rule directly.
 
-## Arrival needs the walker inside this radius, or 1.5x the GPS accuracy when
-## that is wider (a coarse fix must not claim you are at the door).
-const ARRIVE_MIN_M := 8.0
-const ARRIVE_ACC_MULT := 1.5
-## Consecutive fixes that must agree before the arrival card is shown.
-const ARRIVE_FIXES := 3
+## Arrival radius: the GPS accuracy, but never tighter than ARRIVE_MIN_M (a good
+## fix still wobbles a few metres) and never wider than ARRIVE_MAX_M. Without
+## the cap a 30 m indoor fix used to stretch the circle to 45 m and fire early,
+## and without the floor a walker at the door waited for a perfect fix.
+const ARRIVE_MIN_M := 6.0
+const ARRIVE_MAX_M := 15.0
+const ARRIVE_ACC_MULT := 1.0
+## Fixes inside the radius needed before the arrival card is shown. The
+## counter steps back by one on a miss instead of resetting, so one stray
+## indoor fix does not restart the wait at the door.
+const ARRIVE_FIXES := 2
+## With the fix snapped onto the route, this little route left counts as being
+## at the destination (the route ends at the door, the walker may stop short).
+const ARRIVE_ROUTE_LEFT_M := 5.0
+## Inside the destination's own footprint counts as arrived once the route says
+## the walker is at most this far from the door (indoor GPS lands inside walls).
+const ARRIVE_FOOTPRINT_LEFT_M := 30.0
+
+## Marker snapping: a fix this close to the route line is drawn and measured on
+## the line (perpendicular GPS noise removed). The reach follows the accuracy,
+## within these bounds; farther out the raw fix is used so going off-route
+## still shows and still triggers a reroute.
+const SNAP_MIN_M := 5.0
+const SNAP_MAX_M := 15.0
 
 ## A route is only replaced when the new one is meaningfully shorter, so noise
 ## between two parallel walkways cannot make the line flicker.
@@ -31,16 +49,58 @@ const OFF_PATH_M := 40.0
 
 
 static func arrival_radius(accuracy_m: float) -> float:
-	return maxf(ARRIVE_MIN_M, ARRIVE_ACC_MULT * maxf(accuracy_m, 0.0))
+	return clampf(ARRIVE_ACC_MULT * maxf(accuracy_m, 0.0), ARRIVE_MIN_M, ARRIVE_MAX_M)
 
 
 static func arrival_hit(distance_m: float, accuracy_m: float) -> bool:
 	return distance_m <= arrival_radius(accuracy_m)
 
 
-## Runs the arrival counter: one more fix inside the radius, or a reset.
+## Runs the arrival counter: one more fix inside the radius, or one step back.
+## Capped just above ARRIVE_FIXES so a long wait inside cannot bank credit.
 static func arrival_update(count: int, inside: bool) -> int:
-	return count + 1 if inside else 0
+	if inside:
+		return mini(count + 1, ARRIVE_FIXES + 1)
+	return maxi(count - 1, 0)
+
+
+## How far from the route line a fix may be and still be snapped onto it.
+static func snap_reach(accuracy_m: float) -> float:
+	return clampf(maxf(accuracy_m, 0.0), SNAP_MIN_M, SNAP_MAX_M)
+
+
+static func should_snap(off_line_m: float, accuracy_m: float) -> bool:
+	return off_line_m <= snap_reach(accuracy_m)
+
+
+## The point on `pts` closest to `p`.
+static func closest_point_on_polyline(pts: PackedVector2Array, p: Vector2) -> Vector2:
+	if pts.size() == 1:
+		return pts[0]
+	var best := p
+	var best_d := INF
+	for i in range(1, pts.size()):
+		var q := Geometry2D.get_closest_point_to_segment(p, pts[i - 1], pts[i])
+		var d := q.distance_squared_to(p)
+		if d < best_d:
+			best_d = d
+			best = q
+	return best
+
+
+## The point `arc` units along `pts` (clamped to the ends).
+static func point_at_arc(pts: PackedVector2Array, arc: float) -> Vector2:
+	if pts.is_empty():
+		return Vector2.ZERO
+	if arc <= 0.0:
+		return pts[0]
+	var acc := 0.0
+	for i in range(1, pts.size()):
+		var seg := pts[i - 1].distance_to(pts[i])
+		if acc + seg >= arc:
+			return pts[i - 1].lerp(pts[i], (arc - acc) / maxf(seg, 0.0001))
+		acc += seg
+	return pts[pts.size() - 1]
 
 
 static func arrived(count: int, distance_m: float, accuracy_m: float) -> bool:

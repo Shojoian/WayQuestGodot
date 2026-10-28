@@ -23,6 +23,26 @@ const NAMES_CACHE := "user://building_names.json"
 ## How each footprint behaves for walking; see the file's own comment.
 const SURFACES_FILE := "surfaces.json"
 
+## Route-line clearance. Several walkways were digitised hugging a wall (some
+## under half a metre from it), so the drawn route looked as if it ran along or
+## into the building. centre_route() pushes the line this far off solid walls,
+## or to the middle of the gap when two walls are closer than twice this.
+const WALL_CLEARANCE_M := 1.2
+## Densify the route to this spacing before centring, so a long segment that
+## only touches a wall in the middle still gets bent away from it.
+const CENTRE_STEP_M := 1.0
+## After centring, points that deviate less than this from a straight line are
+## dropped again (keeps the polyline light without visibly changing it).
+const CENTRE_SIMPLIFY_M := 0.15
+## Shortcut links (_link_nearby_vertices) are not mapped walkways: they cost
+## this much more than their length so a real walkway wins whenever the two
+## are close, and they need this much room from any wall to be added at all.
+const LINK_COST_SCALE := 1.25
+const LINK_MIN_CLEARANCE_M := 0.8
+## A route_from() start whose straight connector crosses a wall is skipped in
+## favour of a clean one that is at most this much farther away.
+const CONNECTOR_DETOUR_M := 30.0
+
 var map_w := 0.0
 var map_h := 0.0
 var m_per_px := 0.0
@@ -53,6 +73,8 @@ var error := ""
 var _gx := Vector3.ZERO
 var _gy := Vector3.ZERO
 var _components: Array = []
+## Bounding boxes of the footprints that block walking, for quick rejects.
+var _wall_rects: Array = []
 
 
 ## Metres per pixel, falling back to 1 when the dataset does not state it.
@@ -994,6 +1016,197 @@ func _segment_hits_polygon(a: Vector2, b: Vector2, poly: PackedVector2Array) -> 
 	return false
 
 
+## True when the polyline runs through a footprint marked "restricted". Those
+## are never routed through, not even as a last resort.
+func edge_restricted(pts: PackedVector2Array) -> bool:
+	for b in buildings:
+		if str(b.get("surface", "solid")) != "restricted":
+			continue
+		if _polyline_hits_polygon(pts, b["pts"]):
+			return true
+	return false
+
+
+## The footprint (any surface) that contains `p`, or an empty array.
+func footprint_at(p: Vector2) -> PackedVector2Array:
+	for b in buildings:
+		var poly: PackedVector2Array = b["pts"]
+		if poly.size() >= 3 and Geometry2D.is_point_in_polygon(p, poly):
+			return poly
+	return PackedVector2Array()
+
+
+## Smallest distance (px) between the segment a-b and any solid wall; 0 when
+## the segment touches or crosses one.
+func _segment_clearance_px(a: Vector2, b: Vector2) -> float:
+	var best := INF
+	for bld in buildings:
+		if is_walkable(bld):
+			continue
+		var poly: PackedVector2Array = bld["pts"]
+		if _segment_hits_polygon(a, b, poly):
+			return 0.0
+		for k in poly.size():
+			var pair := Geometry2D.get_closest_points_between_segments(
+				a, b, poly[k], poly[(k + 1) % poly.size()])
+			best = minf(best, pair[0].distance_to(pair[1]))
+	return best
+
+
+func _ensure_wall_rects() -> void:
+	if _wall_rects.size() == buildings.size():
+		return
+	_wall_rects.clear()
+	for b in buildings:
+		var poly: PackedVector2Array = b["pts"]
+		var r := Rect2(poly[0], Vector2.ZERO) if poly.size() > 0 else Rect2()
+		for q in poly:
+			r = r.expand(q)
+		_wall_rects.append(r)
+
+
+## Distance (px) from `p` to the nearest solid wall within `reach` px, and the
+## closest wall point: {d, q}. Footprints whose index is in `skip` are ignored.
+## d is 0 when `p` is inside a wall, INF when no wall is within reach.
+func _wall_hit(p: Vector2, reach: float, skip: Dictionary) -> Dictionary:
+	_ensure_wall_rects()
+	var best := {"d": INF, "q": p}
+	for i in buildings.size():
+		if skip.has(i) or is_walkable(buildings[i]):
+			continue
+		var r: Rect2 = _wall_rects[i]
+		if not r.grow(reach).has_point(p):
+			continue
+		var poly: PackedVector2Array = buildings[i]["pts"]
+		if Geometry2D.is_point_in_polygon(p, poly):
+			return {"d": 0.0, "q": p}
+		for k in poly.size():
+			var q := Geometry2D.get_closest_point_to_segment(p, poly[k], poly[(k + 1) % poly.size()])
+			var d := q.distance_to(p)
+			if d < float(best["d"]):
+				best = {"d": d, "q": q}
+	return best
+
+
+## Moves the route line off the walls it hugs so it runs along the middle of the
+## walkway instead of along a building's edge.
+##
+## Every point closer than WALL_CLEARANCE_M to a solid footprint is pushed
+## straight away from that wall until it has the clearance, or until it reaches
+## the middle of the gap when another wall is close on the other side (a
+## corridor between two buildings). A push never moves a point into a wall.
+##
+## The first and last points stay where they are (the walker and the door), and
+## the push fades in over the first and last couple of metres so the line still
+## meets them. The destination's own footprint is ignored, because the door
+## stub is meant to touch it.
+func centre_route(pts: PackedVector2Array, keep_out_of: PackedVector2Array = PackedVector2Array()) -> PackedVector2Array:
+	if pts.size() < 2 or buildings.is_empty():
+		return pts
+	var mpp := metres_per_pixel()
+	var clear_px := WALL_CLEARANCE_M / mpp
+	var step_px := CENTRE_STEP_M / mpp
+	var fade_px := 2.0 * clear_px
+
+	var skip := {}
+	for i in buildings.size():
+		if keep_out_of.size() >= 3 and buildings[i]["pts"] == keep_out_of:
+			skip[i] = true
+
+	# densify, remembering the arc length of each point
+	var dense := PackedVector2Array([pts[0]])
+	var arcs := PackedFloat32Array([0.0])
+	var total := 0.0
+	for i in range(1, pts.size()):
+		var a := pts[i - 1]
+		var b := pts[i]
+		var seg := a.distance_to(b)
+		var n := maxi(int(ceil(seg / step_px)), 1)
+		for k in range(1, n + 1):
+			dense.append(a.lerp(b, float(k) / float(n)))
+			arcs.append(total + seg * float(k) / float(n))
+		total += seg
+	if total <= 0.0:
+		return pts
+
+	var out := PackedVector2Array()
+	for i in dense.size():
+		var edge_w := clampf(minf(arcs[i], total - arcs[i]) / fade_px, 0.0, 1.0)
+		out.append(_push_off_wall(dense[i], clear_px, edge_w, skip))
+	# the walker and the door are never moved or simplified away
+	out[0] = pts[0]
+	out[out.size() - 1] = pts[pts.size() - 1]
+	return _simplify(out, CENTRE_SIMPLIFY_M / mpp)
+
+
+## One point of centre_route(): returns `p` moved up to `clear_px * weight`
+## straight away from the nearest wall, stopping early at the middle of a gap.
+func _push_off_wall(p: Vector2, clear_px: float, weight: float, skip: Dictionary) -> Vector2:
+	if weight <= 0.0:
+		return p
+	var hit := _wall_hit(p, clear_px * 2.0, skip)
+	var d := float(hit["d"])
+	if d >= clear_px or d <= 0.0:
+		return p  # already clear, or inside a wall (leave the data's choice)
+	var away: Vector2 = p - (hit["q"] as Vector2)
+	if away.length() < 0.0001:
+		return p
+	away = away.normalized()
+	var probe := 0.1 / metres_per_pixel()
+	var want := (clear_px - d) * weight
+	var best := p
+	var best_d := d
+	var t := probe
+	while t <= want + 0.0001:
+		var c := p + away * t
+		var dc := float(_wall_hit(c, clear_px * 2.0, skip)["d"])
+		if dc <= 0.0 or dc < best_d - probe * 0.5:
+			break  # the wall on the other side is getting closer: middle passed
+		if dc >= best_d:
+			best = c
+			best_d = dc
+		if dc >= clear_px:
+			break
+		t += probe
+	return best
+
+
+## Douglas-Peucker: drops points within `tol` of the line through their
+## neighbours (the densified straight runs), keeps every real bend.
+func _simplify(pts: PackedVector2Array, tol: float) -> PackedVector2Array:
+	if pts.size() < 3:
+		return pts
+	var keep := PackedByteArray()
+	keep.resize(pts.size())
+	keep.fill(0)
+	keep[0] = 1
+	keep[pts.size() - 1] = 1
+	var stack: Array = [[0, pts.size() - 1]]
+	while not stack.is_empty():
+		var span: Array = stack.pop_back()
+		var a: int = span[0]
+		var b: int = span[1]
+		if b - a < 2:
+			continue
+		var worst := -1
+		var worst_d := -1.0
+		for i in range(a + 1, b):
+			var q := Geometry2D.get_closest_point_to_segment(pts[i], pts[a], pts[b])
+			var dd := q.distance_to(pts[i])
+			if dd > worst_d:
+				worst_d = dd
+				worst = i
+		if worst_d > tol:
+			keep[worst] = 1
+			stack.append([a, worst])
+			stack.append([worst, b])
+	var out := PackedVector2Array()
+	for i in pts.size():
+		if keep[i] == 1:
+			out.append(pts[i])
+	return out
+
+
 
 ## Node the app should start from when nothing else is known.
 func default_start_node() -> String:
@@ -1252,6 +1465,9 @@ func _build_graph() -> void:
 		print("[campus] %d walkway(s) cross a wall but are the only link; keeping them penalised"
 			% blocked.size())
 		for p in blocked:
+			# a restricted area stays closed even when that strands something
+			if edge_restricted(p["pts"]):
+				continue
 			p.erase("blocked")
 			_add_edge(p, 3.0)
 
@@ -1285,10 +1501,14 @@ func _link_nearby_vertices(max_m: float = 6.0, ratio: float = 2.5) -> void:
 		var via := float(cache[a2].get(b2, INF))
 		if via <= s2 * ratio:
 			continue
-		if edge_blocked(PackedVector2Array([nodes[a2]["pos"], nodes[b2]["pos"]])):
+		# A link is open ground, not a mapped walkway: it must keep clear of
+		# walls (squeezing past a corner is what read as "through the wall")
+		# and it costs a little extra, so the drawn walkway wins when close.
+		if _segment_clearance_px(nodes[a2]["pos"], nodes[b2]["pos"]) * mpp < LINK_MIN_CLEARANCE_M:
 			continue
-		adj[a2].append({"to": b2, "dist": s2, "path": "link"})
-		adj[b2].append({"to": a2, "dist": s2, "path": "link"})
+		var cost := s2 * LINK_COST_SCALE
+		adj[a2].append({"to": b2, "dist": cost, "path": "link"})
+		adj[b2].append({"to": a2, "dist": cost, "path": "link"})
 		cache.erase(a2)
 		cache.erase(b2)
 		added += 1
@@ -1520,6 +1740,22 @@ func route_from(pos: Vector2, target: String) -> Dictionary:
 		return {}
 	cands.sort_custom(func(x, y): return float(x["d"]) < float(y["d"]))
 
+	# The nearest walkway can be on the far side of a wall, and the straight
+	# connector to it would be drawn through the building. Prefer projections
+	# the walker can reach without crossing a wall, as long as one exists not
+	# much farther away. (Standing inside a building, its own walls are fine.)
+	var own := footprint_at(pos)
+	var clean: Array = []
+	for c in cands:
+		if float(c["d"]) > float(cands[0]["d"]) + CONNECTOR_DETOUR_M:
+			break
+		if not _connector_blocked(pos, c["q"], own):
+			clean.append(c)
+			if clean.size() >= 6:
+				break
+	if not clean.is_empty():
+		cands = clean
+
 	# The nearest edge can be the wrong side of a building; try the handful of
 	# closest edges and keep the cheapest complete walk.
 	var reach := float(cands[0]["d"]) + 5.0
@@ -1540,6 +1776,25 @@ func route_from(pos: Vector2, target: String) -> Dictionary:
 				best = {"ids": ids, "start": q, "start_node": str(endpoint),
 					"connector_m": float(c["d"]), "total_m": total}
 	return best
+
+
+## True when the straight walk from `pos` to `q` crosses a solid footprint
+## other than `own` (the one the walker is standing in).
+func _connector_blocked(pos: Vector2, q: Vector2, own: PackedVector2Array) -> bool:
+	if pos.distance_to(q) * metres_per_pixel() < 0.5:
+		return false
+	for b in buildings:
+		if is_walkable(b):
+			continue
+		var poly: PackedVector2Array = b["pts"]
+		if own.size() >= 3 and poly == own:
+			continue
+		# the projection lies on a walkway that may graze a footprint edge;
+		# test the connector minus its last few centimetres
+		var end := q.lerp(pos, minf(0.05 / maxf(pos.distance_to(q) * metres_per_pixel(), 0.0001), 1.0))
+		if _segment_hits_polygon(pos, end, poly):
+			return true
+	return false
 
 
 func nearest_office(pos: Vector2, max_dist: float) -> Dictionary:

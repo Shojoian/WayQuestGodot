@@ -24,6 +24,10 @@ signal status_changed(text: String)
 signal heading_changed(deg: float)
 
 const HeadingScript := preload("res://waynavi/scripts/device_heading.gd")
+## Heading low-pass and GPS Kalman smoothing (see motion_filters.gd).
+const Filters := preload("res://waynavi/scripts/motion_filters.gd")
+## Smallest change of the *smoothed* heading worth a repaint.
+const HEADING_EMIT_DEG := 0.4
 
 const SOURCE_MANUAL := "manual"
 const SOURCE_DEVICE := "device"
@@ -82,6 +86,12 @@ var _fixed_heading_deg := -1.0
 ## Heading from the feed poll, used when the device has none.
 var _feed_heading_deg := -1.0
 var _device: Node
+## Smooths the raw magnetometer so the compass does not shake.
+var _heading_filter = Filters.HeadingFilter.new()
+## Smooths the phone's position fixes so the blue dot does not hop.
+var _pos_filter = Filters.PositionFilter.new()
+var _last_fix_ms := -100000
+var _smoothed := Vector3.ZERO
 var _demo_px := Vector2.ZERO
 var _demo_reason := ""
 var _fix: Dictionary = {"valid": false, "source": SOURCE_NONE}
@@ -168,8 +178,10 @@ func device_heading_source() -> String:
 	return str(_device.source)
 
 
-## Polls the phone compass. Only forwards changes big enough to see (0.75 deg),
-## and never re-routes: that is fix_changed's job.
+## Polls the phone compass every frame and runs it through the heading
+## low-pass, so hand shake and magnetometer noise do not make the dial (or the
+## direction cone) jitter. Only forwards changes big enough to see, and never
+## re-routes: that is fix_changed's job.
 func _process(delta: float) -> void:
 	if _loc != null:
 		_loc_poll_s -= delta
@@ -178,10 +190,14 @@ func _process(delta: float) -> void:
 			_poll_device()
 	if _device == null or not _device.available:
 		return
-	var h: float = _device.poll()
+	var raw: float = _device.poll()
+	if raw < 0.0:
+		return
+	var h: float = _heading_filter.update(raw, delta)
 	if h < 0.0:
 		return
-	if _device_heading_deg >= 0.0 and absf(wrapf(h - _device_heading_deg, -180.0, 180.0)) < 0.75:
+	if _device_heading_deg >= 0.0 \
+			and absf(wrapf(h - _device_heading_deg, -180.0, 180.0)) < HEADING_EMIT_DEG:
 		return
 	_device_heading_deg = h
 	heading_deg = _effective_heading()
@@ -322,6 +338,19 @@ func _poll_device() -> void:
 	var acc := float(_loc.call("getAccuracy"))
 	if acc <= 0.0:
 		acc = accuracy_m
+	# Blend with the running estimate (accuracy-weighted Kalman step) so a
+	# single noisy fix cannot throw the dot, the route start or the arrival
+	# check several metres sideways. The fix time is the phone's, not ours.
+	# The poll runs every second whether or not the phone has a new fix; the
+	# same fix fed twice would make the filter overconfident, so reuse it.
+	var fix_ms := Time.get_ticks_msec() - age
+	if absi(fix_ms - _last_fix_ms) > 150 or not _pos_filter.has_estimate():
+		_last_fix_ms = fix_ms
+		_smoothed = _pos_filter.update(lat, lng, acc, fix_ms)
+	var smoothed: Vector3 = _smoothed
+	lat = smoothed.x
+	lng = smoothed.y
+	acc = smoothed.z
 	if _fix.get("source", "") == SOURCE_DEVICE and data != null:
 		var moved := data.geo_to_px(lat, lng).distance_to(
 			data.geo_to_px(float(_fix["lat"]), float(_fix["lng"]))) * data.metres_per_pixel()

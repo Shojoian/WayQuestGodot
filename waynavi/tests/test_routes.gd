@@ -36,6 +36,8 @@ func _init() -> void:
 	_test_no_wall_crossing(data)
 	_test_routes(data)
 	_test_guidance(data)
+	_test_route_clearance(data)
+	_test_filters()
 
 	print("")
 	print("=== %d passed, %d failed, %d skipped ===" % [_pass, _fail, _skip])
@@ -278,7 +280,18 @@ func _test_guidance(data: CampusData) -> void:
 		G.arrival_update(0, true) == 1 and G.arrival_update(1, true) == 2 \
 		and G.arrival_update(2, true) >= G.ARRIVE_FIXES,
 		"counter did not reach %d" % G.ARRIVE_FIXES)
-	check("a miss resets the arrival counter", G.arrival_update(2, false) == 0, "")
+	check("a miss steps the arrival counter back", G.arrival_update(2, false) == 1, "")
+	check("the counter never goes negative", G.arrival_update(0, false) == 0, "")
+	check("a coarse indoor fix cannot stretch arrival past 15 m",
+		not G.arrival_hit(20.0, 40.0), "radius %.1f" % G.arrival_radius(40.0))
+	check("a good fix still allows 6 m", G.arrival_hit(6.0, 2.0), "")
+	check("fix within accuracy of the route is snapped", G.should_snap(7.0, 10.0), "")
+	check("fix far off the route is not snapped", not G.should_snap(25.0, 10.0), "")
+	var line := PackedVector2Array([Vector2(0, 0), Vector2(10, 0), Vector2(10, 10)])
+	check("snapping projects onto the line",
+		G.closest_point_on_polyline(line, Vector2(5, 3)).is_equal_approx(Vector2(5, 0)), "")
+	check("point_at_arc walks round the corner",
+		G.point_at_arc(line, 14.0).is_equal_approx(Vector2(10, 4)), "")
 
 	# 2. Rerouting ignores small gains but follows a real shortcut, and requires
 	#    two fixes off the line before it reacts to drift.
@@ -325,6 +338,131 @@ func _test_guidance(data: CampusData) -> void:
 			switches += 1
 		prev = chosen
 	check("door choice settles (<= 1 switch)", switches <= 1, "%d switches" % switches)
+
+
+# --------------------------------------------------------- route clearance --
+## The drawn route (after centre_route) must stay off walls: no segment may
+## cross a solid footprint, and where the walkway allows, it keeps clear.
+func _test_route_clearance(data: CampusData) -> void:
+	print("")
+	print("=== route line vs walls ===")
+	var start := data.default_start_node()
+	if start == "":
+		_skipped("route clearance (no start node)")
+		return
+	var mpp := data.metres_per_pixel()
+	var crossings: Array = []
+	var before_close := 0
+	var after_close := 0
+	var routes := 0
+	for o in data.offices:
+		var target := str(o["node"])
+		var doors: Array = o.get("entrances", [])
+		if not doors.is_empty():
+			target = str(doors[0])
+		if not data.nodes.has(target):
+			continue
+		var ids := data.shortest_path(start, target)
+		if ids.size() < 2:
+			continue
+		routes += 1
+		var raw := data.path_points(ids)
+		var own := data.footprint_at(o["pos"] as Vector2) if o.has("pos") else PackedVector2Array()
+		var drawn := data.centre_route(raw, own)
+		# compare only the walkway part: the last segment is the door stub
+		before_close += _close_points(data, raw.slice(0, raw.size() - 1), own, 0.6 / mpp)
+		after_close += _close_points(data, drawn.slice(0, drawn.size() - 1), own, 0.6 / mpp)
+		for i in range(1, drawn.size() - 1):
+			for b in data.buildings:
+				if not _is_solid(b) or (own.size() >= 3 and b["pts"] == own):
+					continue
+				if _segment_hits_polygon(drawn[i - 1], drawn[i], b["pts"]):
+					crossings.append("%s seg %d" % [str(o["name"]), i])
+	check("centred route never crosses a wall", crossings.is_empty(),
+		"%d: %s" % [crossings.size(), ", ".join(crossings.slice(0, 4))])
+	print("      points under 0.6 m from a wall: %d before centring, %d after (%d routes)" % [
+		before_close, after_close, routes])
+	check("centring moves the line off the walls", after_close <= before_close,
+		"%d -> %d" % [before_close, after_close])
+
+
+## Densified points of `pts` closer than `limit_px` to a solid wall.
+func _close_points(data: CampusData, pts: PackedVector2Array, own: PackedVector2Array,
+		limit_px: float) -> int:
+	var n := 0
+	var step := 0.5 / data.metres_per_pixel()
+	for i in range(1, pts.size()):
+		var seg := pts[i - 1].distance_to(pts[i])
+		var k := maxi(int(seg / step), 1)
+		for s in k + 1:
+			var p := pts[i - 1].lerp(pts[i], float(s) / float(k))
+			for b in data.buildings:
+				if not _is_solid(b) or (own.size() >= 3 and b["pts"] == own):
+					continue
+				var poly: PackedVector2Array = b["pts"]
+				var near := false
+				for e in poly.size():
+					var q := Geometry2D.get_closest_point_to_segment(p, poly[e], poly[(e + 1) % poly.size()])
+					if q.distance_to(p) < limit_px:
+						near = true
+						break
+				if near:
+					n += 1
+					break
+	return n
+
+
+# ------------------------------------------------------------------ filters --
+func _test_filters() -> void:
+	print("")
+	print("=== smoothing ===")
+	var F = load("res://waynavi/scripts/motion_filters.gd")
+	var hf = F.HeadingFilter.new()
+	# 1. jitter of +/- 6 degrees around 90 must come out much calmer
+	hf.update(90.0, 0.016)
+	var lo := INF
+	var hi := -INF
+	for i in 300:
+		var raw := 90.0 + (6.0 if i % 2 == 0 else -6.0)
+		var v: float = hf.update(raw, 0.016)
+		if i > 60:
+			lo = minf(lo, v)
+			hi = maxf(hi, v)
+	check("heading jitter of 12 deg is damped below 3 deg", hi - lo < 3.0,
+		"swing %.2f deg" % (hi - lo))
+	# 2. across north: 350 -> 10 must go the short way through 0
+	hf.snap(350.0)
+	var through_north := true
+	for i in 120:
+		var v2: float = hf.update(10.0, 0.016)
+		if v2 > 180.0 and v2 < 349.0:
+			through_north = false
+	check("heading crosses north the short way", through_north and absf(wrapf(hf.value - 10.0, -180.0, 180.0)) < 2.0,
+		"ended at %.1f" % hf.value)
+	# 3. a real 90 degree turn is followed within half a second
+	hf.snap(0.0)
+	for i in 30:
+		hf.update(90.0, 0.016)
+	check("a deliberate turn is followed quickly", absf(hf.value - 90.0) < 10.0,
+		"at %.1f after 0.5 s" % hf.value)
+	# 4. a one-frame magnetic spike is ignored
+	hf.snap(45.0)
+	hf.update(225.0, 0.016)
+	check("a single-sample spike is ignored", absf(hf.value - 45.0) < 0.01, "%.1f" % hf.value)
+
+	# position: noisy fixes around a fixed point settle closer than the noise
+	var pf = F.PositionFilter.new()
+	var t := 0
+	var worst := 0.0
+	for i in 40:
+		var dlat := (0.00004 if i % 2 == 0 else -0.00004)  # ~4.5 m
+		var out: Vector3 = pf.update(15.8975 + dlat, 120.5848, 8.0, t)
+		t += 1000
+		if i > 10:
+			worst = maxf(worst, absf(out.x - 15.8975) * 111320.0)
+	check("position noise of +/- 4.5 m is damped", worst < 3.0, "worst %.2f m" % worst)
+	var jumped: Vector3 = pf.update(15.9075, 120.5848, 8.0, t)
+	check("a far jump re-seeds instead of crawling", absf(jumped.x - 15.9075) < 0.000001, "")
 
 
 # ----------------------------------------------------------------- plumbing --

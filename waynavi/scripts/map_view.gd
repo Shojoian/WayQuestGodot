@@ -26,6 +26,8 @@ const C_PATH := Color("fffdf7")
 const C_ROUTE_CASE := Color("ffffff")
 const C_ROUTE := Color("2f6df6")
 const C_ROUTE_DASH := Color("a9bce0")
+## The stretch of the route already walked.
+const C_ROUTE_PASSED := Color("8fa3c4")
 const C_TEXT := Color("1d2530")
 const C_POI := Color("5b6b7f")
 const C_ACCENT := Color("f0a02a")
@@ -68,6 +70,9 @@ var center := Vector2(400, 560)
 var route_ids: Array = []
 var route_pts := PackedVector2Array()
 var route_progress := 0.0
+## Share of the route already walked (0..1). That part is drawn muted so the
+## bright line always starts at the walker instead of where the route began.
+var route_passed := 0.0
 var route_unmapped_leg := false
 ## True while the first leg is the walk from the fix to the nearest walkway,
 ## which is drawn dotted because it is not a mapped footpath.
@@ -81,6 +86,14 @@ var highlight_node := ""
 var gps_valid := false
 var gps_px := Vector2.ZERO
 var gps_accuracy_m := 0.0
+## Smoothed compass heading of the phone (deg clockwise from north) for the
+## direction cone, or -1 when the device has no compass reading.
+var gps_heading_deg := -1.0
+## Where the dot and halo are drawn: eases toward gps_px / gps_accuracy_m so a
+## new fix glides there instead of the dot and circle jumping.
+var _gps_draw_px := Vector2.ZERO
+var _gps_draw_acc := 0.0
+var _gps_draw_init := false
 ## Draw every footprint's short id instead of names (used by --ids).
 var show_ids := false
 ## Text for the highlighted destination; empty falls back to the node's own name.
@@ -235,6 +248,7 @@ func _process(delta: float) -> void:
 	if not _ready_done:
 		_ready_done = true
 		fit_campus(false)
+	_ease_gps_marker(delta)
 	if _smoothing:
 		var k := 1.0 - exp(-delta * 9.0)
 		center = center.lerp(_target_center, k)
@@ -256,6 +270,50 @@ func _process(delta: float) -> void:
 		# Clamp the target against the target zoom, not the zoom of the moment: a
 		# target clamped while zooming in stays stuck short of where it belongs.
 		_target_center = _clamp_center_for(_target_center, _target_zoom)
+
+
+## Glides the drawn dot and accuracy circle toward the latest fix (about a
+## third of a second to settle). A jump of more than 60 m is taken at once: that
+## is a new fix source, not walking.
+func _ease_gps_marker(delta: float) -> void:
+	if not gps_valid:
+		_gps_draw_init = false
+		return
+	if not _gps_draw_init or _gps_draw_px.distance_to(gps_px) * data.metres_per_pixel() > 60.0:
+		_gps_draw_px = gps_px
+		_gps_draw_acc = gps_accuracy_m
+		_gps_draw_init = true
+		queue_redraw()
+		return
+	if _gps_draw_px.distance_squared_to(gps_px) < 0.0004 \
+			and absf(_gps_draw_acc - gps_accuracy_m) < 0.01:
+		return
+	var k := 1.0 - exp(-delta * 9.0)
+	_gps_draw_px = _gps_draw_px.lerp(gps_px, k)
+	_gps_draw_acc = lerpf(_gps_draw_acc, gps_accuracy_m, k)
+	queue_redraw()
+
+
+## Splits `pts` at `len_px` along it: [walked part, part still ahead].
+func _cut_polyline(pts: PackedVector2Array, len_px: float) -> Array:
+	if pts.size() < 2 or len_px <= 0.0:
+		return [PackedVector2Array(), pts]
+	var head := PackedVector2Array([pts[0]])
+	var acc := 0.0
+	for i in range(1, pts.size()):
+		var seg := pts[i - 1].distance_to(pts[i])
+		if acc + seg >= len_px:
+			var cut := pts[i - 1].lerp(pts[i], (len_px - acc) / maxf(seg, 0.0001))
+			head.append(cut)
+			var tail := PackedVector2Array([cut])
+			for j in range(i, pts.size()):
+				if j == i and pts[j].is_equal_approx(cut):
+					continue  # cut landed on the vertex: no zero-length stub
+				tail.append(pts[j])
+			return [head, tail]
+		head.append(pts[i])
+		acc += seg
+	return [head, PackedVector2Array()]
 
 
 ## Stops the camera drifting past the mapped area, which would otherwise show
@@ -568,10 +626,24 @@ func _draw() -> void:
 		# two vertices can describe the same spot, which strokes as a cap or a
 		# doubled line: drop those before anything is drawn
 		var clean := Guide.dedupe(route_pts, 0.6)
-		var shown := _partial_polyline(clean, route_progress, route_unmapped_leg)
+		var full_len := 0.0
+		for i in range(1, clean.size()):
+			full_len += clean[i - 1].distance_to(clean[i])
+		var revealed := _partial_polyline(clean, route_progress, route_unmapped_leg)
+		# the part already walked is muted; the bright line starts at the walker
+		var cut := _cut_polyline(revealed, full_len * clampf(route_passed, 0.0, 1.0))
+		var walked: PackedVector2Array = cut[0]
+		var shown: PackedVector2Array = cut[1]
+		if walked.size() > 1:
+			draw_polyline(walked, C_ROUTE_CASE, 9.0 / zoom, true)
+			draw_polyline(walked, C_ROUTE_PASSED, 5.0 / zoom, true)
 		if shown.size() > 1:
 			var body := shown
-			var dotted := route_connector and shown.size() > 2
+			# the connector is clean[0] -> clean[1]; it is only still ahead
+			# while the cut has not passed clean[1]
+			var connector_len := clean[0].distance_to(clean[1]) if clean.size() > 1 else 0.0
+			var dotted := route_connector and shown.size() > 2 \
+				and full_len * route_passed < connector_len
 			if dotted:
 				body = shown.slice(1)  # the off-path gap is drawn separately
 			if body.size() > 1:
@@ -787,14 +859,35 @@ func _draw_markers(view_rect: Rect2) -> void:
 
 	# live position: accuracy halo under a white-ringed blue dot, on top of all
 	if gps_valid:
-		var gp := map_to_screen(gps_px)
-		if gps_accuracy_m > 0.0:
-			var halo := clampf(gps_accuracy_m / data.metres_per_pixel() * zoom, 12.0, 120.0)
+		var gp := map_to_screen(_gps_draw_px if _gps_draw_init else gps_px)
+		var acc := _gps_draw_acc if _gps_draw_init else gps_accuracy_m
+		if acc > 0.0:
+			var halo := clampf(acc / data.metres_per_pixel() * zoom, 12.0, 120.0)
 			draw_circle(gp, halo, Color(0.18, 0.43, 0.96, 0.10))
 			draw_arc(gp, halo, 0.0, TAU, 64, Color(0.18, 0.43, 0.96, 0.30), 1.5, true)
+		if gps_heading_deg >= 0.0:
+			_draw_heading_cone(gp, gps_heading_deg)
 		draw_circle(gp, 13.0, Color(0.18, 0.43, 0.96, 0.16))
 		draw_circle(gp, 8.0, Color(1, 1, 1, 0.96))
 		draw_circle(gp, 5.8, C_ROUTE)
+
+
+## The soft blue beam that shows which way the phone points (the map is north
+## up, so heading 0 points straight up). Fed the smoothed heading, so it turns
+## calmly instead of flickering with the magnetometer.
+func _draw_heading_cone(gp: Vector2, heading_deg: float) -> void:
+	const HALF_DEG := 28.0
+	const LEN := 46.0
+	const STEPS := 10
+	var a0 := deg_to_rad(heading_deg - HALF_DEG)
+	var a1 := deg_to_rad(heading_deg + HALF_DEG)
+	var pts := PackedVector2Array([gp])
+	var cols := PackedColorArray([Color(0.18, 0.43, 0.96, 0.42)])
+	for i in STEPS + 1:
+		var a := lerpf(a0, a1, float(i) / float(STEPS))
+		pts.append(gp + Vector2(sin(a), -cos(a)) * LEN)
+		cols.append(Color(0.18, 0.43, 0.96, 0.0))
+	draw_polygon(pts, cols)
 
 
 func _draw_pin(pos: Vector2, color: Color) -> void:

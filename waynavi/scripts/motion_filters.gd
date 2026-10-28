@@ -1,0 +1,130 @@
+extends RefCounted
+## Smoothing for the two noisy inputs the map shows live: the compass heading
+## and the GPS position. Pure logic (no scene tree) so `test_routes.gd` can
+## drive them with synthetic samples.
+##
+##   const Filters := preload("res://waynavi/scripts/motion_filters.gd")
+##   var hf = Filters.HeadingFilter.new()
+##   var shown: float = hf.update(raw_deg, delta)
+
+
+## Circular exponential low-pass for a compass heading (degrees clockwise from
+## north). Plain averaging breaks at the 359 -> 0 seam, so the filter steps
+## along the shortest arc instead.
+##
+## The time constant adapts: small wobble (hand shake, magnetometer noise) is
+## filtered heavily so the needle stays calm, while a deliberate turn of tens
+## of degrees is followed quickly so the dial never feels laggy. A single
+## sample that jumps far away (a magnetic spike near a steel door or a car) is
+## held until it persists, so one bad reading cannot spin the dial around.
+class HeadingFilter:
+	## Time constant used for small corrections: calm needle when nearly still.
+	const TAU_SLOW_S := 0.35
+	## Time constant used for big corrections: a real turn is followed quickly.
+	const TAU_FAST_S := 0.10
+	## Error (deg) at which the fast time constant applies fully.
+	const FAST_DEG := 25.0
+	## Changes smaller than this are ignored entirely (sensor wobble).
+	const DEADBAND_DEG := 1.2
+	## A jump larger than this is treated as a possible spike...
+	const SPIKE_DEG := 100.0
+	## ...and only followed once it has persisted this long.
+	const SPIKE_HOLD_S := 0.30
+
+	## Filtered heading in degrees [0, 360), or -1 before the first sample.
+	var value := -1.0
+	var _spike_s := 0.0
+
+	func reset() -> void:
+		value = -1.0
+		_spike_s = 0.0
+
+	## Jumps straight to `deg` (used when the meaning of the dial changes, for
+	## example a new destination, so it does not sweep across the card).
+	func snap(deg: float) -> void:
+		value = fposmod(deg, 360.0) if deg >= 0.0 else -1.0
+		_spike_s = 0.0
+
+	## Feeds one raw sample (`raw` < 0 means "no reading") and returns the
+	## filtered heading. `dt` is the time since the previous call in seconds.
+	func update(raw: float, dt: float) -> float:
+		if raw < 0.0 or is_nan(raw):
+			return value
+		raw = fposmod(raw, 360.0)
+		if value < 0.0:
+			value = raw
+			return value
+		var err := wrapf(raw - value, -180.0, 180.0)
+		var mag := absf(err)
+		if mag > SPIKE_DEG:
+			_spike_s += maxf(dt, 0.0)
+			if _spike_s < SPIKE_HOLD_S:
+				return value
+		else:
+			_spike_s = 0.0
+		if mag < DEADBAND_DEG:
+			return value
+		var t := clampf((mag - DEADBAND_DEG) / FAST_DEG, 0.0, 1.0)
+		var tau := lerpf(TAU_SLOW_S, TAU_FAST_S, t)
+		var alpha := 1.0 - exp(-maxf(dt, 0.0) / tau)
+		value = fposmod(value + err * alpha, 360.0)
+		return value
+
+
+## A one-state Kalman filter for a GPS fix (the classic "simple GPS smoother").
+## Each new fix is blended with the running estimate in proportion to how much
+## each can be trusted: the fix by its reported accuracy, the estimate by how
+## long ago it was made (a walker can only have moved so far since).
+##
+## A fix that lands far outside both error circles is taken as-is (the phone
+## re-acquired after a tunnel or the app resumed) instead of being dragged in.
+class PositionFilter:
+	## Expected speed of the walker in m/s; drives how fast the estimate's
+	## uncertainty grows between fixes. Higher = follows faster, smooths less.
+	const Q_MPS := 2.5
+	## Accuracy floor so a phone claiming 0 m does not freeze the estimate.
+	const MIN_ACC_M := 2.0
+	## The reported accuracy never drops below this fraction of the raw one:
+	## GPS errors are correlated, so the blend is not as precise as the maths says.
+	const ACC_FLOOR_FRAC := 0.6
+	## Re-seed when a fix is this many combined error radii away.
+	const RESEED_SIGMAS := 3.0
+	const M_PER_DEG_LAT := 111320.0
+
+	var lat := 0.0
+	var lng := 0.0
+	## Variance of the estimate in m^2, or -1 before the first fix.
+	var variance := -1.0
+	var _t_ms := 0
+
+	func reset() -> void:
+		variance = -1.0
+
+	func has_estimate() -> bool:
+		return variance >= 0.0
+
+	## Returns Vector3(lat, lng, accuracy_m) of the smoothed fix.
+	func update(lat_in: float, lng_in: float, acc_m: float, t_ms: int) -> Vector3:
+		var acc := maxf(acc_m, MIN_ACC_M)
+		if variance < 0.0:
+			return _seed(lat_in, lng_in, acc, t_ms)
+		var dt := maxf(float(t_ms - _t_ms) / 1000.0, 0.0)
+		_t_ms = t_ms
+		variance += dt * Q_MPS * Q_MPS
+		var dy := (lat_in - lat) * M_PER_DEG_LAT
+		var dx := (lng_in - lng) * M_PER_DEG_LAT * cos(deg_to_rad(lat))
+		var jump := sqrt(dx * dx + dy * dy)
+		if jump > RESEED_SIGMAS * (sqrt(variance) + acc):
+			return _seed(lat_in, lng_in, acc, t_ms)
+		var k := variance / (variance + acc * acc)
+		lat += k * (lat_in - lat)
+		lng += k * (lng_in - lng)
+		variance = (1.0 - k) * variance
+		return Vector3(lat, lng, maxf(sqrt(variance), acc * ACC_FLOOR_FRAC))
+
+	func _seed(lat_in: float, lng_in: float, acc: float, t_ms: int) -> Vector3:
+		lat = lat_in
+		lng = lng_in
+		variance = acc * acc
+		_t_ms = t_ms
+		return Vector3(lat, lng, acc)
