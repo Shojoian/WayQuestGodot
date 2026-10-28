@@ -37,7 +37,8 @@ import org.godotengine.godot.plugin.UsedByGodot;
  *
  * It also reports the phone's own position fix (Godot has no GPS API either):
  *   startLocation() -> getLatitude() / getLongitude() / getAccuracy() / getFixAgeMs()
- * The location permission is asked for from GDScript (OS.request_permissions());
+ * The location permission is asked for on first open (requestLocationPermission()
+ * from Scripts/splash_screen.gd), and again by GDScript (OS.request_permissions());
  * startLocation() returns false until it is granted. The best fix is swapped in
  * as one immutable Location, so the Godot thread reads it without locking.
  */
@@ -45,6 +46,7 @@ public class WayFinderSensors extends GodotPlugin implements SensorEventListener
 
     private static final String PLUGIN_NAME = "WayFinderSensors";
     private static final long LOCATION_INTERVAL_MS = 1000L;
+    private static final int LOCATION_REQUEST_CODE = 4711;
     /** A network fix may replace a GPS one only once the GPS one is this stale. */
     private static final long STALE_FIX_MS = 10000L;
 
@@ -148,6 +150,33 @@ public class WayFinderSensors extends GodotPlugin implements SensorEventListener
         }
         return context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                 || context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /**
+     * Shows the system "Allow location" dialog unless already granted. Returns
+     * true when it is already granted. Android itself stops showing the dialog
+     * after the user denies it twice.
+     */
+    @UsedByGodot
+    public boolean requestLocationPermission() {
+        if (hasLocationPermission()) {
+            return true;
+        }
+        final Activity activity = getActivity();
+        if (activity == null) {
+            return false;
+        }
+        // Android 12+ needs both so the dialog offers Precise / Approximate.
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                activity.requestPermissions(new String[] {
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                }, LOCATION_REQUEST_CODE);
+            }
+        });
+        return false;
     }
 
     /** True when the phone's Location setting has GPS or network positioning on. */

@@ -273,9 +273,15 @@ func _start_device() -> bool:
 	if not Engine.has_singleton(PLUGIN_NAME):
 		return false
 	_loc = Engine.get_singleton(PLUGIN_NAME)
-	if _loc == null or not _loc.has_method("startLocation"):
+	if _loc == null:
 		_loc = null
 		return false
+	# `has_method()` must not gate this: Godot hands a Java plugin over as a
+	# JNISingleton, which reports false for every method the Java side exposes
+	# even though they are all callable. Testing it here was what kept the app
+	# on the demo spot with the plugin sitting right there in the APK. Presence
+	# of the singleton is the only dependable signal; the calls prove the rest.
+	print("[GPS] WayFinderSensors present (", _loc.get_method_list().size(), " methods)")
 	get_tree().on_request_permissions_result.connect(_on_permission_result)
 	# true when already granted; otherwise Android shows the prompt and the
 	# answer arrives in _on_permission_result

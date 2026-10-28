@@ -5,7 +5,7 @@ extends RefCounted
 ##
 ## Expected layout in `res://waynavi/data/` (the pieces are optional, together they must
 ## describe at least a map image or a pathway network):
-##   map.png                 background map image (pixel space = image pixels)
+##   map.jpg                 background map image (pixel space = image pixels)
 ##   map_config.json         { map_width, map_height, meters_per_pixel,
 ##                             geo_to_pixel: { x: [a,b,c], y: [a,b,c] } }
 ##   campus_complete.geojson campus outline, building polygons, pathways, nodes
@@ -20,11 +20,16 @@ const WALK_SPEED := 1.25  ## metres per second, a relaxed walking pace
 ## Building names downloaded from the WayQuest admin panel (WayFinder tab).
 const NAMES_URL := "https://wayquest.site/backend/api_wayfinder.php?action=export&format=registry"
 const NAMES_CACHE := "user://building_names.json"
+## How each footprint behaves for walking; see the file's own comment.
+const SURFACES_FILE := "surfaces.json"
 
 var map_w := 0.0
 var map_h := 0.0
 var m_per_px := 0.0
 var map_texture: Texture2D
+## Credit line for the picture's source (e.g. "Imagery (c) Google"), from
+## map_config.json. Empty when the dataset has none.
+var attribution := ""
 var has_geo_transform := false
 
 var campus_poly := PackedVector2Array()
@@ -104,7 +109,7 @@ const FIT_PAD_M := 12.0  ## empty margin around an auto-fitted map, in metres
 func load_all(dir: String = "res://waynavi/data") -> bool:
 	error = ""
 	_load_config(dir + "/map_config.json")
-	_load_image(dir + "/map.png")
+	_load_image(dir)
 
 	var docs := {}
 	for n in NAMES:
@@ -130,6 +135,7 @@ func load_all(dir: String = "res://waynavi/data") -> bool:
 		if error != "":
 			return false
 		_apply_name_overlay(dir)
+		_apply_surfaces(dir)
 		_finalize_labels()
 	if docs.has("pathway_latest.geojson"):
 		_parse_pathways_geojson(docs["pathway_latest.geojson"])
@@ -137,6 +143,7 @@ func load_all(dir: String = "res://waynavi/data") -> bool:
 			return false
 		_add_admin_paths()
 		_add_entrances()
+		_dedupe_nodes()
 	if docs.has("campus_complete.geojson"):
 		_parse_features(docs["campus_complete.geojson"])
 		if error != "":
@@ -310,6 +317,15 @@ func _parse_pathways_geojson(geo: Dictionary) -> void:
 			continue
 		var p0: Array = coords[0]
 		var p1: Array = coords[coords.size() - 1]
+		# Keep every vertex, not just the chord: walkways bend around buildings,
+		# and a straight line between the ends cuts the corner.
+		var line := PackedVector2Array()
+		for c in coords:
+			if typeof(c) != TYPE_ARRAY or c.size() < 2:
+				continue
+			line.append(geo_to_px(float(c[1]), float(c[0])))
+		if line.size() < 2:
+			continue
 		edges.append({
 			"id": str(props.get("id", "")),
 			"from": a,
@@ -317,6 +333,7 @@ func _parse_pathways_geojson(geo: Dictionary) -> void:
 			"dist": float(props.get("distance_m", 0.0)),
 			"a": Vector2(float(p0[0]), float(p0[1])),
 			"b": Vector2(float(p1[0]), float(p1[1])),
+			"pts": line,
 		})
 	if edges.is_empty():
 		error = "pathway_latest.geojson has no pathway edges"
@@ -349,12 +366,18 @@ func _parse_pathways_geojson(geo: Dictionary) -> void:
 		}
 
 	for e in edges:
+		var line2: PackedVector2Array = e.get("pts", PackedVector2Array())
+		if line2.size() < 2:
+			line2 = PackedVector2Array([nodes[e["from"]]["pos"], nodes[e["to"]]["pos"]])
+		# the votes pick one position per id, so pin the ends to it
+		line2[0] = nodes[e["from"]]["pos"]
+		line2[line2.size() - 1] = nodes[e["to"]]["pos"]
 		paths.append({
 			"id": e["id"],
 			"from": e["from"],
 			"to": e["to"],
 			"dist": e["dist"],
-			"pts": PackedVector2Array([nodes[e["from"]]["pos"], nodes[e["to"]]["pos"]]),
+			"pts": line2,
 		})
 
 
@@ -440,28 +463,208 @@ func _offices_from_buildings() -> void:
 	offices.sort_custom(func(a, b): return str(a["name"]) < str(b["name"]))
 
 
-## Nearest point on any current walkway to `p`: {q, from, to, d} ({} when none).
+## Nearest point on any current walkway to `p`: {q, from, to, d, path, seg}
+## ({} when none). Every segment is tested, so a bent walkway is not reduced to
+## the straight line between its ends.
 func _snap_to_walkway(p: Vector2) -> Dictionary:
 	var best: Dictionary = {}
-	for w in paths:
+	for i in paths.size():
+		var w: Dictionary = paths[i]
 		if w.get("entrance", false):
 			continue  # door links are not walkways the admin can start from
 		var pp: PackedVector2Array = w["pts"]
-		var q := Geometry2D.get_closest_point_to_segment(p, pp[0], pp[pp.size() - 1])
-		var d := q.distance_to(p)
-		if best.is_empty() or d < float(best["d"]):
-			best = {"q": q, "from": str(w["from"]), "to": str(w["to"]), "d": d}
+		for s in range(1, pp.size()):
+			var q := Geometry2D.get_closest_point_to_segment(p, pp[s - 1], pp[s])
+			var d := q.distance_to(p)
+			if best.is_empty() or d < float(best["d"]):
+				best = {"q": q, "from": str(w["from"]), "to": str(w["to"]), "d": d,
+					"path": i, "seg": s - 1}
 	return best
 
 
-## Adds node `id` at the snapped point and joins it to both ends of that walkway.
+## Adds node `id` at the snapped point and splits that walkway in two there, so
+## the junction is a T and not a triangle with a zero-length side.
 func _join_walkway(id: String, snap: Dictionary, type: String) -> void:
 	var q: Vector2 = snap["q"]
 	nodes[id] = {"id": id, "type": type, "pos": q, "pois": PackedStringArray()}
+	var idx := int(snap.get("path", -1))
+	if idx >= 0 and idx < paths.size():
+		_split_path(idx, id, int(snap.get("seg", 0)), q)
+		return
 	for end in [snap["from"], snap["to"]]:
 		var ep: Vector2 = nodes[end]["pos"]
 		paths.append({"id": "%s_%s" % [id, end], "from": id, "to": end,
 			"dist": q.distance_to(ep) * metres_per_pixel(), "pts": PackedVector2Array([q, ep])})
+
+
+## Replaces path `idx` with `from -> id` and `id -> to`, carrying the polyline
+## and splitting the stated length in proportion so totals stay unchanged.
+func _split_path(idx: int, id: String, seg: int, q: Vector2) -> void:
+	var w: Dictionary = paths[idx]
+	var pp: PackedVector2Array = w["pts"]
+	seg = clampi(seg, 0, pp.size() - 2)
+	var left := PackedVector2Array()
+	for i in range(0, seg + 1):
+		left.append(pp[i])
+	left.append(q)
+	var right := PackedVector2Array([q])
+	for i in range(seg + 1, pp.size()):
+		right.append(pp[i])
+
+	var total_px := _polyline_px(pp)
+	var left_px := _polyline_px(left)
+	var frac := clampf(left_px / maxf(total_px, 0.0001), 0.0, 1.0)
+	var stated := float(w.get("dist", 0.0))
+	if stated <= 0.0:
+		stated = total_px * metres_per_pixel()
+	var a := str(w["from"])
+	var b := str(w["to"])
+	paths.remove_at(idx)
+	paths.append(_split_piece(w, a, id, left, stated * frac))
+	paths.append(_split_piece(w, id, b, right, stated * (1.0 - frac)))
+
+
+func _split_piece(src: Dictionary, from_id: String, to_id: String,
+		pts: PackedVector2Array, dist: float) -> Dictionary:
+	var out := {
+		"id": "%s_%s" % [from_id, to_id],
+		"from": from_id,
+		"to": to_id,
+		"dist": maxf(dist, 0.0),
+		"pts": pts,
+	}
+	for key in ["admin", "entrance"]:
+		if src.has(key):
+			out[key] = src[key]
+	return out
+
+
+func _polyline_px(pts: PackedVector2Array) -> float:
+	var total := 0.0
+	for i in range(1, pts.size()):
+		total += pts[i - 1].distance_to(pts[i])
+	return total
+
+
+## Collapses vertices that describe the same spot and drops the slivers and
+## duplicate links that creates. Admin-path joins used to leave a node 3 cm from
+## the walkway it joined, which drew as a doubled line with a blob on it.
+func _dedupe_nodes() -> void:
+	var tol := 0.5 / metres_per_pixel()
+	var ids: Array = nodes.keys()
+	var parent := {}
+	for id in ids:
+		parent[id] = id
+
+	for i in ids.size():
+		for j in range(i + 1, ids.size()):
+			var a := str(ids[i])
+			var b := str(ids[j])
+			if _find_root(parent, a) == _find_root(parent, b):
+				continue
+			var d: float = (nodes[a]["pos"] as Vector2).distance_to(nodes[b]["pos"])
+			if d <= tol:
+				_union(parent, a, b)
+
+	# canonical id per group: a real walkway vertex beats a path end, which
+	# beats a door-side point; ties go to the lexicographically smaller id
+	var canonical := {}
+	for id in ids:
+		var root := _find_root(parent, str(id))
+		if not canonical.has(root):
+			canonical[root] = str(id)
+			continue
+		var cur := str(canonical[root])
+		var cand := str(id)
+		if _node_rank(cand) < _node_rank(cur):
+			canonical[root] = cand
+		elif _node_rank(cand) == _node_rank(cur) and cand < cur:
+			canonical[root] = cand
+
+	var remap := {}
+	for id in ids:
+		remap[str(id)] = canonical[_find_root(parent, str(id))]
+
+	var merged := {}
+	for id in ids:
+		var keep := str(remap[str(id)])
+		if keep != str(id):
+			merged[str(id)] = keep
+	for id in merged:
+		nodes.erase(id)
+	if not merged.is_empty():
+		print("[campus] merged %d coincident vertices" % merged.size())
+
+	# rewrite path endpoints, then drop self-loops and duplicate/sliver links
+	var kept: Array[Dictionary] = []
+	var seen := {}
+	for p in paths:
+		var a2 := str(remap.get(str(p["from"]), str(p["from"])))
+		var b2 := str(remap.get(str(p["to"]), str(p["to"])))
+		if a2 == b2:
+			continue
+		var mpp := metres_per_pixel()
+		var plen := _polyline_px(p["pts"]) * mpp
+		if plen < 0.25:
+			continue
+		var key := (a2 + "|" + b2) if a2 < b2 else (b2 + "|" + a2)
+		if seen.has(key):
+			# keep a door stub over the plain link it duplicates
+			var prev_idx: int = int(seen[key])
+			if bool(p.get("entrance", false)) and not bool(kept[prev_idx].get("entrance", false)):
+				kept[prev_idx] = p
+				kept[prev_idx]["from"] = a2
+				kept[prev_idx]["to"] = b2
+			continue
+		p["from"] = a2
+		p["to"] = b2
+		seen[key] = kept.size()
+		kept.append(p)
+	paths = kept
+
+	# door-node references must follow the merge
+	for b in buildings:
+		if b.has("entrance_nodes"):
+			b["entrance_nodes"] = _remap_ids(b["entrance_nodes"], remap)
+	for p in extra_places:
+		if p.has("entrance_nodes"):
+			p["entrance_nodes"] = _remap_ids(p["entrance_nodes"], remap)
+	var labels := {}
+	for id in node_labels:
+		labels[str(remap.get(str(id), str(id)))] = node_labels[id]
+	node_labels = labels
+
+
+func _remap_ids(list: Variant, remap: Dictionary) -> PackedStringArray:
+	var out := PackedStringArray()
+	for id in list:
+		var v := str(remap.get(str(id), str(id)))
+		if not out.has(v):
+			out.append(v)
+	return out
+
+
+func _node_rank(id: String) -> int:
+	if id.begins_with("ENT"):
+		return 2
+	if id.begins_with("PATH"):
+		return 1
+	return 0
+
+
+func _find_root(parent: Dictionary, id: String) -> String:
+	var cur := id
+	while str(parent.get(cur, cur)) != cur:
+		cur = str(parent[cur])
+	return cur
+
+
+func _union(parent: Dictionary, a: String, b: String) -> void:
+	var ra := _find_root(parent, a)
+	var rb := _find_root(parent, b)
+	if ra == rb:
+		return
+	parent[ra] = rb
 
 
 ## Pathways from the web admin, in creation order (a later one may start on an
@@ -730,6 +933,67 @@ func _finalize_labels() -> void:
 			b["sid"] = "B%d" % int(b["id"])
 
 
+## Tags every footprint with a surface class. Anything unlisted is "solid", so a
+## footprint added to the map later is an obstacle until somebody says otherwise.
+func _apply_surfaces(dir: String) -> void:
+	for b in buildings:
+		b["surface"] = "solid"
+	var path := dir + "/" + SURFACES_FILE
+	if not FileAccess.file_exists(path):
+		return
+	var doc: Variant = _read_json(path)
+	if typeof(doc) != TYPE_DICTIONARY:
+		return
+	var table: Variant = doc.get("_surfaces", {})
+	if typeof(table) != TYPE_DICTIONARY:
+		return
+	for cls in table:
+		if str(cls) == "solid" or typeof(table[cls]) != TYPE_ARRAY:
+			continue
+		for c in table[cls]:
+			var want := str(c).strip_edges().to_lower()
+			for b in buildings:
+				if str(b.get("code", "")).strip_edges().to_lower() == want:
+					b["surface"] = str(cls)
+
+
+## True when a wall stands in the way: only solid and restricted footprints
+## block. Covered courts and open ground are roofs and dirt, not barriers.
+func is_walkable(b: Dictionary) -> bool:
+	var s := str(b.get("surface", "solid"))
+	return s != "solid" and s != "restricted"
+
+
+## True when the polyline runs through a footprint nobody may walk through.
+func edge_blocked(pts: PackedVector2Array) -> bool:
+	for b in buildings:
+		if is_walkable(b):
+			continue
+		if _polyline_hits_polygon(pts, b["pts"]):
+			return true
+	return false
+
+
+func _polyline_hits_polygon(pts: PackedVector2Array, poly: PackedVector2Array) -> bool:
+	if pts.size() < 2 or poly.size() < 3:
+		return false
+	for i in range(1, pts.size()):
+		if _segment_hits_polygon(pts[i - 1], pts[i], poly):
+			return true
+	return false
+
+
+func _segment_hits_polygon(a: Vector2, b: Vector2, poly: PackedVector2Array) -> bool:
+	if Geometry2D.is_point_in_polygon(a, poly) or Geometry2D.is_point_in_polygon(b, poly):
+		return true
+	for i in poly.size():
+		var c := poly[i]
+		var d := poly[(i + 1) % poly.size()]
+		if Geometry2D.segment_intersects_segment(a, b, c, d) != null:
+			return true
+	return false
+
+
 
 ## Node the app should start from when nothing else is known.
 func default_start_node() -> String:
@@ -791,6 +1055,7 @@ func _load_config(path: String) -> void:
 	map_w = float(cfg.get("map_width", map_w))
 	map_h = float(cfg.get("map_height", map_h))
 	m_per_px = float(cfg.get("meters_per_pixel", m_per_px))
+	attribution = str(cfg.get("attribution", attribution))
 	var t: Variant = cfg.get("geo_to_pixel", null)
 	if typeof(t) == TYPE_DICTIONARY:
 		var xs: Array = t.get("x", [])
@@ -802,17 +1067,28 @@ func _load_config(path: String) -> void:
 
 
 ## Optional background image; the map pixel space then equals the image pixels.
-func _load_image(path: String) -> void:
-	if not FileAccess.file_exists(path):
+## JPEG is preferred for a photographic base: the baked campus satellite picture is
+## ~1.1 MB as .jpg and ~6.6 MB as .png, and 2D drawing never needs an alpha channel.
+const IMAGE_NAMES := ["map.jpg", "map.jpeg", "map.png", "map.webp"]
+
+
+func _load_image(dir: String) -> void:
+	for name in IMAGE_NAMES:
+		var path: String = dir + "/" + name
+		# An exported build packs only the imported texture, not the source
+		# picture, so ask the resource loader: FileAccess does not see
+		# `map.jpg` on Android even though the texture is there.
+		if not ResourceLoader.exists(path):
+			continue
+		var tex := load(path) as Texture2D
+		if tex == null:
+			continue
+		map_texture = tex
+		if map_w <= 0.0:
+			map_w = float(tex.get_width())
+		if map_h <= 0.0:
+			map_h = float(tex.get_height())
 		return
-	var tex := load(path) as Texture2D
-	if tex == null:
-		return
-	map_texture = tex
-	if map_w <= 0.0:
-		map_w = float(tex.get_width())
-	if map_h <= 0.0:
-		map_h = float(tex.get_height())
 
 
 func _parse_features(geo: Dictionary) -> void:
@@ -954,6 +1230,7 @@ func _parse_offices(table: Dictionary) -> void:
 func _build_graph() -> void:
 	for id in nodes:
 		adj[id] = []
+	var blocked: Array[Dictionary] = []
 	for p in paths:
 		var a := str(p["from"])
 		var b := str(p["to"])
@@ -961,9 +1238,113 @@ func _build_graph() -> void:
 			continue
 		var d: float = float(p["dist"])
 		if d <= 0.0:
-			d = (nodes[a]["pos"] as Vector2).distance_to(nodes[b]["pos"]) * metres_per_pixel()
-		adj[a].append({"to": b, "dist": d, "path": p["id"]})
-		adj[b].append({"to": a, "dist": d, "path": p["id"]})
+			d = _polyline_px(p["pts"]) * metres_per_pixel()
+			p["dist"] = d
+		if not bool(p.get("entrance", false)) and edge_blocked(p["pts"]):
+			p["blocked"] = true
+			blocked.append(p)
+			continue
+		_add_edge(p, 1.0)
+
+	# A wall may be the only thing joining part of the network. Never strand the
+	# walker: fall back to the blocked edge at a heavy penalty and say so.
+	if not blocked.is_empty() and _has_stranded_nodes():
+		print("[campus] %d walkway(s) cross a wall but are the only link; keeping them penalised"
+			% blocked.size())
+		for p in blocked:
+			p.erase("blocked")
+			_add_edge(p, 3.0)
+
+	_link_nearby_vertices()
+
+
+## Closes short gaps between vertices that the source data only connects the
+## long way round. That hairpin is what made the route double back on itself.
+## Gaps wider than `max_m`, or whose straight line crosses a wall, are left be.
+func _link_nearby_vertices(max_m: float = 6.0, ratio: float = 2.5) -> void:
+	var mpp := metres_per_pixel()
+	var ids: Array = nodes.keys()
+	var pairs: Array = []
+	for i in ids.size():
+		for j in range(i + 1, ids.size()):
+			var a := str(ids[i])
+			var b := str(ids[j])
+			var straight := (nodes[a]["pos"] as Vector2).distance_to(nodes[b]["pos"]) * mpp
+			if straight > 0.2 and straight <= max_m:
+				pairs.append({"a": a, "b": b, "s": straight})
+	if pairs.is_empty():
+		return
+	var added := 0
+	var cache := {}
+	for pr in pairs:
+		var a2 := str(pr["a"])
+		var b2 := str(pr["b"])
+		var s2 := float(pr["s"])
+		if not cache.has(a2):
+			cache[a2] = _distances_from(a2)
+		var via := float(cache[a2].get(b2, INF))
+		if via <= s2 * ratio:
+			continue
+		if edge_blocked(PackedVector2Array([nodes[a2]["pos"], nodes[b2]["pos"]])):
+			continue
+		adj[a2].append({"to": b2, "dist": s2, "path": "link"})
+		adj[b2].append({"to": a2, "dist": s2, "path": "link"})
+		cache.erase(a2)
+		cache.erase(b2)
+		added += 1
+	if added > 0:
+		print("[campus] linked %d close vertex pairs that only had a hairpin route" % added)
+
+
+func _distances_from(src: String) -> Dictionary:
+	var dist := {src: 0.0}
+	var open: Array = [src]
+	while not open.is_empty():
+		var best_i := 0
+		for i in range(1, open.size()):
+			if float(dist[open[i]]) < float(dist[open[best_i]]):
+				best_i = i
+		var cur: String = open[best_i]
+		open.remove_at(best_i)
+		for e in adj.get(cur, []):
+			var nxt := str(e["to"])
+			var nd := float(dist[cur]) + float(e["dist"])
+			if not dist.has(nxt) or nd < float(dist[nxt]) - 0.0001:
+				dist[nxt] = nd
+				if not open.has(nxt):
+					open.append(nxt)
+	return dist
+
+
+func _add_edge(p: Dictionary, weight_scale: float) -> void:
+	var a := str(p["from"])
+	var b := str(p["to"])
+	var d := float(p["dist"]) * weight_scale
+	adj[a].append({"to": b, "dist": d, "path": p["id"]})
+	adj[b].append({"to": a, "dist": d, "path": p["id"]})
+
+
+## True when removing the wall crossings left a door or an office unreachable.
+func _has_stranded_nodes() -> bool:
+	var start := default_start_node()
+	if start == "" or not nodes.has(start):
+		return false
+	var seen := {start: true}
+	var stack: Array = [start]
+	while not stack.is_empty():
+		var cur: String = stack.pop_back()
+		for e in adj.get(cur, []):
+			var nxt := str(e["to"])
+			if not seen.has(nxt):
+				seen[nxt] = true
+				stack.append(nxt)
+	for o in offices:
+		if not seen.has(str(o["node"])):
+			return true
+		for d in o.get("entrances", []):
+			if not seen.has(str(d)):
+				return true
+	return false
 
 
 func _build_components() -> void:
@@ -1001,8 +1382,11 @@ func shortest_path(from_id: String, to_id: String) -> Array:
 		return []
 	if from_id == to_id:
 		return [from_id]
+	var TURN_PENALTY := 2.5
+	var SHARP_TURN_PENALTY := 4.0
 	var dist := {from_id: 0.0}
 	var prev := {}
+	var prev_node := {}
 	var open: Array = [from_id]
 	while not open.is_empty():
 		var best := 0
@@ -1015,10 +1399,27 @@ func shortest_path(from_id: String, to_id: String) -> Array:
 			break
 		for e in adj[cur]:
 			var nxt: String = e["to"]
-			var nd: float = float(dist[cur]) + float(e["dist"])
+			var edge_dist := float(e["dist"])
+			# Add turn penalty based on change in direction
+			var cost := edge_dist
+			if prev_node.has(cur):
+				var pnode := str(prev_node[cur])
+				var a := nodes[pnode]["pos"] as Vector2
+				var b := nodes[cur]["pos"] as Vector2
+				var c := nodes[nxt]["pos"] as Vector2
+				var dir1 := (b - a).normalized()
+				var dir2 := (c - b).normalized()
+				var dot := clampf(dir1.dot(dir2), -1.0, 1.0)
+				var angle := rad_to_deg(acos(dot))
+				if angle > 60.0:
+					cost += SHARP_TURN_PENALTY
+				elif angle > 30.0:
+					cost += TURN_PENALTY
+			var nd: float = float(dist[cur]) + cost
 			if not dist.has(nxt) or nd < float(dist[nxt]) - 0.0001:
 				dist[nxt] = nd
 				prev[nxt] = cur
+				prev_node[nxt] = cur
 				if not open.has(nxt):
 					open.append(nxt)
 	if not dist.has(to_id):
@@ -1081,6 +1482,63 @@ func nearest_node(pos: Vector2, max_dist: float = INF) -> String:
 		if d < best_d:
 			best_d = d
 			best = str(id)
+	return best
+
+
+## Closest point on the network to `pos` (a walker is rarely on a vertex):
+## {q, dist_m, a, b, entrance}.
+func nearest_point_on_graph(pos: Vector2) -> Dictionary:
+	var best := {}
+	var mpp := metres_per_pixel()
+	for w in paths:
+		var pp: PackedVector2Array = w["pts"]
+		for s in range(1, pp.size()):
+			var q := Geometry2D.get_closest_point_to_segment(pos, pp[s - 1], pp[s])
+			var d := q.distance_to(pos) * mpp
+			if best.is_empty() or d < float(best["dist_m"]):
+				best = {"q": q, "dist_m": d, "a": str(w["from"]), "b": str(w["to"]),
+					"entrance": bool(w.get("entrance", false))}
+	return best
+
+
+## Best walking route from an arbitrary point (the walker's fix, not a vertex):
+## {ids, start, start_node, connector_m, total_m}, empty when none.
+## `connector_m` is the off-network gap from the point to `start`; the drawn
+## line starts at `start` and runs to `ids[0]` and on through the graph.
+func route_from(pos: Vector2, target: String) -> Dictionary:
+	if not nodes.has(target):
+		return {}
+	var mpp := metres_per_pixel()
+	var cands: Array = []
+	for w in paths:
+		var pp: PackedVector2Array = w["pts"]
+		for s in range(1, pp.size()):
+			var q := Geometry2D.get_closest_point_to_segment(pos, pp[s - 1], pp[s])
+			cands.append({"q": q, "d": q.distance_to(pos) * mpp,
+				"a": str(w["from"]), "b": str(w["to"])})
+	if cands.is_empty():
+		return {}
+	cands.sort_custom(func(x, y): return float(x["d"]) < float(y["d"]))
+
+	# The nearest edge can be the wrong side of a building; try the handful of
+	# closest edges and keep the cheapest complete walk.
+	var reach := float(cands[0]["d"]) + 5.0
+	var best := {}
+	var tried := 0
+	for c in cands:
+		if float(c["d"]) > reach or tried >= 6:
+			break
+		tried += 1
+		var q: Vector2 = c["q"]
+		for endpoint in [c["a"], c["b"]]:
+			var ids := shortest_path(str(endpoint), target)
+			if ids.is_empty():
+				continue
+			var tail: float = (nodes[endpoint]["pos"] as Vector2).distance_to(q) * mpp
+			var total := float(c["d"]) + tail + path_length(ids)
+			if best.is_empty() or total < float(best["total_m"]):
+				best = {"ids": ids, "start": q, "start_node": str(endpoint),
+					"connector_m": float(c["d"]), "total_m": total}
 	return best
 
 

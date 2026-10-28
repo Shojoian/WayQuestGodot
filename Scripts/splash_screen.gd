@@ -25,6 +25,12 @@ func _ready() -> void:
 	# Load offline cache immediately so app has data from millisecond 0
 	Global.load_json_caches()
 
+	# Ask for GPS on first open, not only when WayNavi is opened.
+	if Engine.has_singleton("WayFinderSensors"):
+		var sensors := Engine.get_singleton("WayFinderSensors")
+		if sensors.has_method("requestLocationPermission"):
+			sensors.call("requestLocationPermission")
+
 	# Start fully invisible
 	modulate.a = 0.0
 	shimmer_rect.modulate.a = 0.0

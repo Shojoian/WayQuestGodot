@@ -43,8 +43,10 @@ func setup(args: PackedStringArray = PackedStringArray()) -> void:
 			available = true
 			source = "plugin"
 			detail = "phone magnetometer"
-			if _singleton.has_method("startSensors"):
-				_singleton.call("startSensors")
+			# Like the GPS side, do not gate on has_method(): Godot wraps a Java
+			# plugin in a JNISingleton, which reports false for every Java method
+			# even though they are callable. The singleton's presence is enough.
+			_singleton.call("startSensors")
 
 
 ## Degrees clockwise from north, or -1 when the device has no reading yet.
@@ -52,8 +54,6 @@ func poll() -> float:
 	if _sim_deg >= 0.0:
 		return _sim_deg
 	if _singleton == null:
-		return -1.0
-	if not _singleton.has_method("getHeading"):
 		return -1.0
 	var h := float(_singleton.call("getHeading"))
 	if is_nan(h) or h < 0.0:
@@ -67,7 +67,7 @@ func last_heading() -> float:
 
 
 func stop() -> void:
-	if _singleton != null and _singleton.has_method("stopSensors"):
+	if _singleton != null:
 		_singleton.call("stopSensors")
 
 

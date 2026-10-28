@@ -30,9 +30,13 @@ GodotAIBridgeRuntime="*uid://cxy63xjgf3h0m"
 
 [display]
 
+window/size/viewport_width=648
+window/size/viewport_height=1152
+window/size/window_width_override=405
+window/size/window_height_override=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
-window/handheld/orientation="landscape"
+window/handheld/orientation=1
 window/vsync/vsync_mode=0
 
 [editor_plugins]

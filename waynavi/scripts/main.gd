@@ -38,6 +38,8 @@ const C_BAD := Color("c0392b")
 
 const GpsScript := preload("res://waynavi/scripts/gps_service.gd")
 const CompassScript := preload("res://waynavi/scripts/compass_badge.gd")
+## Pure walking rules (arrival, reroute, step progress, line cleanup).
+const Guide := preload("res://waynavi/scripts/route_guidance.gd")
 
 var data: CampusData
 var map: CampusMapView
@@ -55,6 +57,8 @@ var _toast: Label
 var _gps_pill: PanelContainer
 var _gps_text: Label
 var _gps_dot: Panel
+## Imagery source line ("Imagery (c) Google"), drawn above the bottom sheet.
+var _credit: Label
 
 var _bold: Font
 var _start_node := ""
@@ -68,10 +72,36 @@ var _gps_fix: Dictionary = {}
 var _gps_px := Vector2.ZERO
 var _gps_ok := false
 var _on_campus := false
-## Gap between the fix and the walkway node it snapped to, walked as a straight
-## "unmapped" stretch and added to every distance.
+## Straight stretch from the fix to the nearest walkway: walked, but not mapped.
 var _start_offset := 0.0
+## Where the fix projects onto the walkway: the route line starts there.
+var _route_start := Vector2.ZERO
+## Walk along the walkway from that projection to the first graph vertex; it
+## belongs to the first leg, not to the "reach the walkway" step.
+var _walkway_tail_m := 0.0
+## Drawn route and its goal vertex, kept here so progress can be measured
+## without reaching into the map view.
+var _route_pts := PackedVector2Array()
+var _goal_node := ""
+## Metres walked along the route and the step that is current now.
+var _route_arc_m := 0.0
+var _step_index := 0
+## Arrival and reroute counters: one noisy fix must not fire either.
+var _arrive_streak := 0
+var _arrived := false
+var _off_m := 0.0
+var _off_streak := 0
+var _reveal_tween: Tween
+## What the card currently says, so an uneventful fix does not rebuild it.
+var _sheet_sig := ""
+## One door per destination: re-picking the nearest door on every fix made the
+## route flip between the four entrances of Values Education.
+var _door_pick = Guide.DoorPick.new()
 var _gps_hint_shown := false
+## Route stability: prevent thrashing between similar routes
+var _current_route_edge_ids := {}
+var _last_reroute_ms := 0
+var _reroute_cooldown_ms := 8000
 ## Seconds between registry checks while the map is open.
 const NAMES_POLL_S := 60.0
 ## The cached registry changed while a route was open; reload when it closes.
@@ -92,11 +122,25 @@ func _ready() -> void:
 	_start_node = data.default_start_node()
 	_build_ui()
 	Global.register_buttons(self)
-	Global.set_sensor()
+	# WayNavi is a portrait screen: the baked picture is portrait-shaped and the
+	# cards are laid out full width, so follow the device everywhere else but
+	# pin this scene upright. On desktop the window shape decides instead.
+	if Global.is_mobile:
+		Global.set_portrait()
+	else:
+		Global.check_orientation.call_deferred()
 	Global.orientation_changed.connect(_apply_layout)
 	_apply_layout.call_deferred(Global.is_portrait)
 	_boot()
 	_sync_names()
+	# The GPS service only forwards a fix once the walker has moved 2 m, so a
+	# person standing at the door would never collect the three fixes arrival
+	# needs. Re-check on a timer while a route is open.
+	var arrival_tick := Timer.new()
+	arrival_tick.wait_time = 1.0
+	arrival_tick.autostart = true
+	arrival_tick.timeout.connect(_on_arrival_tick)
+	add_child(arrival_tick)
 	var poll := Timer.new()
 	poll.wait_time = NAMES_POLL_S
 	poll.autostart = true
@@ -145,7 +189,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		_go_back()
 
 
+## Android's hardware/gesture Back arrives as a window notification rather than
+## an input action (the project sets `quit_on_go_back = false`), so without this
+## the button did nothing on the map screen.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_go_back()
+
+
 func _go_back() -> void:
+	# The menus are landscape; hand the screen back to them.
+	if Global.is_mobile:
+		Global.set_landscape()
 	get_tree().change_scene_to_file(SELECT_MODES)
 
 
@@ -513,12 +568,29 @@ func _build_ui() -> void:
 	_sheet_wrap.offset_bottom = -MARGIN
 	add_child(_sheet_wrap)
 
+	# Imagery credit: the first row of the sheet, so it sits in the bottom-right
+	# corner just under the map edge and neither the sheet's own growth nor the
+	# floating toast can cover it.
+	_credit = _label(str(data.attribution), 11, Color(1, 1, 1, 0.62))
+	_credit.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_credit.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# The credit names the source of the *picture*; the plain vector diagram
+	# owes nobody anything.
+	_credit.visible = _credit.text != "" \
+		and map != null and map.base_mode == CampusMapView.BaseMode.HYBRID
+
 	_sheet = PanelContainer.new()
 	_sheet.add_theme_stylebox_override("panel", _panel_style(C_SHEET, SHEET_RADIUS, true))
 	_sheet_wrap.add_child(_sheet)
+	# The sheet rebuilds `_sheet_box` on every state change, so the credit lives
+	# in a header row beside it rather than inside it.
+	var sheet_root := VBoxContainer.new()
+	sheet_root.add_theme_constant_override("separation", 6)
+	_sheet.add_child(sheet_root)
+	sheet_root.add_child(_credit)
 	_sheet_box = VBoxContainer.new()
 	_sheet_box.add_theme_constant_override("separation", 10)
-	_sheet.add_child(_sheet_box)
+	sheet_root.add_child(_sheet_box)
 
 	# --- toast (floating pill above the sheet)
 	var toast_wrap := PanelContainer.new()
@@ -705,6 +777,14 @@ func _on_result_pressed(office: Dictionary) -> void:
 
 func _select_office(office: Dictionary, animate: bool = true) -> void:
 	_dest = office
+	# a new destination starts the walk over: no door, arrival or step carried on
+	_door_pick.reset()
+	_arrived = false
+	_arrive_streak = 0
+	_route_arc_m = 0.0
+	_step_index = 0
+	_off_m = 0.0
+	_off_streak = 0
 	_compute_route(office, animate)
 	_refresh_sheet()
 
@@ -747,74 +827,154 @@ func _on_map_tapped(_map_pos: Vector2) -> void:
 
 
 func _compute_route(office: Dictionary, animate: bool) -> void:
-	var target := str(office["node"])
-	# a building with entrances from the admin is walked to through its nearest door
-	var ents: Array = office.get("entrances", [])
-	if not ents.is_empty():
-		target = data.nearest_entrance(_start_node, ents)
 	_route_ids = []
 	_route_total = 0.0
 	_unmapped_leg = 0.0
 	_steps = []
+	_start_offset = 0.0
+	_walkway_tail_m = 0.0
+	_route_start = Vector2.ZERO
+	_goal_node = _resolve_door(office)
 
 	# Off campus (or still waiting for a fix) the destination is marked but no
 	# walkway route can start, so say that instead of inventing one.
 	if not _gps_ok or not _on_campus:
-		if map != null:
-			map.route_ids = []
-			map.route_pts = PackedVector2Array()
-			map.route_unmapped_leg = false
-			map.route_progress = 1.0
-			map.dest_node = target
-			map.highlight_node = target
-			map.dest_text = str(_dest.get("name", ""))
-			map.queue_redraw()
+		_show_destination_only(_goal_node)
 		return
 
-	_route_ids = data.shortest_path(_start_node, target)
-	if _route_ids.is_empty():
-		var alt := data.nearest_reachable(target, _start_node)
-		if alt == "" or alt == target:
-			_route_ids = []
-			if map != null:
-				map.route_ids = []
-				map.route_pts = PackedVector2Array()
-				map.route_unmapped_leg = false
-				map.route_progress = 1.0
-				map.dest_node = target
-				map.highlight_node = target
-				map.dest_text = str(_dest.get("name", ""))
-				map.queue_redraw()
-			return
-		_route_ids = data.shortest_path(_start_node, alt)
-		_unmapped_leg = (data.nodes[alt]["pos"] as Vector2).distance_to(
-			data.nodes[target]["pos"]) * data.metres_per_pixel()
+	# Start where the walker actually stands, projected onto the nearest walkway,
+	# instead of at a vertex up to 90 m away: the first instruction then
+	# describes the first real step.
+	var route := data.route_from(_gps_px, _goal_node)
+	if _route_missing(route):
+		# The door itself may be off the network: walk as far as the graph goes
+		# and mark the rest as an unmapped stretch.
+		var alt := data.nearest_reachable(_goal_node, _start_node)
+		if alt != "" and alt != _goal_node:
+			var alt_route := data.route_from(_gps_px, alt)
+			if not _route_missing(alt_route):
+				route = alt_route
+				_unmapped_leg = (data.nodes[alt]["pos"] as Vector2).distance_to(
+					data.nodes[_goal_node]["pos"]) * data.metres_per_pixel()
+	if _route_missing(route):
+		_show_destination_only(_goal_node)
+		return
 
-	var pts := PackedVector2Array()
-	if _start_offset > 0.01:
-		pts.append(_gps_px)  # begin at the fix itself, not at the walkway node
+	_route_ids = route["ids"]
+	_start_node = str(route["start_node"])
+	_route_start = route["start"]
+	_start_offset = float(route["connector_m"])
+	_walkway_tail_m = _route_start.distance_to(
+		data.nodes[_start_node]["pos"] as Vector2) * data.metres_per_pixel()
+	_route_total = float(route["total_m"]) + _unmapped_leg
+
+	# Track edge IDs for route inertia
+	_current_route_edge_ids.clear()
+	for i in range(_route_ids.size() - 1):
+		var a := str(_route_ids[i])
+		var b := str(_route_ids[i + 1])
+		var key := a + "->" + b if a < b else b + "->" + a
+		_current_route_edge_ids[key] = true
+	_last_reroute_ms = Time.get_ticks_msec()
+
+	var pts := PackedVector2Array([_gps_px, _route_start])
 	pts.append_array(data.path_points(_route_ids))
-	_route_total = data.path_length(_route_ids) + _unmapped_leg + _start_offset
-	_steps = _build_steps(_route_ids, target)
+	# coincident points draw as a cap or a doubled line, so drop them first
+	_route_pts = Guide.dedupe(pts, 0.6)
+	_steps = _build_steps(_route_ids, _goal_node)
+	# The line starts where the walker stands, so a fresh route starts at its
+	# first step: keeping the old arc/index would pick a later step of a list
+	# that was just rebuilt for a shorter walk.
+	_route_arc_m = 0.0
+	_step_index = Guide.step_index(_steps, 0.0, 0)
+	# debug builds: logcat carries the route so a walk can be checked by eye and log
+	if OS.is_debug_build():
+		print("[route] %s -> %s: %d nodes, %.0f m (connector %.1f m), %d steps" % [
+			_start_node, _goal_node, _route_ids.size(), _route_total,
+			_start_offset, _steps.size()])
+		for i in _steps.size():
+			print("   step %d @%.0f m: %s" % [i + 1, float(_steps[i]["at_m"]),
+				str(_steps[i]["text"])])
 
+	if map == null:
+		return
 	map.route_ids = _route_ids
-	map.route_pts = pts
+	map.route_pts = _route_pts
+	map.route_connector = _start_offset > 0.5
 	map.route_unmapped_leg = _unmapped_leg > 0.01
 	map.start_node = _start_node
-	map.dest_node = target
-	map.highlight_node = target
+	map.dest_node = _goal_node
+	map.highlight_node = _goal_node
 	map.dest_text = str(_dest.get("name", ""))
-	map.route_progress = 0.0
 	map.queue_redraw()
 
 	if animate:
-		var tw := create_tween()
-		tw.tween_method(_set_route_progress, 0.0, 1.0, 0.65)
+		map.route_progress = 0.0
+		if _reveal_tween != null and _reveal_tween.is_valid():
+			_reveal_tween.kill()
+		_reveal_tween = create_tween()
+		_reveal_tween.tween_method(_set_route_progress, 0.0, 1.0, 0.65)
 		# pad_y keeps the route between the search card and the bottom sheet
-		map.focus_points(pts, true, 90.0, 110.0, 240.0)
+		map.focus_points(_route_pts, true, 90.0, 110.0, 240.0)
 	else:
 		map.route_progress = 1.0
 		map.queue_redraw()
+
+
+static func _route_missing(route: Dictionary) -> bool:
+	return route.is_empty() or (route.get("ids", []) as Array).is_empty()
+
+
+## Shows the pin without a line: no fix yet, off campus, or nothing mapped to
+## the destination.
+func _show_destination_only(target: String) -> void:
+	_route_ids = []
+	_route_pts = PackedVector2Array()
+	_steps = []
+	_route_total = 0.0
+	if map == null:
+		return
+	map.route_ids = []
+	map.route_pts = PackedVector2Array()
+	map.route_connector = false
+	map.route_unmapped_leg = false
+	map.route_progress = 1.0
+	map.dest_node = target
+	map.highlight_node = target
+	map.dest_text = str(_dest.get("name", ""))
+	map.queue_redraw()
+
+
+## The door a building is walked to. The choice is sticky (DoorPick) so passing
+## a four-door building does not make the route jump entrance three times.
+func _resolve_door(office: Dictionary) -> String:
+	var ents: Array = office.get("entrances", [])
+	if ents.is_empty():
+		return str(office["node"])
+	var from := _gps_px
+	if not _gps_ok or not _on_campus:
+		var anchor := _start_node if _start_node != "" else data.default_start_node()
+		if anchor != "" and data.nodes.has(anchor):
+			from = data.nodes[anchor]["pos"] as Vector2
+	var best := ""
+	var best_len := INF
+	var lens := {}
+	for d in ents:
+		var door := str(d)
+		var r := data.route_from(from, door)
+		var length := float(r.get("total_m", INF))
+		lens[door] = length
+		if length < best_len:
+			best_len = length
+			best = door
+	if best == "":
+		return data.nearest_entrance(_start_node, ents)
+	var current := str(_door_pick.door)
+	if current != "" and not lens.has(current):
+		_door_pick.reset()  # the registry changed under us
+		current = ""
+	var cur_len := float(lens.get(current, best_len))
+	return _door_pick.update(best, best_len, cur_len)
 
 
 func _set_route_progress(v: float) -> void:
@@ -865,6 +1025,9 @@ func _build_steps(ids: Array, target: String) -> Array:
 			leg_len += seg[i]
 			leg_heading = rad_to_deg(atan2(acc.x, -acc.y))
 	legs.append({"heading": leg_heading, "dist": leg_len, "idx": seg.size()})
+	# the walk from the projection to the first vertex is part of the first leg
+	if not legs.is_empty():
+		legs[0]["dist"] = float(legs[0]["dist"]) + _walkway_tail_m
 
 	var prev_heading := NAN
 	for gi in legs.size():
@@ -895,6 +1058,12 @@ func _build_steps(ids: Array, target: String) -> Array:
 		"kind": "arrive", "text": "Arrive at " + _dest_label(target),
 		"dist": 0.0, "idx": ids.size() - 1,
 	})
+	# Distance along the route at which each step begins, so the current step can
+	# follow the walker instead of the card listing the whole plan forever.
+	var arc := 0.0
+	for st in steps:
+		st["at_m"] = arc
+		arc += float(st["dist"])
 	return steps
 
 
@@ -931,10 +1100,34 @@ func _refresh_sheet() -> void:
 		return
 	_clear(_sheet_box)
 	_update_compass()
+	_sheet_sig = _sheet_signature()
 	if not _dest.is_empty():
 		_build_route_sheet()
 		return
 	_build_idle_sheet()
+
+
+## Rebuilds the card only when the text it shows has actually changed: the GPS
+## service delivers a fix every second and the old code rebuilt (and scrolled
+## back to the top) on every one of them.
+func _refresh_sheet_if_changed() -> void:
+	if _sheet_signature() == _sheet_sig:
+		return
+	_refresh_sheet()
+
+
+## Everything the card's wording depends on.
+func _sheet_signature() -> String:
+	if _dest.is_empty():
+		return "idle|%s|%d" % [str(_gps_ok), int(_start_offset / 10.0)]
+	return "route|%s|%d|%s|%s|%d|%d" % [
+		str(_dest.get("name", "")), _step_index, str(_arrived), str(_gps_ok),
+		int(_remaining_m() / 10.0), int(_route_total / 10.0)]
+
+
+## Distance still to walk, from the route length and the metres covered.
+func _remaining_m() -> float:
+	return maxf(_route_total - _route_arc_m, 0.0)
 
 
 func _build_idle_sheet() -> void:
@@ -1031,10 +1224,17 @@ func _build_route_sheet() -> void:
 	elif not _on_campus:
 		titles.add_child(_label("%s from campus - no walking route" %
 			CampusData.format_distance(data.distance_to_campus_m(_gps_px)), 13, C_MUTED))
+	elif _arrived:
+		titles.add_child(_label("You have arrived", 13, C_GOOD))
 	elif _route_total > 0.0:
-		titles.add_child(_label("%s walk | %s" % [
+		var left := _remaining_m()
+		var summary_text := "%s walk | %s" % [
 			CampusData.format_distance(_route_total),
-			CampusData.format_time(_route_total)], 13, C_MUTED))
+			CampusData.format_time(_route_total)]
+		if left < _route_total - 2.0:
+			summary_text = "%s left | %s" % [
+				CampusData.format_distance(left), CampusData.format_time(left)]
+		titles.add_child(_label(summary_text, 13, C_MUTED))
 	else:
 		titles.add_child(_label("No mapped walking path from here", 13, C_MUTED))
 
@@ -1054,7 +1254,9 @@ func _build_route_sheet() -> void:
 			"* The last %s to this entrance are not mapped as walkways." %
 			CampusData.format_distance(_unmapped_leg), 11, C_AMBER))
 
-	if not _steps.is_empty():
+	if _arrived:
+		_sheet_box.add_child(_arrival_card())
+	elif not _steps.is_empty():
 		var sc := ScrollContainer.new()
 		# three whole rows: a half-clipped row reads as a rendering bug
 		sc.custom_minimum_size = Vector2(0, minf(42.0 * _steps.size(), 126.0))
@@ -1070,11 +1272,35 @@ func _build_route_sheet() -> void:
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 8)
 	_sheet_box.add_child(actions)
-	var go := _button("Locate me", true, _locate)
-	go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	go.disabled = not _gps_ok
-	actions.add_child(go)
-	actions.add_child(_button("Clear", false, _clear_route))
+	if _arrived:
+		var done := _button("Clear", true, _clear_route)
+		done.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		actions.add_child(done)
+	else:
+		var go := _button("Locate me", true, _locate)
+		go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		go.disabled = not _gps_ok
+		actions.add_child(go)
+		actions.add_child(_button("Clear", false, _clear_route))
+
+
+## The "you are here" confirmation that replaces the step list on arrival.
+func _arrival_card() -> Control:
+	var box := PanelContainer.new()
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(C_GOOD.r, C_GOOD.g, C_GOOD.b, 0.22)
+	st.border_color = C_GOOD
+	st.set_border_width_all(1)
+	st.set_corner_radius_all(SHEET_RADIUS - 8)
+	st.set_content_margin_all(12)
+	box.add_theme_stylebox_override("panel", st)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	box.add_child(v)
+	v.add_child(_label("You have arrived", 17, C_TEXT, true))
+	v.add_child(_label("%s is right here." % str(_dest.get("name", "Your destination")),
+		12, C_MUTED))
+	return box
 
 
 func _step_row(step: Dictionary, index: int) -> Control:
@@ -1088,12 +1314,18 @@ func _step_row(step: Dictionary, index: int) -> Control:
 	var bs := StyleBoxFlat.new()
 	bs.set_corner_radius_all(11)
 	var kind := str(step["kind"])
+	var current := index == _step_index and not _arrived
+	var done := index < _step_index
 	if kind == "start":
 		bs.bg_color = C_PRIMARY
 	elif kind == "arrive":
 		bs.bg_color = C_AMBER
+	elif current:
+		bs.bg_color = C_PRIMARY
 	else:
 		bs.bg_color = C_CHIP
+	if done:
+		bs.bg_color = Color(bs.bg_color.r, bs.bg_color.g, bs.bg_color.b, 0.45)
 	badge.add_theme_stylebox_override("panel", bs)
 	row.add_child(badge)
 
@@ -1109,8 +1341,17 @@ func _step_row(step: Dictionary, index: int) -> Control:
 	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	texts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(texts)
-	texts.add_child(_label(str(step["text"]), 14, C_TEXT if kind != "walk" else C_MUTED))
+	var ink := C_TEXT if kind != "walk" else C_MUTED
+	if done:
+		ink = Color(C_MUTED.r, C_MUTED.g, C_MUTED.b, 0.6)
+	elif current and kind == "walk":
+		ink = C_TEXT
+	texts.add_child(_label(str(step["text"]), 14, ink, current))
 	var d := float(step["dist"])
+	# the step being walked counts down to its corner, so a long straight leg
+	# does not look like a direction that never changes
+	if current and index + 1 < _steps.size():
+		d = maxf(float(_steps[index + 1]["at_m"]) - _route_arc_m, 0.0)
 	if d > 0.0:
 		texts.add_child(_label(CampusData.format_distance(d), 11, C_MUTED))
 	return row
@@ -1132,11 +1373,141 @@ func _on_gps_fix(fix: Dictionary) -> void:
 		map.queue_redraw()
 	_update_gps_pill()
 	if not _dest.is_empty():
-		_compute_route(_dest, false)
-	_refresh_sheet()
+		_maybe_recompute()
+		_update_progress()
+		_check_arrival()
+		if OS.is_debug_build():
+			print("[gps] to goal %.0f m | off line %.0f m | left %.0f m | step %d/%d%s" % [
+				_gps_px.distance_to(data.nodes[_goal_node]["pos"]) * data.metres_per_pixel()
+					if _goal_node != "" and data.nodes.has(_goal_node) else -1.0,
+				_off_m, _remaining_m(), _step_index + 1, maxi(_steps.size(), 1),
+				" | ARRIVED" if _arrived else ""])
+	_refresh_sheet_if_changed()
 	if not _gps_hint_shown and str(fix.get("source", "")) == GpsScript.SOURCE_DEMO:
 		_gps_hint_shown = true
 		_toast_msg("No device GPS - " + str(fix.get("place", "using a demo spot")))
+
+
+## Rebuilds the route only when that is worth doing. Recomputing on every fix
+## made the line jump between parallel walkways and between a building's doors.
+func _maybe_recompute() -> void:
+	if _dest.is_empty() or _arrived or _goal_node == "":
+		return
+	if not _gps_ok or not _on_campus:
+		return
+	if _route_ids.is_empty():
+		_compute_route(_dest, false)
+		return
+	var route := data.route_from(_gps_px, _goal_node)
+	if _route_missing(route):
+		return
+	# how far the walker has drifted off the line they were given
+	if _route_pts.size() > 1:
+		_off_m = Guide.distance_to_polyline(_route_pts, _gps_px) * data.metres_per_pixel()
+	else:
+		_off_m = 0.0
+	_off_streak = (_off_streak + 1) if _off_m > Guide.OFF_PATH_M else 0
+	var new_m := float(route["total_m"]) + _unmapped_leg
+	# current_m must be what is LEFT of the current route, not its original
+	# length: route_from() re-anchors at the walker, so a plain length comparison
+	# makes every few steps of progress look like a shortcut and rebuilds the
+	# route (and the step list) over and over.
+	var left := _remaining_m()
+	
+	# Route inertia: don't reroute if the new route is very similar to current one
+	# and not significantly better, or if we just rerouted recently
+	var now = Time.get_ticks_msec()
+	var time_since_reroute = now - _last_reroute_ms
+	var new_ids: Array = route.get("ids", [])
+	var new_edge_count := max(new_ids.size() - 1, 0)
+	var shared_edges := 0
+	if new_edge_count > 0 and _current_route_edge_ids.size() > 0:
+		for i in range(new_ids.size() - 1):
+			var a := str(new_ids[i])
+			var b := str(new_ids[i + 1])
+			var key := a + "->" + b if a < b else b + "->" + a
+			if _current_route_edge_ids.has(key):
+				shared_edges += 1
+		var similarity := float(shared_edges) / float(max(new_edge_count, _current_route_edge_ids.size()))
+		# If routes are >70% similar and new route isn't much better, keep current
+		if similarity > 0.7 and new_m >= left - 3.0:
+			return
+		# If just rerouted recently and not drastically off-route, be stubborn
+		if time_since_reroute < _reroute_cooldown_ms and _off_m < Guide.OFF_PATH_M * 1.5:
+			# Only reroute if it's significantly better (>15m or >30% better)
+			if new_m >= left * 0.7 or left - new_m < 15.0:
+				return
+	
+	if Guide.should_reroute(left, new_m, _off_m, _off_streak):
+		if OS.is_debug_build():
+			print("[route] reroute: %.0f m left, new %.0f m, off %.0f m" % [
+				left, new_m, _off_m])
+		_compute_route(_dest, false)
+
+
+## Metres walked so far, from the walker's projection onto the route line, plus
+## the current step and the drawn reveal.
+func _update_progress() -> void:
+	if _route_pts.size() < 2 or not _gps_ok or _route_total <= 0.0:
+		return
+	_route_arc_m = Guide.arc_length_at(_route_pts, _gps_px) * data.metres_per_pixel()
+	if _arrived:
+		_route_arc_m = _route_total
+	_step_index = Guide.step_index(_steps, _route_arc_m, _step_index)
+	var line_px := 0.0
+	for i in range(1, _route_pts.size()):
+		line_px += _route_pts[i - 1].distance_to(_route_pts[i])
+	var frac := 1.0
+	if line_px > 0.0001:
+		frac = clampf(Guide.arc_length_at(_route_pts, _gps_px) / line_px, 0.0, 1.0)
+	if map != null and not (_reveal_tween != null and _reveal_tween.is_running()):
+		map.route_progress = frac
+		map.queue_redraw()
+
+
+## Timer tick while a route is open: standing still stops the fix stream, so
+## without this the three arrival checks would never complete at the door.
+func _on_arrival_tick() -> void:
+	if _dest.is_empty() or _arrived or not _gps_ok:
+		return
+	_check_arrival()
+
+
+## Arrival: three fixes in a row inside max(8 m, 1.5 x accuracy) of the goal.
+func _check_arrival() -> void:
+	if _dest.is_empty() or _arrived:
+		return
+	if _goal_node == "" or not data.nodes.has(_goal_node):
+		return
+	if not _gps_ok or not _on_campus:
+		_arrive_streak = 0
+		return
+	var acc := float(_gps_fix.get("accuracy_m", 0.0))
+	var d: float = _gps_px.distance_to(data.nodes[_goal_node]["pos"]) \
+		* data.metres_per_pixel()
+	_arrive_streak = Guide.arrival_update(_arrive_streak, Guide.arrival_hit(d, acc))
+	if Guide.arrived(_arrive_streak, d, acc):
+		_set_arrived()
+
+
+## Fires once: card, toast and a short buzz. The step list is retired because
+## there is nothing left to walk.
+func _set_arrived() -> void:
+	_arrived = true
+	_route_arc_m = _route_total
+	_step_index = maxi(_steps.size() - 1, 0)
+	if OS.is_debug_build():
+		print("[route] arrived at %s after %.0f m" % [
+			str(_dest.get("name", _goal_node)), _route_total])
+	if map != null:
+		if _reveal_tween != null and _reveal_tween.is_valid():
+			_reveal_tween.kill()
+		map.route_progress = 1.0
+		map.queue_redraw()
+	_refresh_sheet()
+	_toast_msg("You have arrived at " + str(_dest.get("name", "your destination")))
+	if Global.is_mobile:
+		Input.vibrate_handheld(180)
 
 
 func _on_gps_status(text: String) -> void:
@@ -1183,8 +1554,9 @@ func _on_gps_pill_input(event: InputEvent) -> void:
 			_locate()
 
 
-## Snaps the fix onto the walkway network: routes start at that node and the
-## leftover gap is walked as a straight stretch.
+## Snaps the fix onto the walkway network. The route itself starts at the
+## projection (data.route_from), so this only provides the fallback node and the
+## off-network gap used by the idle list.
 func _resolve_start() -> void:
 	_start_offset = 0.0
 	_on_campus = false
@@ -1192,16 +1564,20 @@ func _resolve_start() -> void:
 		_start_node = data.default_start_node()
 		return
 	_on_campus = data.distance_to_campus_m(_gps_px) <= GPS_ON_CAMPUS_M
-	var mpp := maxf(data.metres_per_pixel(), 0.0001)
-	var node := data.nearest_node(_gps_px, GPS_SNAP_REACH_M / mpp)
-	if node == "":
-		node = data.nearest_node(_gps_px, INF)
-	if node == "":
+	var hit := data.nearest_point_on_graph(_gps_px)
+	if hit.is_empty():
 		_start_node = data.default_start_node()
 		return
-	_start_node = node
-	var node_pos: Vector2 = data.nodes[node]["pos"]
-	_start_offset = _gps_px.distance_to(node_pos) * mpp
+	_route_start = hit["q"]
+	_start_offset = float(hit["dist_m"])
+	var a := str(hit["a"])
+	var b := str(hit["b"])
+	_start_node = a
+	if data.nodes.has(a) and data.nodes.has(b):
+		var pa: Vector2 = data.nodes[a]["pos"]
+		var pb: Vector2 = data.nodes[b]["pos"]
+		if _route_start.distance_to(pb) < _route_start.distance_to(pa):
+			_start_node = b
 
 
 func _locate() -> void:
@@ -1301,12 +1677,27 @@ func _clear_route() -> void:
 		return
 	_dest = {}
 	_route_ids = []
+	_route_pts = PackedVector2Array()
 	_steps = []
 	_route_total = 0.0
 	_unmapped_leg = 0.0
+	_route_arc_m = 0.0
+	_walkway_tail_m = 0.0
+	_start_offset = 0.0
+	_step_index = 0
+	_arrive_streak = 0
+	_arrived = false
+	_off_m = 0.0
+	_off_streak = 0
+	_goal_node = ""
+	_door_pick.reset()
+	if _reveal_tween != null and _reveal_tween.is_valid():
+		_reveal_tween.kill()
 	if map != null:
 		map.route_ids = []
 		map.route_pts = PackedVector2Array()
+		map.route_connector = false
+		map.route_unmapped_leg = false
 		map.dest_node = ""
 		map.highlight_node = ""
 		map.dest_text = ""

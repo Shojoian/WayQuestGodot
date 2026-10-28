@@ -1,0 +1,20 @@
+{
+  "map_width": 1536,
+  "map_height": 3072,
+  "meters_per_pixel": 0.143582,
+  "geo_to_pixel": {
+    "x": [
+      745654.044444,
+      0.0,
+      -89913856.0
+    ],
+    "y": [
+      0.0,
+      -775305.146807,
+      12326524.566
+    ]
+  },
+  "source": "Google satellite, zoom 20, tiles 875514-875519 / 477373-477384",
+  "imagery_zoom": 20,
+  "attribution": "Imagery (c) Google"
+}

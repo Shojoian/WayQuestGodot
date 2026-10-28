@@ -11,6 +11,9 @@ signal view_changed(zoom: float)
 const MIN_ZOOM := 0.45
 const MAX_ZOOM := 7.0
 
+## Pure line cleanup shared with the guidance code.
+const Guide := preload("res://waynavi/scripts/route_guidance.gd")
+
 const C_BG := Color("e4eae4")
 const C_CAMPUS := Color("f7f6f0")
 const C_CAMPUS_EDGE := Color("d5dccb")
@@ -27,6 +30,37 @@ const C_TEXT := Color("1d2530")
 const C_POI := Color("5b6b7f")
 const C_ACCENT := Color("f0a02a")
 
+## Palette used when the map is painted over the satellite picture. The imagery
+## supplies the ground, so the vector furniture switches to translucent washes
+## with bright edges: the roofs stay visible and the walkways still read.
+const C_SAT_BLD := Color(0.55, 0.72, 1.0, 0.22)
+const C_SAT_BLD_NEW := Color(0.78, 0.55, 1.0, 0.26)
+const C_SAT_BLD_EDGE := Color(1, 1, 1, 0.92)
+## Dark rim under that outline, so a footprint still reads on a bright metal roof.
+const C_SAT_EDGE_CASE := Color(0.03, 0.06, 0.10, 0.42)
+const C_SAT_PATH_CASE := Color(0.05, 0.09, 0.14, 0.55)
+const C_SAT_PATH := Color(1, 1, 1, 0.90)
+## Out-of-image ground. The picture normally fills the control, but a deliberate
+## pinch-out can still reach past its edge, so this stays a quiet dark slate
+## rather than a colour that pretends to be terrain.
+const C_SAT_BG := Color(0.07, 0.10, 0.11)
+## A covered court or waiting shed is a roof on posts: people walk through it, so
+## it is tinted ground with a broken outline rather than a solid block.
+const C_COVERED := Color("e7e0c4")
+const C_COVERED_EDGE := Color("b9a878")
+const C_OPEN_GROUND := Color("dfe8d4")
+const C_OPEN_GROUND_EDGE := Color("b9c9ac")
+const C_SAT_COVERED := Color(0.95, 0.80, 0.42, 0.10)
+const C_SAT_COVERED_EDGE := Color(1.0, 0.88, 0.55, 0.95)
+
+## How the map is painted. HYBRID puts the picture on the ground and draws the
+## footprints, walkways and route over it; VECTOR is the plain diagram, which is
+## what a dataset without a picture always uses.
+enum BaseMode { VECTOR, HYBRID }
+## The diagram is what the app ships with; the baked picture stays available and
+## is switched on deliberately.
+var base_mode := BaseMode.VECTOR
+
 var data: CampusData
 
 var zoom := 1.0
@@ -35,6 +69,9 @@ var route_ids: Array = []
 var route_pts := PackedVector2Array()
 var route_progress := 0.0
 var route_unmapped_leg := false
+## True while the first leg is the walk from the fix to the nearest walkway,
+## which is drawn dotted because it is not a mapped footpath.
+var route_connector := false
 
 var start_node := ""
 var dest_node := ""
@@ -71,6 +108,7 @@ func _ready() -> void:
 	clip_contents = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_label_font = get_theme_default_font()
+	resized.connect(_on_resized)
 	set_process(true)
 
 
@@ -124,7 +162,45 @@ func fit_campus(animate: bool = true) -> void:
 	var zx := (size.x - pad * 2.0) / maxf(b.size.x, 1.0)
 	var zy := (size.y - pad * 2.0) / maxf(b.size.y, 1.0)
 	var z := clampf(minf(zx, zy), MIN_ZOOM, MAX_ZOOM)
+	# A baked picture has hard edges. Framing the campus on a wide (landscape)
+	# control would pull those edges into view, so never start wider than the
+	# zoom at which the picture still covers the control. The plain diagram has
+	# no such edges and keeps the honest fit.
+	if base_mode == BaseMode.HYBRID:
+		z = minf(maxf(z, _cover_zoom()), MAX_ZOOM)
 	set_view(b.get_center(), z, animate)
+
+
+## Smallest zoom at which the dataset's picture still fills the control; 0 when
+## there is no picture to cover it with.
+func _cover_zoom() -> float:
+	if data == null or data.map_texture == null or data.map_w <= 0.0 or data.map_h <= 0.0:
+		return 0.0
+	if size.x <= 0.0 or size.y <= 0.0:
+		return 0.0
+	# a hair past the exact fit, so a sub-pixel gap never opens at the edge
+	return maxf(size.x / data.map_w, size.y / data.map_h) * 1.002
+
+
+## A rotation swaps the control's aspect. The picture was framed for the old
+## one, so at the same zoom it may no longer span the control and the slate
+## backdrop shows through. Raise the camera to the zoom that covers again (never
+## lower it, so a view the user pinched into survives) and pull the centre back
+## inside the picture.
+func _on_resized() -> void:
+	if data == null or data.map_texture == null or base_mode != BaseMode.HYBRID:
+		return
+	if size.x <= 0.0 or size.y <= 0.0:
+		return
+	var z := _cover_zoom()
+	if z <= zoom:
+		return
+	zoom = z
+	_target_zoom = z
+	center = _clamp_center(center)
+	_target_center = center
+	_smoothing = false
+	queue_redraw()
 
 
 func focus_points(pts: PackedVector2Array, animate: bool = true, pad: float = 96.0,
@@ -139,6 +215,9 @@ func focus_points(pts: PackedVector2Array, animate: bool = true, pad: float = 96
 	var zx := (size.x - pad * 2.0) / maxf(r.size.x, 1.0)
 	var zy := (size.y - py * 2.0) / maxf(r.size.y, 1.0)
 	var z := clampf(minf(zx, zy), MIN_ZOOM, 3.4)
+	# a route framed on a wide control must not expose the picture's edge either
+	if base_mode == BaseMode.HYBRID:
+		z = maxf(z, minf(_cover_zoom(), 3.4))
 	set_view(r.get_center() + Vector2(0, bias_y / z), z, animate)
 
 
@@ -181,18 +260,32 @@ func _process(delta: float) -> void:
 
 ## Stops the camera drifting past the mapped area, which would otherwise show
 ## a large empty field next to the campus (the campus is a diagonal strip).
+## In HYBRID the confine is the picture itself: the campus sits inside it with
+## only a thin margin, so clamping to the campus bounds would drag the edge of
+## the imagery into view.
 func _clamp_center(c: Vector2) -> Vector2:
 	return _clamp_center_for(c, zoom)
+
+
+## The rectangle the camera may wander inside.
+func _bounds_for_panning() -> Rect2:
+	if base_mode == BaseMode.HYBRID and data.map_texture != null:
+		return Rect2(Vector2.ZERO, Vector2(data.map_w, data.map_h))
+	return data.bounds.grow(70.0)
 
 
 func _clamp_center_for(c: Vector2, z: float) -> Vector2:
 	if data == null:
 		return c
-	var b: Rect2 = data.bounds.grow(70.0)
+	# HYBRID pans within the picture, whose hard edge must never enter the view.
+	# The diagram has no edge to protect, so it pans within the campus instead.
+	var b: Rect2 = _bounds_for_panning()
 	var half := size * 0.5 / maxf(z, 0.0001)
-	if b.size.x > half.x * 2.0:
+	# `>=`: when the picture exactly fills the view there is exactly one legal
+	# centre, and skipping the clamp would leave the edge showing.
+	if b.size.x + 0.001 >= half.x * 2.0:
 		c.x = clampf(c.x, b.position.x + half.x, b.end.x - half.x)
-	if b.size.y > half.y * 2.0:
+	if b.size.y + 0.001 >= half.y * 2.0:
 		c.y = clampf(c.y, b.position.y + half.y, b.end.y - half.y)
 	return c
 
@@ -357,6 +450,14 @@ func _closed(pts: PackedVector2Array) -> PackedVector2Array:
 	return out
 
 
+## Broken outline around a footprint, used for roofs you can walk under: the
+## gaps say "not a wall" even where the tint is subtle.
+func _closed_dashed(pts: PackedVector2Array, color: Color, width: float,
+		dash: float) -> void:
+	for i in pts.size():
+		draw_dashed_line(pts[i], pts[(i + 1) % pts.size()], color, width, dash)
+
+
 func _tris_for(key: Variant, pts: PackedVector2Array) -> PackedInt32Array:
 	if _tri_cache.has(key):
 		return _tri_cache[key]
@@ -366,24 +467,29 @@ func _tris_for(key: Variant, pts: PackedVector2Array) -> PackedInt32Array:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), C_BG)
 	if data == null:
+		draw_rect(Rect2(Vector2.ZERO, size), C_BG)
 		return
+
+	# A dataset that ships a picture (map.jpg + map_config.json) is painted Google
+	# Maps style: the picture is the ground and the footprints, walkways and route
+	# go over it. Without a picture, or in VECTOR mode, the diagram is drawn as
+	# before - which keeps the vector map available as a style toggle later.
+	var show_image := data.map_texture != null and base_mode == BaseMode.HYBRID
+	draw_rect(Rect2(Vector2.ZERO, size), C_SAT_BG if show_image else C_BG)
 
 	var view_rect := Rect2(center - size / (2.0 * zoom), size / zoom)
 	var view_rect_padded := view_rect.grow(60.0 / zoom)
 
 	draw_set_transform_matrix(Transform2D(0.0, Vector2(zoom, zoom), 0.0, size * 0.5 - center * zoom))
 
-	var has_image := data.map_texture != null
-
-	# --- map image (when the dataset ships a picture instead of polygons)
-	if has_image:
+	# --- imagery base (the picture's own pixel space, georeferenced by map_config.json)
+	if show_image:
 		draw_texture_rect(data.map_texture,
 			Rect2(Vector2.ZERO, Vector2(data.map_w, data.map_h)), false)
 
-	# --- campus ground
-	if not has_image and not data.campus_poly.is_empty() \
+	# --- campus ground (only when no picture stands in for it)
+	if not show_image and not data.campus_poly.is_empty() \
 			and view_rect_padded.intersects(data.bounds):
 		if _campus_tris.is_empty():
 			_campus_tris = Geometry2D.triangulate_polygon(data.campus_poly)
@@ -394,46 +500,87 @@ func _draw() -> void:
 			draw_colored_polygon(PackedVector2Array([a, b, c]), C_CAMPUS)
 		draw_polyline(_closed(data.campus_poly), C_CAMPUS_EDGE, 3.0 / zoom, true)
 
-	# --- walkways: casing then fill (hidden under an image, which already has them)
-	if not has_image:
-		for p in data.paths:
-			var pts: PackedVector2Array = p["pts"]
-			var r := Rect2(pts[0], Vector2.ZERO)
-			for q in pts:
-				r = r.expand(q)
-			if not view_rect_padded.intersects(r):
-				continue
+	# --- walkways: casing then fill
+	for p in data.paths:
+		var pts: PackedVector2Array = p["pts"]
+		var r := Rect2(pts[0], Vector2.ZERO)
+		for q in pts:
+			r = r.expand(q)
+		if not view_rect_padded.intersects(r):
+			continue
+		if show_image:
+			# a dark casing keeps a white walkway legible over dark vegetation
+			draw_polyline(pts, C_SAT_PATH_CASE, 7.5 / zoom, true)
+			draw_polyline(pts, C_SAT_PATH, 4.0 / zoom, true)
+		else:
 			draw_polyline(pts, C_PATH_CASE, 9.0 / zoom, true)
 			draw_polyline(pts, C_PATH, 6.0 / zoom, true)
 
 	# --- buildings
-	if not has_image:
-		for b in data.buildings:
-			var pts2: PackedVector2Array = b["pts"]
-			var r2 := Rect2(b["center"], Vector2.ZERO).grow(40.0)
-			if not view_rect_padded.intersects(r2):
-				continue
-			var idx := _tris_for(b["id"], pts2)
-			var shadow := PackedVector2Array()
-			for q in pts2:
-				shadow.append(q + Vector2(1.5, 2.5))
-			for i in range(0, idx.size(), 3):
-				draw_colored_polygon(PackedVector2Array([
-					shadow[idx[i]], shadow[idx[i + 1]], shadow[idx[i + 2]]]),
-					Color(0.1, 0.13, 0.18, 0.10))
-			var fill := C_BLD_NEW if bool(b["is_new"]) else C_BLD
-			var edge := C_BLD_NEW_EDGE if bool(b["is_new"]) else C_BLD_EDGE
-			for i in range(0, idx.size(), 3):
-				draw_colored_polygon(PackedVector2Array([
-					pts2[idx[i]], pts2[idx[i + 1]], pts2[idx[i + 2]]]), fill)
-			draw_polyline(_closed(pts2), edge, 1.6 / zoom, true)
+	for b in data.buildings:
+		var pts2: PackedVector2Array = b["pts"]
+		var r2 := Rect2(b["center"], Vector2.ZERO).grow(40.0)
+		if not view_rect_padded.intersects(r2):
+			continue
+		var idx := _tris_for(b["id"], pts2)
+		# A covered court / shed is walk-through: tinted ground with a broken
+		# outline, never a solid block that reads like a wall.
+		var surface := str(b.get("surface", "solid"))
+		var covered := surface == "covered_open"
+		var ground := surface == "open"
+		var fill := C_BLD_NEW if bool(b["is_new"]) else C_BLD
+		var edge := C_BLD_NEW_EDGE if bool(b["is_new"]) else C_BLD_EDGE
+		if covered:
+			fill = C_COVERED
+			edge = C_COVERED_EDGE
+		elif ground:
+			fill = C_OPEN_GROUND
+			edge = C_OPEN_GROUND_EDGE
+		if show_image:
+			# over imagery a wash plus a bright edge marks the footprint without
+			# hiding the roof the picture already shows
+			fill = C_SAT_BLD_NEW if bool(b["is_new"]) else C_SAT_BLD
+			edge = C_SAT_BLD_EDGE
+			if covered:
+				fill = C_SAT_COVERED
+				edge = C_SAT_COVERED_EDGE
+		else:
+			if not covered and not ground:
+				var shadow := PackedVector2Array()
+				for q in pts2:
+					shadow.append(q + Vector2(1.5, 2.5))
+				for i in range(0, idx.size(), 3):
+					draw_colored_polygon(PackedVector2Array([
+						shadow[idx[i]], shadow[idx[i + 1]], shadow[idx[i + 2]]]),
+						Color(0.1, 0.13, 0.18, 0.10))
+		for i in range(0, idx.size(), 3):
+			draw_colored_polygon(PackedVector2Array([
+				pts2[idx[i]], pts2[idx[i + 1]], pts2[idx[i + 2]]]), fill)
+		if show_image:
+			draw_polyline(_closed(pts2), C_SAT_EDGE_CASE, 4.2 / zoom, true)
+		if covered:
+			_closed_dashed(pts2, edge, 1.8 / zoom, 5.5 / zoom)
+		else:
+			draw_polyline(_closed(pts2), edge, (1.8 if show_image else 1.6) / zoom, true)
 
 	# --- route (revealed by route_progress, so a new route draws itself on)
 	if route_pts.size() > 1:
-		var shown := _partial_polyline(route_pts, route_progress, route_unmapped_leg)
+		# two vertices can describe the same spot, which strokes as a cap or a
+		# doubled line: drop those before anything is drawn
+		var clean := Guide.dedupe(route_pts, 0.6)
+		var shown := _partial_polyline(clean, route_progress, route_unmapped_leg)
 		if shown.size() > 1:
-			draw_polyline(shown, C_ROUTE_CASE, 13.0 / zoom, true)
-			draw_polyline(shown, C_ROUTE, 8.0 / zoom, true)
+			var body := shown
+			var dotted := route_connector and shown.size() > 2
+			if dotted:
+				body = shown.slice(1)  # the off-path gap is drawn separately
+			if body.size() > 1:
+				draw_polyline(body, C_ROUTE_CASE, 13.0 / zoom, true)
+				draw_polyline(body, C_ROUTE, 8.0 / zoom, true)
+			if dotted:
+				# the walk from the fix to the walkway is not a mapped footpath
+				draw_line(shown[0], shown[1], C_ROUTE_CASE, 9.0 / zoom, true)
+				draw_dashed_line(shown[0], shown[1], C_ROUTE, 4.0 / zoom, 5.0 / zoom)
 
 	# --- screen-space layer
 	draw_set_transform_matrix(Transform2D.IDENTITY)
@@ -466,6 +613,12 @@ func _partial_polyline(pts: PackedVector2Array, t: float, dashed_tail: bool) -> 
 func _draw_markers(view_rect: Rect2) -> void:
 	var font := _label_font
 	var placed: Array[Rect2] = []
+	# Over the satellite picture the lettering inverts: white ink on a dark halo,
+	# the way a street map is letterboxed onto imagery.
+	var over_image := data != null and data.map_texture != null and base_mode == BaseMode.HYBRID
+	var lbl_halo := Color(0, 0, 0, 0.62) if over_image else Color(1, 1, 1, 0.92)
+	var lbl_ink := Color(1, 1, 1) if over_image else C_TEXT
+	var lbl_ink_soft := Color(0.91, 0.95, 1.0) if over_image else Color("3b4653")
 
 	# POI pins - only for structures too small to hold a label of their own
 	if data != null:
@@ -517,9 +670,9 @@ func _draw_markers(view_rect: Rect2) -> void:
 				continue
 			placed.append(lrect)
 			draw_string_outline(font, lsp + Vector2(7, 4), ltext, HORIZONTAL_ALIGNMENT_LEFT, -1,
-				10, 3, Color(1, 1, 1, 0.9))
+				10, 3, lbl_halo)
 			draw_string(font, lsp + Vector2(7, 4), ltext, HORIZONTAL_ALIGNMENT_LEFT, -1,
-				10, Color("5a6672"))
+				10, lbl_ink_soft)
 
 	# labels: big footprints when zoomed out, every POI once zoomed in. Ties are
 	# broken by footprint size so the landmarks survive the collision test first.
@@ -576,9 +729,9 @@ func _draw_markers(view_rect: Rect2) -> void:
 				continue
 			placed.append(trect)
 			draw_string_outline(font, sp2 + Vector2(6, 4), label, HORIZONTAL_ALIGNMENT_LEFT, -1,
-				10, 3, Color(1, 1, 1, 0.92))
+				10, 3, lbl_halo)
 			draw_string(font, sp2 + Vector2(6, 4), label, HORIZONTAL_ALIGNMENT_LEFT, -1,
-				10, Color("3b4653"))
+				10, lbl_ink_soft)
 			continue
 		var fs := int(clampf(minf(scr_w, scr_h) * 0.32, 9.0, 13.0))
 		var lines := _wrap_text(label, font, fs, scr_w - 6.0, 2)
@@ -601,9 +754,9 @@ func _draw_markers(view_rect: Rect2) -> void:
 		var y := sp2.y - total_h * 0.5 + float(fs)
 		for l in lines:
 			draw_string_outline(font, Vector2(sp2.x - w_max * 0.5, y), l,
-				HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 3, Color(1, 1, 1, 0.92))
+				HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 3, lbl_halo)
 			draw_string(font, Vector2(sp2.x - w_max * 0.5, y), l,
-				HORIZONTAL_ALIGNMENT_LEFT, -1, fs, C_TEXT if not is_id else Color("6b7783"))
+				HORIZONTAL_ALIGNMENT_LEFT, -1, fs, lbl_ink if not is_id else Color("6b7783"))
 			y += lh
 
 	# start marker (the GPS dot stands in for it whenever a fix is live)
