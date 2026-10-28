@@ -11,5 +11,5 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	# Rotate the camera on the Y axis (left to right)
 	rotate_y(speed * delta)
-	if is_instance_valid(sphere):
+	if is_instance_valid(sphere) and sphere.is_inside_tree() and is_inside_tree():
 		sphere.global_position = global_position

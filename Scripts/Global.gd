@@ -689,6 +689,7 @@ func setup_mobile_panorama(parent: Node, texture_path: String, radius: float = 1
 		
 	var sphere = MeshInstance3D.new()
 	sphere.name = "MobilePanoramaSphere"
+	sphere.scale = Vector3.ONE
 	
 	var sphere_mesh = SphereMesh.new()
 	sphere_mesh.radius = radius
@@ -712,10 +713,16 @@ func setup_mobile_panorama(parent: Node, texture_path: String, radius: float = 1
 	var target_parent = parent.get_tree().current_scene if parent.is_inside_tree() and parent.get_tree() else parent
 	if not target_parent:
 		target_parent = parent
-	target_parent.add_child(sphere)
-	
-	sphere.scale = Vector3.ONE
-	sphere.global_position = camera.global_position
+	if target_parent.is_node_ready():
+		target_parent.add_child(sphere)
+		sphere.global_position = camera.global_position
+	else:
+		# The panorama is usually requested from a camera's _ready(), while the
+		# scene root is still setting up its children: adding a child there fails
+		# with "Parent node is busy setting up children", so wait a frame. The
+		# per-frame sync in _process() puts it on the camera afterwards.
+		target_parent.add_child.call_deferred(sphere)
+		sphere.position = camera.position
 	sphere.rotation = rotation_vec
 	
 	active_pano_spheres.append({"sphere": sphere, "camera": camera})
@@ -726,7 +733,8 @@ func _process(_delta: float) -> void:
 	for entry in active_pano_spheres:
 		var sphere = entry.get("sphere")
 		var camera = entry.get("camera")
-		if is_instance_valid(sphere) and is_instance_valid(camera):
+		if is_instance_valid(sphere) and is_instance_valid(camera) \
+				and sphere.is_inside_tree() and camera.is_inside_tree():
 			sphere.global_position = camera.global_position
 			valid_entries.append(entry)
 	active_pano_spheres = valid_entries

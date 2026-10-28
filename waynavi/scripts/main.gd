@@ -1205,12 +1205,17 @@ func _queue_sheet_fit() -> void:
 ## floating just above the sheet instead of over its text.
 func _fit_sheet() -> void:
 	_sheet_fit_queued = false
+	# This runs deferred; the player may have left the screen before it fired, in
+	# which case the tree (and the sheet) are already gone.
+	if not is_inside_tree():
+		return
 	var sc := _sheet_scroll
 	var body := _sheet_body
 	if sc != null and body != null:
 		# wrapped labels only know their height once they have a width
 		await get_tree().process_frame
-		if not is_instance_valid(sc) or not is_instance_valid(body) or sc != _sheet_scroll:
+		if not is_inside_tree() or not is_instance_valid(sc) or not is_instance_valid(body) \
+				or sc != _sheet_scroll:
 			return
 		var content_h := body.get_combined_minimum_size().y
 		var rest_h := _sheet_wrap.get_combined_minimum_size().y - sc.get_combined_minimum_size().y
@@ -1223,10 +1228,13 @@ func _fit_sheet() -> void:
 		var row := _current_step_row
 		if row != null and content_h > h + 0.5:
 			await get_tree().process_frame
-			if is_instance_valid(sc) and is_instance_valid(row) and sc == _sheet_scroll:
+			if is_inside_tree() and is_instance_valid(sc) and is_instance_valid(row) \
+					and sc == _sheet_scroll:
 				sc.ensure_control_visible(row)
 		return
 	await get_tree().process_frame
+	if not is_inside_tree() or _sheet_wrap == null:
+		return
 	_place_toast(_sheet_wrap.get_combined_minimum_size().y)
 
 
@@ -1585,12 +1593,12 @@ func _on_gps_fix(fix: Dictionary) -> void:
 	else:
 		_update_snap()
 	_update_compass()
-		if OS.is_debug_build():
-			print("[gps] to goal %.0f m | off line %.0f m | left %.0f m | step %d/%d%s" % [
-				_gps_px.distance_to(data.nodes[_goal_node]["pos"]) * data.metres_per_pixel()
-					if _goal_node != "" and data.nodes.has(_goal_node) else -1.0,
-				_off_m, _remaining_m(), _step_index + 1, maxi(_steps.size(), 1),
-				" | ARRIVED" if _arrived else ""])
+	if OS.is_debug_build():
+		print("[gps] to goal %.0f m | off line %.0f m | left %.0f m | step %d/%d%s" % [
+			_gps_px.distance_to(data.nodes[_goal_node]["pos"]) * data.metres_per_pixel()
+				if _goal_node != "" and data.nodes.has(_goal_node) else -1.0,
+			_off_m, _remaining_m(), _step_index + 1, maxi(_steps.size(), 1),
+			" | ARRIVED" if _arrived else ""])
 	_refresh_sheet_if_changed()
 	if not _gps_hint_shown and str(fix.get("source", "")) == GpsScript.SOURCE_DEMO:
 		_gps_hint_shown = true
@@ -1628,7 +1636,7 @@ func _maybe_recompute() -> void:
 	var now = Time.get_ticks_msec()
 	var time_since_reroute = now - _last_reroute_ms
 	var new_ids: Array = route.get("ids", [])
-	var new_edge_count := max(new_ids.size() - 1, 0)
+	var new_edge_count: int = maxi(new_ids.size() - 1, 0)
 	var shared_edges := 0
 	if new_edge_count > 0 and _current_route_edge_ids.size() > 0:
 		for i in range(new_ids.size() - 1):
