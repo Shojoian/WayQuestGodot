@@ -9,6 +9,9 @@ class_name AmbientStudent
 
 const HEIGHT := 6.2                 # world units (about 3.5 per metre)
 const TALK_RANGE := 9.0
+const CHAIR_MODEL := "res://assets/chair.glb"
+const CHAIR_SCALE := 3.0            # the same scale the room uses for the workstation chair
+const CHAIR_BACK_SHIFT := 0.35      # centred under the hips
 const SEAT_OFFSET := 2.4            # how far the chair stands from the PC origin, towards the aisle
 const BENCH_PCS := [3, 4, 5, 6, 7, 8]    # pc_1 and pc_2 are used by the missions
 
@@ -150,33 +153,36 @@ func _build(index: int) -> void:
 	add_child(_bubble)
 
 
+## The same chair model as the workstation chair (assets/chair.glb), at the same scale and with
+## no Area3D, so it can never be sat on or interacted with.
 func _build_chair() -> void:
-	# A simple chair under them: seat, back rest, one post.
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.16, 0.18, 0.24)
-	var seat := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(1.5, 0.18, 1.5)
-	bm.material = mat
-	seat.mesh = bm
-	seat.position = Vector3(0, HEIGHT * 0.27, 0.45)
-	add_child(seat)
-	var back := MeshInstance3D.new()
-	var bb := BoxMesh.new()
-	bb.size = Vector3(1.5, 1.5, 0.16)
-	bb.material = mat
-	back.mesh = bb
-	back.position = Vector3(0, HEIGHT * 0.27 + 0.85, 1.15)
-	add_child(back)
-	var post := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.1
-	cm.bottom_radius = 0.1
-	cm.height = HEIGHT * 0.27
-	cm.material = mat
-	post.mesh = cm
-	post.position = Vector3(0, HEIGHT * 0.135, 0.45)
-	add_child(post)
+	var scene := load(CHAIR_MODEL) as PackedScene
+	if scene == null:
+		return
+	var chair := scene.instantiate() as Node3D
+	chair.name = "Chair"
+	add_child(chair)
+	var box := _local_aabb(chair)
+	var k := CHAIR_SCALE
+	chair.scale = Vector3.ONE * k
+	var c := box.get_center()
+	# Feet on the floor, centred under the student, a little behind the hips.
+	chair.position = Vector3(-c.x * k, -box.position.y * k, -c.z * k + CHAIR_BACK_SHIFT)
+	# The seat is the top of the chair: sit the student on it.
+	if humanoid:
+		humanoid.position.y = box.size.y * k - 1.67
+
+
+func _local_aabb(root_node: Node3D) -> AABB:
+	var inv := root_node.global_transform.affine_inverse()
+	var out := AABB()
+	var first := true
+	for m in root_node.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		var bb: AABB = inv * mi.global_transform * mi.get_aabb()
+		out = bb if first else out.merge(bb)
+		first = false
+	return out
 
 
 func _build_collider() -> void:

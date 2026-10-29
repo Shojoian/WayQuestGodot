@@ -7402,6 +7402,20 @@ func _pickup_usb_pc() -> void:
 	if is_coc1_4 and _coc1_4_is_installing:
 		_fail_coc1_4_installation_usb_removed()
 
+## Free Build: parts come out of the drawer one at a time. Finish with the part in hand (install it or
+## put it back) before taking the next one.
+func _spawn_single_draggable(data: PCComponentData) -> void:
+	if is_free_build:
+		var held := held_part_name()
+		if held == data.part_name:
+			return
+		if held != "":
+			_show_free_toast("You are holding %s. Install it, or tap it in the drawer to put it back, before taking another part." % _get_display_name(held), 3.2)
+			GameAudio.play("error", -8.0)
+			return
+	super._spawn_single_draggable(data)
+
+
 func _insert_usb() -> void:
 	if is_free_build and usb_quest_state == USBQuestState.HAS_USB and not _pc_fully_assembled():
 		_show_free_toast("Assemble the PC first. All 9 parts must be installed before you can use the USB drive.", 3.5)

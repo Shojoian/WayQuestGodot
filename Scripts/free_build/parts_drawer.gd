@@ -133,7 +133,7 @@ func _refresh() -> void:
 	var sig := ""
 	for data in sm.inventory:
 		sig += "%s:%d:%d;" % [data.part_name, int(sm.is_part_installed(data.part_name)), int(sm.are_dependencies_met(data.required_dependencies))]
-	sig += str(host.get("selected_part_name"))
+	sig += str(host.get("selected_part_name")) + "|" + _held()
 	if sig == _last_signature:
 		return
 	_last_signature = sig
@@ -148,6 +148,11 @@ func _refresh() -> void:
 		_list.add_child(_card(data, is_in, ready))
 	var done := UITheme.label("%d / %d installed" % [installed, sm.inventory.size()], 12, UITheme.MUTED)
 	_list.add_child(done)
+
+
+## The part in hand ("" if none).
+func _held() -> String:
+	return str(host.call("held_part_name")) if host and host.has_method("held_part_name") else ""
 
 
 func _card(data: PCComponentData, is_in: bool, ready: bool) -> Button:
@@ -168,6 +173,14 @@ func _card(data: PCComponentData, is_in: bool, ready: bool) -> Button:
 		UITheme.button(b, &"secondary", 12)
 		b.disabled = true
 		b.modulate = Color(0.6, 0.6, 0.6)
+	elif _held() == data.part_name:
+		b.text = "✋  %s   in hand (tap to put back)" % name_txt
+		UITheme.button(b, &"secondary", 12)
+		b.modulate = Color(1.0, 0.9, 0.5)
+	elif _held() != "":
+		b.text = "%s  %s   wait: part in hand" % [icon, name_txt]
+		UITheme.button(b, &"secondary", 12)
+		b.modulate = Color(0.75, 0.75, 0.8)
 	else:
 		b.text = "%s  %s" % [icon, name_txt]
 		UITheme.button(b, &"primary", 14)
@@ -196,6 +209,15 @@ func _on_card(data: PCComponentData, is_in: bool, ready: bool) -> void:
 		_toast("Selected %s. Press E to remove it." % data.part_name)
 		return
 	if not ready:
+		return
+	var held := _held()
+	if held == data.part_name:
+		host.call("return_held_part")
+		_last_signature = ""
+		_toast("Put %s back in the drawer." % data.part_name)
+		return
+	if held != "":
+		_toast("Install %s, or tap it to put it back, before taking another part." % held)
 		return
 	host.set("selected_part_name", data.part_name)
 	host.call("_spawn_single_draggable", data)

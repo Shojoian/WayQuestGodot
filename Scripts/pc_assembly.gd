@@ -1022,6 +1022,24 @@ func _spawn_all_draggables_for_headless() -> void:
 		add_child(drag_comp)
 		index += 1
 
+## The part currently in the player's hand or lying on the table ("" if none).
+func held_part_name() -> String:
+	for child in get_children():
+		if child is DraggableComponent and not child.is_queued_for_deletion() and child.component_data:
+			return child.component_data.part_name
+	return ""
+
+
+## Puts the part in hand back in the drawer.
+func return_held_part() -> void:
+	for child in get_children():
+		if child is DraggableComponent:
+			child.queue_free()
+	clear_all_holograms()
+	selected_part_name = ""
+	update_hud()
+
+
 func _spawn_single_draggable(data: PCComponentData) -> void:
 	# Clear any existing draggable on the table
 	for child in get_children():
