@@ -185,6 +185,11 @@ func _user_camera() -> void:
 		_set_rotate_paused(true)
 
 
+## The Fit overview counts as moving the camera by hand.
+func pause_auto_rotate() -> void:
+	_user_camera()
+
+
 func _set_rotate_paused(on: bool) -> void:
 	if auto_rotate_paused != on:
 		auto_rotate_paused = on

@@ -434,8 +434,11 @@ func _poll_device() -> void:
 		acc = accuracy_m
 	var fix_ms := Time.get_ticks_msec() - age
 	# A poor satellite lock jumps tens of metres; once there is a position to
-	# keep, drop such fixes (dead reckoning bridges the gap if it lasts).
-	if acc > MAX_ACC_M and _pos_filter.has_estimate():
+	# keep, drop such fixes (dead reckoning bridges the gap if it lasts). Once no
+	# good fix has come for DEVICE_STALE_MS the kept position is staler than a
+	# rough fix, so rough ones are taken again (indoors, or reopened elsewhere).
+	if acc > MAX_ACC_M and _pos_filter.has_estimate() \
+			and Time.get_ticks_msec() - _last_good_ms < DEVICE_STALE_MS:
 		if not _weak:
 			_weak = true
 			_status("GPS signal weak - ignoring a +/- %d m fix" % int(acc))

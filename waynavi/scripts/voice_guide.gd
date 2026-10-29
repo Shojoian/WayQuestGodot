@@ -56,6 +56,11 @@ func say(text: String, interrupt: bool = false) -> void:
 	DisplayServer.tts_speak(text, _voice, vol)
 
 
+## Leaving WayNavi must not leave queued directions talking over the menus.
+func _exit_tree() -> void:
+	DisplayServer.tts_stop()
+
+
 func stop() -> void:
 	DisplayServer.tts_stop()
 	var tts := get_node_or_null("/root/TTSManager")

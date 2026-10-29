@@ -646,7 +646,12 @@ func _build_ui() -> void:
 	_zoom_col.add_child(zme)
 	_zoom_col.add_child(_round_button("+", "Zoom in", func(): map.zoom_by(1.35, map.size * 0.5)))
 	_zoom_col.add_child(_round_button("-", "Zoom out", func(): map.zoom_by(1.0 / 1.35, map.size * 0.5)))
-	var zfit := _round_button("Fit", "Fit campus", func(): map.fit_campus(true))
+	# an overview: stop following (the "N" button resumes it), or the follow
+	# camera would drag the view straight back to the walker
+	var zfit := _round_button("Fit", "Fit campus", func():
+		map.follow = false
+		map.pause_auto_rotate()
+		map.fit_campus(true))
 	zfit.add_theme_font_size_override("font_size", 13)
 	_zoom_col.add_child(zfit)
 
@@ -1619,6 +1624,12 @@ func _build_route_sheet() -> void:
 	size_btn.add_theme_font_size_override("font_size", 12)
 	size_btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	head.add_child(size_btn)
+	# minimized hides the Clear row, so navigation must still be endable here
+	if _sheet_min:
+		var end := _button("End", false, _clear_route)
+		end.add_theme_font_size_override("font_size", 12)
+		end.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		head.add_child(end)
 
 	# Everything between the header and the buttons scrolls as one block once
 	# it would make the sheet taller than SHEET_MAX_FRAC (see _fit_sheet), so a
@@ -2009,6 +2020,11 @@ func _update_snap() -> void:
 ## a walker who stopped off the route get rerouted (that needs two fixes).
 func _on_arrival_tick() -> void:
 	if _dest.is_empty() or _arrived or not _gps_ok:
+		return
+	# While fixes stream in they do the work; re-running on the same fix then
+	# would count it twice and let one noisy fix trigger a reroute.
+	if Time.get_ticks_msec() - int(_gps_fix.get("at_ms", 0)) < 1500:
+		_check_arrival()
 		return
 	_on_gps_fix(_gps_fix)
 
