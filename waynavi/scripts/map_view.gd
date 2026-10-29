@@ -7,6 +7,9 @@ signal poi_tapped(office: Dictionary)
 signal building_tapped(building: Dictionary)
 signal map_tapped(map_pos: Vector2)
 signal view_changed(zoom: float)
+## The user panned or zoomed by hand during heading-up navigation: auto
+## rotation is paused until resume_auto_rotate() (the compass button).
+signal auto_rotate_paused_changed(paused: bool)
 
 const MIN_ZOOM := 0.45
 const MAX_ZOOM := 7.0
@@ -25,6 +28,9 @@ const C_PATH_CASE := Color("ddd5c4")
 const C_PATH := Color("fffdf7")
 const C_ROUTE_CASE := Color("ffffff")
 const C_ROUTE := Color("2f6df6")
+## A route rebuilt after a wrong turn, so the new line is unmistakable.
+const C_REROUTE := Color("8e44ef")
+const Filters := preload("res://waynavi/scripts/motion_filters.gd")
 const C_ROUTE_DASH := Color("a9bce0")
 ## The stretch of the route already walked.
 const C_ROUTE_PASSED := Color("8fa3c4")
@@ -94,6 +100,27 @@ var gps_heading_deg := -1.0
 var _gps_draw_px := Vector2.ZERO
 var _gps_draw_acc := 0.0
 var _gps_draw_init := false
+## Navigation view: while heading_up is on, the map turns so nav_bearing_deg
+## (the smoothed heading or walking direction) points to the top of the screen.
+var heading_up := false
+var nav_bearing_deg := -1.0
+## While true the camera keeps the walker low in the frame (a drag turns it off).
+var follow := false
+## Screen height covered by the bottom sheet; the followed walker stays above it.
+var follow_inset_bottom := 0.0
+## Draw the walker as a direction arrow (on the route) instead of a dot.
+var gps_arrow := false
+## Which way the arrow points (deg from north, -1 unknown); eased in _process
+## through a heading filter so GPS heading noise cannot spin it.
+var marker_bearing_deg := -1.0
+var _arrow_filter = Filters.HeadingFilter.new()
+## Colour of the bright route line (C_REROUTE after a reroute).
+var route_color := C_ROUTE
+## True after a hand pan / zoom in heading-up mode: the map holds its turn.
+var auto_rotate_paused := false
+## Current map rotation in radians (screen = rotated map); eased toward its target.
+var _rot := 0.0
+var _rotating := false
 ## Draw every footprint's short id instead of names (used by --ids).
 var show_ids := false
 ## Text for the highlighted destination; empty falls back to the node's own name.
@@ -134,11 +161,34 @@ func setup(campus: CampusData) -> void:
 # ---------------------------------------------------------------- camera ----
 
 func map_to_screen(p: Vector2) -> Vector2:
-	return (p - center) * zoom + size * 0.5
+	return (p - center).rotated(_rot) * zoom + size * 0.5
 
 
 func screen_to_map(p: Vector2) -> Vector2:
-	return (p - size * 0.5) / zoom + center
+	return ((p - size * 0.5) / zoom).rotated(-_rot) + center
+
+
+## Starts the navigation camera: walker low in the frame at walking zoom.
+func start_follow(z: float = 3.0) -> void:
+	follow = true
+	_set_rotate_paused(false)
+	_bounded_camera = false
+	_target_zoom = clampf(z, MIN_ZOOM, MAX_ZOOM)
+	_smoothing = true
+
+
+## A finger moved the camera: in heading-up mode that pauses the turning and
+## the following until the compass button resumes them.
+func _user_camera() -> void:
+	if heading_up:
+		follow = false
+		_set_rotate_paused(true)
+
+
+func _set_rotate_paused(on: bool) -> void:
+	if auto_rotate_paused != on:
+		auto_rotate_paused = on
+		auto_rotate_paused_changed.emit(on)
 
 
 func set_view(new_center: Vector2, new_zoom: float, animate: bool = true) -> void:
@@ -249,6 +299,14 @@ func _process(delta: float) -> void:
 		_ready_done = true
 		fit_campus(false)
 	_ease_gps_marker(delta)
+	_ease_rotation(delta)
+	_ease_arrow(delta)
+	if follow and gps_valid:
+		var gp := _gps_draw_px if _gps_draw_init else gps_px
+		# walker sits 3/4 down the uncovered map, so more of the way ahead shows
+		var drop := (size.y - follow_inset_bottom) * 0.75 - size.y * 0.5
+		_target_center = gp - (Vector2(0.0, drop) / maxf(_target_zoom, 0.0001)).rotated(-_rot)
+		_smoothing = true
 	if _smoothing:
 		var k := 1.0 - exp(-delta * 9.0)
 		center = center.lerp(_target_center, k)
@@ -292,6 +350,35 @@ func _ease_gps_marker(delta: float) -> void:
 	_gps_draw_px = _gps_draw_px.lerp(gps_px, k)
 	_gps_draw_acc = lerpf(_gps_draw_acc, gps_accuracy_m, k)
 	queue_redraw()
+
+
+## Turns the map toward its target. A dead band keeps it still through small
+## compass wobble (the heading is already low-passed); once moving it settles
+## fully, and a slow time constant keeps the whole map from swinging.
+func _ease_rotation(delta: float) -> void:
+	if auto_rotate_paused and heading_up:
+		return  # the user turned the camera loose; hold the current turn
+	var target := 0.0
+	if heading_up and nav_bearing_deg >= 0.0:
+		target = -deg_to_rad(nav_bearing_deg)
+	var err := wrapf(target - _rot, -PI, PI)
+	if not _rotating and absf(err) < deg_to_rad(4.0):
+		return
+	_rotating = absf(err) > deg_to_rad(0.3)
+	_rot = wrapf(_rot + err * (1.0 - exp(-delta * 4.0)) if _rotating else target, -PI, PI)
+	queue_redraw()
+
+
+## Turns the drawn arrow toward marker_bearing_deg along the shortest arc,
+## following a real turn quickly but ignoring small heading wobble.
+func _ease_arrow(delta: float) -> void:
+	if not gps_arrow or marker_bearing_deg < 0.0:
+		_arrow_filter.reset()
+		return
+	var before: float = _arrow_filter.value
+	var now: float = _arrow_filter.update(marker_bearing_deg, delta)
+	if absf(wrapf(now - before, -180.0, 180.0)) > 0.05 or before < 0.0:
+		queue_redraw()
 
 
 ## Splits `pts` at `len_px` along it: [walked part, part still ahead].
@@ -338,7 +425,11 @@ func _clamp_center_for(c: Vector2, z: float) -> Vector2:
 	# HYBRID pans within the picture, whose hard edge must never enter the view.
 	# The diagram has no edge to protect, so it pans within the campus instead.
 	var b: Rect2 = _bounds_for_panning()
-	var half := size * 0.5 / maxf(z, 0.0001)
+	# a turned view covers its rotated bounding box
+	var cs := absf(cos(_rot))
+	var sn := absf(sin(_rot))
+	var half := Vector2(cs * size.x + sn * size.y, sn * size.x + cs * size.y) \
+		* 0.5 / maxf(z, 0.0001)
 	# `>=`: when the picture exactly fills the view there is exactly one legal
 	# centre, and skipping the clamp would leave the edge showing.
 	if b.size.x + 0.001 >= half.x * 2.0:
@@ -355,9 +446,11 @@ func _gui_input(event: InputEvent) -> void:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
 			zoom_by(1.18, mb.position)
+			_user_camera()
 			accept_event()
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
 			zoom_by(1.0 / 1.18, mb.position)
+			_user_camera()
 			accept_event()
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
@@ -372,6 +465,7 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 			zoom_by(1.0 / 1.4, mb.position)
+			_user_camera()
 			accept_event()
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
@@ -381,7 +475,10 @@ func _gui_input(event: InputEvent) -> void:
 				_dragged = true
 			# a drag hands the camera back to the bounded framing
 			_bounded_camera = true
-			center -= d / zoom
+			follow = follow and not _dragged  # a tap with finger jitter keeps following
+			if _dragged:
+				_user_camera()
+			center -= (d / zoom).rotated(-_rot)
 			_target_center = center
 			_smoothing = false
 			_last_mouse = mm.position
@@ -390,6 +487,7 @@ func _gui_input(event: InputEvent) -> void:
 	elif event is InputEventMagnifyGesture:
 		var mg := event as InputEventMagnifyGesture
 		zoom_by(mg.factor, mg.position)
+		_user_camera()
 		accept_event()
 	elif event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
@@ -416,6 +514,7 @@ func _gui_input(event: InputEvent) -> void:
 			var d := (pts[0] as Vector2).distance_to(pts[1])
 			if _pinch_dist > 0.0 and d > 0.0:
 				zoom_by(d / _pinch_dist, (pts[0] + pts[1]) * 0.5)
+				_user_camera()
 			_pinch_dist = d
 			_dragged = true
 		elif _touches.size() == 1:
@@ -423,7 +522,10 @@ func _gui_input(event: InputEvent) -> void:
 			if sd.position.distance_to(_press_pos) > 6.0:
 				_dragged = true
 			_bounded_camera = true
-			center -= delta / zoom
+			follow = follow and not _dragged  # a tap with finger jitter keeps following
+			if _dragged:
+				_user_camera()
+			center -= (delta / zoom).rotated(-_rot)
 			_target_center = center
 			_smoothing = false
 			queue_redraw()
@@ -536,10 +638,14 @@ func _draw() -> void:
 	var show_image := data.map_texture != null and base_mode == BaseMode.HYBRID
 	draw_rect(Rect2(Vector2.ZERO, size), C_SAT_BG if show_image else C_BG)
 
-	var view_rect := Rect2(center - size / (2.0 * zoom), size / zoom)
+	# map-space box around the (possibly turned) screen, for culling
+	var view_rect := Rect2(screen_to_map(Vector2.ZERO), Vector2.ZERO)
+	for corner in [Vector2(size.x, 0.0), size, Vector2(0.0, size.y)]:
+		view_rect = view_rect.expand(screen_to_map(corner))
 	var view_rect_padded := view_rect.grow(60.0 / zoom)
 
-	draw_set_transform_matrix(Transform2D(0.0, Vector2(zoom, zoom), 0.0, size * 0.5 - center * zoom))
+	draw_set_transform_matrix(Transform2D(_rot, Vector2(zoom, zoom), 0.0,
+		size * 0.5 - (center * zoom).rotated(_rot)))
 
 	# --- imagery base (the picture's own pixel space, georeferenced by map_config.json)
 	if show_image:
@@ -648,11 +754,11 @@ func _draw() -> void:
 				body = shown.slice(1)  # the off-path gap is drawn separately
 			if body.size() > 1:
 				draw_polyline(body, C_ROUTE_CASE, 13.0 / zoom, true)
-				draw_polyline(body, C_ROUTE, 8.0 / zoom, true)
+				draw_polyline(body, route_color, 8.0 / zoom, true)
 			if dotted:
 				# the walk from the fix to the walkway is not a mapped footpath
 				draw_line(shown[0], shown[1], C_ROUTE_CASE, 9.0 / zoom, true)
-				draw_dashed_line(shown[0], shown[1], C_ROUTE, 4.0 / zoom, 5.0 / zoom)
+				draw_dashed_line(shown[0], shown[1], route_color, 4.0 / zoom, 5.0 / zoom)
 
 	# --- screen-space layer
 	draw_set_transform_matrix(Transform2D.IDENTITY)
@@ -865,11 +971,31 @@ func _draw_markers(view_rect: Rect2) -> void:
 			var halo := clampf(acc / data.metres_per_pixel() * zoom, 12.0, 120.0)
 			draw_circle(gp, halo, Color(0.18, 0.43, 0.96, 0.10))
 			draw_arc(gp, halo, 0.0, TAU, 64, Color(0.18, 0.43, 0.96, 0.30), 1.5, true)
+		var turn_deg := rad_to_deg(_rot)
+		if gps_arrow and _arrow_filter.value >= 0.0:
+			_draw_nav_arrow(gp, _arrow_filter.value + turn_deg)
+			return
 		if gps_heading_deg >= 0.0:
-			_draw_heading_cone(gp, gps_heading_deg)
+			_draw_heading_cone(gp, gps_heading_deg + turn_deg)
 		draw_circle(gp, 13.0, Color(0.18, 0.43, 0.96, 0.16))
 		draw_circle(gp, 8.0, Color(1, 1, 1, 0.96))
 		draw_circle(gp, 5.8, C_ROUTE)
+
+
+## On-route walker: a white-edged navigation arrow pointing `screen_deg`
+## (0 = up the screen).
+func _draw_nav_arrow(gp: Vector2, screen_deg: float) -> void:
+	var r := deg_to_rad(screen_deg)
+	var pts := PackedVector2Array([
+		Vector2(0, -15), Vector2(11, 11), Vector2(0, 5), Vector2(-11, 11)])
+	var rim := PackedVector2Array()
+	var body := PackedVector2Array()
+	for p in pts:
+		rim.append(gp + (p * 1.28 + Vector2(0, 1)).rotated(r))
+		body.append(gp + p.rotated(r))
+	draw_circle(gp, 17.0, Color(0.18, 0.43, 0.96, 0.16))
+	draw_colored_polygon(rim, Color(1, 1, 1, 0.96))
+	draw_colored_polygon(body, C_ROUTE)
 
 
 ## The soft blue beam that shows which way the phone points (the map is north

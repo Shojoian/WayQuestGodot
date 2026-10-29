@@ -42,9 +42,20 @@ const CompassScript := preload("res://waynavi/scripts/compass_badge.gd")
 const Guide := preload("res://waynavi/scripts/route_guidance.gd")
 ## Heading low-pass used for the compass dial (see motion_filters.gd).
 const Filters := preload("res://waynavi/scripts/motion_filters.gd")
-## The bottom sheet may cover at most this share of the screen; beyond it the
+## The maximized directions panel covers at most half the screen; beyond it the
 ## sheet's middle (steps, building details) scrolls instead of growing.
-const SHEET_MAX_FRAC := 0.46
+const SHEET_MAX_FRAC := 0.5
+## The minimized panel lists only this many steps (the current one first).
+const SHEET_MIN_STEPS := 3
+## After this long walking a route the panel minimizes itself...
+const AUTO_MIN_MS := 5000
+## ...and opens again when the next turn is this close.
+const TURN_NEAR_M := 15.0
+## A manual minimize / maximize wins over the automatic one for this long.
+const SHEET_USER_HOLD_MS := 15000
+## The voice warns of a turn this far ahead of it.
+const VOICE_PREWARN_M := 10.0
+const VoiceScript := preload("res://waynavi/scripts/voice_guide.gd")
 ## Never squeeze the scrolling part below this, even on a short screen.
 const SHEET_MIN_BODY_PX := 96.0
 ## Without a phone compass the dial shows the walking direction: the route a
@@ -143,6 +154,27 @@ var _sheet_scroll: ScrollContainer
 var _sheet_body: VBoxContainer
 var _current_step_row: Control
 var _sheet_fit_queued := false
+## Directions panel minimized to SHEET_MIN_STEPS lines (else up to half screen).
+var _sheet_min := false
+var _sheet_user_until_ms := 0
+var _nav_since_ms := -1
+var _near_turn_ms := 0
+## The fix moved out of any solid building onto the nearest walkway (open
+## ground such as the field or the social hall keeps the raw fix).
+var _gps_free_px := Vector2.ZERO
+var _in_building := false
+## Distance from the fix to the nearest walkway, and the debounced "on a
+## walkway" state that picks arrow or dot.
+var _path_dist_m := INF
+var _arrow_hold = Filters.Debounce.new()
+var _recenter_btn: Button
+var _calib_banner: PanelContainer
+var _voice: Node
+var _voice_btn: Button
+## Steps already announced (at the corner, and VOICE_PREWARN_M before it).
+var _spoken_step := -1
+var _warned_step := -1
+var _was_dr := false
 
 
 func _ready() -> void:
@@ -183,6 +215,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_tick_compass(delta)
+	_tick_sheet_auto()
 
 
 ## Pulls the building registry from the web admin on start and every
@@ -257,11 +290,22 @@ func _apply_layout(is_portrait: bool) -> void:
 	_queue_sheet_fit()
 	if is_portrait:
 		_compass_wrap.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		_compass_wrap.position = Vector2(MARGIN, 131)
+		_place_compass()
 	else:
 		# top right, above the zoom column
 		_compass_wrap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 		_compass_wrap.position = Vector2(size.x - _compass_wrap.size.x - MARGIN, MARGIN)
+
+
+## Portrait: the dial sits just under the top card, so the calibration banner
+## (which grows the card's stack) pushes it down instead of being covered.
+func _place_compass() -> void:
+	if not Global.is_portrait or _compass_wrap == null:
+		return
+	var below := 131.0
+	if _calib_banner != null and _calib_banner.visible:
+		below = _top_stack.position.y + _top_stack.size.y + 8.0
+	_compass_wrap.position = Vector2(MARGIN, below)
 
 
 ## Height of the system bar at the bottom of a phone screen, in this
@@ -352,6 +396,10 @@ func _boot() -> void:
 	map.poi_tapped.connect(_on_poi_tapped)
 	map.building_tapped.connect(_on_building_tapped)
 	map.map_tapped.connect(_on_map_tapped)
+	map.auto_rotate_paused_changed.connect(func(_p: bool) -> void: _sync_recenter())
+	_voice = VoiceScript.new()
+	_voice.name = "Voice"
+	add_child(_voice)
 	_refresh_sheet()
 
 	# Position first: it decides the walking origin every route starts from.
@@ -363,6 +411,9 @@ func _boot() -> void:
 	# the phone turning moves the compass only, so it is not routed through the
 	# fix (which would re-plan the route 10 times a second)
 	gps.heading_changed.connect(_on_heading_changed)
+	gps.compass_unreliable.connect(func(bad: bool) -> void:
+		if _calib_banner != null:
+			_calib_banner.visible = bad)
 	gps.start(data, OS.get_cmdline_user_args())
 
 	var args := OS.get_cmdline_user_args()
@@ -552,6 +603,25 @@ func _build_ui() -> void:
 	_results_box.add_theme_constant_override("separation", 2)
 	_results.add_child(_results_box)
 
+	# --- compass calibration prompt (dead reckoning steers by the compass)
+	_calib_banner = PanelContainer.new()
+	var cb_style := _panel_style(Color(0.35, 0.22, 0.02, 0.92), 14, true)
+	cb_style.border_color = C_AMBER
+	cb_style.content_margin_top = 8
+	cb_style.content_margin_bottom = 8
+	_calib_banner.add_theme_stylebox_override("panel", cb_style)
+	_calib_banner.visible = false
+	_top_stack.add_child(_calib_banner)
+	_top_stack.resized.connect(_place_compass)
+	var cb_row := HBoxContainer.new()
+	cb_row.add_theme_constant_override("separation", 8)
+	_calib_banner.add_child(cb_row)
+	cb_row.add_child(_wrap_label(
+		"Compass is inaccurate. Wave your phone in a figure-8 to calibrate it.", 12, C_TEXT))
+	var cb_ok := _button("OK", false, func() -> void: _calib_banner.visible = false)
+	cb_ok.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cb_row.add_child(cb_ok)
+
 	# --- zoom controls, vertically centered on the right edge
 	_zoom_col = VBoxContainer.new()
 	_zoom_col.add_theme_constant_override("separation", 8)
@@ -563,6 +633,14 @@ func _build_ui() -> void:
 	_zoom_col.offset_bottom = 110
 	add_child(_zoom_col)
 
+	# Shown only while a hand pan / zoom has paused the heading-up view; tapping
+	# it turns the map back to the walking direction and follows again.
+	_recenter_btn = _round_button("N", "Resume heading-up navigation", func() -> void:
+		map.start_follow()
+		_sync_recenter())
+	_recenter_btn.add_theme_color_override("font_color", C_AMBER)
+	_recenter_btn.visible = false
+	_zoom_col.add_child(_recenter_btn)
 	var zme := _round_button("Me", "Centre on my location", _locate)
 	zme.add_theme_font_size_override("font_size", 13)
 	_zoom_col.add_child(zme)
@@ -642,6 +720,34 @@ func _build_ui() -> void:
 	var sheet_root := VBoxContainer.new()
 	sheet_root.add_theme_constant_override("separation", 6)
 	_sheet.add_child(sheet_root)
+	# grab handle: tap to minimize / maximize the directions
+	var handle := Button.new()
+	handle.flat = true
+	handle.focus_mode = Control.FOCUS_NONE
+	handle.custom_minimum_size = Vector2(0, 20)
+	handle.tooltip_text = "Minimize or maximize the directions"
+	handle.pressed.connect(_toggle_sheet_min)
+	sheet_root.add_child(handle)
+	var bar := Panel.new()
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bar_style := StyleBoxFlat.new()
+	bar_style.bg_color = Color(C_MUTED.r, C_MUTED.g, C_MUTED.b, 0.6)
+	bar_style.set_corner_radius_all(3)
+	bar.add_theme_stylebox_override("panel", bar_style)
+	bar.set_anchors_preset(Control.PRESET_CENTER)
+	bar.offset_left = -22
+	bar.offset_right = 22
+	bar.offset_top = -2.5
+	bar.offset_bottom = 2.5
+	handle.add_child(bar)
+	# build watermark, faint in the handle row so it never covers anything
+	var ver := _label("V 0.4", 11, Color(C_MUTED.r, C_MUTED.g, C_MUTED.b, 0.45))
+	ver.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ver.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
+	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ver.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	ver.offset_left = -60
+	handle.add_child(ver)
 	sheet_root.add_child(_credit)
 	_sheet_box = VBoxContainer.new()
 	_sheet_box.add_theme_constant_override("separation", 10)
@@ -916,13 +1022,13 @@ func _compute_route(office: Dictionary, animate: bool) -> void:
 	# Start where the walker actually stands, projected onto the nearest walkway,
 	# instead of at a vertex up to 90 m away: the first instruction then
 	# describes the first real step.
-	var route := data.route_from(_gps_px, _goal_node)
+	var route := data.route_from(_gps_free_px, _goal_node)
 	if _route_missing(route):
 		# The door itself may be off the network: walk as far as the graph goes
 		# and mark the rest as an unmapped stretch.
 		var alt := data.nearest_reachable(_goal_node, _start_node)
 		if alt != "" and alt != _goal_node:
-			var alt_route := data.route_from(_gps_px, alt)
+			var alt_route := data.route_from(_gps_free_px, alt)
 			if not _route_missing(alt_route):
 				route = alt_route
 				_unmapped_leg = (data.nodes[alt]["pos"] as Vector2).distance_to(
@@ -948,7 +1054,7 @@ func _compute_route(office: Dictionary, animate: bool) -> void:
 		_current_route_edge_ids[key] = true
 	_last_reroute_ms = Time.get_ticks_msec()
 
-	var pts := PackedVector2Array([_gps_px, _route_start])
+	var pts := PackedVector2Array([_gps_free_px, _route_start])
 	pts.append_array(data.path_points(_route_ids))
 	# coincident points draw as a cap or a doubled line, so drop them first
 	pts = Guide.dedupe(pts, 0.6)
@@ -964,6 +1070,8 @@ func _compute_route(office: Dictionary, animate: bool) -> void:
 	# first step: keeping the old arc/index would pick a later step of a list
 	# that was just rebuilt for a shorter walk.
 	_route_arc_m = 0.0
+	_spoken_step = -1
+	_warned_step = -1
 	_step_index = Guide.step_index(_steps, 0.0, 0)
 	# debug builds: logcat carries the route so a walk can be checked by eye and log
 	if OS.is_debug_build():
@@ -977,6 +1085,7 @@ func _compute_route(office: Dictionary, animate: bool) -> void:
 	if map == null:
 		return
 	map.route_ids = _route_ids
+	map.route_color = CampusMapView.C_ROUTE
 	map.route_pts = _route_pts
 	map.route_passed = 0.0
 	map.route_connector = _start_offset > 0.5
@@ -987,12 +1096,23 @@ func _compute_route(office: Dictionary, animate: bool) -> void:
 	map.dest_text = str(_dest.get("name", ""))
 	map.queue_redraw()
 
+	_announce()
 	if animate:
+		# a new destination opens with the full directions panel
+		_sheet_min = false
+		_sheet_user_until_ms = 0
+		_nav_since_ms = -1
 		map.route_progress = 0.0
 		if _reveal_tween != null and _reveal_tween.is_valid():
 			_reveal_tween.kill()
 		_reveal_tween = create_tween()
 		_reveal_tween.tween_method(_set_route_progress, 0.0, 1.0, 0.65)
+		# a short look at the whole route, then the heading-up walking view
+		_reveal_tween.tween_interval(1.6)
+		_reveal_tween.tween_callback(func() -> void:
+			if _navigating():
+				map.start_follow())
+		map.follow = false
 		# pad_y keeps the route between the search card and the bottom sheet
 		map.focus_points(_route_pts, true, 90.0, 110.0, 240.0)
 	else:
@@ -1108,6 +1228,7 @@ func _build_steps(ids: Array, target: String) -> Array:
 	# the walk from the projection to the first vertex is part of the first leg
 	if not legs.is_empty():
 		legs[0]["dist"] = float(legs[0]["dist"]) + _walkway_tail_m
+	legs = Guide.simplify_legs(legs)
 
 	var prev_heading := NAN
 	for gi in legs.size():
@@ -1241,6 +1362,8 @@ func _fit_sheet() -> void:
 ## Floats the toast a little above the sheet in portrait (it used to sit at a
 ## fixed height, on top of the sheet's text once the sheet grew).
 func _place_toast(sheet_h: float) -> void:
+	if map != null:
+		map.follow_inset_bottom = sheet_h + MARGIN + _bottom_inset() if Global.is_portrait else 0.0
 	if _toast == null or _sheet_wrap == null:
 		return
 	var toast_wrap := _toast.get_parent() as Control
@@ -1258,13 +1381,108 @@ func _refresh_sheet_if_changed() -> void:
 	_refresh_sheet()
 
 
+func _toggle_sheet_min() -> void:
+	_sheet_min = not _sheet_min
+	_sheet_user_until_ms = Time.get_ticks_msec() + SHEET_USER_HOLD_MS
+	_refresh_sheet()
+
+
+## While walking a route the panel shrinks to the next few steps after
+## AUTO_MIN_MS, and opens again as the next turn comes within TURN_NEAR_M.
+func _tick_sheet_auto() -> void:
+	if not _navigating():
+		_nav_since_ms = -1
+		return
+	var now := Time.get_ticks_msec()
+	if _nav_since_ms < 0:
+		_nav_since_ms = now
+	var near := _to_next_step_m() <= TURN_NEAR_M
+	if near:
+		_near_turn_ms = now
+	if now < _sheet_user_until_ms:
+		return
+	var want_min := not near and now - maxi(_nav_since_ms, _near_turn_ms) > AUTO_MIN_MS
+	if want_min != _sheet_min:
+		_sheet_min = want_min
+		_refresh_sheet()
+
+
+## Metres from the walker to where the next step begins (INF on the last one).
+## Steps at or behind the walker (the zero-length "start") do not count.
+func _to_next_step_m() -> float:
+	for i in range(_step_index + 1, _steps.size()):
+		var d := float(_steps[i]["at_m"]) - _route_arc_m
+		if d > 0.5:
+			return d
+	return INF
+
+
+func _toggle_voice() -> void:
+	_voice.set_enabled(not _voice.enabled)
+	_toast_msg("Voice directions on" if _voice.enabled else "Voice directions muted")
+	_refresh_sheet()
+
+
+## Speaker glyph for the mute button: sound waves when on, a red cross when muted.
+func _draw_speaker(c: Control) -> void:
+	var m := c.size * 0.5 + Vector2(-2, 0)
+	c.draw_colored_polygon(PackedVector2Array([
+		m + Vector2(-8, -3), m + Vector2(-4, -3), m + Vector2(1, -8),
+		m + Vector2(1, 8), m + Vector2(-4, 3), m + Vector2(-8, 3)]), C_TEXT)
+	if _voice.enabled:
+		c.draw_arc(m + Vector2(2, 0), 5.0, -0.9, 0.9, 8, C_TEXT, 1.6, true)
+		c.draw_arc(m + Vector2(2, 0), 9.0, -0.9, 0.9, 10, C_TEXT, 1.6, true)
+	else:
+		c.draw_line(m + Vector2(4, -4), m + Vector2(11, 4), C_BAD, 2.0, true)
+		c.draw_line(m + Vector2(4, 4), m + Vector2(11, -4), C_BAD, 2.0, true)
+
+
+## Speaks each step as it becomes current, and warns VOICE_PREWARN_M before
+## the next one ("In 10 meters, turn left, then head north").
+func _announce() -> void:
+	if _voice == null or not _navigating() or _steps.is_empty():
+		return
+	if _off_m > Guide.REROUTE_OFF_M:
+		return  # off the line the steps are wrong; the reroute speaks next
+	if _step_index > _spoken_step:
+		var i := _step_index
+		# the start marker has nothing to say: announce the first real step
+		if str(_steps[i]["kind"]) == "start" and i + 1 < _steps.size():
+			i += 1
+		_spoken_step = i
+		_warned_step = maxi(_warned_step, i)
+		var text := str(_steps[i]["text"])
+		var leg := float(_steps[i + 1]["at_m"]) - _route_arc_m if i + 1 < _steps.size() else 0.0
+		if leg >= 3.0:
+			text += " for " + _spoken_distance(leg)
+		_voice.say(text)
+	var to_next := _to_next_step_m()
+	var nxt := _step_index + 1
+	if nxt < _steps.size() and _warned_step < nxt and to_next <= VOICE_PREWARN_M \
+			and to_next >= 3.0:
+		_warned_step = nxt
+		var t := str(_steps[nxt]["text"])
+		_voice.say("In %s, %s" % [_spoken_distance(to_next), t.left(1).to_lower() + t.substr(1)])
+
+
+static func _spoken_distance(m: float) -> String:
+	var r := maxi(int(round(m)), 1)
+	return "%d meter%s" % [r, "" if r == 1 else "s"]
+
+
+func _sync_recenter() -> void:
+	if _recenter_btn != null and map != null:
+		_recenter_btn.visible = map.auto_rotate_paused and map.heading_up
+
+
 ## Everything the card's wording depends on.
 func _sheet_signature() -> String:
 	if _dest.is_empty():
 		return "idle|%s|%d" % [str(_gps_ok), int(_start_offset / 10.0)]
-	return "route|%s|%d|%s|%s|%d|%d" % [
+	return "route|%s|%d|%s|%s|%d|%d|%s|%s" % [
 		str(_dest.get("name", "")), _step_index, str(_arrived), str(_gps_ok),
-		int(_remaining_m() / 10.0), int(_route_total / 10.0)]
+		int(_remaining_m() / 10.0), int(_route_total / 10.0), str(_sheet_min),
+		str(_voice != null and _voice.enabled)]
 
 
 ## Distance still to walk, from the route length and the metres covered.
@@ -1387,6 +1605,21 @@ func _build_route_sheet() -> void:
 	else:
 		titles.add_child(_wrap_label("No mapped walking path from here", 13, C_MUTED))
 
+	# speaker (mute / unmute the voice) and minimize / maximize, beside the title
+	_voice_btn = _round_button("", "Mute voice directions" if _voice.enabled
+		else "Unmute voice directions", _toggle_voice)
+	_voice_btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var spk := Control.new()
+	spk.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	spk.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	spk.draw.connect(_draw_speaker.bind(spk))
+	_voice_btn.add_child(spk)
+	head.add_child(_voice_btn)
+	var size_btn := _button("Maximize" if _sheet_min else "Minimize", false, _toggle_sheet_min)
+	size_btn.add_theme_font_size_override("font_size", 12)
+	size_btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	head.add_child(size_btn)
+
 	# Everything between the header and the buttons scrolls as one block once
 	# it would make the sheet taller than SHEET_MAX_FRAC (see _fit_sheet), so a
 	# long step list can no longer squeeze or cover the building details.
@@ -1406,6 +1639,22 @@ func _build_route_sheet() -> void:
 	body_pad.mouse_filter = Control.MOUSE_FILTER_PASS
 	_sheet_scroll.add_child(body_pad)
 	body_pad.add_child(_sheet_body)
+
+	# minimized: just the next few directions, so the map stays visible
+	if _sheet_min:
+		if _arrived:
+			_sheet_body.add_child(_arrival_card())
+			return
+		var few := VBoxContainer.new()
+		few.add_theme_constant_override("separation", 4)
+		few.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_sheet_body.add_child(few)
+		for i in range(_step_index, mini(_step_index + SHEET_MIN_STEPS, _steps.size())):
+			var r := _step_row(_steps[i], i)
+			if i == _step_index:
+				_current_step_row = r
+			few.add_child(r)
+		return
 
 	var from_row := HBoxContainer.new()
 	from_row.add_theme_constant_override("separation", 6)
@@ -1428,7 +1677,7 @@ func _build_route_sheet() -> void:
 		_sheet_body.add_child(_arrival_card())
 	elif not _steps.is_empty():
 		var list := VBoxContainer.new()
-		list.add_theme_constant_override("separation", 4)
+		list.add_theme_constant_override("separation", 8)
 		list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_sheet_body.add_child(list)
 		for i in _steps.size():
@@ -1516,7 +1765,7 @@ func _step_row(step: Dictionary, index: int) -> Control:
 	row.add_theme_constant_override("separation", 10)
 	# a minimum, not a fixed height: a step that wraps to two lines grows the
 	# row instead of spilling into the next one
-	row.custom_minimum_size = Vector2(0, 40)
+	row.custom_minimum_size = Vector2(0, 46)
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	var badge := Panel.new()
@@ -1559,14 +1808,14 @@ func _step_row(step: Dictionary, index: int) -> Control:
 	elif current and kind == "walk":
 		ink = C_TEXT
 	texts.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	texts.add_child(_wrap_label(str(step["text"]), 14, ink, current))
+	texts.add_child(_wrap_label(str(step["text"]), 17 if current else 15, ink, current))
 	var d := float(step["dist"])
 	# the step being walked counts down to its corner, so a long straight leg
 	# does not look like a direction that never changes
 	if current and index + 1 < _steps.size():
 		d = maxf(float(_steps[index + 1]["at_m"]) - _route_arc_m, 0.0)
 	if d > 0.0:
-		texts.add_child(_label(CampusData.format_distance(d), 11, C_MUTED))
+		texts.add_child(_label(CampusData.format_distance(d), 12, C_MUTED))
 	return row
 
 
@@ -1577,6 +1826,11 @@ func _on_gps_fix(fix: Dictionary) -> void:
 	_gps_ok = bool(fix.get("valid", false))
 	if _gps_ok:
 		_gps_px = data.geo_to_px(float(fix["lat"]), float(fix["lng"]))
+		_place_in_bounds()
+	var dr: bool = str(fix.get("source", "")) == GpsScript.SOURCE_DR
+	if dr and not _was_dr:
+		_toast_msg("GPS signal lost - estimating your position")
+	_was_dr = dr
 	_resolve_start()
 	if map != null:
 		map.gps_valid = _gps_ok
@@ -1590,6 +1844,7 @@ func _on_gps_fix(fix: Dictionary) -> void:
 		_update_snap()
 		_update_progress()
 		_check_arrival()
+		_announce()
 	else:
 		_update_snap()
 	_update_compass()
@@ -1615,15 +1870,32 @@ func _maybe_recompute() -> void:
 	if _route_ids.is_empty():
 		_compute_route(_dest, false)
 		return
-	var route := data.route_from(_gps_px, _goal_node)
+	var route := data.route_from(_gps_free_px, _goal_node)
 	if _route_missing(route):
 		return
-	# how far the walker has drifted off the line they were given
+	# how far the walker has drifted off the line they were given (from the
+	# building-corrected fix: a fix inside a wall beside the route is not a turn)
 	if _route_pts.size() > 1:
-		_off_m = Guide.distance_to_polyline(_route_pts, _gps_px) * data.metres_per_pixel()
+		_off_m = Guide.distance_to_polyline(_route_pts, _gps_free_px) * data.metres_per_pixel()
 	else:
 		_off_m = 0.0
-	_off_streak = (_off_streak + 1) if _off_m > Guide.OFF_PATH_M else 0
+	# Off the line by more than the GPS error, kept within 6..10 m so drift
+	# never reroutes and a wrong turn is noticed within a few steps.
+	var off_limit := Guide.off_route_limit(float(_gps_fix.get("accuracy_m", 0.0)))
+	_off_streak = (_off_streak + 1) if _off_m > off_limit else 0
+	# A wrong turn reroutes from where the walker is now. Checked before the
+	# similarity/cooldown inertia below, which kept the stale line otherwise.
+	if _off_streak >= Guide.REROUTE_OFF_FIXES:
+		if OS.is_debug_build():
+			print("[route] off route %.0f m: rerouting" % _off_m)
+		_off_streak = 0
+		_voice.say("Rerouting", true)
+		_compute_route(_dest, false)
+		# the new line gets its own colour; the old one is already gone
+		map.route_color = CampusMapView.C_REROUTE
+		map.queue_redraw()
+		_toast_msg("Rerouting...")
+		return
 	var new_m := float(route["total_m"]) + _unmapped_leg
 	# current_m must be what is LEFT of the current route, not its original
 	# length: route_from() re-anchors at the walker, so a plain length comparison
@@ -1689,24 +1961,43 @@ func _update_progress() -> void:
 
 
 ## The position guidance works from: the fix snapped onto the route line when
-## it is within GPS error of it, otherwise the raw fix.
+## it is within GPS error of it, otherwise the building-corrected fix.
 func _walker_px() -> Vector2:
-	return _snap_px if _snapped else _gps_px
+	return _snap_px
+
+
+## Boundary and walkable zones. Nobody walks through a wall, so a fix inside a
+## solid building is GPS error: it is moved to the nearest walkway. Open ground
+## (the field) and walk-through roofs (the social hall) keep the raw fix, and so
+## does the destination's own footprint, where walking in means arriving. The
+## map eases the dot to its new spot, so the correction slides, never jumps.
+func _place_in_bounds() -> void:
+	_gps_free_px = _gps_px
+	_in_building = false
+	var hit := data.nearest_point_on_graph(_gps_px)
+	_path_dist_m = float(hit.get("dist_m", INF))
+	if hit.is_empty() or data.walkable_at(_gps_px):
+		return
+	if _dest_poly.size() >= 3 and Geometry2D.is_point_in_polygon(_gps_px, _dest_poly):
+		return
+	_gps_free_px = hit["q"]
+	_in_building = true
+	_path_dist_m = 0.0
 
 
 ## Marker snapping. GPS error is mostly sideways noise; while the fix is within
 ## that error of the route, the walker is taken to be on the route. Progress,
 ## the step list and arrival then advance smoothly, and the dot sits on the
-## line instead of wandering beside it. Farther away the raw fix is used, so
+## line instead of wandering beside it. Farther away the free fix is used, so
 ## leaving the route still shows (and _maybe_recompute still reroutes).
 func _update_snap() -> void:
 	_snapped = false
-	_snap_px = _gps_px
+	_snap_px = _gps_free_px if _gps_ok else _gps_px
 	if _gps_ok and not _dest.is_empty() and not _arrived and _route_pts.size() > 1:
 		var acc := float(_gps_fix.get("accuracy_m", 0.0))
-		var off := Guide.distance_to_polyline(_route_pts, _gps_px) * data.metres_per_pixel()
+		var off := Guide.distance_to_polyline(_route_pts, _gps_free_px) * data.metres_per_pixel()
 		if Guide.should_snap(off, acc):
-			_snap_px = Guide.closest_point_on_polyline(_route_pts, _gps_px)
+			_snap_px = Guide.closest_point_on_polyline(_route_pts, _gps_free_px)
 			_snapped = true
 	if map != null:
 		map.gps_px = _snap_px
@@ -1714,11 +2005,12 @@ func _update_snap() -> void:
 
 
 ## Timer tick while a route is open: standing still stops the fix stream, so
-## without this the arrival checks would never complete at the door.
+## without this the arrival checks would never complete at the door, nor would
+## a walker who stopped off the route get rerouted (that needs two fixes).
 func _on_arrival_tick() -> void:
 	if _dest.is_empty() or _arrived or not _gps_ok:
 		return
-	_check_arrival()
+	_on_gps_fix(_gps_fix)
 
 
 ## Arrival. Any of these, on ARRIVE_FIXES checks (a miss only steps back one):
@@ -1770,6 +2062,7 @@ func _set_arrived() -> void:
 		map.queue_redraw()
 	_refresh_sheet()
 	_toast_msg("You have arrived at " + str(_dest.get("name", "your destination")))
+	_voice.say("You have arrived at " + str(_dest.get("name", "your destination")), true)
 	if Global.is_mobile:
 		Input.vibrate_handheld(180)
 
@@ -1797,9 +2090,12 @@ func _update_gps_pill() -> void:
 			GpsScript.SOURCE_MANUAL:
 				text = "GPS fixed"
 				tint = C_GOOD
+			GpsScript.SOURCE_DR:
+				text = "No GPS - estimating"
+				tint = C_AMBER
 			_:
-				text = "GPS live"
-				tint = C_GOOD
+				text = "GPS weak" if gps.signal_state() == "weak" else "GPS live"
+				tint = C_AMBER if gps.signal_state() == "weak" else C_GOOD
 	else:
 		text = "No GPS"
 		tint = C_BAD
@@ -1853,6 +2149,9 @@ func _locate() -> void:
 		map.fit_campus(true)
 		_toast_msg("You are %s from campus" % CampusData.format_distance(
 				data.distance_to_campus_m(_gps_px)))
+		return
+	if _navigating():
+		map.start_follow()
 		return
 	# center_on lets the camera pass the mapped area's edge, which a fix at the
 	# campus gate needs. The dot sits low in the frame (68% down) so the empty
@@ -1959,7 +2258,11 @@ func _clear_route() -> void:
 	if _reveal_tween != null and _reveal_tween.is_valid():
 		_reveal_tween.kill()
 	_update_snap()
+	_voice.stop()
+	_sheet_min = false
 	if map != null:
+		map.follow = false
+		map.route_color = CampusMapView.C_ROUTE
 		map.route_ids = []
 		map.route_pts = PackedVector2Array()
 		map.route_passed = 0.0
@@ -2039,6 +2342,32 @@ func _tick_compass(delta: float) -> void:
 		if absf(cone - map.gps_heading_deg) > 0.05:
 			map.gps_heading_deg = cone
 			map.queue_redraw()
+		# while navigating the map turns heading-up
+		var nav := _navigating()
+		var bearing := shown if nav else -1.0
+		# The walker is an arrow while on a walkway (route or not) and a plain dot
+		# off it. The switch waits out _arrow_hold so the edge of a walkway does
+		# not flicker. The arrow follows the walking direction once moving, the
+		# compass (or the route) while standing.
+		var acc := float(_gps_fix.get("accuracy_m", 0.0))
+		# measured to the walkway network, not the route: a fresh route starts
+		# at the walker, so "on the route" is true even out on the grass
+		var on_path := _gps_ok and _path_dist_m <= Guide.snap_reach(acc)
+		var course: float = gps.moving_course() if gps != null else -1.0
+		var last_course := float(_gps_fix.get("course_deg", -1.0))
+		var marker := course if course >= 0.0 \
+			else (shown if _dial_live or nav else last_course)
+		var arrow: bool = _arrow_hold.update(on_path, delta) and marker >= 0.0
+		if map.heading_up != nav or map.gps_arrow != arrow \
+				or absf(bearing - map.nav_bearing_deg) > 0.05 \
+				or absf(marker - map.marker_bearing_deg) > 0.05:
+			if map.heading_up != nav:
+				map.heading_up = nav
+				_sync_recenter()
+			map.gps_arrow = arrow
+			map.nav_bearing_deg = bearing
+			map.marker_bearing_deg = marker
+			map.queue_redraw()
 	var moved := absf(wrapf(shown - _dial_drawn, -180.0, 180.0)) > 0.05
 	var needle_moved := is_nan(needle) != is_nan(_needle_drawn) \
 		or (not is_nan(needle) and absf(wrapf(needle - _needle_drawn, -180.0, 180.0)) > 0.05)
@@ -2050,6 +2379,11 @@ func _tick_compass(delta: float) -> void:
 	if _compass_head != null:
 		var deg := int(round(fposmod(shown, 360.0))) % 360
 		_compass_head.text = "%d° %s" % [deg, _cardinal_short(shown)]
+
+
+## A route is being walked: live fix, a drawn line, not there yet.
+func _navigating() -> bool:
+	return _gps_ok and not _dest.is_empty() and _route_pts.size() > 1 and not _arrived
 
 
 ## Which way to walk now, degrees from north (NAN when there is no route or

@@ -35,13 +35,21 @@ const SNAP_MAX_M := 15.0
 const REROUTE_MIN_GAIN_M := 15.0
 const REROUTE_MIN_GAIN_FRAC := 0.25
 ## Off the line for this many fixes, this far away, and the route is rebuilt
-## from the walker's real position.
-const REROUTE_OFF_M := 12.0
+## from the walker's real position. The distance follows the GPS accuracy
+## between these bounds, so small drift never reroutes and a wrong turn does.
+const REROUTE_OFF_MIN_M := 6.0
+const REROUTE_OFF_M := 10.0
 const REROUTE_OFF_FIXES := 2
 
 ## A step is only retired once the walker is this far past its corner, and only
 ## handed back to the previous step after the same margin in reverse.
 const STEP_HYSTERESIS_M := 3.0
+
+## Route simplification: a leg shorter than this is a jog, not a turn worth
+## its own instruction, so it is folded into the leg before it.
+const MIN_LEG_M := 12.0
+## Neighbouring legs closer than this in heading read as one direction.
+const TURN_DEG := 40.0
 
 ## Beyond this the walker is treated as off the mapped network: the sheet asks
 ## them to head for the nearest walkway instead of pretending a leg starts there.
@@ -103,6 +111,11 @@ static func point_at_arc(pts: PackedVector2Array, arc: float) -> Vector2:
 	return pts[pts.size() - 1]
 
 
+## How far off the route line counts as off route for a fix this accurate.
+static func off_route_limit(accuracy_m: float) -> float:
+	return clampf(accuracy_m, REROUTE_OFF_MIN_M, REROUTE_OFF_M)
+
+
 static func arrived(count: int, distance_m: float, accuracy_m: float) -> bool:
 	return arrival_hit(distance_m, accuracy_m) and count >= ARRIVE_FIXES
 
@@ -119,6 +132,33 @@ static func should_reroute(current_m: float, new_m: float, off_m: float,
 	var gain := current_m - new_m
 	var floor_gain := maxf(REROUTE_MIN_GAIN_M, current_m * REROUTE_MIN_GAIN_FRAC)
 	return gain >= floor_gain
+
+
+## Merges legs ({heading, dist, idx}) so the step list has no run of tiny
+## left/right turns: a short leg joins the previous one, and two legs that end
+## up pointing the same way become one (length-weighted heading).
+static func simplify_legs(legs: Array, min_m: float = MIN_LEG_M,
+		turn_deg: float = TURN_DEG) -> Array:
+	var out: Array = []
+	for leg in legs:
+		var l: Dictionary = leg.duplicate()
+		if not out.is_empty():
+			var p: Dictionary = out[out.size() - 1]
+			var turn := absf(wrapf(float(l["heading"]) - float(p["heading"]), -180.0, 180.0))
+			if float(l["dist"]) < min_m or turn < turn_deg:
+				if turn < turn_deg:
+					var v := Vector2.from_angle(deg_to_rad(float(p["heading"]))) * float(p["dist"]) \
+						+ Vector2.from_angle(deg_to_rad(float(l["heading"]))) * float(l["dist"])
+					p["heading"] = fposmod(rad_to_deg(v.angle()), 360.0)
+				p["dist"] = float(p["dist"]) + float(l["dist"])
+				p["idx"] = l["idx"]
+				continue
+		out.append(l)
+	# a short opening leg is folded forward instead
+	if out.size() > 1 and float(out[0]["dist"]) < min_m:
+		out[1]["dist"] = float(out[1]["dist"]) + float(out[0]["dist"])
+		out.remove_at(0)
+	return out
 
 
 ## Index of the step being walked, with hysteresis around each corner so the

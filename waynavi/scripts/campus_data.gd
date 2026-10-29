@@ -1027,6 +1027,23 @@ func edge_restricted(pts: PackedVector2Array) -> bool:
 	return false
 
 
+## False when `p` lies inside a solid or restricted footprint (a wall GPS has
+## pushed the walker into). The smallest containing footprint decides, so a
+## shed standing in the field still counts as a building.
+func walkable_at(p: Vector2) -> bool:
+	var best: Dictionary = {}
+	var best_area := INF
+	for b in buildings:
+		var poly: PackedVector2Array = b["pts"]
+		if poly.size() < 3 or not Geometry2D.is_point_in_polygon(p, poly):
+			continue
+		var a := _polygon_area(poly)
+		if a < best_area:
+			best_area = a
+			best = b
+	return best.is_empty() or is_walkable(best)
+
+
 ## The footprint (any surface) that contains `p`, or an empty array.
 func footprint_at(p: Vector2) -> PackedVector2Array:
 	for b in buildings:
@@ -1596,7 +1613,8 @@ func can_walk_between(a: String, b: String) -> bool:
 	return false
 
 
-## Dijkstra over the walkway graph; returns node ids from -> to (empty if none).
+## A* over the walkway graph, with the straight-line distance to the goal as
+## the heuristic; returns node ids from -> to (empty if none).
 func shortest_path(from_id: String, to_id: String) -> Array:
 	if not nodes.has(from_id) or not nodes.has(to_id):
 		return []
@@ -1604,14 +1622,20 @@ func shortest_path(from_id: String, to_id: String) -> Array:
 		return [from_id]
 	var TURN_PENALTY := 2.5
 	var SHARP_TURN_PENALTY := 4.0
+	var goal := nodes[to_id]["pos"] as Vector2
+	var mpp := metres_per_pixel()
 	var dist := {from_id: 0.0}
 	var prev := {}
 	var prev_node := {}
 	var open: Array = [from_id]
 	while not open.is_empty():
 		var best := 0
-		for i in range(1, open.size()):
-			if float(dist[open[i]]) < float(dist[open[best]]):
+		var best_f := INF
+		for i in open.size():
+			var f: float = float(dist[open[i]]) \
+				+ (nodes[open[i]]["pos"] as Vector2).distance_to(goal) * mpp
+			if f < best_f:
+				best_f = f
 				best = i
 		var cur: String = open[best]
 		open.remove_at(best)

@@ -128,3 +128,78 @@ class PositionFilter:
 		variance = acc * acc
 		_t_ms = t_ms
 		return Vector3(lat, lng, acc)
+
+
+## Holds a yes/no state until the opposite answer has lasted `hold_s`, so a
+## walker on the edge of a walkway does not make the marker flicker between
+## arrow and dot.
+class Debounce:
+	var hold_s := 1.5
+	var value := false
+	var _pending_s := 0.0
+
+	func update(want: bool, dt: float) -> bool:
+		if want == value:
+			_pending_s = 0.0
+			return value
+		_pending_s += maxf(dt, 0.0)
+		if _pending_s >= hold_s:
+			value = want
+			_pending_s = 0.0
+		return value
+
+
+## Keeps the walker moving while the GPS drops out (covered walkways, roofs).
+## Each footfall seen on the accelerometer advances the position one stride
+## along the compass heading. Without an accelerometer (desktop, a phone that
+## reports nothing) it coasts at the last GPS walking speed for a few seconds.
+## The result is metres east (x) and north (y) of where it was reset; the
+## caller turns that back into lat/lng.
+class DeadReckoner:
+	const STRIDE_M := 0.7
+	## Acceleration above gravity (m/s^2) a footfall must reach, and the level
+	## it must drop under before the next one counts.
+	const STEP_HI := 1.2
+	const STEP_LO := 0.3
+	## Nobody takes more than ~3 steps a second.
+	const MIN_STEP_S := 0.3
+	## Coasting on speed alone is a guess; stop guessing after this long.
+	const MAX_COAST_S := 8.0
+
+	var offset := Vector2.ZERO
+	var steps := 0
+	var _armed := true
+	var _since_step := 10.0
+	var _coast_s := 0.0
+	var _gravity := -1.0
+
+	func reset() -> void:
+		offset = Vector2.ZERO
+		steps = 0
+		_armed = true
+		_since_step = 10.0
+		_coast_s = 0.0
+
+	## `accel_mag` is |accelerometer| in m/s^2 (gravity included), <= 0 when
+	## there is no sensor. `heading_deg` < 0 means no direction: nothing moves.
+	func update(accel_mag: float, heading_deg: float, speed_mps: float, dt: float) -> Vector2:
+		if heading_deg < 0.0:
+			return offset
+		var r := deg_to_rad(heading_deg)
+		var dir := Vector2(sin(r), cos(r))
+		_since_step += dt
+		if accel_mag > 0.0:
+			# a slow average of the magnitude is gravity; what is left is the step
+			_gravity = accel_mag if _gravity < 0.0 else lerpf(_gravity, accel_mag, 0.02)
+			var a := accel_mag - _gravity
+			if _armed and a > STEP_HI and _since_step >= MIN_STEP_S:
+				_armed = false
+				_since_step = 0.0
+				steps += 1
+				offset += dir * STRIDE_M
+			elif a < STEP_LO:
+				_armed = true
+		elif _coast_s < MAX_COAST_S:
+			_coast_s += dt
+			offset += dir * speed_mps * dt
+		return offset

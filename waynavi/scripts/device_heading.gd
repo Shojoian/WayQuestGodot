@@ -62,6 +62,13 @@ func poll() -> float:
 	return _last_deg
 
 
+## Android sensor accuracy: 0 unreliable, 1 low, 2 medium, 3 high; -1 unknown.
+func accuracy() -> int:
+	if _singleton == null:
+		return -1
+	return int(_singleton.call("getHeadingAccuracy"))
+
+
 func last_heading() -> float:
 	return _last_deg
 

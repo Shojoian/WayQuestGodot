@@ -325,6 +325,25 @@ func _test_guidance(data: CampusData) -> void:
 	check("dedupe collapses coincident points", clean.size() == 2,
 		"%d points" % clean.size())
 
+	# 4b. Route simplification: a 5 m jog left then right is one leg, not two
+	#     extra turns; a real 90 degree corner survives.
+	var legs := [
+		{"heading": 0.0, "dist": 40.0, "idx": 2},
+		{"heading": 270.0, "dist": 5.0, "idx": 3},
+		{"heading": 0.0, "dist": 30.0, "idx": 5},
+		{"heading": 90.0, "dist": 25.0, "idx": 7},
+	]
+	var simple: Array = G.simplify_legs(legs)
+	check("short jogs fold into one leg", simple.size() == 2, "%d legs" % simple.size())
+	check("simplified legs keep the full length",
+		is_equal_approx(float(simple[0]["dist"]) + float(simple[1]["dist"]), 100.0), "")
+	check("the real corner survives", simple.size() == 2 \
+		and absf(wrapf(float(simple[1]["heading"]) - 90.0, -180.0, 180.0)) < 1.0, "")
+	simple = G.simplify_legs([{"heading": 90.0, "dist": 4.0, "idx": 1},
+		{"heading": 0.0, "dist": 50.0, "idx": 4}])
+	check("a short opening leg folds forward", simple.size() == 1 \
+		and is_equal_approx(float(simple[0]["dist"]), 54.0), "")
+
 	# 5. Door choice must not flip-flop while walking past a many-doored
 	#    building (Values Education has four).
 	var picker = G.DoorPick.new()
@@ -338,6 +357,32 @@ func _test_guidance(data: CampusData) -> void:
 			switches += 1
 		prev = chosen
 	check("door choice settles (<= 1 switch)", switches <= 1, "%d switches" % switches)
+
+	# 6. Off-route tolerance stays within 6..10 m whatever the GPS accuracy.
+	check("off-route limit floors at 6 m", is_equal_approx(G.off_route_limit(2.0), 6.0), "")
+	check("off-route limit caps at 10 m", is_equal_approx(G.off_route_limit(18.0), 10.0), "")
+
+	# 7. Walkable zones: a fix inside a solid building is not walkable, the field
+	#    and the social hall are.
+	var solid := {}
+	for b in data.buildings:
+		if str(b.get("surface", "")) == "solid" and (b["pts"] as PackedVector2Array).size() >= 3:
+			solid = b
+			break
+	if solid.is_empty():
+		_skipped("no solid footprint to test walkable_at")
+	else:
+		var inside: Vector2 = Geometry2D.get_closest_point_to_segment(
+			solid["center"], solid["pts"][0], solid["pts"][1]).lerp(solid["center"], 0.9)
+		check("inside a solid building is not walkable",
+			not data.walkable_at(inside) or not Geometry2D.is_point_in_polygon(inside, solid["pts"]),
+			str(solid.get("label", "")))
+	for code in ["field", "sh"]:
+		for b in data.buildings:
+			if str(b.get("code", "")).to_lower() == code:
+				check("%s is walkable ground" % code, data.walkable_at(b["center"]) \
+					or not Geometry2D.is_point_in_polygon(b["center"], b["pts"]), "")
+				break
 
 
 # --------------------------------------------------------- route clearance --
@@ -463,6 +508,36 @@ func _test_filters() -> void:
 	check("position noise of +/- 4.5 m is damped", worst < 3.0, "worst %.2f m" % worst)
 	var jumped: Vector3 = pf.update(15.9075, 120.5848, 8.0, t)
 	check("a far jump re-seeds instead of crawling", absf(jumped.x - 15.9075) < 0.000001, "")
+
+	# arrow/dot switch: a flicker shorter than the hold never changes it
+	var db = F.Debounce.new()
+	var flipped := false
+	for i in 60:
+		if db.update(i % 20 < 10, 0.05):  # on/off every half second
+			flipped = true
+	check("edge-of-walkway flicker keeps the dot", not flipped, "")
+	for i in 40:
+		db.update(true, 0.05)
+	check("staying on the walkway turns it into the arrow", db.value, "")
+
+	# dead reckoning: steps advance a stride along the heading, nothing without one
+	var dr = F.DeadReckoner.new()
+	for i in 30:
+		dr.update(9.81, 90.0, 0.0, 0.02)  # settle gravity
+	for s in 10:
+		dr.update(11.5, 90.0, 0.0, 0.02)  # footfall
+		for i in 25:
+			dr.update(9.81, 90.0, 0.0, 0.02)
+	check("10 steps east move ~7 m east", dr.steps == 10 and absf(dr.offset.x - 7.0) < 0.01
+		and absf(dr.offset.y) < 0.01, "steps %d offset %s" % [dr.steps, dr.offset])
+	var coast = F.DeadReckoner.new()
+	for i in 600:
+		coast.update(0.0, 0.0, 1.2, 0.05)  # no accelerometer: 30 s at 1.2 m/s north
+	check("coasting without sensors stops after MAX_COAST_S", absf(coast.offset.y
+		- 1.2 * F.DeadReckoner.MAX_COAST_S) < 0.2, "%.1f m" % coast.offset.y)
+	var lost = F.DeadReckoner.new()
+	lost.update(0.0, -1.0, 1.2, 1.0)
+	check("no heading: dead reckoning holds still", lost.offset == Vector2.ZERO, "")
 
 
 # ----------------------------------------------------------------- plumbing --

@@ -55,6 +55,8 @@ public class WayFinderSensors extends GodotPlugin implements SensorEventListener
     private final float[] orientation = new float[3];
 
     private volatile float heading = -1f;
+    /** SensorManager.SENSOR_STATUS_* of the heading sensor, or -1 before any report. */
+    private volatile int headingAccuracy = -1;
     private SensorManager sensorManager;
     private Sensor rotationVector;
 
@@ -133,6 +135,12 @@ public class WayFinderSensors extends GodotPlugin implements SensorEventListener
     @UsedByGodot
     public boolean hasHeading() {
         return heading >= 0f;
+    }
+
+    /** 0 unreliable, 1 low, 2 medium, 3 high (needs a figure-8 calibration below 2); -1 unknown. */
+    @UsedByGodot
+    public int getHeadingAccuracy() {
+        return headingAccuracy;
     }
 
     /** Name of the sensor in use, for the UI tooltip. */
@@ -331,7 +339,7 @@ public class WayFinderSensors extends GodotPlugin implements SensorEventListener
 
     @Override
     public void onAccuracyChanged(Sensor sensor, int accuracy) {
-        // nothing to do: the rotation vector is already fused
+        headingAccuracy = accuracy;
     }
 
     /** Rotate the frame so "up the screen" is what the reading describes. */

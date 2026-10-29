@@ -22,6 +22,9 @@ signal status_changed(text: String)
 ## The phone turned; only the compass cares, so this is separate from fix_changed
 ## (which makes the app re-route).
 signal heading_changed(deg: float)
+## The compass went unreliable (true) or recovered (false); the map asks the
+## user to calibrate, since dead reckoning steers by it.
+signal compass_unreliable(bad: bool)
 
 const HeadingScript := preload("res://waynavi/scripts/device_heading.gd")
 ## Heading low-pass and GPS Kalman smoothing (see motion_filters.gd).
@@ -35,6 +38,20 @@ const SOURCE_FEED := "feed"
 const SOURCE_API := "api"
 const SOURCE_DEMO := "demo"
 const SOURCE_NONE := "none"
+## Position carried forward from steps and compass while the GPS is out.
+const SOURCE_DR := "dead_reckoning"
+
+## A phone fix with a worse accuracy radius than this is dropped once there is
+## a position to keep: a poor satellite lock throws the dot tens of metres.
+const MAX_ACC_M := 20.0
+## No usable phone fix for this long and dead reckoning takes over.
+const DR_AFTER_MS := 4000
+## Dead-reckoned accuracy grows by this share of the distance walked blind.
+const DR_DRIFT_FRAC := 0.08
+## Earth's field is 25..65 uT; outside a wider band the magnetometer is
+## disturbed (steel, a magnet) and the heading cannot be trusted.
+const FIELD_MIN_UT := 15.0
+const FIELD_MAX_UT := 80.0
 
 const CONFIG_PATH := "res://waynavi/data/gps_config.json"
 const DEMO_ACCURACY_M := 10.0
@@ -108,6 +125,20 @@ var _loc_running := false
 var _loc_denied := false
 var _loc_poll_s := 0.0
 var _fallback_done := false
+## Last time the phone delivered a fix good enough to use.
+var _last_good_ms := 0
+## The phone is delivering fixes, but all of them fail MAX_ACC_M.
+var _weak := false
+## Walking speed (m/s) and direction (deg, -1 unknown) from the last fixes.
+var _speed_mps := 0.0
+var _course_deg := -1.0
+var _dr = Filters.DeadReckoner.new()
+var _dr_active := false
+var _dr_origin := Vector2.ZERO
+var _dr_acc := 0.0
+var _dr_shown := Vector2.ZERO
+var _compass_bad := false
+var _compass_check_s := 0.0
 
 
 ## Begins looking for a fix. Safe to call once; later calls are ignored.
@@ -188,6 +219,13 @@ func _process(delta: float) -> void:
 		if _loc_poll_s <= 0.0:
 			_loc_poll_s = 1.0
 			_poll_device()
+		if _fix.get("source", "") in [SOURCE_DEVICE, SOURCE_DR] \
+				and Time.get_ticks_msec() - _last_good_ms > DR_AFTER_MS:
+			_dead_reckon(delta)
+	_compass_check_s -= delta
+	if _compass_check_s <= 0.0:
+		_compass_check_s = 1.0
+		_check_compass()
 	if _device == null or not _device.available:
 		return
 	var raw: float = _device.poll()
@@ -210,6 +248,60 @@ func status_text() -> String:
 	return _status_text
 
 
+## Walking direction while the walker is really moving (a fresh fix and at
+## least 0.8 m/s), else -1: standing still, the compass is the better guide.
+func moving_course() -> float:
+	if _course_deg < 0.0 or _speed_mps < 0.8 or Time.get_ticks_msec() - _last_good_ms > 2500:
+		return -1.0
+	return _course_deg
+
+
+## "dr" while dead reckoning, "weak" while poor fixes are being dropped, else "".
+func signal_state() -> String:
+	if _dr_active:
+		return "dr"
+	return "weak" if _weak else ""
+
+
+## Carries the position forward on steps and heading while no good fix comes
+## in. Steers by the compass, or the last walking direction without one.
+func _dead_reckon(delta: float) -> void:
+	if not _dr_active:
+		_dr_active = true
+		_dr.reset()
+		_dr_shown = Vector2.ZERO
+		_dr_origin = Vector2(float(_fix["lat"]), float(_fix["lng"]))
+		_dr_acc = float(_fix.get("accuracy_m", accuracy_m))
+		_status("GPS signal lost - estimating position")
+	var dir := _device_heading_deg if _device_heading_deg >= 0.0 else _course_deg
+	var off: Vector2 = _dr.update(Input.get_accelerometer().length(), dir,
+		_speed_mps, delta)
+	# publish only on a visible move (each publish re-checks the route), but
+	# always once so the UI learns it is on dead reckoning
+	if _fix.get("source", "") == SOURCE_DR and off.distance_to(_dr_shown) < 1.0:
+		return
+	_dr_shown = off
+	var lat := _dr_origin.x + off.y / Filters.PositionFilter.M_PER_DEG_LAT
+	var lng := _dr_origin.y + off.x / (Filters.PositionFilter.M_PER_DEG_LAT
+		* cos(deg_to_rad(_dr_origin.x)))
+	_publish(lat, lng, _dr_acc + off.length() * DR_DRIFT_FRAC, SOURCE_DR, "dead reckoning")
+
+
+## Asks for a calibration when the sensor itself says its heading is poor, or
+## the magnetic field is far from Earth's (steel, a magnet in a phone case).
+func _check_compass() -> void:
+	var bad := false
+	if _device != null:
+		var level: int = _device.accuracy()
+		bad = level >= 0 and level <= 1  # SENSOR_STATUS_UNRELIABLE / _LOW
+	var field := Input.get_magnetometer().length()
+	if field > 0.0 and (field < FIELD_MIN_UT or field > FIELD_MAX_UT):
+		bad = true
+	if bad != _compass_bad:
+		_compass_bad = bad
+		compass_unreliable.emit(bad)
+
+
 ## Short human label for the current fix, e.g. "GPS live | +/- 8 m".
 func describe_fix() -> String:
 	if not bool(_fix.get("valid", false)):
@@ -222,6 +314,8 @@ func describe_fix() -> String:
 			tag = "GPS approx"
 		SOURCE_MANUAL:
 			tag = "GPS fixed"
+		SOURCE_DR:
+			tag = "No GPS - estimating"
 	var acc := float(_fix.get("accuracy_m", 0.0))
 	if acc > 0.0:
 		tag += " | +/- " + CampusData.format_distance(acc)
@@ -338,20 +432,38 @@ func _poll_device() -> void:
 	var acc := float(_loc.call("getAccuracy"))
 	if acc <= 0.0:
 		acc = accuracy_m
+	var fix_ms := Time.get_ticks_msec() - age
+	# A poor satellite lock jumps tens of metres; once there is a position to
+	# keep, drop such fixes (dead reckoning bridges the gap if it lasts).
+	if acc > MAX_ACC_M and _pos_filter.has_estimate():
+		if not _weak:
+			_weak = true
+			_status("GPS signal weak - ignoring a +/- %d m fix" % int(acc))
+		return
+	if _weak:
+		_weak = false
+		_status(describe_fix())
+	if absi(fix_ms - _last_fix_ms) > 150:
+		_last_good_ms = Time.get_ticks_msec()
 	# Blend with the running estimate (accuracy-weighted Kalman step) so a
 	# single noisy fix cannot throw the dot, the route start or the arrival
 	# check several metres sideways. The fix time is the phone's, not ours.
 	# The poll runs every second whether or not the phone has a new fix; the
 	# same fix fed twice would make the filter overconfident, so reuse it.
-	var fix_ms := Time.get_ticks_msec() - age
+	var prev_ms := _last_fix_ms
+	var prev := Vector2(_smoothed.x, _smoothed.y)
 	if absi(fix_ms - _last_fix_ms) > 150 or not _pos_filter.has_estimate():
 		_last_fix_ms = fix_ms
 		_smoothed = _pos_filter.update(lat, lng, acc, fix_ms)
+		_track_motion(prev, prev_ms, fix_ms)
 	var smoothed: Vector3 = _smoothed
 	lat = smoothed.x
 	lng = smoothed.y
 	acc = smoothed.z
-	if _fix.get("source", "") == SOURCE_DEVICE and data != null:
+	if _dr_active:
+		_dr_active = false  # a good fix is back: it replaces the estimate
+		_status("GPS signal restored")
+	elif _fix.get("source", "") == SOURCE_DEVICE and data != null:
 		var moved := data.geo_to_px(lat, lng).distance_to(
 			data.geo_to_px(float(_fix["lat"]), float(_fix["lng"]))) * data.metres_per_pixel()
 		var acc_change := absf(acc - float(_fix.get("accuracy_m", acc)))
@@ -361,9 +473,23 @@ func _poll_device() -> void:
 	_publish(lat, lng, acc, SOURCE_DEVICE, str(_loc.call("getLocationProvider")))
 
 
+## Walking speed and direction from consecutive smoothed fixes, for dead
+## reckoning and the on-path arrow. Under 1 m of movement the direction is noise.
+func _track_motion(prev: Vector2, prev_ms: int, now_ms: int) -> void:
+	var dt := float(now_ms - prev_ms) / 1000.0
+	if prev == Vector2.ZERO or dt <= 0.0 or dt > 10.0:
+		return
+	var m := Filters.PositionFilter.M_PER_DEG_LAT
+	var d := Vector2((_smoothed.y - prev.y) * m * cos(deg_to_rad(prev.x)),
+		(_smoothed.x - prev.x) * m)
+	_speed_mps = lerpf(_speed_mps, d.length() / dt, 0.5)
+	if d.length() >= 1.0:
+		_course_deg = fposmod(rad_to_deg(atan2(d.x, d.y)), 360.0)
+
+
 ## True while the phone's own fix is current; IP / demo answers then stand down.
 func _device_live() -> bool:
-	return _fix.get("source", "") == SOURCE_DEVICE \
+	return _fix.get("source", "") in [SOURCE_DEVICE, SOURCE_DR] \
 		and Time.get_ticks_msec() - int(_fix.get("at_ms", 0)) < DEVICE_STALE_MS
 
 
@@ -450,6 +576,9 @@ func _on_feed_done(result: int, code: int, _headers: PackedStringArray,
 		var doc: Variant = JSON.parse_string(body.get_string_from_utf8())
 		if typeof(doc) == TYPE_DICTIONARY:
 			var d: Dictionary = doc
+			var feed_acc := float(d.get("accuracy_m", accuracy_m))
+			if feed_acc > MAX_ACC_M and _fix.get("source", "") == SOURCE_FEED:
+				return  # poor lock: keep the last good feed fix
 			if d.has("lat") and d.has("lng"):
 				# a phone bridge may also report which way the phone is pointing
 				_feed_heading_deg = fposmod(float(d["heading_deg"]), 360.0) if d.has("heading_deg") else -1.0
@@ -483,13 +612,13 @@ func _use_demo(reason: String) -> void:
 
 func _publish(lat: float, lng: float, acc: float, source: String, place: String) -> void:
 	# a late IP / feed / demo answer must not pull the dot off the phone's fix
-	if source != SOURCE_DEVICE and source != SOURCE_MANUAL and _device_live():
+	if source not in [SOURCE_DEVICE, SOURCE_MANUAL, SOURCE_DR] and _device_live():
 		return
 	heading_deg = _effective_heading()
 	_fix = {
 		"valid": true, "lat": lat, "lng": lng, "accuracy_m": acc,
 		"source": source, "place": place, "at_ms": Time.get_ticks_msec(),
-		"heading_deg": heading_deg,
+		"heading_deg": heading_deg, "course_deg": _course_deg,
 	}
 	_status(describe_fix())
 	fix_changed.emit(_fix.duplicate())
