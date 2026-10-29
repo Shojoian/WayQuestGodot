@@ -51,6 +51,8 @@ var horizontal_speed: float = 0.0
 
 var _bob_time: float = 0.0
 var _shake_time: float = 0.0
+var _step_t: float = 0.0
+var _foot: int = 0
 var _shake_len: float = 0.0
 var _shake_power: float = 0.0
 var _bob_offset: Vector3 = Vector3.ZERO
@@ -94,6 +96,7 @@ func physics_step(delta: float) -> void:
 		if jump_enabled and Input.is_action_just_pressed("jump"):
 			body.velocity.y = jump_velocity
 			jumped.emit()
+			GameAudio.play("jump", -14.0)
 	else:
 		body.velocity.y -= gravity * delta
 		_last_fall_speed = -body.velocity.y
@@ -103,11 +106,14 @@ func physics_step(delta: float) -> void:
 	var on_floor := body.is_on_floor()
 	if on_floor and not _was_on_floor:
 		landed.emit(maxf(_last_fall_speed, 0.0))
+		if _last_fall_speed > 2.0:
+			GameAudio.play("land", clampf(-18.0 + _last_fall_speed, -16.0, -6.0))
 	_was_on_floor = on_floor
 
 	horizontal_speed = Vector2(body.velocity.x, body.velocity.z).length()
 	var ratio := horizontal_speed / walk_speed if walk_speed > 0.0 else 0.0
 	moved.emit(ratio if on_floor else 0.0)
+	_footsteps(delta, ratio if on_floor else 0.0)
 	_update_head_bob(delta, ratio if on_floor else 0.0)
 
 
@@ -120,6 +126,19 @@ func apply_look(relative: Vector2) -> void:
 	var limit := deg_to_rad(pitch_limit_deg)
 	camera.rotation.x = clampf(camera.rotation.x, -limit, limit)
 	looked.emit(relative)
+
+
+## A footstep sound every half second at walking pace (faster and louder when sprinting).
+func _footsteps(delta: float, ratio: float) -> void:
+	if ratio < 0.05:
+		_step_t = 0.0
+		return
+	_step_t -= delta
+	if _step_t <= 0.0:
+		var r := clampf(ratio, 0.6, 1.8)
+		_step_t = 0.5 / r
+		_foot = 1 - _foot
+		GameAudio.play("step", -17.0 if r < 1.2 else -14.0, randf_range(0.9, 1.1) + 0.06 * _foot)
 
 
 ## Short camera shake (a knock when a part clicks in, a rumble when a mission is finished).

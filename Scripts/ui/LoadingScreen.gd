@@ -38,6 +38,7 @@ const TIPS := [
 ]
 
 var _root: Control
+var _col: VBoxContainer
 var _tip: Label
 var _bar: ProgressBar
 var _title: Label
@@ -47,7 +48,7 @@ var _shown := false
 
 
 func _ready() -> void:
-	layer = 100
+	layer = 1000          # above every in-game layer (task trackers 105, pause menu 150, restart overlay 200)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build()
 	_root.visible = false
@@ -99,6 +100,12 @@ func _is_play_transition(path: String) -> bool:
 
 
 func _show(title: String) -> void:
+	# Never wider than the window, so the tip text cannot be cut off on narrow screens.
+	var w := minf(560.0, get_viewport().get_visible_rect().size.x - 48.0)
+	_col.offset_left = -w * 0.5
+	_col.offset_right = w * 0.5
+	_col.custom_minimum_size.x = w
+	_tip.custom_minimum_size.x = w
 	_title.text = title
 	_tip.text = ""
 	_tip.visible = Global.show_loading_tips
@@ -145,6 +152,7 @@ func _build() -> void:
 	col.grow_vertical = Control.GROW_DIRECTION_BOTH
 	col.add_theme_constant_override("separation", 18)
 	_root.add_child(col)
+	_col = col
 
 	var logo := Label.new()
 	logo.text = "WAYQUEST"

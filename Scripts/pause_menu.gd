@@ -3,7 +3,7 @@ extends CanvasLayer
 var previous_mouse_mode: Input.MouseMode = Input.MOUSE_MODE_VISIBLE
 
 var pause_panel: PanelContainer
-var settings_panel: PanelContainer
+var _settings_screen: Control = null
 var profile_panel: PanelContainer
 var profile_details_lbl: Label
 var leaderboard_status_lbl: Label
@@ -13,26 +13,13 @@ var _profile_xp_bar: ProgressBar = null
 var _profile_xp_label: Label = null
 var _profile_name_label: Label = null
 
-var fullscreen_btn: CheckBox = null
-var borderless_btn: CheckBox = null
 
 # Title labels at the top
 var pause_title: Label
-var settings_title: Label
 var profile_title: Label  # kept for compat but hidden via panel header now
 
 # Volume sliders and percentage labels
-var music_slider: HSlider
-var music_pct: Label
-var sfx_slider: HSlider
-var sfx_pct: Label
-var graphics_slider: HSlider
-var graphics_pct: Label
 
-var speech_slider: HSlider
-var speech_pct: Label
-var sens_slider: HSlider
-var sens_pct: Label
 
 func _ready() -> void:
 	# Allow processing while paused
@@ -135,18 +122,6 @@ func _ready() -> void:
 	pause_title.offset_bottom = 137
 	add_child(pause_title)
 	
-	settings_title = Label.new()
-	settings_title.text = "SETTINGS"
-	settings_title.label_settings = label_settings_title
-	settings_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	settings_title.anchor_left = 0.5
-	settings_title.anchor_right = 0.5
-	settings_title.offset_left = -180
-	settings_title.offset_top = 60
-	settings_title.offset_right = 180
-	settings_title.offset_bottom = 137
-	settings_title.visible = false
-	add_child(settings_title)
 	
 	# profile_title is now embedded inside the profile_panel header
 	profile_title = Label.new()  # placeholder — not displayed as floating label
@@ -214,283 +189,6 @@ func _ready() -> void:
 	resume_hint.add_theme_font_size_override("font_size", 12)
 	resume_hint.add_theme_color_override("font_color", Color(0.7, 0.8, 0.9, 0.7))
 	pause_vbox.add_child(resume_hint)
-	
-	# --------------------
-	# 2. SETTINGS PANEL
-	# --------------------
-	settings_panel = PanelContainer.new()
-	settings_panel.anchor_left = 0.5
-	settings_panel.anchor_right = 0.5
-	settings_panel.anchor_top = 0.5
-	settings_panel.anchor_bottom = 0.5
-	settings_panel.offset_left = -180
-	settings_panel.offset_right = 180
-	settings_panel.offset_top = -150
-	settings_panel.offset_bottom = 240
-	settings_panel.add_theme_stylebox_override("panel", glass_style)
-	settings_panel.visible = false
-	add_child(settings_panel)
-	
-	var scroll_container = ScrollContainer.new()
-	scroll_container.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll_container.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	scroll_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	settings_panel.add_child(scroll_container)
-	
-	var settings_margin = MarginContainer.new()
-	settings_margin.add_theme_constant_override("margin_left", 30)
-	settings_margin.add_theme_constant_override("margin_right", 30)
-	settings_margin.add_theme_constant_override("margin_top", 30)
-	settings_margin.add_theme_constant_override("margin_bottom", 30)
-	settings_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	settings_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll_container.add_child(settings_margin)
-	
-	var settings_vbox = VBoxContainer.new()
-	settings_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	settings_vbox.add_theme_constant_override("separation", 20)
-	settings_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	settings_margin.add_child(settings_vbox)
-	
-	# Music Volume Row
-	var music_label = Label.new()
-	music_label.text = "🎵  MUSIC VOLUME"
-	music_label.label_settings = label_settings_normal
-	settings_vbox.add_child(music_label)
-	
-	var music_row = HBoxContainer.new()
-	music_row.add_theme_constant_override("separation", 12)
-	settings_vbox.add_child(music_row)
-	
-	music_slider = HSlider.new()
-	music_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	music_slider.add_theme_stylebox_override("grabber_area", slider_grabber)
-	music_slider.min_value = 0.0
-	music_slider.max_value = 1.0
-	music_slider.step = 0.01
-	music_slider.value = Global.music_volume
-	music_slider.value_changed.connect(_on_music_volume_changed)
-	music_row.add_child(music_slider)
-	
-	music_pct = Label.new()
-	music_pct.custom_minimum_size = Vector2(55, 0)
-	music_pct.text = "%d%%" % int(Global.music_volume * 100)
-	music_pct.label_settings = label_settings_normal
-	music_pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	music_row.add_child(music_pct)
-	
-	# Separator 1
-	var separator1 = HSeparator.new()
-	separator1.modulate = Color(0.3, 0.5, 0.8, 0.4)
-	settings_vbox.add_child(separator1)
-	
-	# SFX Volume Row
-	var sfx_label = Label.new()
-	sfx_label.text = "🔊  SFX VOLUME"
-	sfx_label.label_settings = label_settings_normal
-	settings_vbox.add_child(sfx_label)
-	
-	var sfx_row = HBoxContainer.new()
-	sfx_row.add_theme_constant_override("separation", 12)
-	settings_vbox.add_child(sfx_row)
-	
-	sfx_slider = HSlider.new()
-	sfx_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sfx_slider.add_theme_stylebox_override("grabber_area", slider_grabber)
-	sfx_slider.min_value = 0.0
-	sfx_slider.max_value = 1.0
-	sfx_slider.step = 0.01
-	sfx_slider.value = Global.sfx_volume
-	sfx_slider.value_changed.connect(_on_sfx_volume_changed)
-	sfx_row.add_child(sfx_slider)
-	
-	sfx_pct = Label.new()
-	sfx_pct.custom_minimum_size = Vector2(55, 0)
-	sfx_pct.text = "%d%%" % int(Global.sfx_volume * 100)
-	sfx_pct.label_settings = label_settings_normal
-	sfx_pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	sfx_row.add_child(sfx_pct)
-	
-	# Separator 2
-	var separator2 = HSeparator.new()
-	separator2.modulate = Color(0.3, 0.5, 0.8, 0.4)
-	settings_vbox.add_child(separator2)
-	
-	# Graphics Row
-	var graphics_label = Label.new()
-	graphics_label.text = "🖥️  GRAPHICS QUALITY"
-	graphics_label.label_settings = label_settings_normal
-	settings_vbox.add_child(graphics_label)
-	
-	var graphics_row = HBoxContainer.new()
-	graphics_row.add_theme_constant_override("separation", 12)
-	settings_vbox.add_child(graphics_row)
-	
-	graphics_slider = HSlider.new()
-	graphics_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	graphics_slider.add_theme_stylebox_override("grabber_area", slider_grabber)
-	graphics_slider.min_value = 0.0
-	graphics_slider.max_value = 3.0
-	graphics_slider.step = 1.0
-	graphics_slider.tick_count = 4
-	graphics_slider.ticks_on_borders = true
-	graphics_slider.value = float(Global.graphics_quality)
-	graphics_slider.value_changed.connect(_on_graphics_quality_changed)
-	graphics_row.add_child(graphics_slider)
-	
-	graphics_pct = Label.new()
-	graphics_pct.custom_minimum_size = Vector2(65, 0)
-	_update_graphics_label(Global.graphics_quality)
-	graphics_pct.label_settings = label_settings_normal
-	graphics_pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	graphics_row.add_child(graphics_pct)
-	
-	# Separator 3
-	var separator3 = HSeparator.new()
-	separator3.modulate = Color(0.3, 0.5, 0.8, 0.4)
-	settings_vbox.add_child(separator3)
-	
-	# Speech Volume Row
-	var speech_label = Label.new()
-	speech_label.text = "🗣️  SPEECH VOLUME"
-	speech_label.label_settings = label_settings_normal
-	settings_vbox.add_child(speech_label)
-	
-	var speech_row = HBoxContainer.new()
-	speech_row.add_theme_constant_override("separation", 12)
-	settings_vbox.add_child(speech_row)
-	
-	speech_slider = HSlider.new()
-	speech_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	speech_slider.add_theme_stylebox_override("grabber_area", slider_grabber)
-	speech_slider.min_value = 0.0
-	speech_slider.max_value = 1.0
-	speech_slider.step = 0.01
-	speech_slider.value = Global.speech_volume
-	speech_slider.value_changed.connect(_on_speech_volume_changed)
-	speech_row.add_child(speech_slider)
-	
-	speech_pct = Label.new()
-	speech_pct.custom_minimum_size = Vector2(55, 0)
-	speech_pct.text = "%d%%" % int(speech_slider.value * 100)
-	speech_pct.label_settings = label_settings_normal
-	speech_pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	speech_row.add_child(speech_pct)
-	
-	# Separator 4
-	var separator4 = HSeparator.new()
-	separator4.modulate = Color(0.3, 0.5, 0.8, 0.4)
-	settings_vbox.add_child(separator4)
-	
-	# Camera Sensitivity Row
-	var sens_label = Label.new()
-	sens_label.text = "🖱️  CAMERA SENSITIVITY"
-	sens_label.label_settings = label_settings_normal
-	settings_vbox.add_child(sens_label)
-	
-	var sens_row = HBoxContainer.new()
-	sens_row.add_theme_constant_override("separation", 12)
-	settings_vbox.add_child(sens_row)
-	
-	sens_slider = HSlider.new()
-	sens_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sens_slider.add_theme_stylebox_override("grabber_area", slider_grabber)
-	sens_slider.min_value = 0.001
-	sens_slider.max_value = 0.010
-	sens_slider.step = 0.0005
-	sens_slider.value = Global.mouse_sensitivity
-	sens_slider.value_changed.connect(_on_sensitivity_changed)
-	sens_row.add_child(sens_slider)
-	
-	sens_pct = Label.new()
-	sens_pct.custom_minimum_size = Vector2(55, 0)
-	_update_sens_label(Global.mouse_sensitivity)
-	sens_pct.label_settings = label_settings_normal
-	sens_pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	sens_row.add_child(sens_pct)
-	
-	# Dominant hand row: which hand the first-person view shows
-	var hand_label = Label.new()
-	hand_label.text = "✋  DOMINANT HAND"
-	hand_label.label_settings = label_settings_normal
-	settings_vbox.add_child(hand_label)
-	var hand_row = HBoxContainer.new()
-	hand_row.add_theme_constant_override("separation", 12)
-	settings_vbox.add_child(hand_row)
-	var hand_group := ButtonGroup.new()
-	for h in ["right", "left"]:
-		var hb := Button.new()
-		hb.text = "Right hand" if h == "right" else "Left hand"
-		hb.toggle_mode = true
-		hb.button_group = hand_group
-		hb.button_pressed = Global.dominant_hand == h
-		hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		hb.custom_minimum_size.y = 44
-		hb.focus_mode = Control.FOCUS_NONE
-		hb.pressed.connect(_on_dominant_hand_chosen.bind(h))
-		hand_row.add_child(hb)
-
-	# Separator 5
-	var separator5 = HSeparator.new()
-	separator5.modulate = Color(0.3, 0.5, 0.8, 0.4)
-	settings_vbox.add_child(separator5)
-	
-	if not Global.is_mobile:
-		# Add Screen Settings
-		var screen_label = Label.new()
-		screen_label.text = "🖥️  SCREEN SETTINGS"
-		screen_label.label_settings = label_settings_normal
-		settings_vbox.add_child(screen_label)
-		
-		var screen_row = HBoxContainer.new()
-		screen_row.add_theme_constant_override("separation", 20)
-		settings_vbox.add_child(screen_row)
-		
-		fullscreen_btn = CheckBox.new()
-		fullscreen_btn.text = "Fullscreen"
-		fullscreen_btn.focus_mode = Control.FOCUS_NONE
-		fullscreen_btn.add_theme_color_override("font_color", Color(0.8, 0.9, 1, 0.9))
-		fullscreen_btn.add_theme_color_override("font_hover_color", Color(0.6, 0.8, 1, 1))
-		fullscreen_btn.add_theme_color_override("font_pressed_color", Color(0.4, 0.7, 1, 1))
-		fullscreen_btn.add_theme_font_size_override("font_size", 14)
-		screen_row.add_child(fullscreen_btn)
-		
-		borderless_btn = CheckBox.new()
-		borderless_btn.text = "Borderless Window"
-		borderless_btn.focus_mode = Control.FOCUS_NONE
-		borderless_btn.add_theme_color_override("font_color", Color(0.8, 0.9, 1, 0.9))
-		borderless_btn.add_theme_color_override("font_hover_color", Color(0.6, 0.8, 1, 1))
-		borderless_btn.add_theme_color_override("font_pressed_color", Color(0.4, 0.7, 1, 1))
-		borderless_btn.add_theme_font_size_override("font_size", 14)
-		screen_row.add_child(borderless_btn)
-		
-		# Set initial state
-		var current_mode = DisplayServer.WINDOW_MODE_WINDOWED
-		var is_borderless = false
-		if DisplayServer.get_name() != "headless":
-			current_mode = DisplayServer.window_get_mode()
-			is_borderless = DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_BORDERLESS)
-		
-		fullscreen_btn.button_pressed = (current_mode == DisplayServer.WINDOW_MODE_FULLSCREEN or current_mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
-		borderless_btn.button_pressed = is_borderless
-		
-		# Connections
-		fullscreen_btn.toggled.connect(_on_fullscreen_toggled)
-		borderless_btn.toggled.connect(_on_borderless_toggled)
-		
-		# Separator after Screen Settings before back button
-		var separator_back = HSeparator.new()
-		separator_back.modulate = Color(0.3, 0.5, 0.8, 0.4)
-		settings_vbox.add_child(separator_back)
-	
-	# Settings Back Button (Identical to "RETURN TO MENU" in styling, but returns to Pause panel)
-	var btn_settings_back = Button.new()
-	btn_settings_back.text = "BACK"
-	btn_settings_back.custom_minimum_size = Vector2(0, 45)
-	_style_button(btn_settings_back, btn_normal, btn_hover, btn_pressed)
-	btn_settings_back.pressed.connect(_on_settings_back_pressed)
-	settings_vbox.add_child(btn_settings_back)
 	
 	# -----------------------------------
 	# 3. PROFILE PANEL  (premium redesign)
@@ -827,19 +525,26 @@ func resume_game() -> void:
 	DisplayServer.tts_resume()
 	queue_free()
 
+## The pause menu shows the same Settings screen as the main menu (scenes/settings.tscn).
 func _on_settings_pressed() -> void:
 	Global.play_click()
+	var scene := load("res://scenes/settings.tscn") as PackedScene
+	if scene == null:
+		return
+	var settings := scene.instantiate()
+	settings.set("embedded", true)
+	settings.connect("closed", _on_settings_back_pressed)
 	pause_title.visible = false
 	pause_panel.visible = false
-	settings_title.visible = true
-	settings_panel.visible = true
+	_settings_screen = settings
+	add_child(settings)
+
 
 func _on_settings_back_pressed() -> void:
-	Global.play_click()
-	settings_title.visible = false
-	settings_panel.visible = false
+	_settings_screen = null
 	pause_title.visible = true
 	pause_panel.visible = true
+
 
 func _on_back_to_menu_pressed() -> void:
 	Global.play_click()
@@ -853,48 +558,11 @@ func _on_back_to_menu_pressed() -> void:
 	TTSManager.stop()
 	LoadingScreen.go("res://scenes/panomenu.tscn")
 
-func _on_music_volume_changed(value: float) -> void:
-	Global.music_volume = value
-	var bus_idx = AudioServer.get_bus_index("Music")
-	if value <= 0.01:
-		AudioServer.set_bus_mute(bus_idx, true)
-	else:
-		AudioServer.set_bus_mute(bus_idx, false)
-		AudioServer.set_bus_volume_db(bus_idx, linear_to_db(value))
-	music_pct.text = "%d%%" % int(value * 100)
-	Global.save_settings()
-
-func _on_sfx_volume_changed(value: float) -> void:
-	Global.sfx_volume = value
-	var bus_idx = AudioServer.get_bus_index("SFX")
-	if value <= 0.01:
-		AudioServer.set_bus_mute(bus_idx, true)
-	else:
-		AudioServer.set_bus_mute(bus_idx, false)
-		AudioServer.set_bus_volume_db(bus_idx, linear_to_db(value))
-	Global.play_click()
-	sfx_pct.text = "%d%%" % int(value * 100)
-	Global.save_settings()
-
-func _on_graphics_quality_changed(value: float) -> void:
-	var level = int(value)
-	Global.apply_graphics_settings(level)
-	_update_graphics_label(level)
-	Global.play_click()
-	Global.save_settings()
-
-func _update_graphics_label(level: int) -> void:
-	match level:
-		0: graphics_pct.text = "LOW"
-		1: graphics_pct.text = "MEDIUM"
-		2: graphics_pct.text = "HIGH"
-		3: graphics_pct.text = "ULTRA"
-
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
-		if settings_panel and settings_panel.visible:
-			_on_settings_back_pressed()
+		if _settings_screen != null and is_instance_valid(_settings_screen):
+			_settings_screen.call("_on_back_pressed")
 		elif profile_panel != null and profile_panel.visible:
 			_on_profile_back_pressed()
 		else:
@@ -1036,68 +704,6 @@ func _get_friendly_role(role: String) -> String:
 		"teacher": return "Teacher"
 		"admin": return "Administrator"
 		_: return "Guest"
-
-func _on_speech_volume_changed(value: float) -> void:
-	Global.speech_volume = value
-	speech_pct.text = "%d%%" % int(value * 100)
-	Global.save_settings()
-	# Play TTS volume preview with the friendly, natural female teacher voice
-	TTSManager.stop()
-	TTSManager.speak("Voice volume " + str(int(value * 100)) + " percent.", "sophie")
-
-func _on_dominant_hand_chosen(hand: String) -> void:
-	Global.dominant_hand = hand
-	Global.save_settings()
-	var scene := get_tree().current_scene
-	var arms = scene.get("_arms_node") if scene else null
-	if arms and arms.has_method("set_dominant"):
-		arms.call("set_dominant", hand)
-
-func _on_sensitivity_changed(value: float) -> void:
-	Global.mouse_sensitivity = value
-	_update_sens_label(value)
-	Global.save_settings()
-
-func _update_sens_label(value: float) -> void:
-	if not sens_pct:
-		return
-	if value <= 0.002:
-		sens_pct.text = "SLOW"
-	elif value <= 0.004:
-		sens_pct.text = "MED"
-	elif value <= 0.007:
-		sens_pct.text = "FAST"
-	else:
-		sens_pct.text = "MAX"
-
-func _on_fullscreen_toggled(toggled_on: bool) -> void:
-	Global.play_click()
-	Global.is_fullscreen = toggled_on
-	Global.is_borderless = false
-	if DisplayServer.get_name() != "headless":
-		if toggled_on:
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
-			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
-			if borderless_btn:
-				borderless_btn.set_pressed_no_signal(false)
-		else:
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
-	Global.save_settings()
-
-func _on_borderless_toggled(toggled_on: bool) -> void:
-	Global.play_click()
-	Global.is_borderless = toggled_on
-	if toggled_on:
-		Global.is_fullscreen = false
-	if DisplayServer.get_name() != "headless":
-		if toggled_on:
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
-			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, true)
-			if fullscreen_btn:
-				fullscreen_btn.set_pressed_no_signal(false)
-		else:
-			DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
-	Global.save_settings()
 
 func _on_xp_updated(new_xp: int) -> void:
 	if _profile_xp_label and is_instance_valid(_profile_xp_label):

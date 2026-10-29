@@ -63,8 +63,9 @@ func setup(host_node: Node3D, preset_name: String, anchor: Node3D) -> void:
 	_name_label.font_size = 64
 	_name_label.pixel_size = 0.01
 	_name_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_name_label.modulate = Color(1, 1, 1, 0.9)
+	_name_label.modulate = Color(1, 1, 1, 1)
 	_name_label.outline_size = 10
+	_name_label.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
 	_name_label.position.y = HEIGHT + 0.8
 	add_child(_name_label)
 	if not Global.mission_completed.is_connected(_on_mission_completed):

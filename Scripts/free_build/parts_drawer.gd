@@ -275,6 +275,7 @@ func _build_cabinet(spot: Vector3) -> void:
 	lb.position = Vector3(0, 1.62, 0.43)
 	lb.modulate = Color(0.9, 0.95, 1.0)
 	lb.no_depth_test = false
+	lb.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
 	_cabinet.add_child(lb)
 	_cabinet.scale = Vector3.ONE * 3.0
 	# Against the east wall, drawers facing into the room (-X).

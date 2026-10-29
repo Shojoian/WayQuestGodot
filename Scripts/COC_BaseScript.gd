@@ -7403,6 +7403,10 @@ func _pickup_usb_pc() -> void:
 		_fail_coc1_4_installation_usb_removed()
 
 func _insert_usb() -> void:
+	if is_free_build and usb_quest_state == USBQuestState.HAS_USB and not _pc_fully_assembled():
+		_show_free_toast("Assemble the PC first. All 9 parts must be installed before you can use the USB drive.", 3.5)
+		GameAudio.play("error", -8.0)
+		return
 	if (is_coc1_2 or is_coc1_3) and usb_quest_state != USBQuestState.HAS_USB:
 		var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 		if status_label:

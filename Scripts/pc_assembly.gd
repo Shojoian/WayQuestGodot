@@ -166,6 +166,7 @@ func _ready() -> void:
 		
 	# Shared first-person movement/look component, then the arms that follow its camera
 	_setup_first_person_controller()
+	_apply_standard_spawn()
 	_setup_player_arms()
 	
 	# Ensure ServerCables generator is attached to Set if present
@@ -525,6 +526,30 @@ func _setup_first_person_controller() -> void:
 	_fp.camera = player_camera
 	_fp.walk_speed = speed
 	player_body.add_to_group("player")
+
+## Every mission and mode starts in the same place: the back of the room, in the aisle, facing the board.
+const STANDARD_SPAWN := Vector3(-2.15, 5.7, 19.71)
+
+
+func _apply_standard_spawn() -> void:
+	if player_body == null or player_camera == null:
+		return
+	player_body.global_position = STANDARD_SPAWN
+	player_body.rotation = Vector3.ZERO
+	player_body.velocity = Vector3.ZERO
+	player_camera.rotation = Vector3.ZERO
+
+
+## True when all nine core parts are installed in the PC.
+func _pc_fully_assembled() -> bool:
+	var sm = get_state_manager()
+	if sm == null:
+		return false
+	for part_name in ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD", "CasePanel"]:
+		if not sm.is_part_installed(part_name):
+			return false
+	return true
+
 
 func _setup_player_arms() -> void:
 	if not player_camera or DisplayServer.get_name() == "headless":

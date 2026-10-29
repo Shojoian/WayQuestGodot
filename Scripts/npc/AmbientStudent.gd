@@ -69,9 +69,37 @@ func setup(host_node: Node3D, pc: Node3D, index: int) -> void:
 	_build(index)
 	_build_chair()
 	_build_collider()
+	_power_on_screen(pc)
 	play_activity(ACTIVITIES[randi() % ACTIVITIES.size()])
 	_switch_in = randf_range(15.0, 35.0)
 	_noise_in = randf_range(8.0, 20.0)
+
+
+## Someone is working at this PC, so its screen shows the desktop. The scene swaps the placeholder
+## PC model for the "DesignPCModel" a moment after it loads, so wait for that one.
+func _power_on_screen(pc: Node3D) -> void:
+	var model: Node3D = null
+	for i in 90:
+		model = pc.get_node_or_null("DesignPCModel") as Node3D
+		if model != null:
+			break
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
+	if model == null:
+		return
+	var screen := model.find_child("Pantalla", true, false) as MeshInstance3D
+	if screen == null:
+		return
+	var tex := load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color.WHITE
+	mat.albedo_texture = tex
+	mat.emission_enabled = true
+	mat.emission = Color.WHITE
+	mat.emission_texture = tex
+	mat.emission_energy_multiplier = 0.9
+	screen.material_override = mat
 
 
 func _place_on_floor(seat: Vector3) -> void:
@@ -101,9 +129,9 @@ func _build(index: int) -> void:
 	_prompt.font_size = 56
 	_prompt.pixel_size = 0.008
 	_prompt.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_prompt.no_depth_test = true
+	_prompt.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
 	_prompt.outline_size = 10
-	_prompt.modulate = Color(0.5, 0.95, 1.0, 0.95)
+	_prompt.modulate = Color(0.5, 0.95, 1.0, 1.0)
 	_prompt.position = Vector3(0, HEIGHT * 0.7 + 0.5, 0)
 	_prompt.visible = false
 	add_child(_prompt)
@@ -114,7 +142,7 @@ func _build(index: int) -> void:
 	_bubble.width = 520.0
 	_bubble.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_bubble.no_depth_test = true
+	_bubble.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
 	_bubble.outline_size = 12
 	_bubble.modulate = Color(1, 1, 1, 1)
 	_bubble.position = Vector3(0, HEIGHT * 0.7 + 1.5, 0)

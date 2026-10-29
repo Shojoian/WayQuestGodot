@@ -1,7 +1,7 @@
 # Scripts/world/RoomUpgrade.gd
 # Makes the classroom itself look better without changing its model: neutral warm lighting (the
 # green ceiling was the lawn colour of the sky bouncing in), ceiling light panels that really light
-# the room, a polished tiled floor, baseboards, plants, bins, a working wall clock and posters.
+# the room, a polished tiled floor, baseboards, plants and bins.
 # Everything is generated here, so there are no new asset files.
 extends Node3D
 class_name RoomUpgrade
@@ -13,34 +13,16 @@ const X1 := 10.8
 const Z0 := -12.0
 const Z1 := 34.0
 
-var _clock_hour: Node3D
-var _clock_min: Node3D
-var _clock_sec: Node3D
-var _clock_t: float = 0.0
-
-
 func _ready() -> void:
 	_environment()
 	_floor()
 	_baseboards()
 	_ceiling_lights()
-	_clock_and_posters()
 	# Floor props need the room's colliders, so wait a couple of physics frames.
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	if is_inside_tree():
 		_floor_props()
-
-
-func _process(delta: float) -> void:
-	_clock_t += delta
-	if _clock_t < 0.5 or _clock_min == null:
-		return
-	_clock_t = 0.0
-	var t := Time.get_time_dict_from_system()
-	_clock_sec.rotation.z = -deg_to_rad(float(t["second"]) * 6.0)
-	_clock_min.rotation.z = -deg_to_rad(float(t["minute"]) * 6.0 + float(t["second"]) * 0.1)
-	_clock_hour.rotation.z = -deg_to_rad(float(int(t["hour"]) % 12) * 30.0 + float(t["minute"]) * 0.5)
 
 
 # ── Environment ─────────────────────────────────────────────────────────────
@@ -157,72 +139,6 @@ func _ceiling_lights() -> void:
 
 
 # ── Wall decor ──────────────────────────────────────────────────────────────
-
-func _clock_and_posters() -> void:
-	var zw := Z0 + 0.25
-	# Clock above the board.
-	var face := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 1.2
-	cm.bottom_radius = 1.2
-	cm.height = 0.15
-	face.mesh = cm
-	face.material_override = _mat(Color(0.96, 0.96, 0.98))
-	face.rotation_degrees = Vector3(90, 0, 0)
-	face.position = Vector3(-3.1, 12.6, zw)
-	add_child(face)
-	var rim := MeshInstance3D.new()
-	var rm := CylinderMesh.new()
-	rm.top_radius = 1.32
-	rm.bottom_radius = 1.32
-	rm.height = 0.12
-	rim.mesh = rm
-	rim.material_override = _mat(Color(0.12, 0.14, 0.2))
-	rim.rotation_degrees = Vector3(90, 0, 0)
-	rim.position = Vector3(-3.1, 12.6, zw - 0.02)
-	add_child(rim)
-	for i in 12:
-		var tick := _box(Vector3(0.08, 0.28 if i % 3 == 0 else 0.15, 0.05), Vector3.ZERO, Color(0.1, 0.12, 0.18))
-		var ang := deg_to_rad(float(i) * 30.0)
-		tick.position = Vector3(-3.1 + sin(ang) * 1.0, 12.6 + cos(ang) * 1.0, zw + 0.1)
-		tick.rotation.z = -ang
-	_clock_hour = _hand(0.55, 0.1, Color(0.1, 0.12, 0.18), zw + 0.12)
-	_clock_min = _hand(0.85, 0.07, Color(0.1, 0.12, 0.18), zw + 0.14)
-	_clock_sec = _hand(0.92, 0.03, Color(0.85, 0.2, 0.2), zw + 0.16)
-	# Posters either side of the board.
-	_poster(Vector3(-12.0, 8.6, zw), "5S", "Sort\nSet in order\nShine\nStandardize\nSustain", Color(0.1, 0.55, 0.9))
-	_poster(Vector3(6.0, 8.6, zw), "T568B", "1 Orange-White\n2 Orange\n3 Green-White\n4 Blue\n5 Blue-White\n6 Green\n7 Brown-White\n8 Brown", Color(0.95, 0.55, 0.1))
-
-
-func _hand(length: float, width: float, color: Color, z: float) -> Node3D:
-	var pivot := Node3D.new()
-	pivot.position = Vector3(-3.1, 12.6, z)
-	add_child(pivot)
-	var b := _box(Vector3(width, length, 0.04), Vector3(0, length * 0.5 - 0.1, 0), color, pivot)
-	b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return pivot
-
-
-func _poster(pos: Vector3, title: String, body: String, accent: Color) -> void:
-	_box(Vector3(3.2, 4.4, 0.08), pos, Color(0.97, 0.97, 0.98))
-	_box(Vector3(3.2, 1.0, 0.1), pos + Vector3(0, 1.7, 0.01), accent)
-	var t := Label3D.new()
-	t.text = title
-	t.font_size = 96
-	t.pixel_size = 0.012
-	t.modulate = Color.WHITE
-	t.outline_size = 0
-	t.position = pos + Vector3(0, 1.7, 0.09)
-	add_child(t)
-	var b := Label3D.new()
-	b.text = body
-	b.font_size = 44
-	b.pixel_size = 0.0085
-	b.modulate = Color(0.12, 0.15, 0.22)
-	b.outline_size = 0
-	b.position = pos + Vector3(0, -0.45, 0.07)
-	add_child(b)
-
 
 # ── Props on the floor ──────────────────────────────────────────────────────
 

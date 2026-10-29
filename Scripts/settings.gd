@@ -2,6 +2,11 @@ extends Control
 
 const MAIN_MENU = "res://scenes/panomenu.tscn"
 
+## Set to true before adding the scene when it is opened from the pause menu: no background, and
+## "Back" closes the screen instead of leaving for the main menu.
+var embedded: bool = false
+signal closed
+
 var fullscreen_btn: CheckBox = null
 var borderless_btn: CheckBox = null
 var _grid: GridContainer
@@ -15,6 +20,13 @@ func _ready() -> void:
 	f_tween.tween_property($MenuPanel, "modulate:a", 1.0, 0.4).set_trans(Tween.TRANS_SINE)
 	
 	Global.register_buttons(self)
+	if embedded:
+		var bg := get_node_or_null("Background")
+		if bg:
+			bg.color.a = 0.93        # a solid backdrop, so the game's HUD does not show through the text
+		var back := get_node_or_null("%BackButton") as Button
+		if back:
+			back.text = "BACK"
 	
 	Global.orientation_changed.connect(_update_layout)
 	_update_layout(Global.is_portrait)
@@ -28,6 +40,8 @@ func _ready() -> void:
 	
 	music_slider.value_changed.connect(_on_music_volume_changed)
 	sfx_slider.value_changed.connect(_on_sfx_volume_changed)
+	%MusicPercent.text = "%d%%" % int(music_slider.value * 100)
+	%SFXPercent.text = "%d%%" % int(sfx_slider.value * 100)
 	
 	# Initialize graphics quality slider
 	var graphics_slider = %GraphicsSlider
@@ -332,10 +346,16 @@ func _on_button_unhover(btn: Button) -> void:
 	tween.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.1).set_trans(Tween.TRANS_SINE)
 
 func _on_back_pressed() -> void:
+	if embedded:
+		Global.play_click()
+		closed.emit()
+		queue_free()
+		return
 	LoadingScreen.go(MAIN_MENU)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
 		_on_back_pressed()
 
 func _on_graphics_quality_changed(value: float) -> void:

@@ -160,6 +160,12 @@ func _sound(sound: String) -> AudioStreamWAV:
 			s = _noise(0.35, 6.0, 0.25, 0.6, true)
 		"send":
 			s = _concat([_tone(500.0, 0.05, 20.0, 0.4), _tone(750.0, 0.05, 20.0, 0.4), _tone(1000.0, 0.09, 16.0, 0.4)])
+		"step":
+			s = _mix([_sweep(95.0, 55.0, 0.09, 38.0, 0.7), _noise(0.07, 60.0, 0.4, 0.78)])
+		"land":
+			s = _mix([_sweep(120.0, 45.0, 0.2, 14.0, 0.9), _noise(0.1, 35.0, 0.45, 0.75)])
+		"jump":
+			s = _noise(0.14, 18.0, 0.22, 0.6, true)
 		"keys":
 			s = _keys()
 		"cough":
