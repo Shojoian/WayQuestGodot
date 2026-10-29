@@ -148,7 +148,7 @@ func _on_wayfinder_pressed() -> void:
 		return
 	print("Transitioning to Wayfinder...")
 	Global.stop_music()
-	get_tree().change_scene_to_file(WAYFINDER_SCENE_PATH)
+	LoadingScreen.go(WAYFINDER_SCENE_PATH)
 
 func _on_start_pressed() -> void:
 	_on_wayfinder_pressed()
@@ -645,11 +645,11 @@ func _rebuild_quest_list_items() -> void:
 			Global.is_pc_quest_mode = true
 			Global.stop_music()
 			if q_id in [31, 32, 33, 34, 35, 41, 42, 43]:
-				get_tree().change_scene_to_file("res://scenes/ServerScene.tscn")
+				LoadingScreen.go("res://scenes/ServerScene.tscn")
 			elif q_id in [11, 12, 13, 14, 15, 21, 22, 23, 24, 44, 45, 46]:
-				get_tree().change_scene_to_file("res://scenes/COC_1/COC_Base.tscn")
+				LoadingScreen.go("res://scenes/COC_1/COC_Base.tscn")
 			else:
-				get_tree().change_scene_to_file("res://scenes/quest.tscn")
+				LoadingScreen.go("res://scenes/quest.tscn")
 		)
 
 	if count == 0:
@@ -884,13 +884,13 @@ func _launch_simulator(quest_type: String = "") -> void:
 	if quest_type != "":
 		Global.simulator_quest_type = quest_type
 	Global.stop_music()
-	get_tree().change_scene_to_file("res://scenes/pc_quest.tscn")
+	LoadingScreen.go("res://scenes/pc_quest.tscn")
 
 # --- TUTORIAL BUTTON ---
 func _on_tutorial_pressed() -> void:
 	print("Transitioning to PC Assembly Tutorial...")
 	Global.stop_music()
-	get_tree().change_scene_to_file("res://scenes/tutorial.tscn")
+	LoadingScreen.go("res://scenes/tutorial.tscn")
 
 # --- FREE BUILD MODE BUTTON ---
 func _on_free_build_pressed() -> void:
@@ -900,7 +900,7 @@ func _on_free_build_pressed() -> void:
 	Global.is_tutorial_mode = false
 	Global.is_free_build = true      # sandbox with every module (assembly, cabling, cleaning, BIOS/OS, server room)
 	Global.stop_music()
-	get_tree().change_scene_to_file("res://scenes/COC_1/COC_Base.tscn")
+	LoadingScreen.go("res://scenes/COC_1/COC_Base.tscn")
 
 # --- RANDOM QUESTS MODE BUTTON ---
 func _on_random_quest_pressed() -> void:
@@ -911,13 +911,13 @@ func _on_random_quest_pressed() -> void:
 	Global.is_free_build = true      # same room and tools as Free Build
 	Global.is_random_quest = true    # plus random jobs from Sophie, John and Marie
 	Global.stop_music()
-	get_tree().change_scene_to_file("res://scenes/COC_1/COC_Base.tscn")
+	LoadingScreen.go("res://scenes/COC_1/COC_Base.tscn")
 
 # --- BACK NAVIGATION ---
 func _on_back_pressed() -> void:
 	print("Back to Main Menu...")
 	Global.clear_pano_spheres()
-	get_tree().change_scene_to_file("res://scenes/panomenu.tscn")
+	LoadingScreen.go("res://scenes/panomenu.tscn")
 
 func _on_exit_pressed() -> void:
 	_on_back_pressed()

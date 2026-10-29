@@ -33,8 +33,8 @@ The questions have to exist in the database so the server can grade them:
 mysql -h <host> -u <user> -p WayQuest < docs/backend/seed_quiz_bank.sql
 ```
 
-It adds 26 bank quizzes (`quiz_id` 100 to 125, titles start with `[Bank]`), 24 one-question job quizzes
-(300 to 323) and their 140 questions (ids 1000+ and 3000+). It is safe to run again. It uses teacher
+It adds 26 bank quizzes (`quiz_id` 900100 to 900125, titles start with `[Bank]`), 24 one-question job quizzes
+(900300 to 900323) and their 140 questions (ids 901000+ and 903000+). It is safe to run again. The ids start at 900000 so they never collide with, or overwrite, quizzes that teachers create on the website (teacher-made quizzes keep working exactly as before; the game lists them in the class quiz screen and submits them through `quiz_submit.php`). If you imported an earlier version of this file (ids 100-125 and 300-323), those old `[Bank]` rows are unused now. It uses teacher
 `28` (`Teacher Test`) as the owner; change `TEACHER_ID` in `tools/gen_quiz_seed.py` and regenerate if
 needed. The game hides `[Bank]` quizzes from the class quiz list. If your teacher web page lists every
 quiz, filter titles that start with `[Bank]` there too.

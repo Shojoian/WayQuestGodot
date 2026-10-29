@@ -28,6 +28,8 @@ QuizSyncManager="*res://Scripts/quiz/quiz_sync_manager.gd"
 QuizScheduler="*res://Scripts/quiz/quiz_scheduler.gd"
 AssemblyStateManager="*res://Scripts/AssemblyStateManager.gd"
 TTSManager="*res://Scripts/TTSManager.gd"
+GameAudio="*res://Scripts/audio/GameAudio.gd"
+LoadingScreen="*res://Scripts/ui/LoadingScreen.gd"
 
 [display]
 

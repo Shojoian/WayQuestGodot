@@ -851,7 +851,7 @@ func _on_back_to_menu_pressed() -> void:
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	Global.reset_mode_states()
 	TTSManager.stop()
-	get_tree().change_scene_to_file("res://scenes/panomenu.tscn")
+	LoadingScreen.go("res://scenes/panomenu.tscn")
 
 func _on_music_volume_changed(value: float) -> void:
 	Global.music_volume = value

@@ -334,11 +334,11 @@ func _toggle_start_menu():
 func _on_back_pressed():
 	TTSManager.stop()
 	if Global.is_simulator_mode:
-		get_tree().change_scene_to_file("res://scenes/quest.tscn")
+		LoadingScreen.go("res://scenes/quest.tscn")
 	elif Global.is_tutorial_mode:
-		get_tree().change_scene_to_file("res://scenes/tutorial.tscn")
+		LoadingScreen.go("res://scenes/tutorial.tscn")
 	else:
-		get_tree().change_scene_to_file(Global.main_pc_scene_path())
+		LoadingScreen.go(Global.main_pc_scene_path())
 
 func _on_terminal_submit(text: String):
 	var display = $Windows/Terminal/Display
@@ -392,11 +392,11 @@ func _on_terminal_submit(text: String):
 			t.tween_interval(1.2)
 			t.tween_callback(func():
 				if Global.is_simulator_mode:
-					get_tree().change_scene_to_file("res://scenes/quest.tscn")
+					LoadingScreen.go("res://scenes/quest.tscn")
 				elif Global.is_tutorial_mode:
-					get_tree().change_scene_to_file("res://scenes/tutorial.tscn")
+					LoadingScreen.go("res://scenes/tutorial.tscn")
 				else:
-					get_tree().change_scene_to_file(Global.main_pc_scene_path())
+					LoadingScreen.go(Global.main_pc_scene_path())
 			)
 			return
 		_: 
@@ -1295,11 +1295,11 @@ func _on_start_menu_shutdown_pressed() -> void:
 		disconnect_btn.pressed.connect(func():
 			play_click()
 			if Global.is_simulator_mode:
-				get_tree().change_scene_to_file("res://scenes/quest.tscn")
+				LoadingScreen.go("res://scenes/quest.tscn")
 			elif Global.is_tutorial_mode:
-				get_tree().change_scene_to_file("res://scenes/tutorial.tscn")
+				LoadingScreen.go("res://scenes/tutorial.tscn")
 			else:
-				get_tree().change_scene_to_file(Global.main_pc_scene_path())
+				LoadingScreen.go(Global.main_pc_scene_path())
 		)
 	)
 

@@ -28,6 +28,7 @@ Built with **Godot 4** (GL Compatibility renderer). It runs on Windows desktop a
 ### Quizzes and progress
 - **Quiz Bank**: finishing a mission adds a quiz about that COC. A notification lets you answer now or later.
 - **Profile** with four tabs: Overview, Quiz History, COC Progress and Leaderboard.
+- **One quiz per mission**: each mission hands out its quiz the first time it is finished. Replaying the mission does not give another one, so points cannot be farmed.
 - **Offline-safe sync**: quiz scores, Random Quest jobs and activity XP are stored on the device, sent to the server and retried until they arrive.
 
 ### Player and world
@@ -36,9 +37,17 @@ Built with **Godot 4** (GL Compatibility renderer). It runs on Windows desktop a
 - Animated characters (Sophie, John, Marie) and students walking around the outdoor campus
 - Upgraded classroom lighting, floor and decor, and interaction prompts under the crosshair
 
+### Feel and feedback
+- **Sound**: effects, room ambience and soft classroom music are generated or played in game. Feedback cues for notifications (chime plus phone or gamepad vibration), correct and wrong answers, placing parts and finishing a mission
+- **Camera shake** when a part clicks in or a mission is completed, and optional **view bobbing** while walking (both can be switched off)
+- **Classmates in the lab** sit at the PCs, type, wipe the case or inspect a part, make small noises, and chat when you press E: tips, trivia or random topics
+- **Loading screen with tips** between sessions
+- **Tool selection**: keys `1`-`4`, or the mouse wheel to cycle through the tools you have picked up
+
 ### Interface
 - One modern theme across the whole game, a profile card on the main menu, a polished HUD and pause menu
 - Large tap targets for touch, and landscape and portrait layouts
+- **Settings** in two columns with tick boxes and radio buttons: audio, graphics, look sensitivity, dominant hand, view bobbing, camera shake, vibration, ambient sound, loading tips, display, and a **Feedback & suggestions** box
 
 ---
 
@@ -51,7 +60,7 @@ Built with **Godot 4** (GL Compatibility renderer). It runs on Windows desktop a
 | `Shift` | Sprint |
 | `E` | Interact (sit, pick up, press, insert, plug) |
 | `F` / left click | Use the tool in your hand |
-| `1`-`4` | Choose a cleaning tool, `Q` to put it away |
+| `1`-`4` / mouse wheel | Choose a cleaning tool, `Q` to put it away |
 | `Tab` | Workshop (Free Build) |
 | `P` | Parts drawer (Free Build) |
 | `X` | Skip the current job (Random Quests) |
@@ -86,8 +95,9 @@ The game talks to the WayQuest web API at `https://wayquest.site/api` (`Global.a
 | `quizzes.php`, `quiz_submit.php` | Class quizzes, Quiz Bank and Random Quest grading |
 | `exp_log.php` | Activity XP (PC Assembly, RJ45 Crimping, OS Installation, quests) |
 | `leaderboard.php` | Leaderboard |
+| `feedback.php` | Settings: Feedback & suggestions (example in `docs/backend/feedback.php`; messages stay queued on the device until it exists) |
 
-**One-time setup:** import `docs/backend/seed_quiz_bank.sql` into the database. Quiz Bank quizzes and Random Quest jobs are graded from these rows. Until they are imported, those points stay queued on the device. `docs/backend/README.md` has the details. After changing `data/quiz_questions.json` or `data/random_quests.json`, regenerate the seed:
+**One-time setup:** import `docs/backend/seed_quiz_bank.sql` into the database. Its ids start at 900000, so teacher-made quizzes on the website are never overwritten or mixed up with the game's own. Quiz Bank quizzes and Random Quest jobs are graded from these rows. Until they are imported, those points stay queued on the device. `docs/backend/README.md` has the details. After changing `data/quiz_questions.json` or `data/random_quests.json`, regenerate the seed:
 ```bash
 python tools/gen_quiz_seed.py
 ```

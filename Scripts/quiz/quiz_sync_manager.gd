@@ -4,7 +4,7 @@
 #
 #   POST {Global.api_base}/quiz_submit.php   (application/x-www-form-urlencoded)
 #     token         the session token from login
-#     quiz_id       the bank quiz (see docs/backend/seed_quiz_bank.sql: 100.. bank, 300.. jobs)
+#     quiz_id       the bank quiz (see docs/backend/seed_quiz_bank.sql: 900100.. bank, 900300.. jobs)
 #     answers       JSON {"<question_id>": "A".."D", ...}: the letter the player picked
 #     time_seconds  how long it took
 #   Reply: {"success": true, "score": 3, "total": 3, "exp_earned": 30, "new_total_xp": 1234}

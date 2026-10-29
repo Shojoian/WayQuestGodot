@@ -2419,7 +2419,7 @@ func _on_return_button_pressed() -> void:
 		exit_assembly_mode()
 	else:
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 
 func _unhandled_input(event: InputEvent) -> void:
 	if no_boot_overlay and is_instance_valid(no_boot_overlay):
@@ -3672,7 +3672,7 @@ func _interact_main_pc_monitor() -> void:
 	if usb_quest_state != USBQuestState.INSERTED:
 		_show_no_bootable_device_overlay()
 	else:
-		get_tree().change_scene_to_file("res://scenes/monitor_interaction.tscn")
+		LoadingScreen.go("res://scenes/monitor_interaction.tscn")
 
 func _show_no_bootable_device_overlay() -> void:
 	if no_boot_overlay and is_instance_valid(no_boot_overlay):

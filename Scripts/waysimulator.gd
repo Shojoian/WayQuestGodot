@@ -668,7 +668,7 @@ func _on_sim_exit_pressed() -> void:
 	var exit_scene := "res://scenes/wayfinder.tscn"
 	if not ResourceLoader.exists(exit_scene):
 		exit_scene = "res://scenes/panoselectmodes.tscn"
-	get_tree().change_scene_to_file(exit_scene)
+	LoadingScreen.go(exit_scene)
 
 func _on_return_button_pressed() -> void:
 	_on_sim_exit_pressed()

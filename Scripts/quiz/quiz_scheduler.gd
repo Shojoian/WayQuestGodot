@@ -68,17 +68,14 @@ func _process(delta: float) -> void:
 	_deliver_to_bank()
 
 
-var _last_mission_quiz: Dictionary = {}     # quest_id -> ticks, so one finish gives one quiz
-
-
 ## A mission was finished: put a quiz about it in the Quiz Bank (with a notification).
 func _on_mission_completed(quest_id: int) -> void:
 	if not enabled or not AuthManager.is_logged_in() or Global.is_tutorial_mode:
 		return
-	var now := Time.get_ticks_msec()
-	if now - int(_last_mission_quiz.get(quest_id, -100000)) < 20000:
+	# One quiz per mission per account, ever: replaying a finished mission gives nothing new.
+	if QuizHistory.mission_quiz_given(quest_id):
 		return
-	_last_mission_quiz[quest_id] = now
+	QuizHistory.mark_mission_quiz_given(quest_id)
 	var coc := ""
 	if quest_id >= 11 and quest_id <= 46 and quest_id % 10 != 0:
 		coc = "COC %d.%d" % [quest_id / 10, quest_id % 10]

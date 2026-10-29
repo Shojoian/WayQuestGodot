@@ -32,8 +32,8 @@
       "fix_seconds": 2.5,
       "success": "Powered off safely. A failing PSU was the cause: always unplug before opening a PC.",
       "points": 12,
-      "quiz_id": 300,
-      "db_id": 3000
+      "quiz_id": 900300,
+      "db_id": 903000
     },
     {
       "id": "rq-11-b",
@@ -57,8 +57,8 @@
       "fix_seconds": 2.0,
       "success": "Fan screws tightened. The case is quiet again.",
       "points": 10,
-      "quiz_id": 301,
-      "db_id": 3001
+      "quiz_id": 900301,
+      "db_id": 903001
     },
     {
       "id": "rq-12-a",
@@ -82,8 +82,8 @@
       "fix_seconds": 2.0,
       "success": "Boot order fixed. The installer starts from the USB drive.",
       "points": 12,
-      "quiz_id": 302,
-      "db_id": 3002
+      "quiz_id": 900302,
+      "db_id": 903002
     },
     {
       "id": "rq-13-a",
@@ -107,8 +107,8 @@
       "fix_seconds": 2.5,
       "success": "RAM reseated. POST passes and the display is back.",
       "points": 12,
-      "quiz_id": 303,
-      "db_id": 3003
+      "quiz_id": 900303,
+      "db_id": 903003
     },
     {
       "id": "rq-14-a",
@@ -132,8 +132,8 @@
       "fix_seconds": 2.0,
       "success": "Partition created. The installation continues.",
       "points": 12,
-      "quiz_id": 304,
-      "db_id": 3004
+      "quiz_id": 900304,
+      "db_id": 903004
     },
     {
       "id": "rq-15-a",
@@ -157,8 +157,8 @@
       "fix_seconds": 2.5,
       "success": "Driver installed. The warning icon disappeared.",
       "points": 12,
-      "quiz_id": 305,
-      "db_id": 3005
+      "quiz_id": 900305,
+      "db_id": 903005
     },
     {
       "id": "rq-21-a",
@@ -182,8 +182,8 @@
       "fix_seconds": 3.0,
       "success": "Re-crimped with T568B on both ends. The link light is green.",
       "points": 14,
-      "quiz_id": 306,
-      "db_id": 3006
+      "quiz_id": 900306,
+      "db_id": 903006
     },
     {
       "id": "rq-22-a",
@@ -207,8 +207,8 @@
       "fix_seconds": 2.0,
       "success": "Gateway corrected. The internet is reachable again.",
       "points": 12,
-      "quiz_id": 307,
-      "db_id": 3007
+      "quiz_id": 900307,
+      "db_id": 903007
     },
     {
       "id": "rq-23-a",
@@ -232,8 +232,8 @@
       "fix_seconds": 2.0,
       "success": "Wi-Fi secured with WPA2-PSK.",
       "points": 12,
-      "quiz_id": 308,
-      "db_id": 3008
+      "quiz_id": 900308,
+      "db_id": 903008
     },
     {
       "id": "rq-24-a",
@@ -257,8 +257,8 @@
       "fix_seconds": 2.5,
       "success": "Cable was loose. Ping replies are coming back.",
       "points": 13,
-      "quiz_id": 309,
-      "db_id": 3009
+      "quiz_id": 900309,
+      "db_id": 903009
     },
     {
       "id": "rq-31-a",
@@ -282,8 +282,8 @@
       "fix_seconds": 2.0,
       "success": "Static IP configured. The server is stable again.",
       "points": 13,
-      "quiz_id": 310,
-      "db_id": 3010
+      "quiz_id": 900310,
+      "db_id": 903010
     },
     {
       "id": "rq-32-a",
@@ -307,8 +307,8 @@
       "fix_seconds": 3.0,
       "success": "AD DS installed. The new domain is ready.",
       "points": 14,
-      "quiz_id": 311,
-      "db_id": 3011
+      "quiz_id": 900311,
+      "db_id": 903011
     },
     {
       "id": "rq-33-a",
@@ -332,8 +332,8 @@
       "fix_seconds": 2.0,
       "success": "Account created. The student can sign in.",
       "points": 13,
-      "quiz_id": 312,
-      "db_id": 3012
+      "quiz_id": 900312,
+      "db_id": 903012
     },
     {
       "id": "rq-34-a",
@@ -357,8 +357,8 @@
       "fix_seconds": 2.0,
       "success": "Scope activated. Clients now receive addresses.",
       "points": 13,
-      "quiz_id": 313,
-      "db_id": 3013
+      "quiz_id": 900313,
+      "db_id": 903013
     },
     {
       "id": "rq-35-a",
@@ -382,8 +382,8 @@
       "fix_seconds": 2.0,
       "success": "DNS corrected. The PC joined the domain.",
       "points": 13,
-      "quiz_id": 314,
-      "db_id": 3014
+      "quiz_id": 900314,
+      "db_id": 903014
     },
     {
       "id": "rq-41-a",
@@ -407,8 +407,8 @@
       "fix_seconds": 2.0,
       "success": "Restore point created. The update is now safe to try.",
       "points": 12,
-      "quiz_id": 315,
-      "db_id": 3015
+      "quiz_id": 900315,
+      "db_id": 903015
     },
     {
       "id": "rq-42-a",
@@ -432,8 +432,8 @@
       "fix_seconds": 3.0,
       "success": "System image saved on an external drive.",
       "points": 13,
-      "quiz_id": 316,
-      "db_id": 3016
+      "quiz_id": 900316,
+      "db_id": 903016
     },
     {
       "id": "rq-43-a",
@@ -457,8 +457,8 @@
       "fix_seconds": 3.0,
       "success": "Temporary files removed and fans cleaned. The PC runs cool again.",
       "points": 13,
-      "quiz_id": 317,
-      "db_id": 3017
+      "quiz_id": 900317,
+      "db_id": 903017
     },
     {
       "id": "rq-44-a",
@@ -482,8 +482,8 @@
       "fix_seconds": 3.5,
       "success": "Dust removed safely. Temperatures dropped.",
       "points": 14,
-      "quiz_id": 318,
-      "db_id": 3018
+      "quiz_id": 900318,
+      "db_id": 903018
     },
     {
       "id": "rq-44-b",
@@ -507,8 +507,8 @@
       "fix_seconds": 3.0,
       "success": "Workbench organised with 5S.",
       "points": 12,
-      "quiz_id": 319,
-      "db_id": 3019
+      "quiz_id": 900319,
+      "db_id": 903019
     },
     {
       "id": "rq-45-a",
@@ -532,8 +532,8 @@
       "fix_seconds": 2.0,
       "success": "Loose cable found and fixed. The link lights are on.",
       "points": 12,
-      "quiz_id": 320,
-      "db_id": 3020
+      "quiz_id": 900320,
+      "db_id": 903020
     },
     {
       "id": "rq-45-b",
@@ -557,8 +557,8 @@
       "fix_seconds": 2.5,
       "success": "Power cycled. The network is back.",
       "points": 12,
-      "quiz_id": 321,
-      "db_id": 3021
+      "quiz_id": 900321,
+      "db_id": 903021
     },
     {
       "id": "rq-46-a",
@@ -582,8 +582,8 @@
       "fix_seconds": 2.5,
       "success": "System restored to the last working point.",
       "points": 13,
-      "quiz_id": 322,
-      "db_id": 3022
+      "quiz_id": 900322,
+      "db_id": 903022
     },
     {
       "id": "rq-46-b",
@@ -607,8 +607,8 @@
       "fix_seconds": 2.5,
       "success": "Recovered from the USB. Windows is repaired.",
       "points": 13,
-      "quiz_id": 323,
-      "db_id": 3023
+      "quiz_id": 900323,
+      "db_id": 903023
     }
   ]
 }

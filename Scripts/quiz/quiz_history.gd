@@ -15,6 +15,7 @@ const MAX_RECENT_IDS := 60
 
 var _entries: Array = []          # newest last
 var _recent_ids: Array = []       # question ids, newest last
+var _given_missions: Array = []   # quest ids whose mission quiz was already handed out (once per account)
 var _loaded_user: int = -999
 
 
@@ -90,6 +91,19 @@ func entries() -> Array:
 	return out
 
 
+## A mission gives its quiz only the first time it is finished, so replays cannot farm points.
+func mission_quiz_given(quest_id: int) -> bool:
+	_ensure_loaded()
+	return quest_id in _given_missions
+
+
+func mark_mission_quiz_given(quest_id: int) -> void:
+	_ensure_loaded()
+	if quest_id not in _given_missions:
+		_given_missions.append(quest_id)
+		_save()
+
+
 func recent_question_ids() -> Array:
 	_ensure_loaded()
 	return _recent_ids.duplicate()
@@ -127,12 +141,14 @@ func _ensure_loaded() -> void:
 	_loaded_user = Global.logged_in_user_id
 	_entries = []
 	_recent_ids = []
+	_given_missions = []
 	if Global.logged_in_user_id <= 0 or not FileAccess.file_exists(_path()):
 		return
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(_path()))
 	if parsed is Dictionary:
 		_entries = parsed.get("entries", [])
 		_recent_ids = parsed.get("recent_ids", [])
+		_given_missions = parsed.get("given_missions", [])
 	changed.emit()
 
 
@@ -140,6 +156,7 @@ func _unload() -> void:
 	_loaded_user = -999
 	_entries = []
 	_recent_ids = []
+	_given_missions = []
 	changed.emit()
 
 
@@ -148,4 +165,4 @@ func _save() -> void:
 		return
 	var f := FileAccess.open(_path(), FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"entries": _entries, "recent_ids": _recent_ids}))
+		f.store_string(JSON.stringify({"entries": _entries, "recent_ids": _recent_ids, "given_missions": _given_missions}))

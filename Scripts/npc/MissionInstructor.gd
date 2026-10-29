@@ -127,12 +127,15 @@ func _process(delta: float) -> void:
 			humanoid.anim_player.play(&"point")
 
 
-func _unhandled_input(event: InputEvent) -> void:
+func _input(event: InputEvent) -> void:      # before the host (its _input also takes Interact)
 	if humanoid == null or not event.is_action_pressed("interact") or event.is_echo():
+		return
+	if get_tree().paused or host.get("is_assembly_mode") == true or host.get("is_crimping_mode") == true:
 		return
 	if not _player_looking_at_me():
 		return
 	_speak()
+	get_viewport().set_input_as_handled()
 
 
 func _player_looking_at_me() -> bool:

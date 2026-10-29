@@ -234,6 +234,12 @@ var q2_saved_ssd_deleted: bool = false
 var graphics_quality: int = 2 # 0: Low, 1: Medium, 2: High, 3: Ultra
 ## Which hand the first-person view shows: "right" or "left".
 var dominant_hand: String = "right"
+# Comfort and feedback options (Settings screen)
+var view_bobbing: bool = true       # head bob while walking
+var camera_shake: bool = true       # small shake when placing a part / finishing a mission
+var vibration_enabled: bool = true  # phone/gamepad rumble for notifications
+var ambience_enabled: bool = true   # room ambience and background noises
+var show_loading_tips: bool = true  # tips on the loading screen
 var mouse_sensitivity: float = 0.003 # Range: 0.001 (slow) – 0.010 (fast)
 var speech_volume: float = 1.0  # Range: 0.0 (mute) - 1.0 (max)
 var music_volume: float = 0.6   # Range: 0.0 (mute) - 1.0 (max)
@@ -334,6 +340,11 @@ func save_settings() -> void:
 			"graphics_quality":  graphics_quality,
 			"mouse_sensitivity": mouse_sensitivity,
 			"dominant_hand":     dominant_hand,
+			"view_bobbing":      view_bobbing,
+			"camera_shake":      camera_shake,
+			"vibration_enabled": vibration_enabled,
+			"ambience_enabled":  ambience_enabled,
+			"show_loading_tips": show_loading_tips,
 			"speech_volume":     speech_volume,
 			"music_volume":      music_volume,
 			"sfx_volume":        sfx_volume,
@@ -352,6 +363,11 @@ func load_settings() -> void:
 	graphics_quality  = int(parsed.get("graphics_quality",  graphics_quality))
 	mouse_sensitivity = float(parsed.get("mouse_sensitivity", mouse_sensitivity))
 	dominant_hand     = "left" if str(parsed.get("dominant_hand", dominant_hand)) == "left" else "right"
+	view_bobbing      = bool(parsed.get("view_bobbing",       view_bobbing))
+	camera_shake      = bool(parsed.get("camera_shake",       camera_shake))
+	vibration_enabled = bool(parsed.get("vibration_enabled",  vibration_enabled))
+	ambience_enabled  = bool(parsed.get("ambience_enabled",   ambience_enabled))
+	show_loading_tips = bool(parsed.get("show_loading_tips",  show_loading_tips))
 	speech_volume     = float(parsed.get("speech_volume",     speech_volume))
 	music_volume      = float(parsed.get("music_volume",      music_volume))
 	sfx_volume        = float(parsed.get("sfx_volume",        sfx_volume))
@@ -806,7 +822,7 @@ func change_scene_smooth(target_path: String, fade_out_time: float = 0.4, fade_i
 	await tween.tween_property(fade_overlay, "modulate:a", 1.0, fade_out_time)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT).finished
 	
-	get_tree().change_scene_to_file(target_path)
+	LoadingScreen.go(target_path)
 	
 	# Wait two frames so Godot loads the new scene environment and textures fully
 	await get_tree().process_frame

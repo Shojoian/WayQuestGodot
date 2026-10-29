@@ -97,6 +97,13 @@ func setup(host_node: Node3D, is_dedicated: bool) -> void:
 	_next_job_in = 4.0 if dedicated else _rng.randf_range(90.0, 240.0)
 
 
+func _exit_tree() -> void:
+	# The dialog is detached from the scene while closed, so it would otherwise leak on a scene change.
+	if _dialog and is_instance_valid(_dialog) and _dialog.get_parent() == null:
+		_dialog.free()
+	_dialog = null
+
+
 func _load_problems() -> void:
 	var f := FileAccess.open(DATA_PATH, FileAccess.READ)
 	if f == null:

@@ -167,7 +167,7 @@ func _on_choice(i: int) -> void:
 	_feedback.add_theme_color_override("font_color", Color(0.3, 1.0, 0.6) if is_right else Color(1.0, 0.5, 0.5))
 	_next_btn.text = "Next  ▶" if _index < _questions.size() - 1 else "See my score  ✔"
 	_next_btn.visible = true
-	Global.play_click()
+	GameAudio.play("toggle_on" if is_right else "error", -8.0)
 
 
 func _on_next() -> void:

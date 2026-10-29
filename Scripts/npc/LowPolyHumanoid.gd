@@ -402,6 +402,12 @@ func _build_animations() -> void:
 	lib.add_animation(&"cheer", _make_clip(1.6, false, 20, _pose_cheer))
 	lib.add_animation(&"worry", _make_clip(2.0, false, 20, _pose_worry))
 	lib.add_animation(&"point", _make_clip(1.6, false, 16, _pose_point))
+	# Seated work clips (a person at a desk): used by AmbientStudent.
+	lib.add_animation(&"sit_idle", _make_clip(3.0, true, 12, _pose_sit_idle))
+	lib.add_animation(&"sit_type", _make_clip(1.2, true, 12, _pose_sit_type))
+	lib.add_animation(&"sit_clean", _make_clip(1.6, true, 16, _pose_sit_clean))
+	lib.add_animation(&"sit_inspect", _make_clip(4.0, true, 16, _pose_sit_inspect))
+	lib.add_animation(&"sit_talk", _make_clip(1.8, true, 18, _pose_sit_talk))
 	anim_player.add_animation_library(&"", lib)
 
 
@@ -426,6 +432,90 @@ func _make_clip(length: float, looped: bool, samples: int, pose: Callable) -> An
 			anim.track_insert_key(tracks[bone], time, p.get(bone, REST[bone]))
 		anim.track_insert_key(hips_t, time, Vector3(0, p.get("hips_y", HIPS_Y), 0))
 	return anim
+
+
+# ── Seated poses ────────────────────────────────────────────────────────────
+
+## Hip height when sitting (the thighs lie flat, the shins hang down).
+const SEAT_HIPS_Y := 0.53
+
+
+## Legs bent for sitting, plus any arm/spine keys from `extra`.
+func _seated(extra: Dictionary) -> Dictionary:
+	var p := {
+		"hips_y": SEAT_HIPS_Y,
+		"Hips/ThighL": Vector3(1.5, 0, 0.04),
+		"Hips/ThighL/ShinL": Vector3(-1.5, 0, 0),
+		"Hips/ThighL/ShinL/FootL": Vector3(0.0, 0, 0),
+		"Hips/ThighR": Vector3(1.5, 0, -0.04),
+		"Hips/ThighR/ShinR": Vector3(-1.5, 0, 0),
+		"Hips/ThighR/ShinR/FootR": Vector3(0.0, 0, 0),
+		"Hips/Spine/ShoulderL": Vector3(0.35, 0, -0.1),
+		"Hips/Spine/ShoulderL/ForearmL": Vector3(1.3, 0, 0),
+		"Hips/Spine/ShoulderR": Vector3(0.35, 0, 0.1),
+		"Hips/Spine/ShoulderR/ForearmR": Vector3(1.3, 0, 0),
+	}
+	p.merge(extra, true)
+	return p
+
+
+func _pose_sit_idle(t: float) -> Dictionary:
+	var w := sin(t / 3.0 * TAU)
+	return _seated({
+		"Hips/Spine": Vector3(0.03 + 0.012 * w, 0, 0),
+		"Hips/Spine/Neck/Head": Vector3(0.02, 0.3 * sin(t / 3.0 * TAU), 0),
+	})
+
+
+## Typing / using the mouse: both hands forward, tiny alternating taps.
+func _pose_sit_type(t: float) -> Dictionary:
+	var ph := t / 1.2 * TAU
+	return _seated({
+		"Hips/Spine": Vector3(0.1, 0, 0),
+		"Hips/Spine/Neck/Head": Vector3(0.12, 0.05 * sin(ph * 0.5), 0),
+		"Hips/Spine/ShoulderL": Vector3(0.95 + 0.04 * sin(ph), 0, -0.12),
+		"Hips/Spine/ShoulderL/ForearmL": Vector3(0.75 + 0.1 * sin(ph), 0, 0),
+		"Hips/Spine/ShoulderR": Vector3(0.95 + 0.04 * sin(ph + PI), 0, 0.12),
+		"Hips/Spine/ShoulderR/ForearmR": Vector3(0.75 + 0.1 * sin(ph + PI), 0, 0),
+	})
+
+
+## Wiping the PC with a cloth: the right arm sweeps left and right while the left steadies the case.
+func _pose_sit_clean(t: float) -> Dictionary:
+	var ph := t / 1.6 * TAU * 2.0
+	return _seated({
+		"Hips/Spine": Vector3(0.22, 0.2 * sin(ph * 0.5), 0),
+		"Hips/Spine/Neck/Head": Vector3(0.25, 0.1 * sin(ph * 0.5), 0),
+		"Hips/Spine/ShoulderR": Vector3(1.35, 0, 0.1 + 0.45 * sin(ph)),
+		"Hips/Spine/ShoulderR/ForearmR": Vector3(0.35 + 0.15 * sin(ph + 1.0), 0, 0),
+		"Hips/Spine/ShoulderL": Vector3(1.0, 0, -0.15),
+		"Hips/Spine/ShoulderL/ForearmL": Vector3(0.6, 0, 0),
+	})
+
+
+## Looking closely at a part held in both hands: leaning in, head tilting, turning it over.
+func _pose_sit_inspect(t: float) -> Dictionary:
+	var u := t / 4.0 * TAU
+	return _seated({
+		"Hips/Spine": Vector3(0.28, 0, 0),
+		"Hips/Spine/Neck/Head": Vector3(0.42 + 0.05 * sin(u * 2.0), 0.18 * sin(u), 0.1 * sin(u)),
+		"Hips/Spine/ShoulderL": Vector3(1.15, 0, -0.35),
+		"Hips/Spine/ShoulderL/ForearmL": Vector3(1.05 + 0.08 * sin(u * 2.0), 0, 0),
+		"Hips/Spine/ShoulderR": Vector3(1.15, 0, 0.35),
+		"Hips/Spine/ShoulderR/ForearmR": Vector3(1.05 - 0.08 * sin(u * 2.0), 0, 0),
+		"Hips/Spine/ShoulderL/ForearmL/HandL": Vector3(0, 0.3 * sin(u), 0),
+		"Hips/Spine/ShoulderR/ForearmR/HandR": Vector3(0, -0.3 * sin(u), 0),
+	})
+
+
+func _pose_sit_talk(t: float) -> Dictionary:
+	var ph := t / 1.8 * TAU
+	return _seated({
+		"Hips/Spine": Vector3(0.02, 0.1 * sin(ph * 0.5), 0),
+		"Hips/Spine/Neck/Head": Vector3(0.04 * sin(ph * 2.0), 0.15 * sin(ph * 0.5), 0),
+		"Hips/Spine/ShoulderR": Vector3(0.9 + 0.35 * maxf(0.0, sin(ph)), 0, 0.3),
+		"Hips/Spine/ShoulderR/ForearmR": Vector3(1.0 + 0.4 * sin(ph * 2.0), 0, 0),
+	})
 
 
 func _pose_idle(t: float) -> Dictionary:

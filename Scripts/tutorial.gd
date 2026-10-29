@@ -1421,9 +1421,7 @@ func exit_tutorial() -> void:
 		Global.play_click()
 		_restore_player_state()
 		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-		var err = get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
-		if err != OK:
-			printerr("[Tutorial] Failed to transition to res://scenes/panoselectmodes.tscn: ", err)
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 	
 	vbox.add_child(btn)

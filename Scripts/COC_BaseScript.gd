@@ -467,6 +467,9 @@ func _ready() -> void:
 		if anchor == null:
 			anchor = find_child("SERVER_SWITCH", true, false) as Node3D
 		MissionInstructor.new().setup(self, MissionInstructor.preset_for_quest(qid), anchor)
+	# Classmates working at the lab PCs (typing, wiping the case, inspecting parts); talk to them with E.
+	if DisplayServer.get_name() != "headless" and (is_free_build or (qid >= 11 and qid <= 46)):
+		AmbientStudent.spawn_group(self, 3 if is_free_build else 2)
 
 func _remove_inventory_ui() -> void:
 	var ui_node = get_node_or_null("UI")
@@ -4337,6 +4340,19 @@ func _update_tool_wobble(delta: float) -> void:
 	arms.set_work(kind)
 
 
+const HOTBAR_TOOLS := ["Brush", "Cleaning Spray", "Microfiber Cloth", "Air Sprayer"]
+
+
+## The next hotbar slot (1-4) in `direction` that holds a collected tool, 0 if there is none.
+func _next_collected_slot(direction: int) -> int:
+	var current := _coc4_4_selected_hotbar_slot
+	for step in range(1, 5):
+		var slot := ((current - 1 + direction * step) % 4 + 4) % 4 + 1
+		if _collected_tools.has(HOTBAR_TOOLS[slot - 1]) and slot != current:
+			return slot
+	return 0
+
+
 func _equip_hotbar_slot(slot_idx: int) -> void:
 	if not (is_coc4_4 or is_free_build): return
 	if _free_blocked("tool"):
@@ -4373,6 +4389,9 @@ func _equip_hotbar_slot(slot_idx: int) -> void:
 	if item_name == "Brush": raw_name = "Brush2"
 	_pickup_cleaning_tool(raw_name)
 	_cleaning_anim_timer = 0.0
+	GameAudio.play("tick", -6.0, 1.0 + 0.12 * slot_idx)
+	if is_free_build:
+		_show_free_toast("%s  [%d]" % [item_name, slot_idx], 1.2)
 
 func _is_holding_tool_item() -> bool:
 	return _active_cleaning_tool != "" and _viewmodel_node != null and is_instance_valid(_viewmodel_node) and _viewmodel_node.visible
@@ -5796,7 +5815,7 @@ func _show_coc4_4_quest_complete_modal() -> void:
 
 	finish_btn.pressed.connect(func():
 		Global.play_click()
-		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 	vbox.add_child(finish_btn)
 
@@ -6720,16 +6739,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 			elif event is InputEventMouseButton and event.pressed and not _coc4_4_tasks_status[2]:
 				var mb = event as InputEventMouseButton
-				if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
-					var next_slot = _coc4_4_selected_hotbar_slot - 1
-					if next_slot < 1: next_slot = 4
-					_equip_hotbar_slot(next_slot)
-					get_viewport().set_input_as_handled()
-					return
-				elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-					var next_slot = _coc4_4_selected_hotbar_slot + 1
-					if next_slot > 4: next_slot = 1
-					_equip_hotbar_slot(next_slot)
+				if mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+					# The wheel only visits tools you have picked up (it used to stop on an empty slot).
+					var next_slot := _next_collected_slot(-1 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
+					if next_slot > 0:
+						_equip_hotbar_slot(next_slot)
 					get_viewport().set_input_as_handled()
 					return
 
@@ -7126,6 +7140,7 @@ func _do_install_selected_part() -> void:
 			clear_all_holograms()
 		update_hud()
 		_refresh_checklist_items_unified_active()
+	GameAudio.part_placed()
 	_on_part_snapped(pname)
 
 func _on_part_snapped(pname: String) -> void:
@@ -7359,7 +7374,7 @@ func _show_coc1_1_completion_popup() -> void:
 		if is_instance_valid(_quest_completed_window):
 			_quest_completed_window.queue_free()
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 
 # ------------------------------------------------------------------------------
@@ -9456,7 +9471,7 @@ func _show_coc4_5_quest_complete_modal(root: Control = null) -> void:
 			_monitor_overlay.queue_free()
 			_monitor_overlay = null
 		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 	vbox.add_child(finish_btn)
 
@@ -11348,7 +11363,7 @@ func _show_quest_1_2_completion_popup() -> void:
 		if _monitor_overlay:
 			_monitor_overlay.queue_free()
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 
 # ------------------------------------------------------------------------------
@@ -12291,7 +12306,7 @@ func _show_quest_1_3_completion_popup() -> void:
 		if _monitor_overlay:
 			_monitor_overlay.queue_free()
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 
 # ==============================================================================
@@ -13500,7 +13515,7 @@ func _show_quest_1_4_completion_popup() -> void:
 		if _monitor_overlay and is_instance_valid(_monitor_overlay):
 			_monitor_overlay.queue_free()
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 
 # ------------------------------------------------------------------------------
@@ -14794,7 +14809,7 @@ func _show_coc1_5_quest_completed_window() -> void:
 		if _monitor_overlay:
 			_monitor_overlay.queue_free()
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 
 # ==========================================
@@ -15367,7 +15382,7 @@ func _show_coc2_1_quest_completed_modal() -> void:
 		Global.active_simulator_quest = 0
 		Global.is_pc_quest_mode = false
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 
 func _on_crimping_completed(success: bool) -> void:
@@ -16651,7 +16666,7 @@ func _show_coc2_2_completion_modal() -> void:
 		Global.active_simulator_quest = 0
 		Global.is_pc_quest_mode = false
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 
 # ==============================================================================
@@ -17762,7 +17777,7 @@ func _show_coc2_3_completion_modal() -> void:
 		Global.active_simulator_quest = 0
 		Global.is_pc_quest_mode = false
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 
 # ==============================================================================
@@ -18938,7 +18953,7 @@ func _show_coc2_4_completion_modal() -> void:
 		Global.active_simulator_quest = 0
 		Global.is_pc_quest_mode = false
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 
 # ==============================================================================
@@ -23918,7 +23933,7 @@ func _show_coc3_1_completion_modal(_target_container: Control = null) -> void:
 		Global.active_simulator_quest = 0
 		Global.is_pc_quest_mode = false
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 
 func _show_coc3_2_completion_modal(target_container: Control = null) -> void:
@@ -24068,7 +24083,7 @@ func _show_coc3_2_completion_modal(target_container: Control = null) -> void:
 		Global.active_simulator_quest = 0
 		Global.is_pc_quest_mode = false
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 
 func _show_pc1_toast(msg: String) -> void:
@@ -25457,7 +25472,7 @@ func _show_coc3_3_completion_modal(target_container: Control = null) -> void:
 		Global.active_simulator_quest = 0
 		Global.is_pc_quest_mode = false
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 
 func _show_coc3_4_completion_modal(_target_container: Control = null) -> void:
@@ -25624,7 +25639,7 @@ func _show_coc3_4_completion_modal(_target_container: Control = null) -> void:
 		Global.active_simulator_quest = 0
 		Global.is_pc_quest_mode = false
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 
 # =========================================================================
@@ -28082,7 +28097,7 @@ func _show_coc3_5_completion_modal(target_container: Control = null) -> void:
 		Global.active_simulator_quest = 0
 		Global.is_pc_quest_mode = false
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file("res://scenes/selectmodes.tscn")
+		LoadingScreen.go("res://scenes/selectmodes.tscn")
 	)
 	vbox.add_child(finish_btn)
 
@@ -30340,7 +30355,7 @@ func _show_coc4_1_completion_modal(parent_root: Node) -> void:
 			_monitor_overlay.queue_free()
 			_monitor_overlay = null
 		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 	vbox.add_child(finish_btn)
 	target.add_child(modal)
@@ -32212,7 +32227,7 @@ func _show_coc4_2_completion_modal(parent_root: Node) -> void:
 			_monitor_overlay = null
 		pc2_monitor_overlay = null
 		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 	vbox.add_child(finish_btn)
 	target.add_child(modal)
@@ -34539,7 +34554,7 @@ func _show_coc4_3_completion_modal(parent_root: Node) -> void:
 			_monitor_overlay = null
 		pc2_monitor_overlay = null
 		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 	vbox.add_child(finish_btn)
 	target.add_child(modal)
@@ -36902,7 +36917,7 @@ func _show_coc4_6_quest_complete_modal(root: Control = null) -> void:
 			_monitor_overlay.queue_free()
 			_monitor_overlay = null
 		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-		get_tree().change_scene_to_file("res://scenes/panoselectmodes.tscn")
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 	vbox.add_child(finish_btn)
 

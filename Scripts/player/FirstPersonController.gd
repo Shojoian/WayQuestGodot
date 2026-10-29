@@ -50,12 +50,16 @@ var is_sprinting: bool = false
 var horizontal_speed: float = 0.0
 
 var _bob_time: float = 0.0
+var _shake_time: float = 0.0
+var _shake_len: float = 0.0
+var _shake_power: float = 0.0
 var _bob_offset: Vector3 = Vector3.ZERO
 var _was_on_floor: bool = true
 var _last_fall_speed: float = 0.0
 
 
 func _ready() -> void:
+	set_process(false)          # only runs while a shake is playing
 	if body == null and get_parent() is CharacterBody3D:
 		body = get_parent()
 	if camera == null and body:
@@ -118,6 +122,33 @@ func apply_look(relative: Vector2) -> void:
 	looked.emit(relative)
 
 
+## Short camera shake (a knock when a part clicks in, a rumble when a mission is finished).
+## It moves the camera frustum (h/v offset), so it never fights code that sets the camera position.
+func shake(power: float = 0.05, seconds: float = 0.25) -> void:
+	if camera == null or not Global.camera_shake:
+		return
+	_shake_power = maxf(power, _shake_power * (_shake_time / maxf(_shake_len, 0.001)))
+	_shake_len = seconds
+	_shake_time = seconds
+	set_process(true)
+
+
+func _process(delta: float) -> void:
+	if camera == null or not is_instance_valid(camera):
+		set_process(false)
+		return
+	if _shake_time > 0.0:
+		_shake_time = maxf(_shake_time - delta, 0.0)
+		var k := _shake_time / maxf(_shake_len, 0.001)
+		camera.h_offset = randf_range(-1.0, 1.0) * _shake_power * k
+		camera.v_offset = randf_range(-1.0, 1.0) * _shake_power * k
+	else:
+		camera.h_offset = 0.0
+		camera.v_offset = 0.0
+		_shake_power = 0.0
+		set_process(false)
+
+
 ## Forgets the bob offset without moving the camera. Use when another system takes over the
 ## camera transform (seated / assembly modes) so a stale offset is never subtracted later.
 func discard_bob() -> void:
@@ -148,7 +179,7 @@ func _update_head_bob(delta: float, speed_ratio: float) -> void:
 	if camera == null:
 		return
 	var target := Vector3.ZERO
-	if bob_enabled and speed_ratio > 0.05:
+	if bob_enabled and Global.view_bobbing and speed_ratio > 0.05:
 		_bob_time += delta * bob_freq * TAU * clampf(speed_ratio, 0.0, 1.8) * 0.5
 		var world := Vector3(cos(_bob_time) * bob_amp * 0.5, absf(sin(_bob_time)) * bob_amp, 0.0)
 		# The camera's parent may be non-uniformly scaled (e.g. PlayerBody in pc_assembly),

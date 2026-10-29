@@ -143,6 +143,7 @@ func _handle_snapped_completion(tween: Tween, body: Node3D) -> void:
 			_apply_material_override_recursive(target_node, null)
 			target_node.visible = true
 		body.queue_free()
+		GameAudio.part_placed()
 		
 	# Trigger PCAssemblyScene callbacks if existing
 	var main_scene = get_tree().current_scene

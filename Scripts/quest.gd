@@ -2442,7 +2442,7 @@ func _show_good_job_popup(is_post_quiz: bool = false) -> void:
 			popup_layer.queue_free()
 			_cleanup_quest_state()
 			Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-			get_tree().change_scene_to_file(_menu_scene_path())
+			LoadingScreen.go(_menu_scene_path())
 		)
 
 func _log_exp_to_server(qt: String, time_s: float) -> void:
@@ -2533,7 +2533,7 @@ func _on_return_button_pressed() -> void:
 	else:
 		var target := _menu_scene_path()
 		Global.reset_mode_states()
-		get_tree().change_scene_to_file(target)
+		LoadingScreen.go(target)
 
 ## Scene to return to from the quest. pc_quest.tscn was removed from the project, so the
 ## PC-quest map is only used if it exists again; otherwise go back to the mode selection.

@@ -4,6 +4,9 @@ const MAIN_MENU = "res://scenes/panomenu.tscn"
 
 var fullscreen_btn: CheckBox = null
 var borderless_btn: CheckBox = null
+var _grid: GridContainer
+var _left: VBoxContainer       # audio and display
+var _right: VBoxContainer      # controls and comfort
 
 func _ready() -> void:
 	# Fade in panel
@@ -48,9 +51,12 @@ func _ready() -> void:
 		if pct: pct.text = "%d%%" % int(Global.speech_volume * 100)
 		speech_slider.value_changed.connect(_on_speech_volume_changed)
 	
-	_initialize_hand_setting()
+	_build_columns()
+	_build_controls_section()
+	_build_audio_toggles()
 	if not Global.is_mobile:
 		_initialize_screen_settings()
+	_build_feedback()
 	
 	# Add micro-animations to buttons
 	var back_btn = %BackButton
@@ -59,35 +65,119 @@ func _ready() -> void:
 		back_btn.mouse_exited.connect(_on_button_unhover.bind(back_btn))
 		back_btn.pivot_offset = back_btn.size / 2
 
-## Dominant hand row: which hand the first-person view shows (same setting as the pause menu).
-func _initialize_hand_setting() -> void:
-	var scroll_vbox = get_node_or_null("MenuPanel/MarginContainer/VBoxContainer/ScrollContainer/ScrollVBox")
-	if not scroll_vbox:
+## Two columns on wide screens (one column in portrait): the existing sliders go left/right, the new
+## sections are added below them. Moving the nodes keeps their %unique names working.
+func _build_columns() -> void:
+	var scroll_vbox := _scroll_vbox()
+	if scroll_vbox == null:
 		return
-	var label_settings_normal = LabelSettings.new()
-	label_settings_normal.font_color = Color(0.8, 0.9, 1, 0.9)
-	var hand_label = Label.new()
-	hand_label.text = "✋  DOMINANT HAND"
-	hand_label.label_settings = label_settings_normal
-	scroll_vbox.add_child(hand_label)
-	var hand_row = HBoxContainer.new()
-	hand_row.add_theme_constant_override("separation", 12)
-	scroll_vbox.add_child(hand_row)
+	_grid = GridContainer.new()
+	_grid.columns = 1 if Global.is_portrait else 2
+	_grid.add_theme_constant_override("h_separation", 48)
+	_grid.add_theme_constant_override("v_separation", 16)
+	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll_vbox.add_child(_grid)
+	_left = _column()
+	_right = _column()
+	_grid.add_child(_left)
+	_grid.add_child(_right)
+	_left.add_child(_heading("🔊  AUDIO"))
+	for n in ["MusicLabel", "MusicRow", "HSeparator", "SFXLabel", "SFXRow", "HSeparator2", "SpeechLabel", "SpeechRow", "HSeparatorSpeech", "GraphicsLabel", "GraphicsRow", "HSeparator4"]:
+		var node := scroll_vbox.get_node_or_null(n)
+		if node:
+			node.reparent(_left, false)
+	_right.add_child(_heading("🎮  CONTROLS & COMFORT"))
+	for n in ["SensLabel", "SensRow", "HSeparator5"]:
+		var node := scroll_vbox.get_node_or_null(n)
+		if node:
+			node.reparent(_right, false)
+
+
+func _scroll_vbox() -> VBoxContainer:
+	return get_node_or_null("MenuPanel/MarginContainer/VBoxContainer/ScrollContainer/ScrollVBox") as VBoxContainer
+
+
+func _column() -> VBoxContainer:
+	var c := VBoxContainer.new()
+	c.add_theme_constant_override("separation", 12)
+	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	return c
+
+
+func _heading(text: String) -> Label:
+	var ls := LabelSettings.new()
+	ls.font_color = Color(0.0, 0.85, 1.0, 0.95)
+	ls.font_size = 15
+	var l := Label.new()
+	l.text = text
+	l.label_settings = ls
+	return l
+
+
+func _label(text: String) -> Label:
+	var ls := LabelSettings.new()
+	ls.font_color = Color(0.8, 0.9, 1, 0.9)
+	var l := Label.new()
+	l.text = text
+	l.label_settings = ls
+	return l
+
+
+## An on/off check box (a tick when on) that saves the setting and plays a tiny on/off click.
+func _check(text: String, value: bool, on_toggled: Callable) -> CheckBox:
+	var cb := CheckBox.new()
+	cb.text = "  " + text
+	cb.button_pressed = value
+	cb.focus_mode = Control.FOCUS_NONE
+	cb.custom_minimum_size.y = 40
+	cb.add_theme_color_override("font_color", Color(0.8, 0.9, 1, 0.95))
+	cb.add_theme_color_override("font_hover_color", Color(0.6, 0.85, 1, 1))
+	cb.add_theme_color_override("font_pressed_color", Color(0.4, 0.9, 1, 1))
+	cb.add_theme_font_size_override("font_size", 15)
+	cb.toggled.connect(func(on: bool):
+		GameAudio.play("toggle_on" if on else "toggle_off", -8.0)
+		on_toggled.call(on)
+		Global.save_settings()
+	)
+	return cb
+
+
+## Dominant hand (a pair of radio buttons) and the comfort switches.
+func _build_controls_section() -> void:
+	if _right == null:
+		return
+	_right.add_child(_label("✋  DOMINANT HAND"))
+	var hand_row := HBoxContainer.new()
+	hand_row.add_theme_constant_override("separation", 24)
+	_right.add_child(hand_row)
 	var hand_group := ButtonGroup.new()
 	for h in ["right", "left"]:
-		var hb := Button.new()
-		hb.name = "RightHandButton" if h == "right" else "LeftHandButton"
-		hb.text = "Right hand" if h == "right" else "Left hand"
-		hb.toggle_mode = true
-		hb.button_group = hand_group
-		hb.button_pressed = Global.dominant_hand == h
-		hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		hb.custom_minimum_size.y = 44
-		hb.focus_mode = Control.FOCUS_NONE
-		hb.pressed.connect(_on_dominant_hand_chosen.bind(h))
-		hand_row.add_child(hb)
-	var sep = HSeparator.new()
-	scroll_vbox.add_child(sep)
+		var rb := CheckBox.new()       # a CheckBox inside a ButtonGroup is drawn as a radio button
+		rb.name = "RightHandButton" if h == "right" else "LeftHandButton"
+		rb.text = "  Right hand" if h == "right" else "  Left hand"
+		rb.button_group = hand_group
+		rb.button_pressed = Global.dominant_hand == h
+		rb.focus_mode = Control.FOCUS_NONE
+		rb.custom_minimum_size.y = 40
+		rb.add_theme_font_size_override("font_size", 15)
+		rb.add_theme_color_override("font_color", Color(0.8, 0.9, 1, 0.95))
+		rb.pressed.connect(_on_dominant_hand_chosen.bind(h))
+		hand_row.add_child(rb)
+	_right.add_child(HSeparator.new())
+	_right.add_child(_check("View bobbing (head sway when walking)", Global.view_bobbing, func(on): Global.view_bobbing = on))
+	_right.add_child(_check("Camera shake (placing parts, finishing a mission)", Global.camera_shake, func(on): Global.camera_shake = on))
+	_right.add_child(_check("Vibration (notifications, phone and gamepad)", Global.vibration_enabled, func(on):
+		Global.vibration_enabled = on
+		if on:
+			GameAudio.vibrate(80)))
+	_right.add_child(_check("Loading screen tips", Global.show_loading_tips, func(on): Global.show_loading_tips = on))
+
+
+func _build_audio_toggles() -> void:
+	if _left == null:
+		return
+	_left.add_child(_check("Ambient room sound and music", Global.ambience_enabled, func(on): Global.ambience_enabled = on))
 
 
 func _on_dominant_hand_chosen(hand: String) -> void:
@@ -96,8 +186,16 @@ func _on_dominant_hand_chosen(hand: String) -> void:
 	Global.save_settings()
 
 
+func _build_feedback() -> void:
+	var scroll_vbox := _scroll_vbox()
+	if scroll_vbox == null:
+		return
+	scroll_vbox.add_child(HSeparator.new())
+	scroll_vbox.add_child(FeedbackPanel.new())
+
+
 func _initialize_screen_settings() -> void:
-	var scroll_vbox = get_node_or_null("MenuPanel/MarginContainer/VBoxContainer/ScrollContainer/ScrollVBox")
+	var scroll_vbox: Control = _left if _left else _scroll_vbox()
 	if not scroll_vbox:
 		return
 		
@@ -105,12 +203,12 @@ func _initialize_screen_settings() -> void:
 	label_settings_normal.font_color = Color(0.8, 0.9, 1, 0.9)
 	
 	var screen_label = Label.new()
-	screen_label.text = "🖥️  SCREEN SETTINGS"
+	screen_label.text = "🖥️  DISPLAY"
 	screen_label.label_settings = label_settings_normal
 	scroll_vbox.add_child(screen_label)
 	
-	var screen_row = HBoxContainer.new()
-	screen_row.add_theme_constant_override("separation", 20)
+	var screen_row = VBoxContainer.new()
+	screen_row.add_theme_constant_override("separation", 4)
 	scroll_vbox.add_child(screen_row)
 	
 	fullscreen_btn = CheckBox.new()
@@ -177,31 +275,29 @@ func _update_layout(is_portrait: bool) -> void:
 		get_node_or_null("%SpeechSlider"),
 		get_node_or_null("%SensSlider"),
 	]
+	var view := get_viewport_rect().size
+	if _grid:
+		_grid.columns = 1 if is_portrait else 2
+	if panel:
+		# Wide in landscape (two columns), narrow in portrait; always inside the window.
+		var half_w := minf(220.0 if is_portrait else 480.0, view.x * 0.5 - 12.0)
+		var half_h := minf(370.0 if is_portrait else 330.0, view.y * 0.5 - 10.0)
+		panel.offset_left = -half_w
+		panel.offset_right = half_w
+		panel.offset_top = -half_h
+		panel.offset_bottom = half_h
 	if is_portrait:
-		# Wider panel, label above
-		if panel:
-			panel.offset_left  = -220
-			panel.offset_right = 220
-			panel.offset_top   = -370
-			panel.offset_bottom = 370
-		# Bigger touch targets
 		if back_btn:
 			back_btn.custom_minimum_size.y = 64
 			back_btn.add_theme_font_size_override("font_size", 18)
-		for s in sliders:
-			if s: s.custom_minimum_size.y = 48
+		for sl in sliders:
+			if sl: sl.custom_minimum_size.y = 48
 	else:
-		# Standard landscape layout
-		if panel:
-			panel.offset_left  = -200
-			panel.offset_right = 200
-			panel.offset_top   = -330
-			panel.offset_bottom = 330
 		if back_btn:
 			back_btn.custom_minimum_size.y = 45
 			back_btn.add_theme_font_size_override("font_size", 14)
-		for s in sliders:
-			if s: s.custom_minimum_size.y = 0
+		for sl in sliders:
+			if sl: sl.custom_minimum_size.y = 0
 
 func _on_music_volume_changed(value: float) -> void:
 	var bus_idx = AudioServer.get_bus_index("Music")
@@ -236,7 +332,7 @@ func _on_button_unhover(btn: Button) -> void:
 	tween.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.1).set_trans(Tween.TRANS_SINE)
 
 func _on_back_pressed() -> void:
-	get_tree().change_scene_to_file(MAIN_MENU)
+	LoadingScreen.go(MAIN_MENU)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
