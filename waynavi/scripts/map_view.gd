@@ -8,7 +8,7 @@ signal building_tapped(building: Dictionary)
 signal map_tapped(map_pos: Vector2)
 signal view_changed(zoom: float)
 ## The user panned or zoomed by hand during heading-up navigation: auto
-## rotation is paused until resume_auto_rotate() (the compass button).
+## rotation is paused until AUTO_RESUME_S of no touching (or the compass button).
 signal auto_rotate_paused_changed(paused: bool)
 
 const MIN_ZOOM := 0.45
@@ -28,6 +28,7 @@ const C_PATH_CASE := Color("ddd5c4")
 const C_PATH := Color("fffdf7")
 const C_ROUTE_CASE := Color("ffffff")
 const C_ROUTE := Color("2f6df6")
+const C_EVAC := Color("1e9e4a")
 ## A route rebuilt after a wrong turn, so the new line is unmistakable.
 const C_REROUTE := Color("8e44ef")
 const Filters := preload("res://waynavi/scripts/motion_filters.gd")
@@ -118,11 +119,17 @@ var _arrow_filter = Filters.HeadingFilter.new()
 var route_color := C_ROUTE
 ## True after a hand pan / zoom in heading-up mode: the map holds its turn.
 var auto_rotate_paused := false
+## Hands-off time after which a pan / zoom gives the camera back to the walker.
+const AUTO_RESUME_S := 2.0
+var _idle_s := 0.0
+var _auto_resume := false
 ## Current map rotation in radians (screen = rotated map); eased toward its target.
 var _rot := 0.0
 var _rotating := false
 ## Draw every footprint's short id instead of names (used by --ids).
 var show_ids := false
+## Evacuation areas drawn in green ({name, center, poly}); empty hides them.
+var evac_areas: Array = []
 ## Text for the highlighted destination; empty falls back to the node's own name.
 var dest_text := ""
 
@@ -178,16 +185,33 @@ func start_follow(z: float = 3.0) -> void:
 
 
 ## A finger moved the camera: in heading-up mode that pauses the turning and
-## the following until the compass button resumes them.
+## the following. They come back on their own AUTO_RESUME_S after the last
+## touch (or at once from the compass button).
 func _user_camera() -> void:
 	if heading_up:
 		follow = false
 		_set_rotate_paused(true)
+		_idle_s = 0.0
+		_auto_resume = true
 
 
-## The Fit overview counts as moving the camera by hand.
+## The Fit overview is a deliberate look at the whole campus: it holds until
+## the compass button, instead of snapping back after AUTO_RESUME_S.
 func pause_auto_rotate() -> void:
 	_user_camera()
+	_auto_resume = false
+
+
+## Counts the hands-off time after a pan / zoom and resumes the walking view.
+func _tick_auto_resume(delta: float) -> void:
+	if not (auto_rotate_paused and heading_up and _auto_resume):
+		return
+	if _dragging or not _touches.is_empty():
+		_idle_s = 0.0
+		return
+	_idle_s += delta
+	if _idle_s >= AUTO_RESUME_S:
+		start_follow(zoom)  # keep the zoom the user picked
 
 
 func _set_rotate_paused(on: bool) -> void:
@@ -303,6 +327,7 @@ func _process(delta: float) -> void:
 	if not _ready_done:
 		_ready_done = true
 		fit_campus(false)
+	_tick_auto_resume(delta)
 	_ease_gps_marker(delta)
 	_ease_rotation(delta)
 	_ease_arrow(delta)
@@ -732,6 +757,13 @@ func _draw() -> void:
 		else:
 			draw_polyline(_closed(pts2), edge, (1.8 if show_image else 1.6) / zoom, true)
 
+	# --- evacuation areas (only while the user has them switched on)
+	for ev in evac_areas:
+		var epoly: PackedVector2Array = ev["poly"]
+		if epoly.size() >= 3:
+			draw_colored_polygon(epoly, Color(C_EVAC, 0.3))
+			draw_polyline(_closed(epoly), C_EVAC, 3.0 / zoom, true)
+
 	# --- route (revealed by route_progress, so a new route draws itself on)
 	if route_pts.size() > 1:
 		# two vertices can describe the same spot, which strokes as a cap or a
@@ -768,6 +800,21 @@ func _draw() -> void:
 	# --- screen-space layer
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	_draw_markers(view_rect)
+	_draw_evac_labels()
+
+
+## Names (and the pin of a point area) on top of everything, in screen space.
+func _draw_evac_labels() -> void:
+	for ev in evac_areas:
+		var sp := map_to_screen(ev["center"])
+		if (ev["poly"] as PackedVector2Array).size() < 3:
+			draw_circle(sp, 10.0, Color.WHITE)
+			draw_circle(sp, 7.5, C_EVAC)
+		var text := str(ev["name"])
+		var w := _label_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var at := sp + Vector2(-w * 0.5, -14.0)
+		draw_string_outline(_label_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color.WHITE)
+		draw_string(_label_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, C_EVAC.darkened(0.4))
 
 
 func _partial_polyline(pts: PackedVector2Array, t: float, dashed_tail: bool) -> PackedVector2Array:

@@ -38,6 +38,9 @@ func _init() -> void:
 	_test_guidance(data)
 	_test_route_clearance(data)
 	_test_filters()
+	_test_magnet(data)
+	_test_follow_and_arrival()
+	_test_evac(data)
 
 	print("")
 	print("=== %d passed, %d failed, %d skipped ===" % [_pass, _fail, _skip])
@@ -508,6 +511,16 @@ func _test_filters() -> void:
 	check("position noise of +/- 4.5 m is damped", worst < 3.0, "worst %.2f m" % worst)
 	var jumped: Vector3 = pf.update(15.9075, 120.5848, 8.0, t)
 	check("a far jump re-seeds instead of crawling", absf(jumped.x - 15.9075) < 0.000001, "")
+	# walking north at 1.3 m/s with +/- 3 m noise: the dot keeps up with the walker
+	var wf = F.PositionFilter.new()
+	var lag := 0.0
+	for i in 40:
+		var true_lat := 15.8975 + 1.3 * i / 111320.0
+		var noise := (3.0 if i % 3 == 0 else -1.5) / 111320.0
+		var o: Vector3 = wf.update(true_lat + noise, 120.5848, 8.0, i * 1000)
+		if i >= 20:
+			lag = maxf(lag, absf(o.x - true_lat) * 111320.0)
+	check("a steady walker is not trailed (lag < 2 m)", lag < 2.0, "lag %.2f m" % lag)
 
 	# arrow/dot switch: a flicker shorter than the hold never changes it
 	var db = F.Debounce.new()
@@ -538,6 +551,194 @@ func _test_filters() -> void:
 	var lost = F.DeadReckoner.new()
 	lost.update(0.0, -1.0, 1.2, 1.0)
 	check("no heading: dead reckoning holds still", lost.offset == Vector2.ZERO, "")
+
+
+# ------------------------------------------------------------ walkway magnet
+## Two walkways 5 m apart running north (left x=0, right x=5), 1 px = 1 m, and a
+## third one continuing the right walkway past its end at y=-50.
+func _walk(key: String, x: float, a: String, b: String, y0: float, y1: float,
+		p: Vector2) -> Dictionary:
+	var q := Vector2(x, clampf(p.y, minf(y0, y1), maxf(y0, y1)))
+	return {"key": key, "q": q, "d_m": q.distance_to(p), "dir": Vector2(0, -1),
+		"a": a, "b": b, "pa": Vector2(x, y0), "pb": Vector2(x, y1)}
+
+
+func _two_walks(p: Vector2) -> Array:
+	return [_walk("L", 0.0, "l0", "l1", 0.0, -100.0, p),
+		_walk("R", 5.0, "r0", "r1", 0.0, -50.0, p),
+		_walk("R2", 5.0, "r1", "r2", -50.0, -100.0, p)]
+
+
+func _test_magnet(data: CampusData) -> void:
+	print("")
+	print("=== walkway magnet ===")
+	var G = load("res://waynavi/scripts/route_guidance.gd")
+	var m = G.PathMagnet.new()
+	m.update(_two_walks(Vector2(5.0, -10.0)), 5.0, 0.0, 1.0)
+	check("engages on the walkway the walker is on", m.key == "R", m.key)
+	# drift toward the left walkway for two fixes: still on the right one
+	m.update(_two_walks(Vector2(1.5, -12.0)), 5.0, 0.0, 1.0)
+	m.update(_two_walks(Vector2(1.0, -14.0)), 5.0, 0.0, 1.0)
+	check("two drifting fixes do not jump to the parallel walkway", m.key == "R", m.key)
+	var held: Dictionary = m.current
+	check("the dot is held on the right walkway", absf((held["q"] as Vector2).x - 5.0) < 0.01, "")
+	m.update(_two_walks(Vector2(5.0, -16.0)), 5.0, 0.0, 1.0)
+	m.update(_two_walks(Vector2(1.0, -18.0)), 5.0, 0.0, 1.0)
+	check("an interrupted drift starts its count over", m.key == "R", m.key)
+	# really crossing over: the left walkway wins three fixes in a row
+	for i in 3:
+		m.update(_two_walks(Vector2(0.5, -20.0 - i)), 5.0, 0.0, 1.0)
+	check("a real crossing switches walkways", m.key == "L", m.key)
+	# walking on through a junction hands over at once
+	var j = G.PathMagnet.new()
+	j.update(_two_walks(Vector2(5.0, -45.0)), 5.0, 0.0, 1.0)
+	j.update(_two_walks(Vector2(5.0, -53.0)), 5.0, 0.0, 1.0)
+	check("walking through a junction hands over at once", j.key == "R2", j.key)
+	# leaving the walkways: one miss holds, two let go
+	j.update([], 5.0, 0.0, 1.0)
+	check("one fix off the walkways holds the magnet", j.engaged(), "")
+	j.update([], 5.0, 0.0, 1.0)
+	check("leaving the walkways releases the magnet", not j.engaged(), "")
+	# a walkway across the walking direction loses to one along it at a fork
+	var fork := [_walk("N", 0.0, "f0", "f1", 0.0, -30.0, Vector2(2.0, -5.0))]
+	var across := {"key": "E", "q": Vector2(2.0, -4.0), "d_m": 1.0, "dir": Vector2(1, 0),
+		"a": "f0", "b": "f2", "pa": Vector2(0, 0), "pb": Vector2(30, 0)}
+	fork.append(across)
+	var h = G.PathMagnet.new()
+	h.update(fork, 5.0, 0.0, 1.0)  # walking north
+	check("walking direction picks the walkway at a fork", h.key == "N", h.key)
+
+	# the real campus: a route pinned to a walkway starts on that walkway
+	var probe: Vector2 = data.nodes[data.default_start_node()]["pos"] + Vector2(20.0, 10.0)
+	var near: Array = data.walkways_near(probe, 40.0)
+	near.sort_custom(func(x, y): return float(x["d_m"]) < float(y["d_m"]))
+	if near.size() >= 2:
+		var other := str(near[1]["key"])
+		var r: Dictionary = data.route_from(probe, str(data.offices[0]["node"]), other)
+		check("route_from() pinned to a walkway starts on it",
+			str(r.get("edge", "")) == other, "%s vs %s" % [r.get("edge", ""), other])
+	else:
+		_skipped("route_from() pinned start (fewer than two walkways near the probe)")
+
+	# Every real spot with a parallel walkway 3..12 m away: the walker is on one,
+	# then the fix drifts 40% of the way to the other. Neither the dot nor the
+	# route start may move to the other side (unpinned, 18 of 89 routes did).
+	var mpp := data.metres_per_pixel()
+	var targets: Array = data.offices.map(func(o): return str(o["node"]))
+	var spots := 0
+	var wrong_dot := 0
+	var wrong_route := 0
+	for w in data.paths:
+		var pp: PackedVector2Array = w["pts"]
+		var a := str(w["from"])
+		var b := str(w["to"])
+		var key := a + "->" + b if a < b else b + "->" + a
+		for s in range(1, pp.size()):
+			var mid := (pp[s - 1] + pp[s]) * 0.5
+			var dir := (pp[s] - pp[s - 1]).normalized()
+			for c in data.walkways_near(mid, 12.0):
+				if str(c["key"]) == key or float(c["d_m"]) < 3.0 \
+						or str(c["a"]) in [a, b] or str(c["b"]) in [a, b] \
+						or absf((c["dir"] as Vector2).cross(dir)) > 0.25:
+					continue
+				spots += 1
+				var drift: Vector2 = mid.lerp(c["q"], 0.4)
+				var pm = G.PathMagnet.new()
+				pm.update(data.walkways_near(mid, G.SNAP_MAX_M), 6.0, -1.0, mpp)
+				for k in 2:
+					pm.update(data.walkways_near(drift, G.SNAP_MAX_M), 6.0, -1.0, mpp)
+				if pm.key == str(c["key"]):
+					wrong_dot += 1
+				var r2: Dictionary = data.route_from(drift, targets[spots % targets.size()], pm.key)
+				if str(r2.get("edge", "")) == str(c["key"]):
+					wrong_route += 1
+				break
+	check("parallel walkways: drift never moves the dot across",
+		spots > 0 and wrong_dot == 0, "%d of %d spots" % [wrong_dot, spots])
+	check("parallel walkways: the route starts on the walker's side",
+		spots > 0 and wrong_route == 0, "%d of %d spots" % [wrong_route, spots])
+
+
+# --------------------------------------------------- follow camera, arrival --
+func _test_follow_and_arrival() -> void:
+	print("")
+	print("=== follow camera and arrival ===")
+	var mv := CampusMapView.new()
+	mv.heading_up = true
+	mv.start_follow(3.0)
+	mv._user_camera()
+	check("touching the map stops follow and rotation",
+		not mv.follow and mv.auto_rotate_paused, "")
+	mv._tick_auto_resume(1.5)
+	check("still paused 1.5 s after the touch", mv.auto_rotate_paused, "")
+	mv._touches[0] = Vector2.ZERO
+	mv._tick_auto_resume(1.0)
+	check("a finger still down keeps it paused", mv.auto_rotate_paused, "")
+	mv._touches.clear()
+	mv._tick_auto_resume(1.0)
+	check("1 s after lifting the finger it is still paused", mv.auto_rotate_paused, "")
+	mv._tick_auto_resume(1.1)
+	check("2 s hands-off resumes follow and rotation",
+		mv.follow and not mv.auto_rotate_paused, "")
+	mv.pause_auto_rotate()
+	mv._tick_auto_resume(5.0)
+	check("the Fit overview does not auto-resume", mv.auto_rotate_paused, "")
+	mv.free()
+
+	var G = load("res://waynavi/scripts/route_guidance.gd")
+	check("arrival needs 3 checks (3 s at the door)",
+		G.arrival_update(G.arrival_update(0, true), true) < G.ARRIVE_FIXES, "")
+	check("a coarse fix cannot widen arrival past 10 m", not G.arrival_hit(12.0, 30.0), "")
+	var voice_script: GDScript = load("res://waynavi/scripts/voice_guide.gd")
+	var ring: AudioStreamWAV = voice_script.ring_stream()
+	check("arrival chime is about 1.6 s of sound",
+		ring != null and absf(ring.get_length() - 1.6) < 0.05, "")
+
+
+# ------------------------------------------------------- evacuation areas --
+const EVAC_SAMPLE := """{"ok": true, "areas": [
+	{"id": 1, "name": "Main Field Evacuation Area", "shape": "rect",
+	 "center": {"lat": 15.8965, "lng": 120.5844},
+	 "bounds": {"north": 15.8967, "south": 15.8963, "east": 120.5846, "west": 120.5842}},
+	{"id": 2, "name": "Gate Assembly Point", "shape": "point",
+	 "center": {"lat": 15.896, "lng": 120.5845}, "bounds": null}]}"""
+
+
+func _test_evac(data: CampusData) -> void:
+	print("")
+	print("=== evacuation areas ===")
+	var areas: Variant = data.evac_areas_from_json(EVAC_SAMPLE)
+	check("evacuation reply parses", areas is Array and (areas as Array).size() == 2, str(areas))
+	if areas is Array and (areas as Array).size() == 2:
+		var rect: Dictionary = areas[0]
+		var pt: Dictionary = areas[1]
+		check("a rectangle area has four corners", (rect["poly"] as PackedVector2Array).size() == 4, "")
+		check("its centre lies inside it",
+			Geometry2D.is_point_in_polygon(rect["center"], rect["poly"]), "")
+		var side_m: float = (rect["poly"][0] as Vector2).distance_to(rect["poly"][1]) \
+			* data.metres_per_pixel()
+		# 0.0004 deg of longitude at 15.9 deg N is about 42.8 m
+		check("corners land at the right scale", absf(side_m - 42.8) < 2.0, "%.1f m" % side_m)
+		check("a point area has no outline", (pt["poly"] as PackedVector2Array).is_empty()
+			and str(pt["name"]) == "Gate Assembly Point", "")
+		var on_campus: float = data.distance_to_campus_m(rect["center"])
+		check("the sample area lies on campus", on_campus < 50.0, "%.0f m" % on_campus)
+	# a turned rectangle: the admin's corners win over the north/south/east/west box
+	var turned: Variant = data.evac_areas_from_json("""{"ok": true, "areas": [{"id": 4,
+		"name": "Main Gate", "shape": "rect", "center": {"lat": 15.8975573, "lng": 120.5846272},
+		"bounds": {"north": 15.8976212, "south": 15.8974901, "east": 120.5846834, "west": 120.5845697},
+		"corners": [{"lat": 15.8975923, "lng": 120.5845697}, {"lat": 15.8974901, "lng": 120.584632},
+			{"lat": 15.8975255, "lng": 120.5846834}, {"lat": 15.8976212, "lng": 120.5846238}]}]}""")
+	var tpoly: PackedVector2Array = (turned as Array)[0]["poly"] if turned is Array else PackedVector2Array()
+	check("a turned area uses the drawn corners",
+		tpoly.size() == 4 and tpoly[0].is_equal_approx(data.geo_to_px(15.8975923, 120.5845697)), "")
+	check("its centre lies inside the drawn corners", tpoly.size() == 4
+		and Geometry2D.is_point_in_polygon((turned as Array)[0]["center"], tpoly), "")
+	check("no areas parses as empty", data.evac_areas_from_json('{"ok": true, "areas": []}') is Array
+		and (data.evac_areas_from_json('{"ok": true, "areas": []}') as Array).is_empty(), "")
+	check("an error page is not taken for 'no areas'",
+		data.evac_areas_from_json("<html>502</html>") == null
+		and data.evac_areas_from_json('{"ok": false, "error": "db"}') == null, "")
 
 
 # ----------------------------------------------------------------- plumbing --

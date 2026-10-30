@@ -67,7 +67,11 @@ const DEVICE_GRACE_S := 8.0
 ## A device fix older than this no longer counts as live.
 const DEVICE_STALE_MS := 30000
 ## Re-publish a device fix only when it moved this far (each publish re-routes).
-const DEVICE_MOVE_M := 2.0
+## At 2 m a walker (about 1.3 m/s) was only redrawn every other fix.
+const DEVICE_MOVE_M := 1.0
+## How often the phone's latest fix is read. The phone reports once a second;
+## reading only once a second as well added up to a second of delay.
+const DEVICE_POLL_S := 0.25
 
 const PROVIDERS := [
 	{
@@ -217,7 +221,7 @@ func _process(delta: float) -> void:
 	if _loc != null:
 		_loc_poll_s -= delta
 		if _loc_poll_s <= 0.0:
-			_loc_poll_s = 1.0
+			_loc_poll_s = DEVICE_POLL_S
 			_poll_device()
 		if _fix.get("source", "") in [SOURCE_DEVICE, SOURCE_DR] \
 				and Time.get_ticks_msec() - _last_good_ms > DR_AFTER_MS:
@@ -412,7 +416,7 @@ func _on_permission_result(permission: String, granted: bool) -> void:
 		_start_fallback()
 
 
-## Once a second: forwards a new phone fix, or says why there is none.
+## Every DEVICE_POLL_S: forwards a new phone fix, or says why there is none.
 func _poll_device() -> void:
 	if not _loc_running:
 		# the permission can also be granted from the system settings later

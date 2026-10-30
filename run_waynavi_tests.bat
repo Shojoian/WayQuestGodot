@@ -14,4 +14,7 @@ echo. >> "%OUT%"
 echo ===== route tests ===== >> "%OUT%"
 "%GODOT%" --headless --path . --script res://waynavi/tests/test_routes.gd >> "%OUT%" 2>&1
 echo exit code %errorlevel% >> "%OUT%"
+echo ===== e2e walk (real scene) ===== >> "%OUT%"
+"%GODOT%" --headless --path . res://waynavi/tests/e2e_walk.tscn -- --gps=15.8960075,120.5845413 >> "%OUT%" 2>&1
+echo exit code %errorlevel% >> "%OUT%"
 echo ===== DONE ===== >> "%OUT%"

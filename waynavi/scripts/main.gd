@@ -34,6 +34,7 @@ const LANDSCAPE_COL_W := 420.0
 const SELECT_MODES := "res://scenes/panoselectmodes.tscn"
 const TITLE_FONT := preload("res://FONTS/tt_bells_2/TT Bells Trial Black.otf")
 const C_GOOD := Color("2f8f5b")
+const C_EVAC_ON := Color("7cf0a6")
 const C_BAD := Color("c0392b")
 
 const GpsScript := preload("res://waynavi/scripts/gps_service.gd")
@@ -147,6 +148,24 @@ var _needle_drawn := NAN
 ## rerouting still uses the raw fix so walking away is noticed.
 var _snap_px := Vector2.ZERO
 var _snapped := false
+## Walkway magnet: which walkway the walker is on (Guide.PathMagnet). It holds
+## the dot to that walkway, starts reroutes on it and tells a parallel walkway
+## from the route. `_magnet_fix` is the lat/lng it last saw, so a fix replayed
+## by the arrival timer is not counted twice.
+var _magnet = Guide.PathMagnet.new()
+var _magnet_fix := Vector2.INF
+var _arrival_popup: Control
+## Evacuation areas from the admin (map space), whether they are drawn, the
+## button, and the request in flight.
+var _evac_areas: Array = []
+var _evac_on := false
+var _evac_btn: Button
+var _evac_http: HTTPRequest
+## Key of the walkway the route's first (partial) leg runs along.
+var _route_start_edge := ""
+## The magnet's walkway counts as the route within this of the drawn line
+## (covers the short vertex links, which are not walkways of their own).
+const MAGNET_ON_ROUTE_M := 1.5
 ## Footprint of the destination building (empty when it has none).
 var _dest_poly := PackedVector2Array()
 ## The scrolling middle of the bottom sheet and the row of the current step.
@@ -629,8 +648,8 @@ func _build_ui() -> void:
 	_zoom_col.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	_zoom_col.offset_left = -62
 	_zoom_col.offset_right = -MARGIN
-	_zoom_col.offset_top = -110
-	_zoom_col.offset_bottom = 110
+	_zoom_col.offset_top = -140
+	_zoom_col.offset_bottom = 140
 	add_child(_zoom_col)
 
 	# Shown only while a hand pan / zoom has paused the heading-up view; tapping
@@ -641,6 +660,10 @@ func _build_ui() -> void:
 	_recenter_btn.add_theme_color_override("font_color", C_AMBER)
 	_recenter_btn.visible = false
 	_zoom_col.add_child(_recenter_btn)
+	# evacuation areas stay hidden until this is pressed
+	_evac_btn = _round_button("Evac", "Evacuation areas", _toggle_evac)
+	_evac_btn.add_theme_font_size_override("font_size", 13)
+	_zoom_col.add_child(_evac_btn)
 	var zme := _round_button("Me", "Centre on my location", _locate)
 	zme.add_theme_font_size_override("font_size", 13)
 	_zoom_col.add_child(zme)
@@ -746,7 +769,7 @@ func _build_ui() -> void:
 	bar.offset_bottom = 2.5
 	handle.add_child(bar)
 	# build watermark, faint in the handle row so it never covers anything
-	var ver := _label("V 0.4", 11, Color(C_MUTED.r, C_MUTED.g, C_MUTED.b, 0.45))
+	var ver := _label("V 0.5", 11, Color(C_MUTED.r, C_MUTED.g, C_MUTED.b, 0.45))
 	ver.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ver.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -964,7 +987,9 @@ func _select_office(office: Dictionary, animate: bool = true) -> void:
 	_off_streak = 0
 	_snapped = false
 	_dest_poly = PackedVector2Array()
-	if office.has("pos"):
+	if office.has("poly") and (office["poly"] as PackedVector2Array).size() >= 3:
+		_dest_poly = office["poly"]  # an evacuation area: walking into it is arriving
+	elif office.has("pos"):
 		_dest_poly = data.footprint_at(office["pos"] as Vector2)
 	_compute_route(office, animate)
 	_update_snap()
@@ -1026,14 +1051,15 @@ func _compute_route(office: Dictionary, animate: bool) -> void:
 
 	# Start where the walker actually stands, projected onto the nearest walkway,
 	# instead of at a vertex up to 90 m away: the first instruction then
-	# describes the first real step.
-	var route := data.route_from(_gps_free_px, _goal_node)
+	# describes the first real step. On the walkway the magnet holds, so a
+	# shorter start on the parallel walkway cannot send the walker across.
+	var route := data.route_from(_gps_free_px, _goal_node, _magnet.key)
 	if _route_missing(route):
 		# The door itself may be off the network: walk as far as the graph goes
 		# and mark the rest as an unmapped stretch.
 		var alt := data.nearest_reachable(_goal_node, _start_node)
 		if alt != "" and alt != _goal_node:
-			var alt_route := data.route_from(_gps_free_px, alt)
+			var alt_route := data.route_from(_gps_free_px, alt, _magnet.key)
 			if not _route_missing(alt_route):
 				route = alt_route
 				_unmapped_leg = (data.nodes[alt]["pos"] as Vector2).distance_to(
@@ -1043,6 +1069,7 @@ func _compute_route(office: Dictionary, animate: bool) -> void:
 		return
 
 	_route_ids = route["ids"]
+	_route_start_edge = str(route.get("edge", ""))
 	_start_node = str(route["start_node"])
 	_route_start = route["start"]
 	_start_offset = float(route["connector_m"])
@@ -1838,6 +1865,9 @@ func _on_gps_fix(fix: Dictionary) -> void:
 	if _gps_ok:
 		_gps_px = data.geo_to_px(float(fix["lat"]), float(fix["lng"]))
 		_place_in_bounds()
+		_update_magnet()
+	else:
+		_magnet.reset()
 	var dr: bool = str(fix.get("source", "")) == GpsScript.SOURCE_DR
 	if dr and not _was_dr:
 		_toast_msg("GPS signal lost - estimating your position")
@@ -1854,7 +1884,6 @@ func _on_gps_fix(fix: Dictionary) -> void:
 		_maybe_recompute()
 		_update_snap()
 		_update_progress()
-		_check_arrival()
 		_announce()
 	else:
 		_update_snap()
@@ -1881,19 +1910,24 @@ func _maybe_recompute() -> void:
 	if _route_ids.is_empty():
 		_compute_route(_dest, false)
 		return
-	var route := data.route_from(_gps_free_px, _goal_node)
+	var route := data.route_from(_gps_free_px, _goal_node, _magnet.key)
 	if _route_missing(route):
 		return
 	# how far the walker has drifted off the line they were given (from the
-	# building-corrected fix: a fix inside a wall beside the route is not a turn)
+	# building-corrected fix: a fix inside a wall beside the route is not a turn;
+	# on a walkway, from the walkway the magnet holds)
+	var here: Vector2 = _magnet.current["q"] if _magnet.engaged() else _gps_free_px
 	if _route_pts.size() > 1:
-		_off_m = Guide.distance_to_polyline(_route_pts, _gps_free_px) * data.metres_per_pixel()
+		_off_m = Guide.distance_to_polyline(_route_pts, here) * data.metres_per_pixel()
 	else:
 		_off_m = 0.0
 	# Off the line by more than the GPS error, kept within 6..10 m so drift
-	# never reroutes and a wrong turn is noticed within a few steps.
+	# never reroutes and a wrong turn is noticed within a few steps. A magnet
+	# held on a walkway that is not the route's is off route however close the
+	# two run: the magnet has already waited out drift before switching.
 	var off_limit := Guide.off_route_limit(float(_gps_fix.get("accuracy_m", 0.0)))
-	_off_streak = (_off_streak + 1) if _off_m > off_limit else 0
+	var off := _off_m > off_limit or (_magnet.engaged() and not _magnet_on_route())
+	_off_streak = (_off_streak + 1) if off else 0
 	# A wrong turn reroutes from where the walker is now. Checked before the
 	# similarity/cooldown inertia below, which kept the stale line otherwise.
 	if _off_streak >= Guide.REROUTE_OFF_FIXES:
@@ -2001,10 +2035,21 @@ func _place_in_bounds() -> void:
 ## the step list and arrival then advance smoothly, and the dot sits on the
 ## line instead of wandering beside it. Farther away the free fix is used, so
 ## leaving the route still shows (and _maybe_recompute still reroutes).
+##
+## The walkway magnet decides first: on a walkway the dot sits on THAT walkway,
+## and only counts as on the route when that walkway is the route's. Without
+## it the route line pulled in a walker on the parallel walkway next to it.
 func _update_snap() -> void:
 	_snapped = false
 	_snap_px = _gps_free_px if _gps_ok else _gps_px
-	if _gps_ok and not _dest.is_empty() and not _arrived and _route_pts.size() > 1:
+	var routing := _gps_ok and not _dest.is_empty() and not _arrived and _route_pts.size() > 1
+	if _gps_ok and _magnet.engaged():
+		_snap_px = _magnet.current["q"]
+		if routing and _magnet_on_route():
+			_snap_px = Guide.closest_point_on_polyline(_route_pts, _snap_px)
+			_snapped = true
+	elif routing:
+		# off the walkways (the leg out to the first walkway): snap to the line
 		var acc := float(_gps_fix.get("accuracy_m", 0.0))
 		var off := Guide.distance_to_polyline(_route_pts, _gps_free_px) * data.metres_per_pixel()
 		if Guide.should_snap(off, acc):
@@ -2015,23 +2060,46 @@ func _update_snap() -> void:
 		map.queue_redraw()
 
 
-## Timer tick while a route is open: standing still stops the fix stream, so
-## without this the arrival checks would never complete at the door, nor would
-## a walker who stopped off the route get rerouted (that needs two fixes).
+## Feeds a new fix to the walkway magnet (a replayed one is skipped).
+func _update_magnet() -> void:
+	var ll := Vector2(float(_gps_fix["lat"]), float(_gps_fix["lng"]))
+	if ll == _magnet_fix:
+		return
+	_magnet_fix = ll
+	var course: float = gps.moving_course() if gps != null else -1.0
+	_magnet.update(data.walkways_near(_gps_free_px, Guide.SNAP_MAX_M),
+		float(_gps_fix.get("accuracy_m", 0.0)), course, data.metres_per_pixel())
+
+
+## True when the walkway the magnet holds is part of the current route.
+func _magnet_on_route() -> bool:
+	if not _magnet.engaged() or _route_pts.size() < 2:
+		return false
+	var k: String = _magnet.key
+	if _current_route_edge_ids.has(k) or k == _route_start_edge:
+		return true
+	return Guide.distance_to_polyline(_route_pts, _magnet.current["q"]) \
+		* data.metres_per_pixel() <= MAGNET_ON_ROUTE_M
+
+
+## Timer tick while a route is open. Arrival is checked here and only here,
+## once a second, so ARRIVE_FIXES means seconds at the door: checking on every
+## fix as well counted one fix twice and could fire after a single fix.
+## Standing still stops the fix stream, so a stale fix is also replayed (a
+## walker who stopped off the route still gets rerouted).
 func _on_arrival_tick() -> void:
 	if _dest.is_empty() or _arrived or not _gps_ok:
 		return
-	# While fixes stream in they do the work; re-running on the same fix then
-	# would count it twice and let one noisy fix trigger a reroute.
-	if Time.get_ticks_msec() - int(_gps_fix.get("at_ms", 0)) < 1500:
-		_check_arrival()
-		return
-	_on_gps_fix(_gps_fix)
+	# While fixes stream in they do the routing work; re-running on the same
+	# fix then would let one noisy fix trigger a reroute.
+	if Time.get_ticks_msec() - int(_gps_fix.get("at_ms", 0)) >= 1500:
+		_on_gps_fix(_gps_fix)
+	_check_arrival()
 
 
 ## Arrival. Any of these, on ARRIVE_FIXES checks (a miss only steps back one):
 ##   - the walker is within the arrival radius of the door, i.e. the GPS
-##     accuracy capped to 6..15 m (measured from the snapped position);
+##     accuracy capped to 6..10 m (measured from the snapped position);
 ##   - the fix is snapped to the route and less than ARRIVE_ROUTE_LEFT_M of it
 ##     is left (the walker stopped just short of the door);
 ##   - the raw fix is inside the destination's footprint near the end of the
@@ -2045,6 +2113,10 @@ func _check_arrival() -> void:
 		_arrive_streak = 0
 		return
 	var acc := float(_gps_fix.get("accuracy_m", 0.0))
+	# on a walkway that only passes near the door, the GPS error does not widen
+	# the circle: the walker has to be at the door itself
+	if _magnet.engaged() and not _magnet_on_route():
+		acc = 0.0
 	var d: float = _walker_px().distance_to(data.nodes[_goal_node]["pos"]) \
 		* data.metres_per_pixel()
 	var left := _remaining_m() if _route_total > 0.0 else INF
@@ -2077,10 +2149,162 @@ func _set_arrived() -> void:
 		map.route_passed = 1.0
 		map.queue_redraw()
 	_refresh_sheet()
-	_toast_msg("You have arrived at " + str(_dest.get("name", "your destination")))
+	if str(_dest.get("id", "")).begins_with("evac_"):
+		_show_popup("You have successfully arrived at the evacuation area!",
+			"Please make sure to stay safe and follow the instructions of the emergency personnel.\n\nBe safe! Stay alert!",
+			"ArrivalPopup")
+	else:
+		_show_popup("You have arrived!", "You have successfully arrived at %s."
+			% str(_dest.get("name", "your destination")), "ArrivalPopup")
+	_voice.ring()
 	_voice.say("You have arrived at " + str(_dest.get("name", "your destination")), true)
 	if Global.is_mobile:
 		Input.vibrate_handheld(180)
+
+
+## A centred dialog over a dimmed map that stays until Close (arrival, the
+## evacuation areas). `action_text` adds a primary button that runs `action`
+## and closes the dialog.
+func _show_popup(title_text: String, message: String, node_name: String = "Popup",
+		action_text: String = "", action: Callable = Callable()) -> void:
+	if is_instance_valid(_arrival_popup):
+		# may be the dialog whose button is calling us: queue it, and free its name
+		_arrival_popup.name = "ClosingPopup"
+		_arrival_popup.queue_free()
+	var dim := ColorRect.new()
+	dim.name = node_name
+	dim.color = Color(0, 0, 0, 0.45)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(dim)
+	_arrival_popup = dim
+	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.add_child(center)
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", _panel_style(C_SHEET, PANEL_RADIUS, true))
+	card.custom_minimum_size.x = minf(340.0, size.x - MARGIN * 2.0)
+	center.add_child(card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	card.add_child(v)
+	var title := _wrap_label(title_text, 22, C_TEXT, true)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(title)
+	var msg := _wrap_label(message, 14, C_MUTED)
+	msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(msg)
+	if action_text != "":
+		v.add_child(_button(action_text, true, func() -> void:
+			dim.queue_free()
+			action.call()))
+	v.add_child(_button("Close", action_text == "", func() -> void:
+		dim.queue_free()))
+
+
+# ------------------------------------------------------------ evacuation ---
+
+## The Evac button: shows the admin's evacuation areas (loaded fresh, so a new
+## or moved area appears at once), or hides them again.
+func _toggle_evac() -> void:
+	if _evac_on:
+		_set_evac_visible(false)
+		return
+	if _evac_http != null:
+		return  # already loading
+	_evac_http = HTTPRequest.new()
+	_evac_http.timeout = 8.0
+	add_child(_evac_http)
+	_evac_http.request_completed.connect(_on_evac_done)
+	_evac_btn.text = "..."
+	if _evac_http.request(CampusData.EVAC_URL) != OK:
+		_on_evac_done(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
+
+
+func _on_evac_done(result: int, code: int, _headers: PackedStringArray,
+		body: PackedByteArray) -> void:
+	if _evac_http != null:
+		_evac_http.queue_free()
+		_evac_http = null
+	_evac_btn.text = "Evac"
+	var areas: Variant = null
+	if result == HTTPRequest.RESULT_SUCCESS and code == 200:
+		areas = data.evac_areas_from_json(body.get_string_from_utf8())
+	if areas == null:
+		_show_popup("Evacuation areas",
+			"Could not load the evacuation areas. Check your internet connection and try again.")
+		return
+	if (areas as Array).is_empty():
+		_show_popup("Evacuation areas", "No added evacuation area yet.", "EvacEmptyPopup")
+		return
+	_evac_areas = areas
+	_set_evac_visible(true)
+	var n := _evac_areas.size()
+	_show_popup("Evacuation areas", "%d evacuation area%s shown in green." % [n, "" if n == 1 else "s"],
+		"EvacPopup", "Find nearest", _find_nearest_evac)
+
+
+func _set_evac_visible(on: bool) -> void:
+	_evac_on = on
+	# a light green: C_GOOD was unreadable on the blue glass button
+	for state in ["font_color", "font_hover_color", "font_pressed_color"]:
+		_evac_btn.add_theme_color_override(state, C_EVAC_ON if on else C_TEXT)
+	map.evac_areas = _evac_areas if on else []
+	map.queue_redraw()
+	if on and not map.follow:
+		# frame the areas (and the walker) unless the walking camera is running
+		var pts := PackedVector2Array()
+		for ev in _evac_areas:
+			pts.append(ev["center"])
+			pts.append_array(ev["poly"])
+		if _gps_ok and _on_campus:
+			pts.append(_gps_px)
+		map.focus_points(pts, true, 90.0, 110.0, 240.0)
+
+
+## Routes to the evacuation area with the shortest walk from here.
+func _find_nearest_evac() -> void:
+	if not _gps_ok or not _on_campus:
+		_show_popup("Evacuation areas",
+			"Waiting for your location on campus to find the nearest evacuation area.")
+		return
+	var best := {}
+	var best_node := ""
+	var best_m := INF
+	for ev in _evac_areas:
+		var node := _evac_node(ev)
+		if node == "":
+			continue
+		var m := float(data.route_from(_gps_free_px, node, _magnet.key).get("total_m", INF))
+		if m < best_m:
+			best_m = m
+			best = ev
+			best_node = node
+	if best.is_empty():
+		_show_popup("Evacuation areas", "No walking route to an evacuation area was found.")
+		return
+	_select_office({"id": "evac_%d" % int(best["id"]), "name": str(best["name"]),
+		"node": best_node, "pos": best["center"], "poly": best["poly"]}, true)
+	_voice.say("Heading to " + str(best["name"]), true)
+
+
+## The walkway vertex an area is walked to: for a drawn area, the vertex inside
+## it closest to the walker (the edge you reach first); otherwise the one
+## nearest its centre.
+func _evac_node(ev: Dictionary) -> String:
+	var poly: PackedVector2Array = ev["poly"]
+	var best := ""
+	var best_d := INF
+	if poly.size() >= 3:
+		for id in data.nodes:
+			var p: Vector2 = data.nodes[id]["pos"]
+			if Geometry2D.is_point_in_polygon(p, poly) and p.distance_to(_gps_free_px) < best_d:
+				best_d = p.distance_to(_gps_free_px)
+				best = str(id)
+	if best == "":
+		best = data.nearest_node(ev["center"])
+	return best
 
 
 func _on_gps_status(text: String) -> void:

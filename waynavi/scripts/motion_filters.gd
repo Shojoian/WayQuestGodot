@@ -71,17 +71,24 @@ class HeadingFilter:
 		return value
 
 
-## A one-state Kalman filter for a GPS fix (the classic "simple GPS smoother").
-## Each new fix is blended with the running estimate in proportion to how much
-## each can be trusted: the fix by its reported accuracy, the estimate by how
-## long ago it was made (a walker can only have moved so far since).
+## A constant-velocity Kalman filter for a GPS fix. The estimate is a position
+## and a walking velocity: between fixes it is carried forward along that
+## velocity, then blended with the new fix in proportion to how much each can
+## be trusted. The older position-only smoother had no notion of motion, so a
+## steady walker's dot trailed 4-5 m behind; predicting along the velocity
+## removes that lag while standing-still noise is still damped.
 ##
-## A fix that lands far outside both error circles is taken as-is (the phone
-## re-acquired after a tunnel or the app resumed) instead of being dragged in.
+## Both axes share one 2x2 covariance (same noise east and north). A fix that
+## lands far outside both error circles is taken as-is (the phone re-acquired
+## after a tunnel or the app resumed) instead of being dragged in.
 class PositionFilter:
-	## Expected speed of the walker in m/s; drives how fast the estimate's
-	## uncertainty grows between fixes. Higher = follows faster, smooths less.
-	const Q_MPS := 2.5
+	## Walking acceleration noise in m/s^2: how quickly speed or direction may
+	## change. Higher = follows turns faster, smooths less.
+	const ACCEL_MPS2 := 0.8
+	## Velocity uncertainty a fresh estimate starts with (unknown walking speed).
+	const SEED_VEL_SD := 1.5
+	## Nobody walks faster than this; a larger velocity is GPS noise.
+	const MAX_SPEED_MPS := 3.0
 	## Accuracy floor so a phone claiming 0 m does not freeze the estimate.
 	const MIN_ACC_M := 2.0
 	## The reported accuracy never drops below this fraction of the raw one:
@@ -93,8 +100,12 @@ class PositionFilter:
 
 	var lat := 0.0
 	var lng := 0.0
-	## Variance of the estimate in m^2, or -1 before the first fix.
+	## Velocity in m/s, x east and y north.
+	var vel := Vector2.ZERO
+	## Covariance [position, position-velocity, velocity]; variance < 0 = no fix yet.
 	var variance := -1.0
+	var _pv := 0.0
+	var _vv := 0.0
 	var _t_ms := 0
 
 	func reset() -> void:
@@ -110,22 +121,35 @@ class PositionFilter:
 			return _seed(lat_in, lng_in, acc, t_ms)
 		var dt := maxf(float(t_ms - _t_ms) / 1000.0, 0.0)
 		_t_ms = t_ms
-		variance += dt * Q_MPS * Q_MPS
-		var dy := (lat_in - lat) * M_PER_DEG_LAT
-		var dx := (lng_in - lng) * M_PER_DEG_LAT * cos(deg_to_rad(lat))
-		var jump := sqrt(dx * dx + dy * dy)
-		if jump > RESEED_SIGMAS * (sqrt(variance) + acc):
+		var m_lng := M_PER_DEG_LAT * cos(deg_to_rad(lat))
+		# predict: carry the position along the velocity
+		lat += vel.y * dt / M_PER_DEG_LAT
+		lng += vel.x * dt / m_lng
+		var q := ACCEL_MPS2 * ACCEL_MPS2
+		variance += 2.0 * dt * _pv + dt * dt * _vv + q * pow(dt, 4) / 4.0
+		_pv += dt * _vv + q * pow(dt, 3) / 2.0
+		_vv += q * dt * dt
+		var r := Vector2((lng_in - lng) * m_lng, (lat_in - lat) * M_PER_DEG_LAT)
+		if r.length() > RESEED_SIGMAS * (sqrt(variance) + acc):
 			return _seed(lat_in, lng_in, acc, t_ms)
-		var k := variance / (variance + acc * acc)
-		lat += k * (lat_in - lat)
-		lng += k * (lng_in - lng)
-		variance = (1.0 - k) * variance
+		var s := variance + acc * acc
+		var k_pos := variance / s
+		var k_vel := _pv / s
+		lat += k_pos * r.y / M_PER_DEG_LAT
+		lng += k_pos * r.x / m_lng
+		vel = (vel + k_vel * r).limit_length(MAX_SPEED_MPS)
+		_vv -= k_vel * _pv
+		_pv *= 1.0 - k_pos
+		variance *= 1.0 - k_pos
 		return Vector3(lat, lng, maxf(sqrt(variance), acc * ACC_FLOOR_FRAC))
 
 	func _seed(lat_in: float, lng_in: float, acc: float, t_ms: int) -> Vector3:
 		lat = lat_in
 		lng = lng_in
+		vel = Vector2.ZERO
 		variance = acc * acc
+		_pv = 0.0
+		_vv = SEED_VEL_SD * SEED_VEL_SD
 		_t_ms = t_ms
 		return Vector3(lat, lng, acc)
 

@@ -1745,23 +1745,93 @@ func nearest_point_on_graph(pos: Vector2) -> Dictionary:
 	return best
 
 
+## Evacuation areas the WayFinder admin draws (public, read-only).
+const EVAC_URL := "https://wayquest.site/backend/api_wayfinder.php?action=evacuation_areas"
+
+
+## Parses the evacuation_areas reply into map space: [{id, name, center, poly}]
+## with `poly` the four corners of a rectangle area (empty for a point area).
+## Null when the reply is not the API's JSON (offline page, server error).
+func evac_areas_from_json(text: String) -> Variant:
+	var json := JSON.new()
+	if json.parse(text) != OK:  # (parse_string would log an error for an HTML page)
+		return null
+	var d: Variant = json.data
+	if not (d is Dictionary) or not bool(d.get("ok", false)) or not (d.get("areas") is Array):
+		return null
+	var out: Array = []
+	for a in d["areas"]:
+		if not (a is Dictionary) or not (a.get("center") is Dictionary):
+			continue
+		var c: Dictionary = a["center"]
+		var poly := PackedVector2Array()
+		var b: Variant = a.get("bounds")
+		var corners: Variant = a.get("corners")
+		if corners is Array and (corners as Array).size() >= 3:
+			# the exact (possibly turned) shape the admin drew; bounds only box it
+			for k in corners:
+				if k is Dictionary:
+					poly.append(geo_to_px(float(k.get("lat", 0.0)), float(k.get("lng", 0.0))))
+		elif str(a.get("shape", "")) == "rect" and b is Dictionary:
+			for corner in [["north", "west"], ["north", "east"], ["south", "east"], ["south", "west"]]:
+				poly.append(geo_to_px(float(b[corner[0]]), float(b[corner[1]])))
+		var nm := str(a.get("name", "")).strip_edges()
+		out.append({"id": int(a.get("id", 0)), "name": nm if nm != "" else "Evacuation area",
+			"center": geo_to_px(float(c.get("lat", 0.0)), float(c.get("lng", 0.0))), "poly": poly})
+	return out
+
+
+## Every walkway within `max_m` of `pos`, one entry per walkway at its closest
+## point: {key, q, d_m, dir, a, b, pa, pb}. `key` is the "a->b" id (sorted ends)
+## the route keeps for its edges, `dir` the unit direction of the closest
+## segment. Feeds RouteGuidance.PathMagnet.
+func walkways_near(pos: Vector2, max_m: float) -> Array:
+	var out: Array = []
+	var mpp := metres_per_pixel()
+	for w in paths:
+		var pp: PackedVector2Array = w["pts"]
+		var best := {}
+		for s in range(1, pp.size()):
+			var q := Geometry2D.get_closest_point_to_segment(pos, pp[s - 1], pp[s])
+			var d := q.distance_to(pos) * mpp
+			if d <= max_m and (best.is_empty() or d < float(best["d_m"])):
+				best = {"q": q, "d_m": d, "dir": (pp[s] - pp[s - 1]).normalized()}
+		if best.is_empty():
+			continue
+		var a := str(w["from"])
+		var b := str(w["to"])
+		best["key"] = a + "->" + b if a < b else b + "->" + a
+		best["a"] = a
+		best["b"] = b
+		best["pa"] = pp[0]
+		best["pb"] = pp[pp.size() - 1]
+		out.append(best)
+	return out
+
+
 ## Best walking route from an arbitrary point (the walker's fix, not a vertex):
 ## {ids, start, start_node, connector_m, total_m}, empty when none.
 ## `connector_m` is the off-network gap from the point to `start`; the drawn
 ## line starts at `start` and runs to `ids[0]` and on through the graph.
-func route_from(pos: Vector2, target: String) -> Dictionary:
+## `on_edge` (a walkways_near key) pins the start to the walkway the walker is
+## known to be on: otherwise a parallel walkway a few metres away could win on
+## total length and the route would begin on the wrong side.
+func route_from(pos: Vector2, target: String, on_edge: String = "") -> Dictionary:
 	if not nodes.has(target):
 		return {}
 	var mpp := metres_per_pixel()
 	var cands: Array = []
 	for w in paths:
 		var pp: PackedVector2Array = w["pts"]
+		var a := str(w["from"])
+		var b := str(w["to"])
+		if on_edge != "" and on_edge != (a + "->" + b if a < b else b + "->" + a):
+			continue
 		for s in range(1, pp.size()):
 			var q := Geometry2D.get_closest_point_to_segment(pos, pp[s - 1], pp[s])
-			cands.append({"q": q, "d": q.distance_to(pos) * mpp,
-				"a": str(w["from"]), "b": str(w["to"])})
+			cands.append({"q": q, "d": q.distance_to(pos) * mpp, "a": a, "b": b})
 	if cands.is_empty():
-		return {}
+		return {} if on_edge == "" else route_from(pos, target)
 	cands.sort_custom(func(x, y): return float(x["d"]) < float(y["d"]))
 
 	# The nearest walkway can be on the far side of a wall, and the straight
@@ -1797,8 +1867,13 @@ func route_from(pos: Vector2, target: String) -> Dictionary:
 			var tail: float = (nodes[endpoint]["pos"] as Vector2).distance_to(q) * mpp
 			var total := float(c["d"]) + tail + path_length(ids)
 			if best.is_empty() or total < float(best["total_m"]):
+				var a := str(c["a"])
+				var b := str(c["b"])
 				best = {"ids": ids, "start": q, "start_node": str(endpoint),
-					"connector_m": float(c["d"]), "total_m": total}
+					"connector_m": float(c["d"]), "total_m": total,
+					"edge": a + "->" + b if a < b else b + "->" + a}
+	if best.is_empty() and on_edge != "":
+		return route_from(pos, target)
 	return best
 
 

@@ -10,12 +10,12 @@ extends RefCounted
 ## the cap a 30 m indoor fix used to stretch the circle to 45 m and fire early,
 ## and without the floor a walker at the door waited for a perfect fix.
 const ARRIVE_MIN_M := 6.0
-const ARRIVE_MAX_M := 15.0
+const ARRIVE_MAX_M := 10.0
 const ARRIVE_ACC_MULT := 1.0
-## Fixes inside the radius needed before the arrival card is shown. The
+## Checks (one a second) inside the radius needed before arrival is shown. The
 ## counter steps back by one on a miss instead of resetting, so one stray
 ## indoor fix does not restart the wait at the door.
-const ARRIVE_FIXES := 2
+const ARRIVE_FIXES := 3
 ## With the fix snapped onto the route, this little route left counts as being
 ## at the destination (the route ends at the door, the walker may stop short).
 const ARRIVE_ROUTE_LEFT_M := 5.0
@@ -214,6 +214,121 @@ static func distance_to_polyline(pts: PackedVector2Array, p: Vector2) -> float:
 		var q := Geometry2D.get_closest_point_to_segment(p, pts[i - 1], pts[i])
 		best = minf(best, q.distance_to(p))
 	return best
+
+
+## The walkway magnet: decides which walkway the walker is on and holds the
+## marker to it, so GPS drift cannot slide the dot onto the walkway beside it.
+## Fed with CampusData.walkways_near() once per new fix.
+##
+##   - Engages on the nearest walkway within snap_reach(accuracy).
+##   - Sticks to it. Another walkway takes over only when it beats the current
+##     one by SWITCH_MARGIN_M on SWITCH_FIXES fixes in a row, so a left and a
+##     right walkway a few metres apart are not swapped by one drifting fix.
+##     The exception is walking on through a junction: when the current
+##     walkway's closest point is its own end and the next walkway starts
+##     there, the hand-over is immediate.
+##   - Walking direction counts: a walkway across the direction of travel costs
+##     up to HEADING_PENALTY_M extra, which settles a fork.
+##   - Lets go (the marker moves freely) once no walkway has been within reach
+##     for RELEASE_FIXES fixes: the walker has left the walkways.
+class PathMagnet:
+	const SWITCH_FIXES := 3
+	const SWITCH_MARGIN_M := 1.5
+	const RELEASE_FIXES := 2
+	const HEADING_PENALTY_M := 6.0
+	## The current walkway's closest point this near its end counts as "at the
+	## junction" for the immediate hand-over.
+	const JUNCTION_M := 3.0
+
+	## Key of the walkway held, "" while free.
+	var key := ""
+	## The held walkway's entry from the last update ({} while free).
+	var current := {}
+	var _challenger := ""
+	var _challenger_n := 0
+	var _miss_n := 0
+
+	func reset() -> void:
+		key = ""
+		current = {}
+		_challenger = ""
+		_challenger_n = 0
+		_miss_n = 0
+
+	func engaged() -> bool:
+		return key != ""
+
+	## `cands` from walkways_near(), `course_deg` the walking direction (< 0
+	## unknown), `mpp` metres per map pixel. Returns the held entry or {}.
+	func update(cands: Array, accuracy_m: float, course_deg: float, mpp: float) -> Dictionary:
+		var reach := RouteGuidance.snap_reach(accuracy_m)
+		var best := {}
+		var best_cost := INF
+		var held := {}
+		for c in cands:
+			if float(c["d_m"]) > reach:
+				continue
+			var cost := _cost(c, course_deg)
+			if cost < best_cost:
+				best_cost = cost
+				best = c
+			if str(c["key"]) == key:
+				held = c
+		if best.is_empty():
+			_miss_n += 1
+			_challenger_n = 0
+			if _miss_n >= RELEASE_FIXES or key == "":
+				reset()
+			return current  # one miss holds the last spot
+		_miss_n = 0
+		if held.is_empty():
+			# nothing held, or the held walkway is out of reach: take the best
+			_take(best)
+			return current
+		if str(best["key"]) == key:
+			_challenger_n = 0
+			current = held
+			return current
+		if _through_junction(held, best, mpp):
+			_take(best)
+			return current
+		if best_cost + SWITCH_MARGIN_M < _cost(held, course_deg):
+			if str(best["key"]) == _challenger:
+				_challenger_n += 1
+			else:
+				_challenger = str(best["key"])
+				_challenger_n = 1
+			if _challenger_n >= SWITCH_FIXES:
+				_take(best)
+				return current
+		else:
+			_challenger_n = 0
+		current = held
+		return current
+
+	func _take(c: Dictionary) -> void:
+		key = str(c["key"])
+		current = c
+		_challenger = ""
+		_challenger_n = 0
+
+	static func _cost(c: Dictionary, course_deg: float) -> float:
+		var cost := float(c["d_m"])
+		if course_deg >= 0.0:
+			var r := deg_to_rad(course_deg)
+			# map y grows south, so north is -y
+			var walk := Vector2(sin(r), -cos(r))
+			cost += HEADING_PENALTY_M * absf(walk.cross(c["dir"] as Vector2))
+		return cost
+
+	static func _through_junction(held: Dictionary, next: Dictionary, mpp: float) -> bool:
+		var q: Vector2 = held["q"]
+		for end in [[held["a"], held["pa"]], [held["b"], held["pb"]]]:
+			if q.distance_to(end[1]) * mpp > JUNCTION_M:
+				continue
+			if str(end[0]) == str(next["a"]) or str(end[0]) == str(next["b"]):
+				return true
+		return false
 
 
 ## Keeps one chosen entrance for a building instead of re-picking the nearest
