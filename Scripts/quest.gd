@@ -295,6 +295,11 @@ func _ready() -> void:
 	# 7. Add persistent Inventory button to HUD
 	call_deferred("_add_inventory_hud_button")
 	
+	# Quest 1 and 2 open with their briefing (only when picked from the list, not when coming back from the monitor)
+	if Global.show_quest_intro and Global.active_simulator_quest in [1, 2]:
+		Global.show_quest_intro = false
+		MissionIntro.show_for(self, Global.active_simulator_quest)
+
 	# If we entered with a pre-selected quest (e.g., from the PC Wayfinder map)
 	if Global.active_simulator_quest > 0:
 		var q_id = Global.active_simulator_quest

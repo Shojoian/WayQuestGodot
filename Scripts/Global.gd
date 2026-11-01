@@ -236,6 +236,7 @@ var graphics_quality: int = 2 # 0: Low, 1: Medium, 2: High, 3: Ultra
 var dominant_hand: String = "right"
 # Comfort and feedback options (Settings screen)
 var view_bobbing: bool = true       # head bob while walking
+var show_quest_intro: bool = false   # set when a quest is picked, so Quest 1/2 open with their briefing once
 var skip_mission_intro: bool = false   # set by the automated tests so the briefing does not pause them
 var camera_shake: bool = true       # small shake when placing a part / finishing a mission
 var vibration_enabled: bool = true  # phone/gamepad rumble for notifications

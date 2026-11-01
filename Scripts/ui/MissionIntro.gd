@@ -10,6 +10,18 @@ signal closed
 const NAMES := {"sophie": "Ms. Sophie", "john": "Sir John", "marie": "Ma'am Marie"}
 
 const INTROS := {
+	1: {
+		"title": "Faulty RAM",
+		"about": "A PC will not start. Find out why, swap the broken memory stick for a working one and bring the machine back to life.",
+		"steps": ["Talk to John at the model stand", "Power on the PC and see the fault", "Exchange the faulty RAM at the inventory board", "Install both working RAM sticks", "Power on the PC again"],
+		"tip": "Use the inventory board to swap the part, then install it in the right slot.",
+	},
+	2: {
+		"title": "Reinstall the Operating System",
+		"about": "Windows will not boot. Prepare a bootable USB drive, plug it into the PC and reinstall the operating system.",
+		"steps": ["Talk to Marie at the model stand", "Take the bootable USB from the inventory board", "Insert the USB into the PC", "Power on the PC", "Open the monitor and reinstall Windows"],
+		"tip": "Aim at the USB port on the PC and press E to plug the drive in.",
+	},
 	11: {
 		"title": "Disassemble & Assemble Desktop Hardware",
 		"about": "Take a desktop PC apart and put it back together the way a technician does, respecting which parts depend on each other.",
@@ -187,7 +199,7 @@ func _build() -> void:
 	v.add_theme_constant_override("separation", 10)
 	panel.add_child(v)
 
-	var coc := "COC %d.%d" % [_quest_id / 10, _quest_id % 10]
+	var coc := "COC %d.%d" % [_quest_id / 10, _quest_id % 10] if _quest_id >= 10 else "QUEST %d" % _quest_id
 	v.add_child(UITheme.label(coc.to_upper() + "  ·  MISSION BRIEFING", 12, UITheme.ACCENT))
 	var title := UITheme.label(String(data["title"]), 24, UITheme.TEXT)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

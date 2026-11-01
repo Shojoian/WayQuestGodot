@@ -52,12 +52,17 @@ var _giver: Node3D
 var _giver_human: LowPolyHumanoid
 var _giver_stand: Vector3
 var _giver_spawn: Vector3
+var _giver_route: Array[Vector3] = []     # waypoints still to pass on the way in
+var _leave_route: Array[Vector3] = []
 var _leaving: bool = false
 var _beacon: Node3D
 var _fx_nodes: Dictionary = {}
 var _tool_prop: Node3D
 var _prev_mouse_mode: Input.MouseMode = Input.MOUSE_MODE_CAPTURED
 var _was_paused: bool = false
+var _brief_frozen: bool = false
+var _brief_was_paused: bool = false
+var _brief_mouse: Input.MouseMode = Input.MOUSE_MODE_CAPTURED
 
 # HUD
 var _hud: Control
@@ -98,6 +103,8 @@ func setup(host_node: Node3D, is_dedicated: bool) -> void:
 
 
 func _exit_tree() -> void:
+	if _brief_frozen:
+		get_tree().paused = _brief_was_paused
 	# The dialog is detached from the scene while closed, so it would otherwise leak on a scene change.
 	if _dialog and is_instance_valid(_dialog) and _dialog.get_parent() == null:
 		_dialog.free()
@@ -221,12 +228,17 @@ func _spawn_giver(key: String) -> void:
 	_giver.add_child(_giver_human)
 	var pl := _player()
 	var origin := pl.global_position if pl else Vector3.ZERO
-	_giver_spawn = _find_spawn(origin)
-	var dir := Vector3(origin.x - _giver_spawn.x, 0.0, origin.z - _giver_spawn.z)
+	# Comes in through the classroom door, crosses to the aisle, then walks up to the player.
+	var door_in := Vector3(AmbientStudent.DOOR_X - 1.5, FLOOR_Y, AmbientStudent.DOOR_Z)
+	var aisle := Vector3(AmbientStudent.AISLE_X, FLOOR_Y, AmbientStudent.DOOR_Z)
+	_giver_spawn = Vector3(AmbientStudent.DOOR_X + 3.0, FLOOR_Y, AmbientStudent.DOOR_Z)
+	var dir := Vector3(origin.x - aisle.x, 0.0, origin.z - aisle.z)
 	dir = dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
 	_giver_stand = Vector3(origin.x, FLOOR_Y, origin.z) - dir * 6.0
+	_giver_route = [door_in, aisle]
+	_leave_route = []
 	_giver.global_position = _giver_spawn
-	_giver.rotation.y = atan2(-dir.x, -dir.z)
+	_giver.rotation.y = atan2(-1.0, 0.0)        # facing the room (-x)
 	_giver_human.anim_player.speed_scale = GIVER_SPEED / (_giver_human.body_height * 1.06)
 	_giver_human.anim_player.play(&"walk")
 	_leaving = false
@@ -261,8 +273,12 @@ func _find_spawn(origin: Vector3) -> Vector3:
 func _walk_giver(delta: float) -> void:
 	if _giver == null:
 		return
-	var to := _giver_stand - _giver.global_position
+	var target := _giver_route[0] if not _giver_route.is_empty() else _giver_stand
+	var to := target - _giver.global_position
 	to.y = 0.0
+	if to.length() < 0.5 and not _giver_route.is_empty():
+		_giver_route.remove_at(0)
+		return
 	if to.length() < 0.5:
 		_giver_human.look_target = _player()
 		_giver_human.anim_player.speed_scale = 1.0
@@ -284,8 +300,14 @@ func _walk_giver_away(delta: float) -> void:
 		_giver_human.look_target = null
 		_giver_human.anim_player.speed_scale = GIVER_SPEED / (_giver_human.body_height * 1.06)
 		_giver_human.anim_player.play(&"walk")
-	var to := _giver_spawn - _giver.global_position
+	if _leave_route.is_empty():          # back out the way they came: aisle, door, outside
+		_leave_route = [Vector3(AmbientStudent.AISLE_X, FLOOR_Y, AmbientStudent.DOOR_Z),
+				Vector3(AmbientStudent.DOOR_X - 1.5, FLOOR_Y, AmbientStudent.DOOR_Z), _giver_spawn]
+	var to := _leave_route[0] - _giver.global_position
 	to.y = 0.0
+	if to.length() < 0.6 and _leave_route.size() > 1:
+		_leave_route.remove_at(0)
+		return
 	if to.length() < 0.6:
 		_giver.queue_free()
 		_giver = null
@@ -311,12 +333,36 @@ func _enter_briefing() -> void:
 	_speech_text.text = String(problem["intro"])
 	_speech.visible = true
 	_speech_ok.grab_focus.call_deferred()
+	_freeze_for_briefing()
 	_refresh_card()
+
+
+## While the giver talks the cursor is shown and the player cannot move (same as the repair dialog).
+func _freeze_for_briefing() -> void:
+	if _brief_frozen:
+		return
+	_brief_frozen = true
+	_brief_was_paused = get_tree().paused
+	_brief_mouse = Input.get_mouse_mode()
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	for a in [&"move_forward", &"move_back", &"move_left", &"move_right", &"jump", &"sprint", &"interact", &"use_tool"]:
+		Input.action_release(a)
+	get_tree().paused = true
+
+
+func _unfreeze_after_briefing() -> void:
+	if not _brief_frozen:
+		return
+	_brief_frozen = false
+	get_tree().paused = _brief_was_paused
+	if _brief_mouse == Input.MOUSE_MODE_CAPTURED and not Global.is_mobile:
+		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 
 func _on_speech_ok() -> void:
 	Global.play_click()
 	_speech.visible = false
+	_unfreeze_after_briefing()
 	if state != State.BRIEFING:
 		return
 	state = State.FAULT
@@ -756,6 +802,7 @@ func skip_job() -> void:
 	if _dialog and _dialog.visible:
 		_close_dialog(false)
 	_speech.visible = false
+	_unfreeze_after_briefing()
 	_clear_fault()
 	_leaving = true
 	state = State.IDLE
@@ -826,6 +873,7 @@ func _build_hud() -> void:
 	bottom_wrap.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bottom_wrap.offset_bottom = -120
 	_speech = PanelContainer.new()
+	_speech.process_mode = Node.PROCESS_MODE_ALWAYS      # its button must work while the game is frozen
 	_speech.add_theme_stylebox_override("panel", UITheme.panel(14, UITheme.BG, Color(0.0, 0.85, 1.0, 0.6), 14))
 	_speech.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_speech.custom_minimum_size = Vector2(520, 0)

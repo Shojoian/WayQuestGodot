@@ -10,6 +10,7 @@ class_name MissionInstructor
 
 const HEIGHT := 6.2          # world units (the room is about 3.5 units per metre)
 const TALK_RANGE := 9.0
+const WALK_SPEED := 5.5
 
 const NAMES := {
 	"sophie": "Ms. Sophie",
@@ -22,10 +23,16 @@ var preset: String = "sophie"
 var humanoid: LowPolyHumanoid
 var _name_label: Label3D
 var _point_timer: float = 25.0
+var _walking: bool = false
+var _path: Array[Vector3] = []
 
 
 ## Who teaches which COC block.
 static func preset_for_quest(quest_id: int) -> String:
+	if quest_id == 1:
+		return "john"
+	if quest_id == 2:
+		return "marie"
 	match quest_id / 10:
 		2: return "john"
 		3: return "marie"
@@ -46,18 +53,16 @@ func setup(host_node: Node3D, preset_name: String, anchor: Node3D) -> void:
 	humanoid = LowPolyHumanoid.new()
 	humanoid.apply_preset(StringName(preset))
 	humanoid.body_height = HEIGHT * (humanoid.body_height / 1.75)
-	humanoid.look_target = host.get("player_body") as Node3D
 	add_child(humanoid)
-	# Solid, so the player walks around them instead of through them.
-	var body := StaticBody3D.new()
-	var col := CollisionShape3D.new()
-	var cap := CapsuleShape3D.new()
-	cap.radius = 0.9
-	cap.height = HEIGHT
-	col.shape = cap
-	col.position.y = HEIGHT * 0.5
-	body.add_child(col)
-	add_child(body)
+	# They come in through the classroom door and walk to their spot instead of popping up there.
+	_path = [Vector3(AmbientStudent.DOOR_X - 1.5, spot.y, AmbientStudent.DOOR_Z),
+			Vector3(AmbientStudent.AISLE_X, spot.y, AmbientStudent.DOOR_Z),
+			Vector3(AmbientStudent.AISLE_X, spot.y, spot.z), spot]
+	global_position = Vector3(AmbientStudent.DOOR_X + 3.0, spot.y, AmbientStudent.DOOR_Z)
+	rotation.y = atan2(-1.0, 0.0)
+	humanoid.anim_player.speed_scale = WALK_SPEED / (humanoid.body_height * 1.06)
+	humanoid.anim_player.play(&"walk")
+	_walking = true
 	_name_label = Label3D.new()
 	_name_label.text = NAMES.get(preset, "Instructor")
 	_name_label.font_size = 64
@@ -70,6 +75,34 @@ func setup(host_node: Node3D, preset_name: String, anchor: Node3D) -> void:
 	add_child(_name_label)
 	if not Global.mission_completed.is_connected(_on_mission_completed):
 		Global.mission_completed.connect(_on_mission_completed)
+
+
+func _walk(delta: float) -> void:
+	var to := _path[0] - global_position
+	to.y = 0.0
+	var step := WALK_SPEED * delta
+	if to.length() > step:
+		rotation.y = lerp_angle(rotation.y, atan2(-to.x, -to.z), minf(1.0, 10.0 * delta))
+		global_position += to.normalized() * step
+		return
+	global_position = _path[0]
+	_path.remove_at(0)
+	if not _path.is_empty():
+		return
+	# Arrived: stop, face the player and become solid.
+	_walking = false
+	humanoid.anim_player.speed_scale = 1.0
+	humanoid.anim_player.play(&"idle")
+	humanoid.look_target = host.get("player_body") as Node3D
+	var body := StaticBody3D.new()
+	var col := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.9
+	cap.height = HEIGHT
+	col.shape = cap
+	col.position.y = HEIGHT * 0.5
+	body.add_child(col)
+	add_child(body)
 
 
 ## A floor spot near `anchor` (the workstation) that is free, has a clear view of the player and
@@ -121,6 +154,9 @@ func _find_spot(anchor: Node3D) -> Vector3:
 func _process(delta: float) -> void:
 	if humanoid == null or host == null:
 		return
+	if _walking:
+		_walk(delta)
+		return
 	_point_timer -= delta
 	if _point_timer <= 0.0:
 		_point_timer = randf_range(25.0, 45.0)
@@ -129,7 +165,7 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:      # before the host (its _input also takes Interact)
-	if humanoid == null or not event.is_action_pressed("interact") or event.is_echo():
+	if humanoid == null or _walking or not event.is_action_pressed("interact") or event.is_echo():
 		return
 	if get_tree().paused or host.get("is_assembly_mode") == true or host.get("is_crimping_mode") == true:
 		return

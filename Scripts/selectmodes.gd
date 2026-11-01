@@ -642,6 +642,7 @@ func _rebuild_quest_list_items() -> void:
 			Global.reset_mode_states()
 			Global.approached_quest_model = false
 			Global.active_simulator_quest = q_id
+			Global.show_quest_intro = true
 			Global.is_pc_quest_mode = true
 			Global.stop_music()
 			if q_id in [31, 32, 33, 34, 35, 41, 42, 43]:

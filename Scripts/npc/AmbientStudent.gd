@@ -106,6 +106,7 @@ func _begin_walk_in(index: int) -> void:
 	_wait = index * 4.0 + randf_range(0.5, 2.0)
 	visible = false
 	_walking = true
+	humanoid.anim_player.speed_scale = WALK_SPEED / (humanoid.body_height * 1.06)
 	humanoid.anim_player.play(&"walk")
 
 
@@ -129,6 +130,7 @@ func _walk(delta: float) -> void:
 
 func _sit_down() -> void:
 	_walking = false
+	humanoid.anim_player.speed_scale = 1.0
 	rotation.y = _seat_yaw
 	humanoid.position = _seat_pose
 	_build_collider()
