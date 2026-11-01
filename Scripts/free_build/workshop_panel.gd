@@ -26,9 +26,19 @@ const STATIONS := [
 
 ## Key bindings of the Free Build extras (added to the InputMap the first time they are needed).
 const KEYS := {
-	&"toggle_workshop": KEY_TAB,
+	&"toggle_workshop": KEY_T,
+	&"toggle_cursor": KEY_TAB,
 	&"toggle_parts": KEY_P,
 	&"skip_job": KEY_X,
+}
+
+
+## Gamepad buttons for the same actions (and the tool pair, which also takes the mouse wheel).
+const PADS := {
+	&"toggle_workshop": JOY_BUTTON_BACK,
+	&"toggle_parts": JOY_BUTTON_DPAD_UP,
+	&"tool_prev": JOY_BUTTON_DPAD_LEFT,
+	&"tool_next": JOY_BUTTON_DPAD_RIGHT,
 }
 
 
@@ -40,6 +50,21 @@ static func ensure_actions() -> void:
 		var ev := InputEventKey.new()
 		ev.physical_keycode = KEYS[action]
 		InputMap.action_add_event(action, ev)
+	for action in [&"tool_prev", &"tool_next"]:
+		if not InputMap.has_action(action):
+			InputMap.add_action(action)
+			var wheel := InputEventMouseButton.new()
+			wheel.button_index = MOUSE_BUTTON_WHEEL_UP if action == &"tool_prev" else MOUSE_BUTTON_WHEEL_DOWN
+			InputMap.action_add_event(action, wheel)
+	for action in PADS:
+		var has_pad := false
+		for e in InputMap.action_get_events(action):
+			if e is InputEventJoypadButton:
+				has_pad = true
+		if not has_pad:
+			var pad := InputEventJoypadButton.new()
+			pad.button_index = PADS[action]
+			InputMap.action_add_event(action, pad)
 
 
 ## "[Tab]" style hint for the first key of an action, or "" on touch devices.
@@ -171,7 +196,7 @@ func _controls_text() -> String:
 	var touch: bool = Global.is_mobile or bool(host.get("force_touch_controls"))
 	if touch:
 		return "[b]Left stick[/b] move   [b]Drag right side[/b] look\n[b]Interact[/b] button: sit, pick up, press\n[b]Use[/b] button: clean with the tool in your hand\nSit at the chair to build the PC; drag parts from the list."
-	return "[b]WASD[/b] move  [b]Mouse[/b] look  [b]Space[/b] jump  [b]Shift[/b] sprint\n[b]E[/b] interact (sit, pick up, press buttons)\n[b]1-4[/b] choose a cleaning tool, [b]Q[/b] put it away\n[b]F[/b] or [b]left click[/b] use the tool\n[b]Tab[/b] this Workshop   [b]P[/b] parts drawer\nSit at the chair to build the PC; pick parts from the list."
+	return "[b]WASD[/b] move  [b]Mouse[/b] look  [b]Space[/b] jump  [b]Shift[/b] sprint\n[b]E[/b] interact (sit, pick up, press buttons)\n[b]1-4[/b] choose a cleaning tool, [b]Q[/b] put it away\n[b]F[/b] or [b]left click[/b] use the tool\n[b]T[/b] this Workshop   [b]P[/b] parts drawer   [b]Tab[/b] show / hide the cursor\nSit at the chair to build the PC; pick parts from the list."
 
 
 func _on_restart(btn: Button) -> void:

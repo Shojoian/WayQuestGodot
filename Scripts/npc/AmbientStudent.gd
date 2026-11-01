@@ -14,6 +14,10 @@ const CHAIR_SCALE := 3.0            # the same scale the room uses for the works
 const CHAIR_BACK_SHIFT := 0.35      # centred under the hips
 const SEAT_OFFSET := 2.4            # how far the chair stands from the PC origin, towards the aisle
 const BENCH_PCS := [3, 4, 5, 6, 7, 8]    # pc_1 and pc_2 are used by the missions
+const DOOR_X := 10.8                # the classroom door (every lab scene has it at this spot)
+const DOOR_Z := 0.8
+const AISLE_X := -2.5               # the aisle between the bench rows
+const WALK_SPEED := 5.5             # world units per second (about 1.5 m/s)
 
 const LOOKS := [
 	{"shirt": Color(0.78, 0.25, 0.25), "pants": Color(0.2, 0.22, 0.3), "hair": Color(0.08, 0.06, 0.05), "skin": Color(0.86, 0.66, 0.5), "style": 0},
@@ -34,10 +38,17 @@ var _switch_in: float = 20.0
 var _noise_in: float = 12.0
 var _prop: Node3D
 var _chatting: bool = false
+var _walking: bool = false          # still on the way in from the door
+var _wait: float = 0.0
+var _path: Array[Vector3] = []
+var _pc: Node3D
+var _seat_yaw: float = 0.0
+var _seat_pose: Vector3
 
 
 ## Seats `count` students at random bench PCs of the current room. Returns the students made.
-static func spawn_group(host_node: Node3D, count: int) -> Array:
+## With `walk_in` they come through the door one after another and walk to their seat first.
+static func spawn_group(host_node: Node3D, count: int, walk_in: bool = false) -> Array:
 	var made: Array = []
 	if DisplayServer.get_name() == "headless":
 		return made
@@ -50,12 +61,12 @@ static func spawn_group(host_node: Node3D, count: int) -> Array:
 		if pc == null:
 			continue
 		var s := AmbientStudent.new()
-		s.setup(host_node, pc, made.size())
+		s.setup(host_node, pc, made.size(), walk_in)
 		made.append(s)
 	return made
 
 
-func setup(host_node: Node3D, pc: Node3D, index: int) -> void:
+func setup(host_node: Node3D, pc: Node3D, index: int, walk_in: bool = false) -> void:
 	host = host_node
 	name = "AmbientStudent_%d" % index
 	host.add_child(self)
@@ -71,11 +82,58 @@ func setup(host_node: Node3D, pc: Node3D, index: int) -> void:
 	rotation.y = atan2(aisle_dir, 0.0)                         # facing the bench
 	_build(index)
 	_build_chair()
-	_build_collider()
-	_power_on_screen(pc)
-	play_activity(ACTIVITIES[randi() % ACTIVITIES.size()])
+	_pc = pc
+	_seat_yaw = rotation.y
+	_seat_pose = humanoid.position
+	if walk_in:
+		_begin_walk_in(index)
+	else:
+		_sit_down()
 	_switch_in = randf_range(15.0, 35.0)
 	_noise_in = randf_range(8.0, 20.0)
+
+
+## Starts outside the door, enters one after another, crosses to the aisle and walks to the seat.
+func _begin_walk_in(index: int) -> void:
+	var seat := global_position
+	_path = [Vector3(DOOR_X - 1.5, seat.y, DOOR_Z), Vector3(AISLE_X, seat.y, DOOR_Z),
+			Vector3(AISLE_X, seat.y, seat.z), seat]
+	global_position = Vector3(DOOR_X + 3.0, seat.y, DOOR_Z)
+	humanoid.position = Vector3.ZERO
+	var chair := get_node_or_null("Chair")
+	if chair:
+		chair.reparent(host)             # the chair stays at the seat
+	_wait = index * 4.0 + randf_range(0.5, 2.0)
+	visible = false
+	_walking = true
+	humanoid.anim_player.play(&"walk")
+
+
+func _walk(delta: float) -> void:
+	if _wait > 0.0:
+		_wait -= delta
+		return
+	visible = true
+	var to := _path[0] - global_position
+	to.y = 0.0
+	var step := WALK_SPEED * delta
+	if to.length() <= step:
+		global_position = _path[0]
+		_path.remove_at(0)
+		if _path.is_empty():
+			_sit_down()
+		return
+	rotation.y = lerp_angle(rotation.y, atan2(-to.x, -to.z), minf(1.0, 10.0 * delta))
+	global_position += to.normalized() * step
+
+
+func _sit_down() -> void:
+	_walking = false
+	rotation.y = _seat_yaw
+	humanoid.position = _seat_pose
+	_build_collider()
+	_power_on_screen(_pc)
+	play_activity(ACTIVITIES[randi() % ACTIVITIES.size()])
 
 
 ## Someone is working at this PC, so its screen shows the desktop. The scene swaps the placeholder
@@ -95,14 +153,16 @@ func _power_on_screen(pc: Node3D) -> void:
 	if screen == null:
 		return
 	var tex := load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
-	var mat := StandardMaterial3D.new()
+	# Start from the model's own screen material (black while off) so the surface keeps its settings.
+	var base := screen.get_active_material(0) as BaseMaterial3D
+	var mat: BaseMaterial3D = base.duplicate() as BaseMaterial3D if base else StandardMaterial3D.new()
 	mat.albedo_color = Color.WHITE
 	mat.albedo_texture = tex
 	mat.emission_enabled = true
 	mat.emission = Color.WHITE
 	mat.emission_texture = tex
 	mat.emission_energy_multiplier = 0.9
-	screen.material_override = mat
+	screen.set_surface_override_material(0, mat)
 
 
 func _place_on_floor(seat: Vector3) -> void:
@@ -234,6 +294,9 @@ func _prop_box(size: Vector3, color: Color) -> Node3D:
 func _process(delta: float) -> void:
 	if humanoid == null or host == null:
 		return
+	if _walking:
+		_walk(delta)
+		return
 	var looking := _player_looking_at_me() and not _chatting
 	_prompt.visible = looking
 	if _bubble_time > 0.0:
@@ -254,7 +317,7 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:      # before the host (its _input also takes Interact)
-	if humanoid == null or not event.is_action_pressed("interact") or event.is_echo():
+	if humanoid == null or _walking or not event.is_action_pressed("interact") or event.is_echo():
 		return
 	if get_tree().paused or host.get("is_assembly_mode") == true or host.get("is_crimping_mode") == true:
 		return

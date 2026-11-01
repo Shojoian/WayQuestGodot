@@ -37,6 +37,10 @@ Built with **Godot 4** (GL Compatibility renderer). It runs on Windows desktop a
 - Animated characters (Sophie, John, Marie) and students walking around the outdoor campus
 - Upgraded classroom lighting, floor and decor, and interaction prompts under the crosshair
 
+### Missions
+- Every COC opens with a **mission briefing**: what it is about, the steps, a tip and who teaches it.
+- Quest 1 and Quest 2 show a **Task Progress** checklist like the COCs.
+
 ### Feel and feedback
 - **Sound**: effects, room ambience and soft classroom music are generated or played in game. Feedback cues for notifications (chime plus phone or gamepad vibration), correct and wrong answers, placing parts and finishing a mission
 - **Camera shake** when a part clicks in or a mission is completed, and optional **view bobbing** while walking (both can be switched off)
@@ -61,12 +65,13 @@ Built with **Godot 4** (GL Compatibility renderer). It runs on Windows desktop a
 | `E` | Interact (sit, pick up, press, insert, plug) |
 | `F` / left click | Use the tool in your hand |
 | `1`-`4` / mouse wheel | Choose a cleaning tool, `Q` to put it away |
-| `Tab` | Workshop (Free Build) |
+| `T` | Workshop (Free Build) |
+| `Tab` | Show or hide the mouse cursor |
 | `P` | Parts drawer (Free Build) |
 | `X` | Skip the current job (Random Quests) |
 | `Esc` | Pause |
 
-On touch devices the on-screen joystick, look pad and buttons do the same.
+On touch devices the on-screen joystick, look pad and buttons do the same, and a gamepad works too. **How to Play** in the main menu lists every control for the computer, phones and tablets, and the gamepad.
 
 ---
 

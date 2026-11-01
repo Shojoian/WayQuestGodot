@@ -18,6 +18,8 @@ func _ready() -> void:
 	var f_tween = create_tween()
 	f_tween.tween_property($MenuPanel, "modulate:a", 1.0, 0.4).set_trans(Tween.TRANS_SINE)
 	
+	_add_how_to_play_button()
+
 	# Dynamically set up profile card if logged in
 	_setup_profile_card()
 	Global.xp_updated.connect(_on_xp_updated)
@@ -41,7 +43,7 @@ func _ready() -> void:
 
 ## Icons on the buttons, a slide-in for them one after another and a tagline under the panel.
 func _polish() -> void:
-	var icons := {"Start": "▶", "Settings": "⚙", "Exit": "✕", "Quit": "✕", "Profile": "👤"}
+	var icons := {"Start": "▶", "HowToPlay": "❓", "Settings": "⚙", "Exit": "✕", "Quit": "✕", "Profile": "👤"}
 	var buttons := find_child("ButtonContainers")
 	if buttons:
 		var delay := 0.15
@@ -166,6 +168,28 @@ func _on_button_hover(btn: Button) -> void:
 func _on_button_unhover(btn: Button) -> void:
 	var tween = create_tween()
 	tween.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.1).set_trans(Tween.TRANS_SINE)
+
+## "How to Play" sits right under Start: every control for computer, phone and gamepad.
+func _add_how_to_play_button() -> void:
+	var buttons := find_child("ButtonContainers")
+	if buttons == null or buttons.has_node("HowToPlay"):
+		return
+	var ref := buttons.get_node_or_null("Settings") as Button
+	var b := Button.new()
+	b.name = "HowToPlay"
+	b.text = "How to Play"
+	if ref:
+		b.custom_minimum_size = ref.custom_minimum_size
+		b.size_flags_horizontal = ref.size_flags_horizontal
+	buttons.add_child(b)
+	buttons.move_child(b, 1)
+	b.pressed.connect(_on_how_to_play_pressed)
+
+
+func _on_how_to_play_pressed() -> void:
+	Global.play_click()
+	HowToPlay.open(self)
+
 
 func _on_start_pressed() -> void:
 	Global.change_scene_smooth(SELECT_MODES_PATH, 0.4, 0.4)

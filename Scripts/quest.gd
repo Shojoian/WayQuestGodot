@@ -277,7 +277,7 @@ func _ready() -> void:
 			get_tree().create_timer(1.0).timeout.connect(func():
 				show_quest_elements()
 				_show_dialogue(
-					"That looks like a corrupted operating system or boot manager. Open the System Inventory by pressing [Tab] or [I] and click 'Use Component' on the bootable USB drive, then insert it into the workstation's front USB port.",
+					"That looks like a corrupted operating system or boot manager. Open the System Inventory by pressing [I] and click 'Use Component' on the bootable USB drive, then insert it into the workstation's front USB port.",
 					"res://assets/TutorialPoses/hmm-pose.png", "Ms. Sophie"
 				)
 			)
@@ -772,8 +772,43 @@ func _physics_process(delta: float) -> void:
 				status_lbl.text = "Approach the workstation"
 				status_lbl.modulate = Color.WHITE
 
+const QUEST_STEPS := {
+	1: ["Talk to John at the model stand", "Power on the PC and see the fault", "Exchange the faulty RAM at the inventory board", "Install both working RAM sticks", "Power on the PC again"],
+	2: ["Talk to Marie at the model stand", "Take the bootable USB from the inventory board", "Insert the USB into the PC", "Power on the PC", "Open the monitor and reinstall Windows"],
+}
+var _quest_tracker: QuestTracker = null
+var _tracker_t: float = 0.0
+
+
+## The "Task Progress" checklist for Quest 1 and 2 (polled a few times a second from the quest state).
+func _update_quest_tracker(delta: float) -> void:
+	var qid: int = Global.active_simulator_quest
+	if not QUEST_STEPS.has(qid):
+		if _quest_tracker:
+			_quest_tracker.queue_free()
+			_quest_tracker = null
+		return
+	if _quest_tracker == null:
+		_quest_tracker = QuestTracker.new()
+		add_child(_quest_tracker)
+		_quest_tracker.setup("Task Progress — Quest %d" % qid, QUEST_STEPS[qid])
+	_tracker_t -= delta
+	if _tracker_t > 0.0:
+		return
+	_tracker_t = 0.25
+	var done: Array = []
+	if qid == 1:
+		done = [Global.approached_quest_model, q1_state >= Quest1State.SIMULATING_FAULT, exchanged_ram_0 and exchanged_ram_1,
+			replaced_ram_0 and replaced_ram_1, q1_state >= Quest1State.SUCCESS_WHITE_SCREEN]
+	else:
+		done = [Global.approached_quest_model, int(usb_quest_state) >= int(USBQuestState.HAS_USB), usb_quest_state == USBQuestState.INSERTED,
+			Global.is_pc_power_on, Global.is_os_installed]
+	_quest_tracker.set_done(done)
+
+
 func _process(delta: float) -> void:
 	super(delta)
+	_update_quest_tracker(delta)
 
 	var crosshair = get_node_or_null("UI/Crosshair")
 	if crosshair:
@@ -835,7 +870,7 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				_on_player_approached_model()
 				return
-			elif event.keycode == KEY_TAB or event.keycode == KEY_I or event.keycode == KEY_E:
+			elif event.keycode == KEY_I or event.keycode == KEY_E:
 				get_viewport().set_input_as_handled()
 				return
 
@@ -851,9 +886,9 @@ func _input(event: InputEvent) -> void:
 				_teacher_ui.advance()
 		return
 		
-	# Toggle inventory UI via I or Tab key
+	# Toggle inventory UI via the I key (Tab shows or hides the cursor)
 	if event is InputEventKey and event.pressed:
-		if event.keycode == KEY_I or event.keycode == KEY_TAB:
+		if event.keycode == KEY_I:
 			get_viewport().set_input_as_handled()
 			if inventory_ui:
 				_close_inventory()
@@ -1000,8 +1035,17 @@ func _handle_interact() -> void:
 		
 	# Handle USB insertion in Quest 2 specifically to remove it from inventory
 	if Global.active_simulator_quest == 2 and usb_quest_state == USBQuestState.HAS_USB and is_near_usb_insert:
-		# Call super to run the insertion animation and update the state
-		super()
+		# The base class inserts the drive only when it is aimed at the port. Before, the drive was taken
+		# out of the inventory and the hand even when it was not, so it was lost with the port still empty.
+		if not _aiming_at_usb_port():
+			var hint := get_node_or_null("UI/StatusPanel/StatusLabel") as Label
+			if hint:
+				hint.text = "Aim at the USB port on the PC and press [E] to insert the drive"
+				hint.modulate = Color(1.0, 0.75, 0.3)
+			return
+		await _insert_usb()
+		if usb_quest_state != USBQuestState.INSERTED:
+			return
 		_clear_held_draggable()
 		if selected_part_name == "USB Bootable Drive":
 			selected_part_name = ""
@@ -2037,11 +2081,15 @@ func _setup_design_pcs() -> void:
 	for node_name in pc_node_names:
 		var parent_node = get_node_or_null(node_name)
 		if parent_node:
-			# Prevent double-instantiation
-			if parent_node.get_child_count() > 0:
+			# Replace the untextured placeholder model (same as the other scenes); a PC that already
+			# has its design model is left alone.
+			if parent_node.get_node_or_null("DesignPCModel") != null:
 				continue
-				
+			for old in parent_node.get_children():
+				if old.name.begins_with("Sketchfab"):
+					old.queue_free()
 			var pc_instance = pc_scene.instantiate()
+			pc_instance.name = "DesignPCModel"
 			pc_instance.scale = Vector3(0.12, 0.12, 0.12)
 			
 			if node_name in ["pc_5", "pc_6", "pc_7", "pc_8"]:

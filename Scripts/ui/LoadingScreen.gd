@@ -22,7 +22,7 @@ const TIPS := [
 	"One long beep and no picture often points to a RAM problem. Reseat the modules.",
 	"A bootable USB drive needs an ISO image, the right partition scheme and a format such as NTFS.",
 	"Set the USB drive first in the boot order if the PC does not start the installer.",
-	"Press E to interact, F to use a tool, Tab for the workshop in Free Build.",
+	"Press E to interact, F to use a tool, T for the workshop in Free Build, Tab to show or hide the cursor.",
 	"Look at the thing you want to use. The prompt under the crosshair tells you what E will do.",
 	"Finished missions give you a quiz in the Quiz Bank. Answer it any time.",
 	"A static IP address must be unique in the network. Two devices with the same address will clash.",

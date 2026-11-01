@@ -392,6 +392,7 @@ func _ready() -> void:
 
 	# Strictly isolate Dirt_PC_Case to COC 4.4 only! (Hide & disable for all other quests)
 	_configure_dirt_pc_case_isolation()
+	_give_default_materials()
 
 	_setup_power_cable_colliders()
 	if is_free_build:
@@ -469,7 +470,10 @@ func _ready() -> void:
 		MissionInstructor.new().setup(self, MissionInstructor.preset_for_quest(qid), anchor)
 	# Classmates working at the lab PCs (typing, wiping the case, inspecting parts); talk to them with E.
 	if DisplayServer.get_name() != "headless" and (is_free_build or (qid >= 11 and qid <= 46)):
-		AmbientStudent.spawn_group(self, 3 if is_free_build else 2)
+		AmbientStudent.spawn_group(self, 3 if is_free_build else 2, is_free_build)
+	# Every COC opens with a short briefing: what the mission is about and what you will do.
+	if not is_free_build and qid >= 11 and qid <= 46:
+		MissionIntro.show_for(self, qid)
 
 func _remove_inventory_ui() -> void:
 	var ui_node = get_node_or_null("UI")
@@ -4932,6 +4936,38 @@ func _set_particles_emitting(n: Node, emit: bool) -> void:
 	for c in n.get_children():
 		_set_particles_emitting(c, emit)
 
+## Scene meshes that were saved without a material (the dust boxes and the router/PC LEDs) get one, so the
+## renderer is never asked about a missing material (it printed "Parameter material is null" for each).
+## COC 4.4 replaces the dust material with its own, and the LEDs are only switched on and off.
+func _give_default_materials() -> void:
+	var dust := StandardMaterial3D.new()
+	dust.albedo_color = Color(0.6, 0.55, 0.5, 0.3)
+	dust.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var dirt_root := find_child("Dirt_PC_Case", true, false)
+	if dirt_root:
+		for m in dirt_root.find_children("*", "MeshInstance3D", true, false):
+			var mi := m as MeshInstance3D
+			if mi.mesh and mi.get_active_material(0) == null:
+				mi.material_override = dust
+	for led_root in find_children("RJ45_Light_*", "Node3D", true, false):
+		for m in led_root.find_children("*", "MeshInstance3D", true, false):
+			var mi := m as MeshInstance3D
+			if mi.mesh == null or mi.get_active_material(0) != null:
+				continue
+			var n := String(mi.name).to_lower()
+			var col := Color(0.3, 1.0, 0.4)
+			if n.contains("amber"):
+				col = Color(1.0, 0.65, 0.1)
+			elif n.contains("red"):
+				col = Color(1.0, 0.2, 0.2)
+			var led := StandardMaterial3D.new()
+			led.albedo_color = col
+			led.emission_enabled = true
+			led.emission = col
+			led.emission_energy_multiplier = 2.0
+			mi.material_override = led
+
+
 func _configure_dirt_pc_case_isolation() -> void:
 	var dirt_pc_case = find_child("Dirt_PC_Case", true, false)
 	if not dirt_pc_case: return
@@ -6737,15 +6773,13 @@ func _unhandled_input(event: InputEvent) -> void:
 					elif k == KEY_4: _equip_hotbar_slot(4); get_viewport().set_input_as_handled(); return
 					elif k == KEY_Q or k == KEY_G: _unequip_active_tool(); get_viewport().set_input_as_handled(); return
 
-			elif event is InputEventMouseButton and event.pressed and not _coc4_4_tasks_status[2]:
-				var mb = event as InputEventMouseButton
-				if mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-					# The wheel only visits tools you have picked up (it used to stop on an empty slot).
-					var next_slot := _next_collected_slot(-1 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
-					if next_slot > 0:
-						_equip_hotbar_slot(next_slot)
-					get_viewport().set_input_as_handled()
-					return
+			elif (event.is_action_pressed(&"tool_prev") or event.is_action_pressed(&"tool_next")) and not _coc4_4_tasks_status[2]:
+				# Mouse wheel or the gamepad D-pad. Only tools you have picked up are visited.
+				var next_slot := _next_collected_slot(-1 if event.is_action_pressed(&"tool_prev") else 1)
+				if next_slot > 0:
+					_equip_hotbar_slot(next_slot)
+				get_viewport().set_input_as_handled()
+				return
 
 	if _quest_completed_window and is_instance_valid(_quest_completed_window):
 		if event is InputEventKey and (event as InputEventKey).pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
@@ -9828,7 +9862,7 @@ func _start_pc2_style_screen_sequence(root: Control) -> void:
 	bios_prompt_lbl.add_theme_constant_override("outline_size", 4)
 
 	if is_coc1_3:
-		bios_prompt_lbl.text = "Press [F12] or [DEL] to enter BIOS Setup..."
+		bios_prompt_lbl.text = "Press [F12] or [DEL] (or tap the button) to enter BIOS Setup..."
 		bios_prompt_lbl.visible = true
 		_is_post_listening = true
 		_post_timer = 5.0 # 5-second BIOS-key window!
@@ -9837,6 +9871,33 @@ func _start_pc2_style_screen_sequence(root: Control) -> void:
 		_is_post_listening = false
 
 	root.add_child(bios_prompt_lbl)
+
+	if is_coc1_3:
+		# Touch screens have no DEL key: the same step as a button, for the length of the key window.
+		var bios_tap := Button.new()
+		bios_tap.name = "BIOSTapButton"
+		bios_tap.text = "Enter BIOS Setup  (DEL)"
+		bios_tap.focus_mode = Control.FOCUS_NONE
+		UITheme.button(bios_tap, &"primary", 15)
+		bios_tap.anchor_left = 0.5
+		bios_tap.anchor_right = 0.5
+		bios_tap.anchor_top = 0.92
+		bios_tap.anchor_bottom = 0.92
+		bios_tap.offset_left = -130.0
+		bios_tap.offset_right = 130.0
+		bios_tap.offset_top = -24.0
+		bios_tap.offset_bottom = 24.0
+		bios_tap.pressed.connect(func():
+			if _is_post_listening:
+				_is_post_listening = false
+				_on_post_bios_key_pressed()
+			bios_tap.queue_free()
+		)
+		root.add_child(bios_tap)
+		get_tree().create_timer(5.2).timeout.connect(func():
+			if is_instance_valid(bios_tap):
+				bios_tap.queue_free()
+		)
 
 	var boot_delay = 5.0 if is_coc1_3 else 3.0
 	var timer1 = get_tree().create_timer(boot_delay)
@@ -13814,7 +13875,17 @@ func _launch_coc1_5_monitor_ui() -> void:
 	# Taskbar Panel at Bottom (matching COC 1.4 / PC_2 Taskbar styling)
 	var taskbar = PanelContainer.new()
 	taskbar.name = "TaskbarPanel"
-	taskbar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	# Pinned to the bottom edge and growing upwards (a bottom preset with a minimum height used to grow
+	# downwards, pushing the bar half off the screen).
+	taskbar.anchor_left = 0.0
+	taskbar.anchor_right = 1.0
+	taskbar.anchor_top = 1.0
+	taskbar.anchor_bottom = 1.0
+	taskbar.offset_left = 0
+	taskbar.offset_right = 0
+	taskbar.offset_top = -42
+	taskbar.offset_bottom = 0
+	taskbar.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	taskbar.custom_minimum_size.y = 42
 	var tb_style = StyleBoxFlat.new()
 	tb_style.bg_color = Color(0.08, 0.12, 0.2, 0.95)

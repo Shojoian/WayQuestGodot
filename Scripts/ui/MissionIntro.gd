@@ -1,0 +1,247 @@
+# Scripts/ui/MissionIntro.gd
+# The briefing every COC mission opens with: what the mission is about, what you will do, one tip and
+# who is teaching it. The game is paused behind it. Start with the button, Enter, Space or E.
+#   MissionIntro.show_for(host, 24)       (called by the COC scene when a mission starts)
+extends CanvasLayer
+class_name MissionIntro
+
+signal closed
+
+const NAMES := {"sophie": "Ms. Sophie", "john": "Sir John", "marie": "Ma'am Marie"}
+
+const INTROS := {
+	11: {
+		"title": "Disassemble & Assemble Desktop Hardware",
+		"about": "Take a desktop PC apart and put it back together the way a technician does, respecting which parts depend on each other.",
+		"steps": ["Unplug the power cable and disconnect the VGA cable", "Sit on the assembly chair at the workstation", "Disassemble the 9 PC components", "Reassemble the 9 PC components", "Reconnect the VGA cable and plug the power cable back in"],
+		"tip": "A part can only come out when no other part depends on it. The parts list shows what is locked.",
+	},
+	12: {
+		"title": "Operating System Setup",
+		"about": "Prepare a bootable USB drive from a WaysOS ISO image, so a PC can install an operating system from it.",
+		"steps": ["Insert the USB drive into the PC", "Turn on UPS_Main, then the main PC", "Open This PC and verify the USB drive (E:)", "Launch Rufus and select ISO, MBR and NTFS", "Create and verify the bootable USB device"],
+		"tip": "Always check that the PC sees the drive before you format it.",
+	},
+	13: {
+		"title": "Configure BIOS Settings",
+		"about": "Enter the BIOS setup while the PC starts and change the boot settings so it can start from the USB drive.",
+		"steps": ["Insert the USB drive into the PC tower", "Turn on UPS_Main and the main PC", "Press F12 or DEL during POST to enter the BIOS", "Boot tab: Legacy boot mode and USB as the first boot device", "Security tab: disable Secure Boot", "Press F10 to save the changes and reset"],
+		"tip": "Changes only count after you press F10 to save and reset.",
+	},
+	14: {
+		"title": "Install Operating System",
+		"about": "Install WaysOS 10 Pro from the bootable USB drive: partition the disk, copy the files and finish the first-time account setup.",
+		"steps": ["Boot the PC from the USB drive", "Create and choose the install partition", "Wait while the files install", "Finish the account setup (OOBE)"],
+		"tip": "Do not remove the USB drive while the installer is working.",
+	},
+	15: {
+		"title": "Install Utility Software & Drivers",
+		"about": "Make the new system usable: install the graphics and network drivers, the office suite and the archive utility, then check the hardware.",
+		"steps": ["Open the drivers folder on the storage media", "Install the display and the network driver", "Install the office suite and the archive utility", "Open Device Manager and verify driver health"],
+		"tip": "A missing driver shows up as a warning sign in Device Manager.",
+	},
+	21: {
+		"title": "Network Cable Assembly & Testing",
+		"about": "Make an Ethernet cable: line up the wires in the T568 colour code, crimp the plugs and test the cable.",
+		"steps": ["Go to the crimping chair", "Select the cable type standard", "Align the colour code on end A (pins 1 to 8)", "Align the colour code on end B (pins 1 to 8)", "Insert both ends into the LAN tester", "Power on the tester and verify the LED continuity"],
+		"tip": "T568B: orange-white, orange, green-white, blue, blue-white, green, brown-white, brown.",
+	},
+	22: {
+		"title": "Configure Router / Wireless Access Point",
+		"about": "Connect a PC to the router and set up the wireless network from the router's web page.",
+		"steps": ["Plug the RJ45 cable into the router and the PC", "Turn on the UPS and the PC", "Open the browser and go to 192.168.0.1", "Log in as admin", "Set the wireless name and security key", "Check the IP settings in CMD"],
+		"tip": "Use WPA2-PSK for the wireless security.",
+	},
+	23: {
+		"title": "Set Up Wireless Security",
+		"about": "Connect a second PC to the secured Wi-Fi network and prove that the link works.",
+		"steps": ["Turn on UPS 2", "Turn on PC 2 and open its screen", "Connect to the Wi-Fi network Ways_Assessment_AP", "Verify the connection in CMD with ipconfig and ping"],
+		"tip": "ipconfig shows the address the PC received. ping tells you whether the other side answers.",
+	},
+	24: {
+		"title": "Test Network Connectivity",
+		"about": "Check the network from both a wired PC and a wireless PC with the same two commands, ipconfig and ping.",
+		"steps": ["Turn on the main PC and check ipconfig", "Ping the gateway and PC 2", "Turn on PC 2 and check its ipconfig", "Ping the gateway and the main PC"],
+		"tip": "If the gateway does not answer, check the cable and the router before anything else.",
+	},
+	31: {
+		"title": "Set a Static IP Address on PC 1",
+		"about": "Give the server PC a fixed address, so every other machine can always find it.",
+		"steps": ["Connect the LAN cable to PC 1 and to the server switch", "Turn on the server switch, UPS 1 and PC 1", "Open Network Connections (ncpa.cpl)", "Assign the static IP 192.168.2.2", "Verify in CMD with ipconfig and ping"],
+		"tip": "A static address must be unique in the network. Two devices with the same address clash.",
+	},
+	32: {
+		"title": "Promote Domain Controller",
+		"about": "Turn the server into a domain controller by installing Active Directory Domain Services and creating a new domain.",
+		"steps": ["Install the Active Directory Domain Services role", "Create a new forest with the root domain circuit.local", "Set the DSRM password", "Complete the promotion and restart", "Log in as the domain administrator"],
+		"tip": "Read each wizard page. The promotion only works if the root domain name is typed correctly.",
+	},
+	33: {
+		"title": "Create a Domain User Account",
+		"about": "Create the user student1 in Active Directory Users and Computers.",
+		"steps": ["Open Active Directory Users and Computers", "Go to the Users container of circuit.local", "Create the new user student1", "Set the password Password123 and never expire", "Complete the account and verify it in ADUC"],
+		"tip": "Passwords on school machines usually expire. Tick the option that stops that for this account.",
+	},
+	34: {
+		"title": "Configure and Activate a DHCP Scope",
+		"about": "Set up DHCP so computers get their addresses automatically.",
+		"steps": ["Open DHCP Manager from the Server Manager tools", "Start the New Scope Wizard under IPv4 (Scope1)", "Define the IP pool 192.168.2.10 to 192.168.2.50", "Configure the gateway 192.168.2.1 and the DNS server 192.168.2.2", "Activate the scope and verify its status"],
+		"tip": "A scope hands out addresses only after it is activated.",
+	},
+	35: {
+		"title": "Join PC 2 to the Domain",
+		"about": "Connect a client PC to the network, let it get an address from DHCP and join it to the domain.",
+		"steps": ["Connect PC 2 and turn on the client hardware", "Verify the DHCP lease with ipconfig /all", "Open System Properties and join the domain circuit.local", "Authorize with the domain administrator credentials", "Restart PC 2 and log in as the domain user circuit\\student1"],
+		"tip": "If PC 2 has no address, the DHCP scope is not active yet.",
+	},
+	41: {
+		"title": "Create a Restore Point and Registry Backup",
+		"about": "Protect the system before maintenance with a restore point and a copy of the registry.",
+		"steps": ["Power on UPS 2 and PC 2", "Open System Protection with sysdm.cpl", "Configure protection on drive C:", "Create the restore point Before_Maintenance_RP", "Open the Registry Editor and export Registry_Backup"],
+		"tip": "Make the restore point before you change anything, not after.",
+	},
+	42: {
+		"title": "Create a System Image Backup",
+		"about": "Save a full copy of the system so it can be restored after a disaster.",
+		"steps": ["Open Backup and Restore (sdclt)", "Select Create a system image in the left sidebar", "Choose the Backup Drive (D:) as the destination", "Confirm the settings and the partitions", "Start the backup and verify that it succeeded"],
+		"tip": "A system image backs up the whole system. A file backup only saves the files you choose.",
+	},
+	43: {
+		"title": "Software Maintenance & Threat Remediation",
+		"about": "Keep the PC healthy: clean the disk, optimise the drive and remove a threat found by a scan.",
+		"steps": ["Power on UPS 2 and PC 2", "Run Disk Cleanup on drive C:", "Defragment and optimise drive C:", "Run the Windows Security Quick Scan", "Quarantine and remediate the threats"],
+		"tip": "Scan first, then remove. Do not delete files you have not checked.",
+	},
+	44: {
+		"title": "Hardware Preventive Inspection & 5S Cleaning",
+		"about": "Inspect the hardware safely, clean it with the right tools and organise the workplace with the 5S method.",
+		"steps": ["Unplug the PC power cable", "Remove the PC case side panel", "Clean the PC components (5S) with the tools", "Reinstall the PC case side panel", "Reconnect the power cable and turn on the main PC"],
+		"tip": "Keys 1-4 or the mouse wheel choose a tool. Hold the tool and use it on the dusty parts.",
+	},
+	45: {
+		"title": "Network & Connection Troubleshooting",
+		"about": "Find and fix a network problem step by step, from the cable to the browser.",
+		"steps": ["Connect the RJ45 cable to the PC socket", "Power cycle the router (5 second reset)", "Power on the PC and run ipconfig /renew", "Run the gateway and DNS ping tests", "Verify internet access in the web browser"],
+		"tip": "Work from the bottom up: cable, router, address, then the internet.",
+	},
+	46: {
+		"title": "System Recovery & Disaster Restore",
+		"about": "Bring a broken system back to a working state using the recovery USB drive and System Restore.",
+		"steps": ["Pick up the USB recovery media and insert it", "Power on the UPS and the main PC, then reach the desktop", "Open System Protection (sysdm.cpl)", "Run the System Restore Wizard to the baseline", "Restart the PC and verify the recovery"],
+		"tip": "Choose the baseline restore point, the one made before the problem started.",
+	},
+}
+
+var _prev_paused: bool = false
+var _prev_mouse: Input.MouseMode = Input.MOUSE_MODE_VISIBLE
+var _quest_id: int = 0
+var _done: bool = false
+
+
+## Opens the briefing for `quest_id` over `host`. Does nothing for a mission without one, in headless
+## runs, or when Global.skip_mission_intro is set (used by the automated tests).
+static func show_for(host: Node, quest_id: int) -> MissionIntro:
+	if not INTROS.has(quest_id) or DisplayServer.get_name() == "headless" or Global.skip_mission_intro:
+		return null
+	var intro := MissionIntro.new()
+	intro._quest_id = quest_id
+	host.add_child(intro)
+	return intro
+
+
+func _ready() -> void:
+	layer = 300
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_prev_paused = get_tree().paused
+	_prev_mouse = Input.mouse_mode
+	get_tree().paused = true
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	for a in [&"move_forward", &"move_back", &"move_left", &"move_right", &"sprint", &"jump", &"interact", &"use_tool"]:
+		Input.action_release(a)
+	_build()
+
+
+func _build() -> void:
+	var data: Dictionary = INTROS[_quest_id]
+	var preset := MissionInstructor.preset_for_quest(_quest_id)
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(root)
+	var dim := ColorRect.new()
+	dim.color = Color(0.01, 0.03, 0.08, 0.82)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(dim)
+
+	var view := get_viewport().get_visible_rect().size
+	var width := minf(640.0, view.x - 32.0)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UITheme.panel(18, Color(0.05, 0.09, 0.19, 0.98), Color(0.0, 0.85, 1.0, 0.6), 22))
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	panel.custom_minimum_size = Vector2(width, 0)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	root.add_child(panel)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	panel.add_child(v)
+
+	var coc := "COC %d.%d" % [_quest_id / 10, _quest_id % 10]
+	v.add_child(UITheme.label(coc.to_upper() + "  ·  MISSION BRIEFING", 12, UITheme.ACCENT))
+	var title := UITheme.label(String(data["title"]), 24, UITheme.TEXT)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(title)
+	v.add_child(UITheme.label("🎓  %s will guide you. Look at them and press E for a hint." % NAMES.get(preset, "Your instructor"), 12, UITheme.MUTED))
+
+	var about := UITheme.label(String(data["about"]), 15, UITheme.TEXT)
+	about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(about)
+
+	v.add_child(UITheme.label("IN THIS MISSION YOU WILL", 12, UITheme.ACCENT))
+	var n := 1
+	for s in data["steps"]:
+		var line := UITheme.label("%d.  %s" % [n, String(s)], 14, Color(0.85, 0.9, 0.95))
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(line)
+		n += 1
+
+	var tip := UITheme.label("💡  " + String(data["tip"]), 13, UITheme.WARN)
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(tip)
+
+	var btn := Button.new()
+	btn.text = "START MISSION"
+	btn.custom_minimum_size = Vector2(0, 50)
+	btn.focus_mode = Control.FOCUS_ALL
+	UITheme.button(btn, &"primary", 16)
+	btn.pressed.connect(_close)
+	v.add_child(btn)
+	btn.grab_focus.call_deferred()
+	v.add_child(UITheme.label("Enter, Space or E also starts. Tap the button on a touch screen.", 11, UITheme.MUTED))
+
+	panel.modulate.a = 0.0
+	create_tween().tween_property(panel, "modulate:a", 1.0, 0.25)
+
+
+func _input(event: InputEvent) -> void:
+	if _done:
+		return
+	if event.is_action_pressed("interact") or event.is_action_pressed("ui_accept"):
+		get_viewport().set_input_as_handled()
+		_close()
+	elif event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_SPACE or event.keycode == KEY_ENTER):
+		get_viewport().set_input_as_handled()
+		_close()
+
+
+func _close() -> void:
+	if _done:
+		return
+	_done = true
+	Global.play_click()
+	get_tree().paused = _prev_paused
+	if _prev_mouse == Input.MOUSE_MODE_CAPTURED and not Global.is_mobile:
+		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	closed.emit()
+	queue_free()

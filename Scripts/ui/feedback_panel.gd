@@ -130,7 +130,9 @@ func _on_request_completed(result: int, code: int, _headers: PackedStringArray, 
 	if result != HTTPRequest.RESULT_SUCCESS:
 		_set_status("Saved on this device. It will be sent when you are online.", UITheme.WARN)
 		return
-	var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
+	# A missing endpoint answers with an HTML page: do not feed that to the JSON parser.
+	var text := body.get_string_from_utf8().strip_edges()
+	var parsed: Variant = JSON.parse_string(text) if text.begins_with("{") else null
 	if code == 200 and parsed is Dictionary and parsed.get("success", false):
 		if not _queue.is_empty():
 			_queue.pop_front()

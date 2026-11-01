@@ -154,7 +154,30 @@ var spawn_positions: Array[Vector3] = [
 	Vector3(-5.0, 4.4, -11.5)
 ]
 
+## True while the player has shown the cursor with Tab (the camera stops turning, the mouse can click the HUD).
+var cursor_free: bool = false
+
+
+## Tab shows or hides the mouse cursor. Only from walking around: menus, monitors and the assembly mode
+## already show it. Not on touch devices.
+func _toggle_cursor() -> void:
+	if DisplayServer.get_name() == "headless" or Global.is_mobile:
+		return
+	var capturing := Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED
+	if not capturing and not cursor_free:
+		return
+	cursor_free = capturing
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE if cursor_free else Input.MOUSE_MODE_CAPTURED)
+	var cross := get_node_or_null("UI/Crosshair") as CanvasItem
+	if cross:
+		cross.visible = not cursor_free
+	GameAudio.play("toggle_on" if cursor_free else "toggle_off", -8.0)
+	if has_method("_show_free_toast"):
+		call("_show_free_toast", "Cursor shown. Press Tab to hide it." if cursor_free else "Cursor hidden.", 1.6)
+
+
 func _ready() -> void:
+	FreeBuildWorkshop.ensure_actions()
 	# Enable mouse capture for room exploration
 	if DisplayServer.get_name() != "headless":
 		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
@@ -549,6 +572,19 @@ func _pc_fully_assembled() -> bool:
 		if not sm.is_part_installed(part_name):
 			return false
 	return true
+
+
+## True when the crosshair is on the PC's USB port (within reach).
+func _aiming_at_usb_port() -> bool:
+	if hovered_server_button == "USB_PC":
+		return true
+	var target: Node3D = usb_insert_node
+	if target == null:
+		target = get_node_or_null("AssemblyArea/USB_PC") as Node3D
+	if target == null or player_camera == null:
+		return false
+	var to := target.global_position - player_camera.global_position
+	return to.length() < 6.0 and (-player_camera.global_transform.basis.z).dot(to.normalized()) > 0.8
 
 
 func _setup_player_arms() -> void:
@@ -2077,6 +2113,10 @@ func _equip_part_by_index(index: int) -> void:
 func _input(event: InputEvent) -> void:
 	if has_node("GoodJobPopup") or has_node("TutorialExitPopupLayer") or get_node_or_null("PauseMenuCanvas") != null:
 		return
+	if event.is_action_pressed("toggle_cursor") and not event.is_echo() and not is_assembly_mode and not is_crimping_mode and not is_chairs3_mode:
+		_toggle_cursor()
+		get_viewport().set_input_as_handled()
+		return
 	if DisplayServer.get_name() == "headless":
 		return
 
@@ -2113,7 +2153,7 @@ func _input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed:
 			# Only capture mouse when monitor overlay is NOT active and mobile controls are NOT present
 			if not (pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay)) and not (pc2_monitor_overlay and is_instance_valid(pc2_monitor_overlay)):
-				if Input.get_mouse_mode() == Input.MOUSE_MODE_VISIBLE and not _is_mobile():
+				if Input.get_mouse_mode() == Input.MOUSE_MODE_VISIBLE and not _is_mobile() and not cursor_free:
 					Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 			# Sitting and crimping are only on Interact (E / touch button), never on a stray mouse click.
 				

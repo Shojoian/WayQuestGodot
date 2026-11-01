@@ -46,6 +46,12 @@ func _process(delta: float) -> void:
 
 ## Small pill under the crosshair that says what Interact will do right now.
 func _update_prompt() -> void:
+	# An empty status bar is a blank rounded box at the bottom of the screen: hide it until it has text.
+	if _ui and is_instance_valid(_ui):
+		var sp := _ui.get_node_or_null("StatusPanel") as CanvasItem
+		var sl := _ui.get_node_or_null("StatusPanel/StatusLabel") as Label
+		if sp and sl:
+			sp.modulate.a = 0.0 if sl.text.strip_edges() == "" else 1.0
 	if _host == null:
 		_host = _ui.get_parent() if _ui else null
 	if _host == null or not _host.has_method("_arm_action_for_interact"):
