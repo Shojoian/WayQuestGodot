@@ -111,9 +111,10 @@ func _test_no_wall_crossing(data: CampusData) -> void:
 	print("")
 	print("=== wall crossings ===")
 	# Door stubs are supposed to end inside a footprint; walkways are not.
+	# A walkway the graph already dropped as blocked is never routed, so skip it.
 	var bad: Array = []
 	for p in data.paths:
-		if bool(p.get("entrance", false)):
+		if bool(p.get("entrance", false)) or bool(p.get("blocked", false)):
 			continue
 		var pts: PackedVector2Array = p["pts"]
 		for i in range(1, pts.size()):

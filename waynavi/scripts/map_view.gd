@@ -22,8 +22,6 @@ const C_CAMPUS := Color("f7f6f0")
 const C_CAMPUS_EDGE := Color("d5dccb")
 const C_BLD := Color("dde3ec")
 const C_BLD_EDGE := Color("c3cdda")
-const C_BLD_NEW := Color("e8dfef")
-const C_BLD_NEW_EDGE := Color("cfc2dc")
 const C_PATH_CASE := Color("ddd5c4")
 const C_PATH := Color("fffdf7")
 const C_ROUTE_CASE := Color("ffffff")
@@ -43,7 +41,6 @@ const C_ACCENT := Color("f0a02a")
 ## supplies the ground, so the vector furniture switches to translucent washes
 ## with bright edges: the roofs stay visible and the walkways still read.
 const C_SAT_BLD := Color(0.55, 0.72, 1.0, 0.22)
-const C_SAT_BLD_NEW := Color(0.78, 0.55, 1.0, 0.26)
 const C_SAT_BLD_EDGE := Color(1, 1, 1, 0.92)
 ## Dark rim under that outline, so a footprint still reads on a bright metal roof.
 const C_SAT_EDGE_CASE := Color(0.03, 0.06, 0.10, 0.42)
@@ -722,8 +719,8 @@ func _draw() -> void:
 		var surface := str(b.get("surface", "solid"))
 		var covered := surface == "covered_open"
 		var ground := surface == "open"
-		var fill := C_BLD_NEW if bool(b["is_new"]) else C_BLD
-		var edge := C_BLD_NEW_EDGE if bool(b["is_new"]) else C_BLD_EDGE
+		var fill := C_BLD
+		var edge := C_BLD_EDGE
 		if covered:
 			fill = C_COVERED
 			edge = C_COVERED_EDGE
@@ -733,7 +730,7 @@ func _draw() -> void:
 		if show_image:
 			# over imagery a wash plus a bright edge marks the footprint without
 			# hiding the roof the picture already shows
-			fill = C_SAT_BLD_NEW if bool(b["is_new"]) else C_SAT_BLD
+			fill = C_SAT_BLD
 			edge = C_SAT_BLD_EDGE
 			if covered:
 				fill = C_SAT_COVERED

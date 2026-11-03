@@ -111,8 +111,8 @@ func _test_evac(nav: Node) -> void:
 	if empty != null:
 		for l in empty.find_children("*", "Label", true, false):
 			said += (l as Label).text + " "
-	check("no areas shows 'No added evacuation area yet.'",
-		said.contains("No added evacuation area yet."), said)
+	check("no areas shows 'No evacuation areas have been added yet.'",
+		said.contains("No evacuation areas have been added yet."), said)
 	check("and nothing is drawn", nav.map.evac_areas.is_empty() and not nav._evac_on, "")
 	nav._on_evac_done(ok, 500, PackedStringArray(), PackedByteArray())
 	check("a server error does not crash or claim 'none'", nav.get_node_or_null("EvacEmptyPopup") == null
@@ -156,7 +156,7 @@ func _test_evac(nav: Node) -> void:
 					text += (l as Label).text + " "
 			check("arriving shows the evacuation safety message",
 				text.contains("You have successfully arrived at the evacuation area!")
-				and text.contains("follow the instructions of the emergency personnel")
+				and text.contains("follow the instructions of the emergency staff")
 				and text.contains("Be safe! Stay alert!"), text)
 		nav._evac_btn.pressed.emit()
 		check("pressing again hides the areas", nav.map.evac_areas.is_empty() and not nav._evac_on, "")

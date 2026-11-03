@@ -49,7 +49,7 @@ func _initialize_offline_cache_settings() -> void:
 	label_settings_normal.font_color = Color(0.8, 0.9, 1, 0.9)
 	
 	var offline_label = Label.new()
-	offline_label.text = "📦  OFFLINE CAMPUS DATA"
+	offline_label.text = "📦  USE WITHOUT INTERNET"
 	offline_label.label_settings = label_settings_normal
 	scroll_vbox.add_child(offline_label)
 	
@@ -60,7 +60,7 @@ func _initialize_offline_cache_settings() -> void:
 	scroll_vbox.add_child(offline_status_label)
 	
 	download_offline_btn = Button.new()
-	download_offline_btn.text = "📥 Download All For Offline Use"
+	download_offline_btn.text = "📥 Download All Campus Photos"
 	download_offline_btn.focus_mode = Control.FOCUS_NONE
 	download_offline_btn.custom_minimum_size = Vector2(0, 36)
 	download_offline_btn.pressed.connect(_start_offline_download)
@@ -69,13 +69,13 @@ func _initialize_offline_cache_settings() -> void:
 func _get_cache_status_text() -> String:
 	var total = Global.nodes_data.size()
 	if total == 0:
-		return "Cached campus data ready."
+		return "Saved campus data is ready."
 	var cached_count = 0
 	for nid in Global.nodes_data:
 		var path = Global.nodes_data[nid].get("photo_path", "")
 		if path != "" and Global.has_image_in_disk_cache(path):
 			cached_count += 1
-	return "Saved offline: %d / %d Panospheres" % [cached_count, total]
+	return "Saved: %d / %d campus photos" % [cached_count, total]
 
 func _start_offline_download() -> void:
 	Global.play_click()
@@ -91,7 +91,7 @@ func _start_offline_download() -> void:
 				
 	if _offline_download_queue.is_empty():
 		if offline_status_label:
-			offline_status_label.text = "✔ All %d Panospheres already saved for offline use!" % Global.nodes_data.size()
+			offline_status_label.text = "✔ All %d campus photos are already saved!" % Global.nodes_data.size()
 		return
 		
 	_offline_download_total = _offline_download_queue.size()
@@ -115,7 +115,7 @@ func _pump_offline_download() -> void:
 			download_offline_btn.disabled = false
 			download_offline_btn.text = "✔ Download Complete"
 		if offline_status_label:
-			offline_status_label.text = "✔ All %d Panospheres saved! Ready for offline use." % Global.nodes_data.size()
+			offline_status_label.text = "✔ All %d campus photos saved! You can now use the app without internet." % Global.nodes_data.size()
 		return
 		
 	var next_path = _offline_download_queue.pop_front()

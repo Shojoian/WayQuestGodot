@@ -541,7 +541,7 @@ func _build_ui() -> void:
 	title_row.add_theme_constant_override("separation", 8)
 	box.add_child(title_row)
 
-	var back := _round_button("<", "Back to Select Mode", _go_back)
+	var back := _round_button("<", "Go back", _go_back)
 	back.custom_minimum_size = Vector2(36, 36)
 	back.add_theme_font_size_override("font_size", 16)
 	title_row.add_child(back)
@@ -559,7 +559,7 @@ func _build_ui() -> void:
 	# --- GPS status pill (tap it to centre the map on the fix)
 	_gps_pill = PanelContainer.new()
 	_gps_pill.mouse_filter = Control.MOUSE_FILTER_PASS
-	_gps_pill.tooltip_text = "Locating..."
+	_gps_pill.tooltip_text = "Finding you..."
 	_gps_pill.gui_input.connect(_on_gps_pill_input)
 	var pill_style := StyleBoxFlat.new()
 	pill_style.bg_color = C_CHIP
@@ -579,7 +579,7 @@ func _build_ui() -> void:
 	_gps_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_gps_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pill_row.add_child(_gps_dot)
-	_gps_text = _label("Locating...", 11, C_MUTED)
+	_gps_text = _label("Finding you...", 11, C_MUTED)
 	pill_row.add_child(_gps_text)
 	_update_gps_pill()
 
@@ -636,7 +636,7 @@ func _build_ui() -> void:
 	cb_row.add_theme_constant_override("separation", 8)
 	_calib_banner.add_child(cb_row)
 	cb_row.add_child(_wrap_label(
-		"Compass is inaccurate. Wave your phone in a figure-8 to calibrate it.", 12, C_TEXT))
+		"Compass is not accurate. Move your phone in a figure-8 shape to fix it.", 12, C_TEXT))
 	var cb_ok := _button("OK", false, func() -> void: _calib_banner.visible = false)
 	cb_ok.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	cb_row.add_child(cb_ok)
@@ -654,24 +654,24 @@ func _build_ui() -> void:
 
 	# Shown only while a hand pan / zoom has paused the heading-up view; tapping
 	# it turns the map back to the walking direction and follows again.
-	_recenter_btn = _round_button("N", "Resume heading-up navigation", func() -> void:
+	_recenter_btn = _round_button("Follow", "Turn the map to face where you are going", func() -> void:
 		map.start_follow()
 		_sync_recenter())
 	_recenter_btn.add_theme_color_override("font_color", C_AMBER)
 	_recenter_btn.visible = false
 	_zoom_col.add_child(_recenter_btn)
 	# evacuation areas stay hidden until this is pressed
-	_evac_btn = _round_button("Evac", "Evacuation areas", _toggle_evac)
+	_evac_btn = _round_button("Safety", "Evacuation areas", _toggle_evac)
 	_evac_btn.add_theme_font_size_override("font_size", 13)
 	_zoom_col.add_child(_evac_btn)
-	var zme := _round_button("Me", "Centre on my location", _locate)
+	var zme := _round_button("Find\nme", "Show where I am", _locate)
 	zme.add_theme_font_size_override("font_size", 13)
 	_zoom_col.add_child(zme)
 	_zoom_col.add_child(_round_button("+", "Zoom in", func(): map.zoom_by(1.35, map.size * 0.5)))
 	_zoom_col.add_child(_round_button("-", "Zoom out", func(): map.zoom_by(1.0 / 1.35, map.size * 0.5)))
-	# an overview: stop following (the "N" button resumes it), or the follow
+	# an overview: stop following (the "Follow" button resumes it), or the follow
 	# camera would drag the view straight back to the walker
-	var zfit := _round_button("Fit", "Fit campus", func():
+	var zfit := _round_button("Full\nmap", "Show the whole campus", func():
 		map.follow = false
 		map.pause_auto_rotate()
 		map.fit_campus(true))
@@ -688,7 +688,7 @@ func _build_ui() -> void:
 	compass_style.content_margin_bottom = 9
 	_compass_wrap.add_theme_stylebox_override("panel", compass_style)
 	_compass_wrap.mouse_filter = Control.MOUSE_FILTER_STOP
-	_compass_wrap.tooltip_text = "Compass - tap to centre on your location"
+	_compass_wrap.tooltip_text = "Compass - tap to show where you are"
 	_compass_wrap.gui_input.connect(_on_compass_input)
 	_compass_wrap.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	_compass_wrap.position = Vector2(MARGIN, 131)
@@ -753,7 +753,7 @@ func _build_ui() -> void:
 	handle.flat = true
 	handle.focus_mode = Control.FOCUS_NONE
 	handle.custom_minimum_size = Vector2(0, 20)
-	handle.tooltip_text = "Minimize or maximize the directions"
+	handle.tooltip_text = "Show more or less of the directions"
 	handle.pressed.connect(_toggle_sheet_min)
 	sheet_root.add_child(handle)
 	var bar := Panel.new()
@@ -956,10 +956,10 @@ func _distance_from_start(node_id: String) -> String:
 	if _gps_ok and not _on_campus:
 		return "you are not on campus"
 	if not data.can_walk_between(_start_node, node_id):
-		return "no mapped path from your location"
+		return "no walking path from where you are"
 	var ids := data.shortest_path(_start_node, node_id)
 	if ids.is_empty():
-		return "no mapped path"
+		return "no walking path"
 	var length := data.path_length(ids) + _start_offset
 	return "%s walk | %s" % [
 		CampusData.format_distance(length), CampusData.format_time(length)]
@@ -1003,7 +1003,7 @@ func _on_poi_tapped(office: Dictionary) -> void:
 ## Tapping a footprint walks to it when the database lists it.
 func _on_building_tapped(b: Dictionary) -> void:
 	if str(b.get("label", "")) == "":
-		_toast_msg("This building is not in the WayQuest directory yet")
+		_toast_msg("This building is not in WayQuest yet")
 		return
 	for o in data.offices:
 		if o["pos"] == b["center"]:
@@ -1011,7 +1011,7 @@ func _on_building_tapped(b: Dictionary) -> void:
 			return
 	var node := data.nearest_node(b["center"], 60.0)
 	if node == "":
-		_toast_msg("No walkway reaches " + str(b.get("label", "that building")))
+		_toast_msg("There is no path to " + str(b.get("label", "that building")))
 		return
 	var dest := {
 		"id": str(b.get("sid", "")),
@@ -1222,7 +1222,7 @@ func _build_steps(ids: Array, target: String) -> Array:
 	steps.append({"kind": "start", "text": "Start from your location", "dist": 0.0, "idx": 0})
 	if _start_offset > 4.0:
 		steps.append({
-			"kind": "walk", "text": "Continue to the mapped walkway",
+			"kind": "walk", "text": "Walk to the nearest path",
 			"dist": _start_offset, "idx": 0,
 		})
 
@@ -1269,13 +1269,13 @@ func _build_steps(ids: Array, target: String) -> Array:
 		var compass := _compass(heading)
 		var text := ""
 		if gi == 0:
-			text = "Head %s along the walkway" % compass
+			text = "Walk %s along the path" % compass
 		else:
 			var turn := wrapf(heading - prev_heading, -180.0, 180.0)
 			if absf(turn) >= 40.0:
-				text = "Turn %s, then head %s" % ["right" if turn > 0.0 else "left", compass]
+				text = "Turn %s, then walk %s" % ["right" if turn > 0.0 else "left", compass]
 			else:
-				text = "Continue %s" % compass
+				text = "Keep going %s" % compass
 		prev_heading = heading
 		steps.append({
 			"kind": "walk", "text": text,
@@ -1284,7 +1284,7 @@ func _build_steps(ids: Array, target: String) -> Array:
 
 	if _unmapped_leg > 0.01:
 		steps.append({
-			"kind": "walk", "text": "Continue to the entrance (unmapped stretch)",
+			"kind": "walk", "text": "Walk to the entrance",
 			"dist": _unmapped_leg, "idx": ids.size() - 1,
 		})
 	steps.append({
@@ -1451,7 +1451,7 @@ func _to_next_step_m() -> float:
 
 func _toggle_voice() -> void:
 	_voice.set_enabled(not _voice.enabled)
-	_toast_msg("Voice directions on" if _voice.enabled else "Voice directions muted")
+	_toast_msg("Voice directions on" if _voice.enabled else "Voice directions off")
 	_refresh_sheet()
 
 
@@ -1551,7 +1551,7 @@ func _build_idle_sheet() -> void:
 	loc.add_child(info)
 	info.add_child(_label("Your location", 14, C_TEXT, true))
 	info.add_child(_wrap_label(_gps_detail(), 11, C_MUTED))
-	var find := _button("Locate", false, _locate)
+	var find := _button("Find me", false, _locate)
 	find.add_theme_font_size_override("font_size", 12)
 	find.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	loc.add_child(find)
@@ -1619,7 +1619,7 @@ func _build_route_sheet() -> void:
 	if summary != "":
 		titles.add_child(_wrap_label(summary, 12, C_MUTED))
 	if not _gps_ok:
-		titles.add_child(_wrap_label("Waiting for a location fix", 13, C_MUTED))
+		titles.add_child(_wrap_label("Finding your location...", 13, C_MUTED))
 	elif not _on_campus:
 		titles.add_child(_wrap_label("%s from campus - no walking route" %
 			CampusData.format_distance(data.distance_to_campus_m(_gps_px)), 13, C_MUTED))
@@ -1635,11 +1635,11 @@ func _build_route_sheet() -> void:
 				CampusData.format_distance(left), CampusData.format_time(left)]
 		titles.add_child(_wrap_label(summary_text, 13, C_MUTED))
 	else:
-		titles.add_child(_wrap_label("No mapped walking path from here", 13, C_MUTED))
+		titles.add_child(_wrap_label("No walking path from here", 13, C_MUTED))
 
 	# speaker (mute / unmute the voice) and minimize / maximize, beside the title
-	_voice_btn = _round_button("", "Mute voice directions" if _voice.enabled
-		else "Unmute voice directions", _toggle_voice)
+	_voice_btn = _round_button("", "Turn off voice directions" if _voice.enabled
+		else "Turn on voice directions", _toggle_voice)
 	_voice_btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var spk := Control.new()
 	spk.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1647,13 +1647,13 @@ func _build_route_sheet() -> void:
 	spk.draw.connect(_draw_speaker.bind(spk))
 	_voice_btn.add_child(spk)
 	head.add_child(_voice_btn)
-	var size_btn := _button("Maximize" if _sheet_min else "Minimize", false, _toggle_sheet_min)
+	var size_btn := _button("Show steps" if _sheet_min else "Hide steps", false, _toggle_sheet_min)
 	size_btn.add_theme_font_size_override("font_size", 12)
 	size_btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	head.add_child(size_btn)
 	# minimized hides the Clear row, so navigation must still be endable here
 	if _sheet_min:
-		var end := _button("End", false, _clear_route)
+		var end := _button("Stop", false, _clear_route)
 		end.add_theme_font_size_override("font_size", 12)
 		end.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		head.add_child(end)
@@ -1701,7 +1701,7 @@ func _build_route_sheet() -> void:
 	var from_label := _wrap_label(from_text, 12, C_MUTED)
 	from_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	from_row.add_child(from_label)
-	var here := _button("Locate", false, _locate)
+	var here := _button("Find me", false, _locate)
 	here.add_theme_font_size_override("font_size", 12)
 	here.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	from_row.add_child(here)
@@ -1732,15 +1732,15 @@ func _build_route_sheet() -> void:
 	actions.add_theme_constant_override("separation", 8)
 	_sheet_box.add_child(actions)
 	if _arrived:
-		var done := _button("Clear", true, _clear_route)
+		var done := _button("Done", true, _clear_route)
 		done.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		actions.add_child(done)
 	else:
-		var go := _button("Locate me", true, _locate)
+		var go := _button("Find me", true, _locate)
 		go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		go.disabled = not _gps_ok
 		actions.add_child(go)
-		actions.add_child(_button("Clear", false, _clear_route))
+		actions.add_child(_button("Stop", false, _clear_route))
 
 
 ## The "you are here" confirmation that replaces the step list on arrival.
@@ -1870,7 +1870,7 @@ func _on_gps_fix(fix: Dictionary) -> void:
 		_magnet.reset()
 	var dr: bool = str(fix.get("source", "")) == GpsScript.SOURCE_DR
 	if dr and not _was_dr:
-		_toast_msg("GPS signal lost - estimating your position")
+		_toast_msg("GPS signal lost - your location may not be exact")
 	_was_dr = dr
 	_resolve_start()
 	if map != null:
@@ -1897,7 +1897,7 @@ func _on_gps_fix(fix: Dictionary) -> void:
 	_refresh_sheet_if_changed()
 	if not _gps_hint_shown and str(fix.get("source", "")) == GpsScript.SOURCE_DEMO:
 		_gps_hint_shown = true
-		_toast_msg("No device GPS - " + str(fix.get("place", "using a demo spot")))
+		_toast_msg("No GPS on this phone - " + str(fix.get("place", "using a sample location")))
 
 
 ## Rebuilds the route only when that is worth doing. Recomputing on every fix
@@ -1934,12 +1934,12 @@ func _maybe_recompute() -> void:
 		if OS.is_debug_build():
 			print("[route] off route %.0f m: rerouting" % _off_m)
 		_off_streak = 0
-		_voice.say("Rerouting", true)
+		_voice.say("Finding a new way", true)
 		_compute_route(_dest, false)
 		# the new line gets its own colour; the old one is already gone
 		map.route_color = CampusMapView.C_REROUTE
 		map.queue_redraw()
-		_toast_msg("Rerouting...")
+		_toast_msg("Finding a new way...")
 		return
 	var new_m := float(route["total_m"]) + _unmapped_leg
 	# current_m must be what is LEFT of the current route, not its original
@@ -2151,7 +2151,7 @@ func _set_arrived() -> void:
 	_refresh_sheet()
 	if str(_dest.get("id", "")).begins_with("evac_"):
 		_show_popup("You have successfully arrived at the evacuation area!",
-			"Please make sure to stay safe and follow the instructions of the emergency personnel.\n\nBe safe! Stay alert!",
+			"Please stay safe and follow the instructions of the emergency staff.\n\nBe safe! Stay alert!",
 			"ArrivalPopup")
 	else:
 		_show_popup("You have arrived!", "You have successfully arrived at %s."
@@ -2227,7 +2227,7 @@ func _on_evac_done(result: int, code: int, _headers: PackedStringArray,
 	if _evac_http != null:
 		_evac_http.queue_free()
 		_evac_http = null
-	_evac_btn.text = "Evac"
+	_evac_btn.text = "Safety"
 	var areas: Variant = null
 	if result == HTTPRequest.RESULT_SUCCESS and code == 200:
 		areas = data.evac_areas_from_json(body.get_string_from_utf8())
@@ -2236,7 +2236,7 @@ func _on_evac_done(result: int, code: int, _headers: PackedStringArray,
 			"Could not load the evacuation areas. Check your internet connection and try again.")
 		return
 	if (areas as Array).is_empty():
-		_show_popup("Evacuation areas", "No added evacuation area yet.", "EvacEmptyPopup")
+		_show_popup("Evacuation areas", "No evacuation areas have been added yet.", "EvacEmptyPopup")
 		return
 	_evac_areas = areas
 	_set_evac_visible(true)
@@ -2267,7 +2267,7 @@ func _set_evac_visible(on: bool) -> void:
 func _find_nearest_evac() -> void:
 	if not _gps_ok or not _on_campus:
 		_show_popup("Evacuation areas",
-			"Waiting for your location on campus to find the nearest evacuation area.")
+			"Finding where you are on campus. Please try again in a moment.")
 		return
 	var best := {}
 	var best_node := ""
@@ -2282,11 +2282,11 @@ func _find_nearest_evac() -> void:
 			best = ev
 			best_node = node
 	if best.is_empty():
-		_show_popup("Evacuation areas", "No walking route to an evacuation area was found.")
+		_show_popup("Evacuation areas", "No walking path to an evacuation area was found.")
 		return
 	_select_office({"id": "evac_%d" % int(best["id"]), "name": str(best["name"]),
 		"node": best_node, "pos": best["center"], "poly": best["poly"]}, true)
-	_voice.say("Heading to " + str(best["name"]), true)
+	_voice.say("Going to " + str(best["name"]), true)
 
 
 ## The walkway vertex an area is walked to: for a drawn area, the vertex inside
@@ -2317,24 +2317,24 @@ func _on_gps_status(text: String) -> void:
 func _update_gps_pill() -> void:
 	if _gps_text == null or _gps_dot == null:
 		return
-	var text := "Locating..."
+	var text := "Finding you..."
 	var tint := C_MUTED
 	if _gps_ok:
 		match str(_gps_fix.get("source", "")):
 			GpsScript.SOURCE_DEMO:
-				text = "GPS demo"
+				text = "Test GPS"
 				tint = C_AMBER
 			GpsScript.SOURCE_API:
-				text = "GPS approx"
+				text = "GPS rough"
 				tint = C_GOOD
 			GpsScript.SOURCE_MANUAL:
-				text = "GPS fixed"
+				text = "GPS set"
 				tint = C_GOOD
 			GpsScript.SOURCE_DR:
-				text = "No GPS - estimating"
+				text = "No GPS - guessing"
 				tint = C_AMBER
 			_:
-				text = "GPS weak" if gps.signal_state() == "weak" else "GPS live"
+				text = "GPS weak" if gps.signal_state() == "weak" else "GPS on"
 				tint = C_AMBER if gps.signal_state() == "weak" else C_GOOD
 	else:
 		text = "No GPS"
@@ -2382,7 +2382,7 @@ func _resolve_start() -> void:
 
 func _locate() -> void:
 	if not _gps_ok:
-		_toast_msg("Waiting for a location fix...")
+		_toast_msg("Finding your location...")
 		return
 	if not _on_campus:
 		# the dot is far outside the mapped area, so frame the whole campus instead
@@ -2454,22 +2454,22 @@ func _location_name() -> String:
 ## One line for the sheet: place, accuracy, and how trustworthy the fix is.
 func _gps_detail() -> String:
 	if not _gps_ok:
-		return "waiting for a fix..."
+		return "finding your location..."
 	var parts: Array[String] = [_location_name()]
 	var acc := float(_gps_fix.get("accuracy_m", 0.0))
 	if acc > 0.0:
-		parts.append("+/- " + CampusData.format_distance(acc))
+		parts.append("within " + CampusData.format_distance(acc))
 	match str(_gps_fix.get("source", "")):
 		GpsScript.SOURCE_DEMO:
-			parts.append("demo spot")
+			parts.append("sample location")
 		GpsScript.SOURCE_API:
-			parts.append("approximate")
+			parts.append("rough location")
 		GpsScript.SOURCE_MANUAL:
-			parts.append("fixed point")
+			parts.append("set location")
 		_:
 			parts.append("live")
 	if not _on_campus:
-		parts.append("%s from campus" % CampusData.format_distance(
+		parts.append("%s away from campus" % CampusData.format_distance(
 			data.distance_to_campus_m(_gps_px)))
 	return " | ".join(PackedStringArray(parts))
 
@@ -2534,7 +2534,7 @@ func _update_compass() -> void:
 	var walk_bearing := _walk_bearing()
 
 	var shown := 0.0
-	var caption := "north up"
+	var caption := "north is up"
 	var needle := NAN
 	var mode := "north"
 	if has_heading:

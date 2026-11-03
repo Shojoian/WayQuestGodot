@@ -3,22 +3,16 @@ extends PanelContainer
 
 ## RouteNavigator
 ## Turn-by-turn guidance over the preloaded node graph:
-## shortest path, step list panel, voice prompts, emergency exit routing.
+## shortest path, step list panel, voice prompts.
 
 signal route_changed
 
-# Node IDs that count as emergency exits / evacuation points.
-# ponytail: hardcoded list; move to an `is_exit` DB column if exits change often.
-const EMERGENCY_EXITS: Array[int] = [403]
-
 const COLOR_ROUTE := Color(0.2, 0.9, 0.4)
-const COLOR_EMERGENCY := Color(1.0, 0.25, 0.2)
 
 var wayfinder: Node            # Must expose nodes_data and connection_cache
 var route: Array[int] = []     # Remaining path; route[0] is the current node
 var destination_id := -1
 var prev_node_id := -1         # Node previously visited, used for corridor turn calculations
-var is_emergency := false
 var voice_enabled := true
 
 var _style: StyleBoxFlat
@@ -88,25 +82,17 @@ func next_hop() -> int:
 	return route[1] if route.size() > 1 else -1
 
 func route_color() -> Color:
-	return COLOR_EMERGENCY if is_emergency else COLOR_ROUTE
+	return COLOR_ROUTE
 
 func start_route(dest_id: int, from_id: int) -> void:
-	is_emergency = false
 	destination_id = dest_id
 	prev_node_id = -1
 	_begin(from_id, "")
-
-func start_emergency(from_id: int) -> void:
-	is_emergency = true
-	destination_id = -1
-	prev_node_id = -1
-	_begin(from_id, "Emergency route. ")
 
 func stop() -> void:
 	route.clear()
 	destination_id = -1
 	prev_node_id = -1
-	is_emergency = false
 	visible = false
 	route_changed.emit()
 
@@ -115,15 +101,12 @@ func on_arrived(node_id: int) -> void:
 	if not is_active():
 		return
 	if node_id == destination_id:
-		if is_emergency:
-			_say("You have reached %s. Exit the building." % _name(node_id))
-		else:
-			_say("You have arrived at %s." % _name(node_id))
+		_say("You have arrived at %s." % _name(node_id))
 		stop()
 		return
 	var idx := route.find(node_id)
 	if idx == -1:
-		_begin(node_id, "Rerouting. ") # User went off-route
+		_begin(node_id, "Finding a new way. ") # User went off-route
 		return
 	if route.size() > 0:
 		prev_node_id = route[0]
@@ -183,10 +166,9 @@ func get_direction_instruction() -> Dictionary:
 	return {"text": "Go straight", "symbol": "↑"}
 
 func _begin(from_id: int, prefix: String) -> void:
-	route = _nearest_exit_path(from_id) if is_emergency else \
-		find_path(wayfinder.connection_cache, wayfinder.nodes_data, from_id, destination_id)
+	route = find_path(wayfinder.connection_cache, wayfinder.nodes_data, from_id, destination_id)
 	if route.is_empty():
-		_say("Sorry, no route found from %s." % _name(from_id))
+		_say("Sorry, no path found from %s." % _name(from_id))
 		stop()
 		return
 	destination_id = route.back()
@@ -195,16 +177,6 @@ func _begin(from_id: int, prefix: String) -> void:
 		return
 	_refresh()
 	_announce_step(prefix)
-
-func _nearest_exit_path(from_id: int) -> Array[int]:
-	var best: Array[int] = []
-	for exit_id in EMERGENCY_EXITS:
-		if not wayfinder.nodes_data.has(exit_id):
-			continue
-		var p := find_path(wayfinder.connection_cache, wayfinder.nodes_data, from_id, exit_id)
-		if not p.is_empty() and (best.is_empty() or path_cost(wayfinder.nodes_data, p) < path_cost(wayfinder.nodes_data, best)):
-			best = p
-	return best
 
 func _step_text() -> String:
 	var dir_info := get_direction_instruction()
@@ -227,8 +199,8 @@ func _name(nid: int) -> String:
 func _refresh() -> void:
 	visible = true
 	_style.border_color = route_color()
-	_style.bg_color = Color(0.25, 0.04, 0.04, 0.92) if is_emergency else Color(0.04, 0.1, 0.18, 0.92)
-	_title.text = ("🚨 EXIT: " if is_emergency else "🧭 To: ") + _name(destination_id)
+	_style.bg_color = Color(0.04, 0.1, 0.18, 0.92)
+	_title.text = "🧭 To: " + _name(destination_id)
 	_step.text = _step_text()
 	route_changed.emit()
 
@@ -261,17 +233,17 @@ func _ready() -> void:
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	header.add_child(_title)
 
-	var repeat_btn := _make_btn("↻", "Repeat direction")
+	var repeat_btn := _make_btn("Repeat", "Repeat direction")
 	repeat_btn.pressed.connect(func(): _announce_step(""))
 	header.add_child(repeat_btn)
 
-	_voice_btn = _make_btn("🔊", "Voice guidance on/off")
+	_voice_btn = _make_btn("🔊", "Turn voice on or off")
 	_voice_btn.pressed.connect(func():
 		voice_enabled = not voice_enabled
 		_voice_btn.text = "🔊" if voice_enabled else "🔇")
 	header.add_child(_voice_btn)
 
-	var stop_btn := _make_btn("✖", "End navigation")
+	var stop_btn := _make_btn("Stop", "Stop directions")
 	stop_btn.pressed.connect(func():
 		var tts = get_node_or_null("/root/TTSManager")
 		if tts: tts.stop()

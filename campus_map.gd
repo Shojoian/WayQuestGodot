@@ -105,6 +105,9 @@ func update_player_position(map_x: float, map_y: float) -> void:
 
 
 func update_player_rotation(angle_degrees: float) -> void:
+	# called every frame by the 360 view: only redraw when the heading moved
+	if is_equal_approx(angle_degrees, _player_rot):
+		return
 	_player_rot = angle_degrees
 	if _player_visible:
 		queue_redraw()

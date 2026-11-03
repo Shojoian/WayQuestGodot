@@ -121,7 +121,7 @@ func _setup_loading_bar() -> void:
 	status_label.name = "StatusLabel"
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	status_label.text = "Initializing connection..."
+	status_label.text = "Starting up..."
 	add_child(status_label)
 	
 	status_label.anchor_left = 0.0
@@ -215,10 +215,10 @@ func _on_nodes_fetched(req: HTTPRequest, result: int, response_code: int, _heade
 		_finish_loading_success()
 	else:
 		if Global.nodes_data.size() > 0:
-			status_label.text = "Offline Mode: Loaded %d locations" % Global.nodes_data.size()
+			status_label.text = "No internet: loaded %d saved locations" % Global.nodes_data.size()
 			_finish_loading_success()
 		elif _nodes_fetch_attempts < MAX_FETCH_ATTEMPTS:
-			status_label.text = "Retrying connection (%d/%d)..." % [_nodes_fetch_attempts + 1, MAX_FETCH_ATTEMPTS]
+			status_label.text = "Trying again (%d/%d)..." % [_nodes_fetch_attempts + 1, MAX_FETCH_ATTEMPTS]
 			get_tree().create_timer(1.0).timeout.connect(func():
 				if is_inside_tree():
 					_start_preloading()

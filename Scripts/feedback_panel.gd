@@ -35,7 +35,7 @@ func _submit_pressed() -> void:
 		_status.text = "⚠ Please write your feedback first."
 		return
 	if msg.length() > MAX_LEN:
-		_status.text = "⚠ Too long (max %d characters)." % MAX_LEN
+		_status.text = "⚠ Too long (%d letters at most)." % MAX_LEN
 		return
 	var node_id := -1
 	var location := ""

@@ -98,6 +98,8 @@ var target_yaw := 0.0
 var target_pitch := 0.0
 
 var hovered_hotspot: Area3D = null
+var _hover_key: Array = []
+var _hover_frames := 0
 var mouse_indicator: Node3D = null
 
 # Zoom state
@@ -229,6 +231,14 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _update_hotspot_hovers():
 	var screen_pos = get_viewport().get_mouse_position()
+	# the ray only needs recasting when the pointer or the view moved; a slow
+	# recheck every 10 frames still catches hotspots rebuilt under a still pointer
+	var key := [screen_pos, camera.global_transform, camera.fov]
+	_hover_frames += 1
+	if key == _hover_key and _hover_frames < 10 and (hovered_hotspot == null or is_instance_valid(hovered_hotspot)):
+		return
+	_hover_key = key
+	_hover_frames = 0
 	var from = camera.project_ray_origin(screen_pos)
 	var to = from + camera.project_ray_normal(screen_pos) * 50.0
 	var space_state = get_world_3d().direct_space_state
@@ -514,7 +524,7 @@ func _on_api_data_received(_result, response_code, _headers, body):
 				var first_id = nodes_data.keys()[0]
 				load_location(first_id)
 	else:
-		loading_indicator.text = "⚠ Connection Failed (%d)" % response_code
+		loading_indicator.text = "⚠ Could not connect (%d)" % response_code
 
 
 func _on_image_downloaded(_result, response_code, _headers, body):
@@ -533,9 +543,9 @@ func _on_image_downloaded(_result, response_code, _headers, body):
 
 			_apply_texture(tex)
 		else:
-			loading_indicator.text = "⚠ Image Format Error"
+			loading_indicator.text = "⚠ Could not open the photo"
 	else:
-		loading_indicator.text = "⚠ Image Failed (%d)" % response_code
+		loading_indicator.text = "⚠ Could not load the photo (%d)" % response_code
 
 func _apply_texture(new_tex: Texture2D):
 	if transition_tween and transition_tween.is_valid():
@@ -921,7 +931,7 @@ func _update_search_results(query: String):
 	for nid in results:
 		var data = nodes_data[nid]
 		var btn = Button.new()
-		btn.text = data.get("display_name", "Unknown Landmark")
+		btn.text = data.get("display_name", "Unknown Place")
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		btn.custom_minimum_size.y = 56 if is_portrait else 40
 		btn.add_theme_font_size_override("font_size", 16 if is_portrait else 13)
@@ -940,7 +950,7 @@ func _show_landmark_details(nid: int):
 	selected_search_id = nid
 	var data = nodes_data[nid]
 	
-	search_landmark_name.text = data.get("display_name", "Unknown Landmark")
+	search_landmark_name.text = data.get("display_name", "Unknown Place")
 	search_description_label.text = str(data.get("description", "No description available."))
 	search_details_panel.visible = true
 	
@@ -1974,24 +1984,10 @@ func _setup_navigation_ui() -> void:
 	feedback_panel.wayfinder = self
 	$UI.add_child(feedback_panel) # Above HUD/map/search
 	
-	# Top bar: Emergency + Feedback (cloned from MapButton for consistent look)
+	# Top bar: Feedback (cloned from MapButton for consistent look)
 	var top = get_node_or_null("UI/HUD/TopBar/HBoxContainer")
 	var map_btn = get_node_or_null("UI/HUD/TopBar/HBoxContainer/MapButton")
 	if top and map_btn:
-		var emergency_btn: Button = map_btn.duplicate(0)
-		emergency_btn.name = "EmergencyButton"
-		emergency_btn.text = "🚨 Exit"
-		emergency_btn.tooltip_text = "Emergency: route to the nearest exit"
-		var sb: StyleBoxFlat = emergency_btn.get_theme_stylebox("normal").duplicate()
-		sb.bg_color = Color(0.7, 0.1, 0.1, 0.95)
-		emergency_btn.add_theme_stylebox_override("normal", sb)
-		emergency_btn.pressed.connect(func():
-			close_map()
-			close_search()
-			route_navigator.start_emergency(current_node_id))
-		top.add_child(emergency_btn)
-		top.move_child(emergency_btn, map_btn.get_index())
-		
 		var feedback_btn: Button = map_btn.duplicate(0)
 		feedback_btn.name = "FeedbackButton"
 		feedback_btn.text = "💬 Feedback"
@@ -2002,10 +1998,10 @@ func _setup_navigation_ui() -> void:
 		if back_btn:
 			top.move_child(feedback_btn, back_btn.get_index())
 	
-	# Search details: "Navigate Here" next to "View in 3D"
+	# Search details: "Take Me Here" next to "See This Place"
 	if search_view_3d_btn:
 		var nav_btn: Button = search_view_3d_btn.duplicate(0)
-		nav_btn.text = "🧭 Navigate Here"
+		nav_btn.text = "🧭 Take Me Here"
 		nav_btn.pressed.connect(func():
 			if selected_search_id != -1:
 				close_search()
@@ -2284,7 +2280,7 @@ func _update_layout(is_portrait_in: bool) -> void:
 			mini_map_node.offset_bottom = 270
 		
 		# Buttons: Large touch targets
-		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/BackButton", "UI/HUD/TopBar/HBoxContainer/EmergencyButton", "UI/HUD/TopBar/HBoxContainer/FeedbackButton"]:
+		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/BackButton", "UI/HUD/TopBar/HBoxContainer/FeedbackButton"]:
 			var btn = get_node_or_null(btn_path)
 			if btn:
 				btn.custom_minimum_size = Vector2(120, 68)
@@ -2324,7 +2320,7 @@ func _update_layout(is_portrait_in: bool) -> void:
 			mini_map_node.offset_right  = 220
 			mini_map_node.offset_bottom = 270
 		
-		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/BackButton", "UI/HUD/TopBar/HBoxContainer/EmergencyButton", "UI/HUD/TopBar/HBoxContainer/FeedbackButton"]:
+		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/BackButton", "UI/HUD/TopBar/HBoxContainer/FeedbackButton"]:
 			var btn = get_node_or_null(btn_path)
 			if btn:
 				btn.custom_minimum_size = Vector2(100, 44)
@@ -2417,7 +2413,7 @@ func _on_map_node_pressed(node_id: int):
 	var menu := PopupMenu.new()
 	menu.add_separator(nodes_data[node_id].get("display_name", "Location"))
 	menu.add_item("👁  View this place", 0)
-	menu.add_item("🧭  Navigate here", 1)
+	menu.add_item("🧭  Take me here", 1)
 	menu.id_pressed.connect(func(id: int):
 		Global.play_click()
 		if id == 0:

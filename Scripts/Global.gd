@@ -729,6 +729,8 @@ func setup_mobile_panorama(parent: Node, texture_path: String, radius: float = 1
 	return sphere
 
 func _process(_delta: float) -> void:
+	if active_pano_spheres.is_empty():
+		return
 	var valid_entries = []
 	for entry in active_pano_spheres:
 		var sphere = entry.get("sphere")

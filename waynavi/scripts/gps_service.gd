@@ -116,7 +116,7 @@ var _smoothed := Vector3.ZERO
 var _demo_px := Vector2.ZERO
 var _demo_reason := ""
 var _fix: Dictionary = {"valid": false, "source": SOURCE_NONE}
-var _status_text := "Locating..."
+var _status_text := "Finding you..."
 var _http: HTTPRequest
 var _feed_http: HTTPRequest
 var _feed_timer: Timer
@@ -166,7 +166,7 @@ func start(campus: CampusData, args: PackedStringArray = PackedStringArray()) ->
 		_publish(_manual_lat, _manual_lng, accuracy_m, SOURCE_MANUAL, "fixed coordinates")
 		return
 	if mode == "auto" and _start_device():
-		_status("Locating...")
+		_status("Finding you...")
 		get_tree().create_timer(DEVICE_GRACE_S).timeout.connect(_start_fallback)
 		return
 	_start_fallback()
@@ -276,7 +276,7 @@ func _dead_reckon(delta: float) -> void:
 		_dr_shown = Vector2.ZERO
 		_dr_origin = Vector2(float(_fix["lat"]), float(_fix["lng"]))
 		_dr_acc = float(_fix.get("accuracy_m", accuracy_m))
-		_status("GPS signal lost - estimating position")
+		_status("GPS signal lost - your location may not be exact")
 	var dir := _device_heading_deg if _device_heading_deg >= 0.0 else _course_deg
 	var off: Vector2 = _dr.update(Input.get_accelerometer().length(), dir,
 		_speed_mps, delta)
@@ -306,23 +306,23 @@ func _check_compass() -> void:
 		compass_unreliable.emit(bad)
 
 
-## Short human label for the current fix, e.g. "GPS live | +/- 8 m".
+## Short human label for the current fix, e.g. "GPS on | within 8 m".
 func describe_fix() -> String:
 	if not bool(_fix.get("valid", false)):
-		return "No GPS fix"
-	var tag := "GPS live"
+		return "No GPS location yet"
+	var tag := "GPS on"
 	match str(_fix.get("source", "")):
 		SOURCE_DEMO:
-			tag = "GPS demo"
+			tag = "Test GPS"
 		SOURCE_API:
-			tag = "GPS approx"
+			tag = "GPS rough"
 		SOURCE_MANUAL:
-			tag = "GPS fixed"
+			tag = "GPS set"
 		SOURCE_DR:
-			tag = "No GPS - estimating"
+			tag = "No GPS - guessing"
 	var acc := float(_fix.get("accuracy_m", 0.0))
 	if acc > 0.0:
-		tag += " | +/- " + CampusData.format_distance(acc)
+		tag += " | within " + CampusData.format_distance(acc)
 	if _demo_reason != "" and str(_fix.get("source", "")) == SOURCE_DEMO:
 		tag += " (" + _demo_reason + ")"
 	return tag
@@ -412,7 +412,7 @@ func _on_permission_result(permission: String, granted: bool) -> void:
 		_loc_running = bool(_loc.call("startLocation"))
 	elif not bool(_loc.call("hasLocationPermission")):
 		_loc_denied = true
-		_status("Location permission denied")
+		_status("WayQuest is not allowed to use your location")
 		_start_fallback()
 
 
@@ -445,7 +445,7 @@ func _poll_device() -> void:
 			and Time.get_ticks_msec() - _last_good_ms < DEVICE_STALE_MS:
 		if not _weak:
 			_weak = true
-			_status("GPS signal weak - ignoring a +/- %d m fix" % int(acc))
+			_status("GPS signal weak - skipped a reading that was off by up to %d m" % int(acc))
 		return
 	if _weak:
 		_weak = false
@@ -469,7 +469,7 @@ func _poll_device() -> void:
 	acc = smoothed.z
 	if _dr_active:
 		_dr_active = false  # a good fix is back: it replaces the estimate
-		_status("GPS signal restored")
+		_status("GPS signal is back")
 	elif _fix.get("source", "") == SOURCE_DEVICE and data != null:
 		var moved := data.geo_to_px(lat, lng).distance_to(
 			data.geo_to_px(float(_fix["lat"]), float(_fix["lng"]))) * data.metres_per_pixel()
@@ -504,7 +504,7 @@ func _device_live() -> bool:
 
 func _ask_provider() -> void:
 	_provider = 0
-	_status("Locating...")
+	_status("Finding you...")
 	call_deferred("_next_provider")
 
 
@@ -553,7 +553,7 @@ func _accept_api(lat: float, lng: float, place: String) -> void:
 # --------------------------------------------------------------------- feed --
 
 func _start_feed() -> void:
-	_status("Waiting for the GPS feed...")
+	_status("Waiting for GPS...")
 	_feed_timer = Timer.new()
 	_feed_timer.wait_time = maxf(feed_seconds, 0.5)
 	_feed_timer.timeout.connect(_poll_feed)

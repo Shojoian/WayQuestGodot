@@ -122,7 +122,7 @@ func _ready() -> void:
 	# TITLES AT TOP CENTER
 	# --------------------
 	pause_title = Label.new()
-	pause_title.text = "PAUSE"
+	pause_title.text = "PAUSED"
 	pause_title.label_settings = label_settings_title
 	pause_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pause_title.anchor_left = 0.5
@@ -178,7 +178,7 @@ func _ready() -> void:
 	
 	# Buttons
 	var btn_resume = Button.new()
-	btn_resume.text = "RESUME"
+	btn_resume.text = "CONTINUE"
 	btn_resume.custom_minimum_size = Vector2(0, 45)
 	_style_button(btn_resume, btn_normal, btn_hover, btn_pressed)
 	btn_resume.pressed.connect(resume_game)
@@ -278,7 +278,7 @@ func _ready() -> void:
 	
 	# SFX Volume Row
 	var sfx_label = Label.new()
-	sfx_label.text = "🔊  SFX VOLUME"
+	sfx_label.text = "🔊  EFFECTS VOLUME"
 	sfx_label.label_settings = label_settings_normal
 	settings_vbox.add_child(sfx_label)
 	
@@ -310,7 +310,7 @@ func _ready() -> void:
 	
 	# Graphics Row
 	var graphics_label = Label.new()
-	graphics_label.text = "🖥️  GRAPHICS QUALITY"
+	graphics_label.text = "🖥️  PICTURE QUALITY"
 	graphics_label.label_settings = label_settings_normal
 	settings_vbox.add_child(graphics_label)
 	
@@ -344,7 +344,7 @@ func _ready() -> void:
 	
 	# Speech Volume Row
 	var speech_label = Label.new()
-	speech_label.text = "🗣️  SPEECH VOLUME"
+	speech_label.text = "🗣️  VOICE VOLUME"
 	speech_label.label_settings = label_settings_normal
 	settings_vbox.add_child(speech_label)
 	
@@ -376,7 +376,7 @@ func _ready() -> void:
 	
 	# Camera Sensitivity Row
 	var sens_label = Label.new()
-	sens_label.text = "🖱️  CAMERA SENSITIVITY"
+	sens_label.text = "🖱️  CAMERA SPEED"
 	sens_label.label_settings = label_settings_normal
 	settings_vbox.add_child(sens_label)
 	
@@ -407,7 +407,7 @@ func _ready() -> void:
 	settings_vbox.add_child(separator5)
 	
 	
-	# Settings Back Button (Identical to "RETURN TO MENU" in styling, but returns to Pause panel)
+	# Settings Back Button (Identical to "BACK TO MENU" in styling, but returns to Pause panel)
 	var btn_settings_back = Button.new()
 	btn_settings_back.text = "BACK"
 	btn_settings_back.custom_minimum_size = Vector2(0, 45)
@@ -845,7 +845,7 @@ func _on_profile_pressed() -> void:
 		_profile_xp_bar.value = float(current_xp % int(tier_size))
 
 	# ── Fetch leaderboard ──
-	leaderboard_status_lbl.text = "⏳  Loading leaderboard..."
+	leaderboard_status_lbl.text = "⏳  Loading top players..."
 	for child in leaderboard_list.get_children():
 		child.queue_free()
 	var url = Global.api_base + "/leaderboard.php"
@@ -853,12 +853,12 @@ func _on_profile_pressed() -> void:
 
 func _on_leaderboard_loaded(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
-		leaderboard_status_lbl.text = "Failed to load leaderboard."
+		leaderboard_status_lbl.text = "Could not load top players."
 		return
 	
 	var json = JSON.parse_string(body.get_string_from_utf8())
 	if not json is Dictionary or not json.get("success", false):
-		leaderboard_status_lbl.text = "Failed to load leaderboard."
+		leaderboard_status_lbl.text = "Could not load top players."
 		return
 		
 	leaderboard_status_lbl.text = ""
