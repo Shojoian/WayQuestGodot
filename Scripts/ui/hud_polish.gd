@@ -97,9 +97,44 @@ func _update_prompt() -> void:
 				"Pickup": text = "%s  Pick up" % key
 				"Insert": text = "%s  Insert the USB drive" % key
 				"Plug": text = "%s  Plug in the cable" % key
+	# COC 1-4 missions: the prompt goes in the status box at the bottom, not under the crosshair.
+	if _host.has_method("_is_coc_mission") and _host.call("_is_coc_mission"):
+		var mission_prompt := String(_host.get("coc_prompt_text"))
+		_prompt.visible = false
+		_show_in_status(mission_prompt if mission_prompt != "" else text)
+		return
 	_prompt.visible = text != ""
 	if text != "":
 		_prompt_label.text = text
+
+
+## Shows `text` in the status box over its usual line (which comes back when `text` is empty).
+func _show_in_status(text: String) -> void:
+	var sp := _ui.get_node_or_null("StatusPanel") as Control
+	var sl := _ui.get_node_or_null("StatusPanel/StatusLabel") as Label
+	if sp == null or sl == null:
+		return
+	var line := sp.get_node_or_null("InteractPrompt") as Label
+	if line == null:
+		line = Label.new()
+		line.name = "InteractPrompt"
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART    # longer mission messages take two lines
+		line.offset_left = 14
+		line.offset_right = -14
+		line.add_theme_color_override("font_color", UITheme.ACCENT)
+		line.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.5))
+		line.add_theme_constant_override("outline_size", 3)
+		sp.add_child(line)
+	line.visible = text != ""
+	line.text = text
+	line.add_theme_font_size_override("font_size", 18 if text.length() <= 56 else 15)
+	sl.self_modulate.a = 0.0 if text != "" else 1.0
+	if text != "":
+		sp.modulate.a = 1.0
 
 
 func _scan() -> void:

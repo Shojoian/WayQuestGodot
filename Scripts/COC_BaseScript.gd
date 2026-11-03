@@ -23,6 +23,7 @@ var _task_step_labels: Array[Label] = []
 # 5: Completed
 var _coc1_1_phase: int = 0
 var _coc1_1_total_parts: int = 9
+var _coc1_1_prep: Node = null # Coc11Prep: workstation prep, thermal paste, 5S cleanup
 var _disassembled_count: int = 0
 
 # COC 1.1 Cable Tracking Flags
@@ -82,6 +83,7 @@ var _targeted_assembly_part: String = ""
 
 # --- COC 1.2 State Variables ---
 var _coc1_2_step: int = 0 # 0: Insert USB, 1: Turn ON UPS_Main, 2: Turn ON Power_Button, 3: PC Powered On (Interact Monitor)
+var _coc1_2_media: Node = null # Coc12Media: the Drivers_Apps installer pack (File Explorer copy)
 var _coc1_2_usb_flashing_tween: Tween = null
 var _coc1_2_usb_material: StandardMaterial3D = null
 
@@ -118,6 +120,7 @@ var _is_post_listening: bool = false
 var _post_timer: float = 0.0
 var _coc1_3_awaiting_reboot: bool = false
 var _bios_overlay: Control = null
+var _coc1_3_bios: Node = null # Coc13Bios: clock, spec sheet check and SATA mode (COC 1.3)
 var _bios_active_tab: int = 0
 var _bios_selected_index: int = 0
 
@@ -154,6 +157,8 @@ var _coc1_4_welcome_enter_cb: Callable = Callable()
 
 # --- COC 1.5 State Variables ---
 var is_coc1_5: bool = false
+var is_coc1_6: bool = false
+var _coc1_6_testing: Node = null # Coc16Testing: stress test, device tests and job report (COC 1.6)
 var _coc1_5_task1_drivers_opened: bool = false
 var _coc1_5_task2_gpu_installed: bool = false
 var _coc1_5_task3_lan_installed: bool = false
@@ -162,6 +167,7 @@ var _coc1_5_task5_archive_installed: bool = false
 var _coc1_5_task6_device_manager_verified: bool = false
 var _coc1_5_device_manager_opened: bool = false
 var _coc1_5_quest_finished: bool = false
+var _coc1_5_setup: Node = null # Coc15Setup: license agreements, audio driver update, WaysUpdate
 
 var _coc1_5_office_word: bool = true
 var _coc1_5_office_excel: bool = true
@@ -382,6 +388,8 @@ func _ready() -> void:
 		is_coc4_6 = true
 	elif Global.active_simulator_quest == 12:
 		is_coc1_2 = true
+	elif Global.active_simulator_quest == 16:
+		is_coc1_6 = true
 
 	# Always pre-register all 9 parts as installed for COC_Base.tscn by default!
 	# This guarantees COC_Base.tscn starts fully assembled regardless of where or how it is opened.
@@ -460,20 +468,120 @@ func _ready() -> void:
 	elif is_coc1_2:
 		_setup_coc1_2_environment()
 		if ui_node: _setup_task_checklist_ui(ui_node)
+	elif is_coc1_6:
+		_setup_coc1_6_environment()
 
-	# The mission's instructor stands in the room (Sophie for COC 1 and 4, John for COC 2, Marie for COC 3).
+	_apply_coc1_props()
+
+	# COC 1-4 missions have no instructor and no classmates in the lab (_is_coc_mission). Free Build
+	# keeps its classmates working at the lab PCs (typing, wiping the case, inspecting parts).
 	var qid: int = Global.active_simulator_quest
-	if not is_free_build and qid >= 11 and qid <= 46 and DisplayServer.get_name() != "headless":
-		var anchor := get_node_or_null("AssemblyArea") as Node3D
-		if anchor == null:
-			anchor = find_child("SERVER_SWITCH", true, false) as Node3D
-		MissionInstructor.new().setup(self, MissionInstructor.preset_for_quest(qid), anchor)
-	# Classmates working at the lab PCs (typing, wiping the case, inspecting parts); talk to them with E.
-	if DisplayServer.get_name() != "headless" and (is_free_build or (qid >= 11 and qid <= 46)):
-		AmbientStudent.spawn_group(self, 3 if is_free_build else 2, is_free_build)
+	if DisplayServer.get_name() != "headless" and is_free_build:
+		AmbientStudent.spawn_group(self, 3, true)
 	# Every COC opens with a short briefing: what the mission is about and what you will do.
 	if not is_free_build and qid >= 11 and qid <= 46:
 		MissionIntro.show_for(self, qid)
+
+## Props that belong to other COCs (the crimping set of COC 2, the cleaning tools of COC 4) are hidden
+## during COC 1.
+const _COC1_HIDDEN_PROPS := ["cables", "rj46", "CRIMPING_TOOL", "rj45 socket", "RJ45_HAND", "WIRES",
+	"RJ45-Crimpt", "Air_Sprayer", "Brush", "Cleaning_Spray", "Microfiber_Cloth"]
+## Models placed in the lab for COC 1 only (toolbox and recycling bins); hidden in every other mode.
+const _COC1_ONLY_MODELS := ["ToolBox.glb", "3_recycling_bins.glb"]
+
+## What Interact does right now, for the status box at the bottom (HudPolish shows it there during a
+## COC mission instead of under the crosshair). Mission scripts set it; "" when there is nothing.
+var coc_prompt_text: String = ""
+var _hover_strip_timer: float = 0.0
+
+## COC 1-4: buttons on the PC screens keep their normal look under the mouse (no hover highlight).
+func _strip_monitor_hover() -> void:
+	for overlay in [_monitor_overlay, pc1_monitor_overlay, pc2_monitor_overlay]:
+		if overlay == null or not is_instance_valid(overlay):
+			continue
+		for b in overlay.find_children("*", "Button", true, false):
+			if b.has_meta("coc_no_hover"):
+				continue
+			b.set_meta("coc_no_hover", true)
+			var btn := b as Button
+			btn.add_theme_stylebox_override("hover", btn.get_theme_stylebox("normal"))
+			btn.add_theme_stylebox_override("hover_pressed", btn.get_theme_stylebox("pressed"))
+			btn.add_theme_color_override("font_hover_color", btn.get_theme_color("font_color"))
+			btn.add_theme_color_override("icon_hover_color", btn.get_theme_color("icon_normal_color"))
+		# COC 1: windows move by long-pressing their title bar (Coc1WindowDrag)
+		if _is_coc1_mission():
+			_COC1_WINDOW_DRAG.attach_all(overlay)
+		# COC 1.5: every window in the same light WaysOS style
+		if is_coc1_5 and _coc1_5_setup:
+			_coc1_5_setup.skin_windows(overlay)
+
+const _COC1_WINDOW_DRAG := preload("res://Scripts/coc1/Coc1WindowDrag.gd")
+
+## The lab PC's screen (Sketchfab_Model/Pantalla) shows only part of its texture: U 0.396 to 0.978 runs
+## top to bottom and V 0.988 to 0.024 left to right. pc_assembly's rotated picture came out mirrored,
+## so in COC_Base the picture is turned the other way and placed into that part of a larger canvas.
+const _PANTALLA_UV := Rect2(0.396, 0.024, 0.582, 0.964)
+
+func _load_rotated_texture(path: String) -> Texture2D:
+	if not scene_file_path.ends_with("COC_Base.tscn"):
+		return super._load_rotated_texture(path)
+	var img := Image.load_from_file(ProjectSettings.globalize_path(path))
+	if img == null:
+		return super._load_rotated_texture(path)
+	img.rotate_90(COUNTERCLOCKWISE)
+	var canvas_size := Vector2i(roundi(img.get_width() / _PANTALLA_UV.size.x), roundi(img.get_height() / _PANTALLA_UV.size.y))
+	var canvas := Image.create(canvas_size.x, canvas_size.y, false, img.get_format())
+	canvas.fill(Color.BLACK)
+	var at := Vector2i(roundi(_PANTALLA_UV.position.x * canvas_size.x), roundi(_PANTALLA_UV.position.y * canvas_size.y))
+	canvas.blit_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), at)
+	return ImageTexture.create_from_image(canvas)
+
+## A COC 1-4 mission (quest ids 11 to 46), as opposed to Free Build.
+func _is_coc_mission() -> bool:
+	var qid: int = Global.active_simulator_quest
+	return not is_free_build and qid >= 11 and qid <= 46
+
+## No people outside the windows during a COC mission either: the campus stays, its walkers go.
+func _setup_outdoor_scenery() -> void:
+	super._setup_outdoor_scenery()
+	var scenery := get_node_or_null("OutdoorScenery")
+	if scenery and _is_coc_mission():
+		for walker in scenery.find_children("Walker*", "", true, false):
+			walker.queue_free()
+
+func _is_coc1_mission() -> bool:
+	return not is_free_build and Global.active_simulator_quest in [11, 12, 13, 14, 15, 16]
+
+## The Windows account on the COC 1 PCs: "User", or the name typed during the COC 1.4 OOBE.
+func _coc1_user_name() -> String:
+	return _coc1_4_oobe_username if is_coc1_4 and _coc1_4_oobe_username != "" else "User"
+
+func _apply_coc1_props() -> void:
+	var in_coc1 := _is_coc1_mission()
+	if in_coc1:
+		for prop_name in _COC1_HIDDEN_PROPS:
+			var prop := get_node_or_null(NodePath(prop_name)) as Node3D
+			if prop:
+				prop.visible = false
+				_disable_collisions_recursive(prop)
+	for model in coc1_only_models():
+		model.visible = in_coc1
+		if not in_coc1:
+			_disable_collisions_recursive(model)
+
+## Every instance of a COC-1-only model in this scene (see _COC1_ONLY_MODELS).
+func coc1_only_models(file_name: String = "") -> Array[Node3D]:
+	var found: Array[Node3D] = []
+	var stack: Array[Node] = [self]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n != self and n is Node3D and n.scene_file_path != "":
+			var file := n.scene_file_path.get_file()
+			if file in _COC1_ONLY_MODELS and (file_name == "" or file == file_name):
+				found.append(n)
+				continue
+		stack.append_array(n.get_children())
+	return found
 
 func _remove_inventory_ui() -> void:
 	var ui_node = get_node_or_null("UI")
@@ -579,6 +687,12 @@ func _setup_coc1_1_environment() -> void:
 		status_label.text = "Unplug Power Cable first before servicing PC!"
 		status_label.modulate = Color(1.0, 0.85, 0.2)
 
+	# Spec card, toolbox, thermal paste and 5S cleanup (COC 1.1 only, see Coc11Prep.gd)
+	_coc1_1_prep = load("res://Scripts/coc1/Coc11Prep.gd").new()
+	_coc1_1_prep.name = "Coc11Prep"
+	add_child(_coc1_1_prep)
+	_coc1_1_prep.setup(self)
+
 	# Initialize Task Progress tracker under Pause button for COC 1.1
 	_create_task_tracker_ui_coc1_1()
 	_update_task_tracker_coc1_1()
@@ -618,6 +732,12 @@ func _setup_coc1_2_environment() -> void:
 
 	# Ethernet visuals
 	_set_ethernet_visuals_visible()
+
+	# The Drivers_Apps installer pack (COC 1.2 only, see Coc12Media.gd)
+	_coc1_2_media = load("res://Scripts/coc1/Coc12Media.gd").new()
+	_coc1_2_media.name = "Coc12Media"
+	add_child(_coc1_2_media)
+	_coc1_2_media.setup(self)
 
 	# Initialize Task Progress tracker under Pause button for COC 1.2
 	_create_task_tracker_ui_coc1_2()
@@ -1406,38 +1526,29 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 
 	var tasks: Array = []
 	if is_coc1_1:
-		var sm = get_state_manager()
-		var total_core = 9
-		var core_parts = ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD", "CasePanel"]
-		var installed_count = 0
-		if sm:
-			for p in core_parts:
-				if sm.is_part_installed(p): installed_count += 1
-		var dis_count = 9 if _coc1_1_phase >= 3 else (total_core - installed_count)
-		var actual_reassembled = installed_count if _coc1_1_phase >= 3 else 0
-		tasks = [
-			{"desc": "Unplug Power Cable & Disconnect VGA Cable", "done": (_coc1_1_power_unplugged and _coc1_1_vga_disconnected) or _coc1_1_phase >= 1},
-			{"desc": "Sit on Assembly Chair at Workstation", "done": _coc1_1_phase >= 2},
-			{"desc": "Disassemble PC Components (%d/9)" % dis_count, "done": _coc1_1_phase >= 3},
-			{"desc": "Reassemble PC Components (%d/9)" % actual_reassembled, "done": _coc1_1_phase >= 4},
-			{"desc": "Reconnect VGA Cable & Plug In Power Cable", "done": _coc1_1_phase >= 5}
-		]
+		for i in range(_COC1_1_STEP_COUNT):
+			tasks.append({"desc": _coc1_1_step_text(i), "done": _coc1_1_step_done(i)})
 	elif is_coc1_2:
 		tasks = [
 			{"desc": "Insert USB Drive into PC", "done": _coc1_2_step > 0},
 			{"desc": "Turn ON UPS_Main Power", "done": _coc1_2_step > 1},
 			{"desc": "Turn ON Main PC Power Button", "done": _coc1_2_step > 2},
 			{"desc": "Open 'This PC' to Verify USB (E:)", "done": _coc1_2_step > 3},
-			{"desc": "Launch Rufus & Select ISO / MBR / NTFS", "done": _coc1_2_step > 4},
-			{"desc": "Create & Verify Bootable USB Device", "done": _coc1_2_step > 5}
+			{"desc": "Make the USB Bootable with Rufus", "done": _coc1_2_row_done(4)},
+			{"desc": "Copy the Drivers_Apps Installer Pack to E:", "done": _coc1_2_row_done(5)},
+			{"desc": "Verify the Bootable USB in This PC", "done": _coc1_2_row_done(6)}
 		]
 	elif is_coc1_3:
-		tasks = [
-			{"desc": "Power ON PC & Enter BIOS via DEL key", "done": _coc1_3_step > 0},
-			{"desc": "Set Boot Mode to Legacy / UEFI-CSM", "done": _coc1_3_step > 1},
-			{"desc": "Set 1st Boot Device to USB: WaysOS_BOOT (16GB)", "done": _coc1_3_step > 2},
-			{"desc": "Disable Secure Boot & Save BIOS Settings", "done": _coc1_3_step > 3}
+		# Same 9 steps as the COC 1.3 Task Progress tracker (_coc1_3_row_done).
+		var steps_coc1_3 = [
+			"Insert USB Drive into PC tower", "Turn ON UPS_Main power switch",
+			"Turn ON Main PC power button", "Press [DEL] / [F2] during POST to enter BIOS",
+			"Main Tab: Set Date & Time, Check Hardware vs Spec", "Advanced Tab: Set SATA Mode (AHCI)",
+			"Boot Tab: Set Boot Mode (Legacy) & 1st Boot (USB)", "Security Tab: Set Secure Boot (Disabled)",
+			"Press [F10] to Save Changes & Reset PC"
 		]
+		for i in range(steps_coc1_3.size()):
+			tasks.append({"desc": steps_coc1_3[i], "done": _coc1_3_row_done(i)})
 	elif is_coc1_4:
 		var steps_coc1_4 = [
 			"USB Boot & Loading Setup Files", "Language & Regional Preferences",
@@ -1448,16 +1559,12 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 		for i in range(steps_coc1_4.size()):
 			tasks.append({"desc": steps_coc1_4[i], "done": i < _coc1_4_step})
 	elif is_coc1_5:
-		if _coc1_5_device_manager_opened and _coc1_5_task2_gpu_installed and _coc1_5_task3_lan_installed:
+		if _coc1_5_device_manager_opened and _coc1_5_task2_gpu_installed and _coc1_5_task3_lan_installed and _coc1_5_audio_ok():
 			_coc1_5_task6_device_manager_verified = true
-		tasks = [
-			{"desc": "Open Drivers Folder from Storage Media", "done": _coc1_5_task1_drivers_opened},
-			{"desc": "Install Display / GPU Graphics Driver", "done": _coc1_5_task2_gpu_installed},
-			{"desc": "Install Network / LAN Adapter Driver", "done": _coc1_5_task3_lan_installed},
-			{"desc": "Install WaysOffice Suite (Word / Excel Tools)", "done": _coc1_5_task4_office_installed},
-			{"desc": "Install Archive / Compression Utility", "done": _coc1_5_task5_archive_installed},
-			{"desc": "Open Device Manager & Verify Driver Health", "done": _coc1_5_task6_device_manager_verified}
-		]
+		var texts_coc1_5 = _coc1_5_step_texts()
+		var states_coc1_5 = _coc1_5_step_states()
+		for i in range(texts_coc1_5.size()):
+			tasks.append({"desc": texts_coc1_5[i], "done": states_coc1_5[i]})
 	elif is_coc2_1:
 		var task_names_coc2_1 = [
 			"Go to Crimping chair", "Select Cable Type Standard",
@@ -1679,31 +1786,29 @@ func _create_task_tracker_ui_coc1_1() -> void:
 	_task_tracker_panel.add_theme_stylebox_override("panel", style)
 	ui_node.add_child(_task_tracker_panel)
 
+	_task_tracker_panel.custom_minimum_size.x = 335   # keeps its width when it shrinks to the shown rows
 	_task_tracker_vbox = VBoxContainer.new()
-	_task_tracker_vbox.add_theme_constant_override("separation", 8)
+	_task_tracker_vbox.add_theme_constant_override("separation", 5)
 	_task_tracker_panel.add_child(_task_tracker_vbox)
 
 	var header = Label.new()
+	header.name = "TrackerHeader"
 	header.text = "🎯 Task Progress — COC 1.1"
 	header.add_theme_font_size_override("font_size", 13)
 	header.add_theme_color_override("font_color", Color(1, 1, 1))
 	_task_tracker_vbox.add_child(header)
 
-	var steps_text = [
-		"Unplug Power Cable & Disconnect VGA Cable",
-		"Sit on Assembly Chair at Workstation",
-		"Disassemble PC Components (0/9)",
-		"Reassemble PC Components (0/9)",
-		"Reconnect VGA Cable & Plug In Power Cable"
-	]
+	var steps_text = []
+	for i in range(_COC1_1_STEP_COUNT):
+		steps_text.append(_coc1_1_step_text(i))
 
 	_task_step_labels.clear()
 	for t in steps_text:
 		var item_hbox = HBoxContainer.new()
-		item_hbox.add_theme_constant_override("separation", 10)
+		item_hbox.add_theme_constant_override("separation", 8)
 
 		var icon_box = PanelContainer.new()
-		icon_box.custom_minimum_size = Vector2(30, 30)
+		icon_box.custom_minimum_size = Vector2(22, 22)
 		var ib_style = StyleBoxFlat.new()
 		ib_style.bg_color = Color(0.2, 0.22, 0.26, 0.9)
 		ib_style.border_color = Color(0.4, 0.45, 0.5)
@@ -1726,7 +1831,9 @@ func _create_task_tracker_ui_coc1_1() -> void:
 
 		var lbl = Label.new()
 		lbl.text = t
-		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		# One line each: a wrapping label can measure as a tall column and stretch the whole panel
+		lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		lbl.clip_text = true
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lbl.add_theme_font_size_override("font_size", 11)
 		lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
@@ -1747,7 +1854,7 @@ func _update_task_tracker_position() -> void:
 		_task_tracker_panel.offset_left = -65.0 if is_collapsed else -350.0
 		_task_tracker_panel.offset_right = -15.0
 		_task_tracker_panel.offset_top = 100.0
-		_task_tracker_panel.offset_bottom = 140.0 if is_collapsed else 350.0
+		_task_tracker_panel.offset_bottom = 100.0     # grows to its rows only
 	elif is_coc1_2 or is_coc1_3:
 		# Directly below Pause button in 3D world (top: 100), or below Exit Monitor inside monitor (top: 55)
 		var is_in_monitor = (_task_tracker_panel.get_parent() != get_node_or_null("UI"))
@@ -1939,40 +2046,75 @@ func _place_task_tracker_behind_windows(target_root: Control = null) -> void:
 
 	_update_task_tracker_position()
 
+## COC 1.1 Task Progress rows: prep (spec card, tools), cables, chair, take apart,
+## thermal paste, rebuild, cables back, 5S / 3Rs cleanup. Shared by the tracker and the unified checklist.
+const _COC1_1_STEP_COUNT := 9
+
+func _coc1_1_step_text(i: int) -> String:
+	var installed_count = 0
+	var sm = get_state_manager()
+	if sm:
+		for p in ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD", "CasePanel"]:
+			if sm.is_part_installed(p): installed_count += 1
+	match i:
+		0: return "Read the Spec Card & Safety Rules"
+		1: return "Gather Tools from the Toolbox"
+		2: return "Unplug Power Cable & Disconnect VGA Cable"
+		3: return "Sit on Assembly Chair at Workstation"
+		4: return "Disassemble PC Components (%d/9)" % (9 if _coc1_1_phase >= 3 else 9 - installed_count)
+		5: return "Apply Thermal Paste before the CPU Cooler"
+		6: return "Reassemble PC Components (%d/9)" % (installed_count if _coc1_1_phase >= 3 else 0)
+		7: return "Reconnect VGA Cable & Plug In Power Cable"
+		_: return "5S & 3Rs: Return Tools & Sort the Waste"
+
+func _coc1_1_step_done(i: int) -> bool:
+	var prep = _coc1_1_prep
+	match i:
+		0: return prep != null and prep.spec_read
+		1: return prep != null and prep.tools_gathered
+		2: return (_coc1_1_power_unplugged and _coc1_1_vga_disconnected) or _coc1_1_phase >= 1
+		3: return _coc1_1_phase >= 2
+		4: return _coc1_1_phase >= 3
+		5: return prep != null and prep.paste_applied
+		6: return _coc1_1_phase >= 4
+		7: return _coc1_1_phase >= 5 or (_coc1_1_vga_reconnected and _coc1_1_power_reconnected)
+		_: return _coc1_1_phase >= 5 or (prep != null and prep.cleanup_done)
+
+## Compact list: the header counts the finished steps, and only the last finished step plus the
+## next three are shown.
+const _COC1_1_VISIBLE_ROWS := 4
+
 func _update_task_tracker_coc1_1() -> void:
 	_update_task_tracker_position()
-	if _task_step_labels.size() < 5: return
+	if _task_step_labels.size() < _COC1_1_STEP_COUNT: return
 
-	var sm = get_state_manager()
-	var total_core = 9
-	var core_parts = ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD", "CasePanel"]
-	
-	var installed_count = 0
-	if sm:
-		for p in core_parts:
-			if sm.is_part_installed(p):
-				installed_count += 1
-	else:
-		installed_count = 0
-
-	var dis_count = 9 if _coc1_1_phase >= 3 else (total_core - installed_count)
-	_task_step_labels[2].text = "Disassemble PC Components (%d/9)" % dis_count
-
-	var actual_reassembled = installed_count if _coc1_1_phase >= 3 else 0
-	_task_step_labels[3].text = "Reassemble PC Components (%d/9)" % actual_reassembled
+	var done_count := 0
+	var first_open := _COC1_1_STEP_COUNT
+	for i in range(_COC1_1_STEP_COUNT):
+		if _coc1_1_step_done(i):
+			done_count += 1
+		elif first_open == _COC1_1_STEP_COUNT:
+			first_open = i
+	var first_shown := clampi(first_open - 1, 0, _COC1_1_STEP_COUNT - _COC1_1_VISIBLE_ROWS)
+	var header_lbl = _task_tracker_vbox.get_node_or_null("TrackerHeader") as Label if _task_tracker_vbox else null
+	if header_lbl:
+		header_lbl.text = "🎯 Task Progress — COC 1.1 · %d/%d" % [done_count, _COC1_1_STEP_COUNT]
+	for i in range(_task_step_labels.size()):
+		var row = _task_step_labels[i].get_parent()
+		if row:
+			row.visible = i >= first_shown and i < first_shown + _COC1_1_VISIBLE_ROWS
+	if _task_tracker_panel:
+		_task_tracker_panel.reset_size.call_deferred()   # shrink to the shown rows
 
 	for i in range(_task_step_labels.size()):
 		var lbl = _task_step_labels[i]
+		lbl.text = _coc1_1_step_text(i)
 		var hbox = lbl.get_parent() as HBoxContainer
 		var icon_box = hbox.get_child(0) as PanelContainer if hbox else null
 		var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
 		var ib_style = icon_box.get_theme_stylebox("panel") as StyleBoxFlat if icon_box else null
 
-		var is_done = false
-		if i == 0:
-			is_done = (_coc1_1_power_unplugged and _coc1_1_vga_disconnected) or _coc1_1_phase >= 1
-		else:
-			is_done = (i < _coc1_1_phase)
+		var is_done = _coc1_1_step_done(i)
 
 		if icon_lbl: icon_lbl.text = "✓" if is_done else ""
 		if ib_style:
@@ -2024,8 +2166,9 @@ func _create_task_tracker_ui_coc1_2(parent: Node = null) -> void:
 		"Turn ON UPS_Main Power",
 		"Turn ON Main PC Power Button",
 		"Open 'This PC' to Verify USB (E:)",
-		"Launch Rufus & Select ISO / MBR / NTFS",
-		"Create & Verify Bootable USB Device"
+		"Make the USB Bootable with Rufus",
+		"Copy the Drivers_Apps Installer Pack to E:",
+		"Verify the Bootable USB in This PC"
 	]
 
 	_task_step_labels.clear()
@@ -2085,6 +2228,14 @@ func _sync_coc1_2_step() -> void:
 		_update_task_tracker_coc1_2()
 
 
+## COC 1.2 rows: USB in, UPS on, PC on, This PC, bootable USB (Rufus), installer pack, verify.
+func _coc1_2_row_done(i: int) -> bool:
+	match i:
+		4: return _usb_is_bootable or _coc1_2_step >= 6
+		5: return (_coc1_2_media != null and _coc1_2_media.pack_copied) or _coc1_2_step >= 6
+		6: return _coc1_2_step >= 6
+		_: return i < _coc1_2_step
+
 func _update_task_tracker_coc1_2() -> void:
 	_update_task_tracker_position()
 	for i in range(_task_step_labels.size()):
@@ -2096,7 +2247,7 @@ func _update_task_tracker_coc1_2() -> void:
 		var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
 		var ib_style = icon_box.get_theme_stylebox("panel") as StyleBoxFlat if icon_box else null
 
-		var is_done = (i < _coc1_2_step)
+		var is_done = _coc1_2_row_done(i)
 		if icon_lbl: icon_lbl.text = "✓" if is_done else ""
 		if ib_style:
 			ib_style.bg_color = Color(0.18, 0.25, 0.22, 0.9) if is_done else Color(0.2, 0.22, 0.26, 0.9)
@@ -2110,6 +2261,8 @@ func enter_assembly_mode() -> void:
 	if is_coc4_5 or is_coc4_6:
 		return
 	if _free_blocked("seat"):
+		return
+	if is_coc1_1 and _coc1_1_prep and not is_assembly_mode and not _coc1_1_prep.can_sit():
 		return
 	super.enter_assembly_mode()
 	if is_coc1_1 and _coc1_1_phase < 2:
@@ -2130,6 +2283,11 @@ func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
 
 func _process(delta: float) -> void:
+	if _is_coc_mission():
+		_hover_strip_timer -= delta
+		if _hover_strip_timer <= 0.0:
+			_hover_strip_timer = 0.25
+			_strip_monitor_hover()
 	if (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and (_is_coc4_6_completed or _coc4_6_tasks_status[4])):
 		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
 			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
@@ -3144,10 +3302,7 @@ func _process_power_cable_raycast() -> void:
 						var elem_mesh = get_node_or_null("AssemblyArea/Sketchfab_Model/ElementosEstaticos") as MeshInstance3D
 						if not elem_mesh: elem_mesh = find_child("ElementosEstaticos", true, false) as MeshInstance3D
 						if elem_mesh: elem_mesh.material_override = null
-						_coc1_1_phase = 5
-						get_tree().create_timer(2.0).timeout.connect(func():
-							_show_coc1_1_completion_popup()
-						)
+						_finish_coc1_1_cables(2.0)
 
 					Global.play_click()
 					_update_task_tracker_coc1_1()
@@ -3188,10 +3343,7 @@ func _process_power_cable_raycast() -> void:
 						var elem_mesh = get_node_or_null("AssemblyArea/Sketchfab_Model/ElementosEstaticos") as MeshInstance3D
 						if not elem_mesh: elem_mesh = find_child("ElementosEstaticos", true, false) as MeshInstance3D
 						if elem_mesh: elem_mesh.material_override = null
-						_coc1_1_phase = 5
-						get_tree().create_timer(2.0).timeout.connect(func():
-							_show_coc1_1_completion_popup()
-						)
+						_finish_coc1_1_cables(2.0)
 
 					Global.play_click()
 					_update_task_tracker_coc1_1()
@@ -3207,6 +3359,8 @@ func _process_power_cable_raycast() -> void:
 						status_bar.text = "Reconnect VGA Cable to finish."
 					elif not _coc1_1_power_reconnected:
 						status_bar.text = "Plug in Power Plug to finish."
+					elif _coc1_1_prep and _coc1_1_prep.cleanup_active:
+						status_bar.text = _coc1_1_prep.cleanup_status()
 					status_bar.visible = true
 					status_bar.modulate = Color(1.0, 0.85, 0.2)
 				return
@@ -3246,6 +3400,10 @@ func _process_power_cable_raycast() -> void:
 					if c_fwd.dot((plug_check.global_position - c_pos).normalized()) > 0.8:
 						hit_power = true
 
+		# Aim fallback for the VGA cable: the crosshair near any piece of it counts (the colliders are thin)
+		if not hit_vga and not hit_power and not hit_chair and not _coc1_1_vga_disconnected:
+			hit_vga = _coc1_1_crosshair_near(["Remove_Vga_Cable", "Vga_Cable1", "Vga_Cable2", "Vga_Cable3", "Vga_Cable4"], 0.45)
+
 		var power_unplugged = _coc1_1_power_unplugged
 		var vga_unplugged = _coc1_1_vga_disconnected
 		var can_sit_chair = power_unplugged and vga_unplugged
@@ -3260,7 +3418,7 @@ func _process_power_cable_raycast() -> void:
 					status_bar.text = "Press [E] to sit on Assembly Chair"
 					status_bar.visible = true
 					status_bar.modulate = Color(0.3, 0.9, 1.0)
-				if is_interact_pressed:
+				if is_interact_pressed and (_coc1_1_prep == null or _coc1_1_prep.can_sit()):
 					_coc1_1_phase = 2
 					enter_assembly_mode()
 					Global.play_click()
@@ -3801,8 +3959,7 @@ func _process_power_cable_raycast() -> void:
 								var elem_mesh = get_node_or_null("AssemblyArea/Sketchfab_Model/ElementosEstaticos") as MeshInstance3D
 								if not elem_mesh: elem_mesh = find_child("ElementosEstaticos", true, false) as MeshInstance3D
 								if elem_mesh: elem_mesh.material_override = null
-								_coc1_1_phase = 5
-								_show_coc1_1_completion_popup()
+								_finish_coc1_1_cables(0.0)
 							else:
 								_setup_box_clipping_shader("none")
 
@@ -3854,8 +4011,7 @@ func _process_power_cable_raycast() -> void:
 								var elem_mesh = get_node_or_null("AssemblyArea/Sketchfab_Model/ElementosEstaticos") as MeshInstance3D
 								if not elem_mesh: elem_mesh = find_child("ElementosEstaticos", true, false) as MeshInstance3D
 								if elem_mesh: elem_mesh.material_override = null
-								_coc1_1_phase = 5
-								_show_coc1_1_completion_popup()
+								_finish_coc1_1_cables(0.0)
 							else:
 								_setup_box_clipping_shader("none")
 
@@ -5966,9 +6122,12 @@ func _setup_box_clipping_shader(target_type: String = "power") -> void:
 
 	var box_names = []
 	if is_coc1_1:
+		# A cable that has been plugged back in is no longer clipped away (it vanished on reconnect).
+		var power_out := _coc1_1_power_unplugged and not _coc1_1_power_reconnected
+		var vga_out := _coc1_1_vga_disconnected and not _coc1_1_vga_reconnected
 		if target_type == "vga":
 			box_names.append_array(["Vga_Cable1", "Vga_Cable2", "Vga_Cable3", "Vga_Cable4"])
-			if _coc1_1_power_unplugged:
+			if power_out:
 				box_names.append_array([
 					"Cable_Clip_Box", "Cable_Clip_Box2", "Cable_Clip_Box3", "Cable_Clip_Box4",
 					"Cable_Clip_Box5", "Cable_Clip_Box6"
@@ -5978,15 +6137,15 @@ func _setup_box_clipping_shader(target_type: String = "power") -> void:
 				"Cable_Clip_Box", "Cable_Clip_Box2", "Cable_Clip_Box3", "Cable_Clip_Box4",
 				"Cable_Clip_Box5", "Cable_Clip_Box6"
 			])
-			if _coc1_1_vga_disconnected:
+			if vga_out:
 				box_names.append_array(["Vga_Cable1", "Vga_Cable2", "Vga_Cable3", "Vga_Cable4"])
 		else:
-			if _coc1_1_power_unplugged:
+			if power_out:
 				box_names.append_array([
 					"Cable_Clip_Box", "Cable_Clip_Box2", "Cable_Clip_Box3", "Cable_Clip_Box4",
 					"Cable_Clip_Box5", "Cable_Clip_Box6"
 				])
-			if _coc1_1_vga_disconnected:
+			if vga_out:
 				box_names.append_array(["Vga_Cable1", "Vga_Cable2", "Vga_Cable3", "Vga_Cable4"])
 	else:
 		if target_type == "vga":
@@ -6191,6 +6350,9 @@ func _process_coc1_1_disassembly_raycast() -> void:
 			if detected_part == "":
 				var best_score = -999.0
 				for pname in uninstalled_parts:
+					# Loose aim only picks parts that can go in now (no red "install X first" for nearby slots)
+					if _coc1_1_missing_dep(pname) != "":
+						continue
 					var node = parts_map.get(pname)
 					if not node: node = find_child(pname, true, false)
 					if node:
@@ -6234,18 +6396,7 @@ func _process_coc1_1_disassembly_raycast() -> void:
 					status_label.modulate = Color(0.3, 0.95, 0.4)
 				elif _targeted_assembly_part != "":
 					var fname = _part_friendly_names.get(_targeted_assembly_part, _targeted_assembly_part)
-					var deps = _assembly_dependencies.get(_targeted_assembly_part, [])
-					var missing_dep = ""
-					if _targeted_assembly_part == "CasePanel":
-						for req in ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD"]:
-							if not sm.is_part_installed(req):
-								missing_dep = req
-								break
-					else:
-						for d in deps:
-							if not sm.is_part_installed(d):
-								missing_dep = d
-								break
+					var missing_dep = _coc1_1_missing_dep(_targeted_assembly_part)
 
 					if missing_dep == "":
 						status_label.text = "Press [E] or Left Click to install " + fname
@@ -6260,7 +6411,11 @@ func _process_coc1_1_disassembly_raycast() -> void:
 							status_label.text = "Install %s first to install %s" % [m_fname, fname]
 						status_label.modulate = Color(1.0, 0.4, 0.4)
 				else:
-					status_label.text = "Aim at a component slot and press [E], or select from parts list."
+					var next_part := _coc1_1_next_reassembly_part()
+					if next_part != "":
+						status_label.text = "Next: install the %s. Aim at its slot, press [E]." % _part_friendly_names.get(next_part, next_part)
+					else:
+						status_label.text = "Aim at a component slot and press [E], or select from parts list."
 					status_label.modulate = Color(0.3, 0.9, 1.0)
 		elif is_coc4_4 and _coc4_4_tasks_status[1] and not _coc4_4_tasks_status[2]:
 			if _hovered_cleaning_tool != "":
@@ -6616,6 +6771,9 @@ func _handle_interact() -> void:
 		# Restrict all other non-Whitelisted interactions in COC 4.4
 		return
 	if is_coc1_1:
+		# Spec card and toolbox (Coc11Prep)
+		if _coc1_1_prep and _coc1_1_prep.try_interact():
+			return
 		# VGA Cable Unplug
 		if _coc1_1_targeted_cable_type == "vga":
 			_coc1_1_vga_disconnected = true
@@ -6949,8 +7107,94 @@ func _unhandled_input(event: InputEvent) -> void:
 # ------------------------------------------------------------------------------
 # DISASSEMBLY & REASSEMBLY DEPENDENCY LOGIC (COC 1.1)
 # ------------------------------------------------------------------------------
+var _coc1_1_arm_timer := 0.0
+var _coc1_1_arm_parts: Array = []      # installed parts last frame
+var _coc1_1_arm_tracking := false
+var _coc1_1_flash_part := ""           # the part just installed with [E], in the hand for a moment
+var _coc1_1_flash_timer := 0.0
+
+## COC 1.1 while seated: the hand holds the part being placed (the floating copy is hidden), reaches
+## out each time a part is removed or installed, holds the thermal paste pointed at the crosshair and
+## squeezes while it goes on. Taking a part puts the paste down. Other missions keep the base rule.
+func _update_arms_visibility() -> void:
+	if not (is_coc1_1 and is_assembly_mode and _coc1_1_prep and _arms_node):
+		_coc1_1_arm_tracking = false
+		if is_coc1_1 and _coc1_1_prep:
+			_coc1_1_prep.show_part_in_hand("", null)
+		super._update_arms_visibility()
+		return
+	var arms := _arms_node as ViewmodelArms
+	var sm = get_state_manager()
+	var installed: Array = sm.installed_parts.duplicate() if sm else []
+	var dt := get_process_delta_time()
+	if _coc1_1_arm_tracking and installed.size() != _coc1_1_arm_parts.size() and _coc1_1_phase in [2, 3, 4]:
+		if installed.size() < _coc1_1_arm_parts.size():
+			if arms:
+				arms.play_action(&"Pickup")
+		else:
+			if arms:
+				arms.play_action(&"Insert")
+			for p in installed:
+				if not (p in _coc1_1_arm_parts):
+					_coc1_1_flash_part = p
+					_coc1_1_flash_timer = 0.45
+		_coc1_1_arm_timer = 1.4
+	_coc1_1_arm_parts = installed
+	_coc1_1_arm_tracking = true
+	_coc1_1_arm_timer = maxf(0.0, _coc1_1_arm_timer - dt)
+	_coc1_1_flash_timer = maxf(0.0, _coc1_1_flash_timer - dt)
+
+	# The part being placed: in the fist instead of floating in front of the camera
+	var dragged: DraggableComponent = null
+	for child in get_children():
+		if child is DraggableComponent and child.is_dragging and child.component_data:
+			dragged = child
+			break
+	var part := ""
+	var source: Node3D = null
+	if dragged:
+		part = dragged.component_data.part_name
+		source = dragged
+		dragged.visible = false
+	elif _coc1_1_flash_timer > 0.0 and _coc1_1_flash_part != "":
+		part = _coc1_1_flash_part
+		source = parts_map.get(part) as Node3D
+	if part != "" and _coc1_1_prep.held_tool == "paste":
+		_coc1_1_prep._set_held_tool("")
+	_coc1_1_prep.show_part_in_hand(part, source)
+	_coc1_1_prep.update_two_hands()
+
+	var holding: bool = _coc1_1_prep.held_tool == "paste" or part != ""
+	if arms:
+		arms.set_work(&"spray" if _coc1_1_prep._hold_kind == "paste" else &"")
+	_set_arms_visible(holding or _coc1_1_arm_timer > 0.0, "grab" if holding else "Rest")
+
+## COC 1.1 reassembly: the first part still needed before `part` can go in ("" if none).
+func _coc1_1_missing_dep(part: String) -> String:
+	var sm = get_state_manager()
+	if not sm:
+		return ""
+	var deps: Array = ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD"] if part == "CasePanel" else _assembly_dependencies.get(part, [])
+	for d in deps:
+		if not sm.is_part_installed(d):
+			return d
+	return ""
+
+## COC 1.1 reassembly: the first part that can be installed now ("" when all are in).
+func _coc1_1_next_reassembly_part() -> String:
+	var sm = get_state_manager()
+	if not sm:
+		return ""
+	for p in ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD", "CasePanel"]:
+		if not sm.is_part_installed(p) and _coc1_1_missing_dep(p) == "":
+			return p
+	return ""
+
 func _try_reassemble_coc1_1() -> void:
 	if not is_coc1_1 or _coc1_1_phase != 3:
+		return
+	# Thermal paste in hand goes on the CPU instead (Coc11Prep)
+	if _coc1_1_prep and _coc1_1_prep.intercept_reassemble():
 		return
 
 	# Case 1: Player is actively holding/dragging a component (same mechanism as Left Click)
@@ -7304,6 +7548,42 @@ func install_selected_part() -> void:
 		exit_assembly_mode()
 		_update_task_tracker_coc1_1()
 
+## Both cables are back in. The 5S / 3Rs cleanup comes next (Coc11Prep); the mission completes
+## from _coc1_1_cleanup_finished once it is done.
+## True when the crosshair ray passes within `radius` of one of the named AssemblyArea nodes.
+func _coc1_1_crosshair_near(node_names: Array, radius: float) -> bool:
+	if not player_camera:
+		return false
+	var origin := player_camera.global_position
+	var forward := -player_camera.global_transform.basis.z.normalized()
+	for n in node_names:
+		var node := get_node_or_null("AssemblyArea/" + n) as Node3D
+		if node == null:
+			continue
+		var to := node.global_position - origin
+		var t := to.dot(forward)
+		if t > 0.0 and t < 8.0 and (to - forward * t).length() < radius:
+			return true
+	return false
+
+func _finish_coc1_1_cables(popup_delay: float) -> void:
+	if _coc1_1_prep and not _coc1_1_prep.cleanup_done:
+		_coc1_1_prep.start_cleanup()
+		return
+	_coc1_1_phase = 5
+	if popup_delay > 0.0:
+		get_tree().create_timer(popup_delay).timeout.connect(func():
+			_show_coc1_1_completion_popup()
+		)
+	else:
+		_show_coc1_1_completion_popup()
+
+func _coc1_1_cleanup_finished() -> void:
+	if _coc1_1_phase == 4 and _coc1_1_vga_reconnected and _coc1_1_power_reconnected:
+		_finish_coc1_1_cables(0.0)
+		_update_task_tracker_coc1_1()
+		_refresh_checklist_items_unified_active()
+
 func _show_coc1_1_completion_popup() -> void:
 	if _quest_completed_window and is_instance_valid(_quest_completed_window): return
 
@@ -7385,7 +7665,7 @@ func _show_coc1_1_completion_popup() -> void:
 	vbox.add_child(HSeparator.new())
 
 	var desc = Label.new()
-	desc.text = "Task: Disassemble & Reassemble Desktop Hardware\nStatus: SUCCESS!\n\nAll internal components disassembled, inspected, reassembled, and verified successfully on the workbench."
+	desc.text = "Task: Disassemble & Reassemble Desktop Hardware\nStatus: SUCCESS!\n\nPlanned the job, worked ESD-safe with the right tools, disassembled and reassembled all 9 components, then returned the tools and sorted the waste (5S & 3Rs)."
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	desc.add_theme_font_size_override("font_size", 12)
@@ -7439,6 +7719,10 @@ func _pickup_usb_pc() -> void:
 ## Free Build: parts come out of the drawer one at a time. Finish with the part in hand (install it or
 ## put it back) before taking the next one.
 func _spawn_single_draggable(data: PCComponentData) -> void:
+	# COC 1.1: the cooler wants thermal paste on the CPU first (Coc11Prep)
+	if is_coc1_1 and _coc1_1_prep and not _coc1_1_prep.can_pick_part(data.part_name):
+		selected_part_name = ""
+		return
 	if is_free_build:
 		var held := held_part_name()
 		if held == data.part_name:
@@ -7461,7 +7745,7 @@ func _insert_usb() -> void:
 			status_label.text = "Pick up the USB from desk first!"
 			status_label.modulate = Color.RED
 		return
-	super._insert_usb()
+	await super._insert_usb()   # the hand animation runs first; the USB counts as inserted after it
 	if is_coc1_2:
 		_stop_coc1_2_usb_flashing()
 		_sync_coc1_2_step()
@@ -9602,6 +9886,8 @@ func _start_pc2_style_screen_sequence(root: Control) -> void:
 		user_lbl.text = "PC_2\\Administrator" if Global.pc2_domain_joined else "PC_2"
 	elif is_coc4_1 or is_coc4_2:
 		user_lbl.text = "CIRCUIT\\student1"
+	elif _is_coc1_mission():
+		user_lbl.text = _coc1_user_name()
 	else:
 		user_lbl.text = "Assembly PC"
 	user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -9630,6 +9916,12 @@ func _start_pc2_style_screen_sequence(root: Control) -> void:
 	exit_btn.offset_top = 10.0
 	exit_btn.offset_right = -10.0
 	exit_btn.offset_bottom = 40.0
+	if is_coc1_3:
+		# COC 1.3: top-left, so the Task Progress can sit at the top right
+		exit_btn.anchor_left = 0.0
+		exit_btn.anchor_right = 0.0
+		exit_btn.offset_left = 10.0
+		exit_btn.offset_right = 160.0
 	if is_coc1_4 or is_coc3_2 or is_coc3_3 or is_coc3_4:
 		exit_btn.visible = false
 	exit_btn.pressed.connect(func():
@@ -9862,7 +10154,7 @@ func _start_pc2_style_screen_sequence(root: Control) -> void:
 	bios_prompt_lbl.add_theme_constant_override("outline_size", 4)
 
 	if is_coc1_3:
-		bios_prompt_lbl.text = "Press [F12] or [DEL] (or tap the button) to enter BIOS Setup..."
+		bios_prompt_lbl.text = "Press [DEL] or [F2] (or tap the button) to enter BIOS Setup..."
 		bios_prompt_lbl.visible = true
 		_is_post_listening = true
 		_post_timer = 5.0 # 5-second BIOS-key window!
@@ -10028,7 +10320,7 @@ func _setup_pc2_style_desktop_ui(root: Control) -> void:
 
 	# Bottom-right user logged in label (matching ServerScene PC_2)
 	var user_status_lbl = Label.new()
-	user_status_lbl.text = "Logged in: Assembly PC"
+	user_status_lbl.text = "Logged in: " + (_coc1_user_name() if _is_coc1_mission() else "Assembly PC")
 	user_status_lbl.anchor_left = 1.0
 	user_status_lbl.anchor_top = 1.0
 	user_status_lbl.anchor_right = 1.0
@@ -10072,15 +10364,19 @@ func _setup_pc2_style_desktop_ui(root: Control) -> void:
 		_open_downloads_browser_window(root)
 	)
 
-	# 3. Rufus / USB Tool Icon
-	var rufus_icon = _create_pc2_desktop_icon("Rufus / USB Tool", "res://assets/installer_icon.png")
-	icons_container.add_child(rufus_icon)
-	rufus_icon.pressed.connect(func():
-		if is_coc1_2 and _coc1_2_step < 4:
-			_show_free_toast("Open 'This PC' first and check that the USB drive (E:) is detected.", 3.0, root)
-			return
-		_open_uac_prompt(root)
-	)
+	# 3. Rufus / USB Tool Icon (not on the freshly installed COC 1.4 desktop: only This PC and Browser)
+	if not is_coc1_4:
+		var rufus_icon = _create_pc2_desktop_icon("Rufus / USB Tool", "res://assets/installer_icon.png")
+		icons_container.add_child(rufus_icon)
+		rufus_icon.pressed.connect(func():
+			if is_coc1_2 and _coc1_2_step < 4:
+				_show_free_toast("Open 'This PC' first and check that the USB drive (E:) is detected.", 3.0, root)
+				return
+			_open_uac_prompt(root)
+		)
+	# COC 1.2: the Drivers_Apps installer pack (Coc12Media)
+	if is_coc1_2 and _coc1_2_media:
+		_coc1_2_media.add_desktop_icons(icons_container, root)
 
 	if is_coc2_4:
 		var cmd_icon = _create_pc2_desktop_icon("Command Prompt", "res://assets/terminal_icon.png")
@@ -10181,7 +10477,10 @@ func _toggle_start_menu_popup(root: Control) -> void:
 	margin.add_child(vbox)
 
 	var user_lbl = Label.new()
-	user_lbl.text = "👤 CIRCUIT\\student1" if is_coc4_1 else "👤 Assembly PC"
+	if is_coc4_1:
+		user_lbl.text = "👤 CIRCUIT\\student1"
+	else:
+		user_lbl.text = "👤 " + (_coc1_user_name() if _is_coc1_mission() else "Assembly PC")
 	user_lbl.add_theme_font_size_override("font_size", 13)
 	user_lbl.add_theme_color_override("font_color", Color.WHITE)
 	vbox.add_child(user_lbl)
@@ -10515,6 +10814,11 @@ func _open_this_pc_window(parent: Control) -> void:
 		_coc1_2_step = 4
 		_update_task_tracker_coc1_2()
 
+	# COC 1: This PC is the File Explorer every COC 1 PC uses (Coc1Explorer)
+	if _is_coc1_mission():
+		_open_coc1_this_pc(parent)
+		return
+
 	var win = PanelContainer.new()
 	win.name = "ThisPCWindow"
 	win.anchor_left = 0.5
@@ -10615,6 +10919,9 @@ func _open_this_pc_window(parent: Control) -> void:
 	# Click handler for USB drive verification
 	var verify_action = func():
 		if _usb_is_bootable and not _usb_verification_completed:
+			# COC 1.2: the installer pack has to be on the USB first (Coc12Media)
+			if is_coc1_2 and _coc1_2_media and not _coc1_2_media.can_verify(parent):
+				return
 			_usb_verification_completed = true
 			_coc1_2_step = 6
 			_update_task_tracker_coc1_2()
@@ -10630,6 +10937,76 @@ func _open_this_pc_window(parent: Control) -> void:
 		verify_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 		drive_vbox.add_child(verify_btn)
 		verify_btn.pressed.connect(verify_action)
+
+const _COC1_EXPLORER := preload("res://Scripts/coc1/Coc1Explorer.gd")
+
+## COC 1 This PC: the drives in File Explorer. The USB shows what is on it; once it is bootable the
+## Verify button checks it (COC 1.2 also wants the Drivers_Apps pack on it, Coc12Media).
+func _open_coc1_this_pc(parent: Control) -> void:
+	var usb_state := func() -> String:
+		if _usb_is_bootable:
+			return "boot"
+		return "corrupt" if _usb_is_corrupted else "empty"
+	var verify := func(ex):
+		if not _usb_is_bootable or _usb_verification_completed:
+			return
+		if is_coc1_2 and _coc1_2_media and not _coc1_2_media.can_verify(parent):
+			return
+		_usb_verification_completed = true
+		_coc1_2_step = 6
+		_update_task_tracker_coc1_2()
+		ex.win.queue_free()
+		_show_quest_1_2_completion_popup()
+	var items := func(place: String) -> Array:
+		return _coc1_this_pc_items(place, usb_state.call())
+	var entered := func(place: String) -> void:
+		if place == "usb" and _usb_is_corrupted and not _usb_is_bootable:
+			_show_free_toast("Drive E: is corrupted. Re-format it and make it bootable again in Rufus.", 3.5, parent)
+	var status := func(_ex) -> String:
+		if _usb_is_bootable and _usb_verification_completed:
+			return "Bootable USB verified (WaysOS_BOOT E:)."
+		if _usb_is_bootable:
+			return "Bootable USB ready: press Verify to check it."
+		if _usb_is_corrupted:
+			return "Drive E: is corrupted: re-format it in Rufus."
+		return "USB drive (E:) detected, 16 GB, empty."
+	var can_verify := func(_ex) -> bool:
+		return _usb_is_bootable and not _usb_verification_completed
+	_COC1_EXPLORER.open(parent, "ThisPCWindow", "This PC", {
+		"places": {
+			"pc": {"path": ["This PC"], "up": ""},
+			"c": {"path": ["This PC", "Local Disk (C:)"], "up": "pc"},
+			"usb": {"path": ["This PC", "WaysOS_BOOT (E:)" if _usb_is_bootable else "USB Drive (E:)"], "up": "pc"},
+			"usb_pack": {"path": ["This PC", "WaysOS_BOOT (E:)", "Drivers_Apps"], "up": "usb"},
+		},
+		"items": items,
+		"on_open": func(_action: String, item_name: String): _show_free_toast("%s is not needed for this job." % item_name, 2.5, parent),
+		"on_enter": entered,
+		"nav": [["NavPC", "  🖥 This PC", "pc"], ["NavC", "      💽 Local Disk (C:)", "c"], ["NavUSB", "      🔌 " + ("WaysOS_BOOT (E:)" if _usb_is_bootable else "USB Drive (E:)"), "usb"]],
+		"buttons": [["VerifyButton", "✔ Verify WaysOS_BOOT (E:) Drive", verify, true, can_verify]] if can_verify.call(null) else [],
+		"status": status,
+		"start": "pc",
+	})
+
+
+func _coc1_this_pc_items(place: String, usb: String) -> Array:
+	match place:
+		"pc":
+			var usb_name := "WaysOS_BOOT (E:)" if usb == "boot" else ("Corrupted drive (E:)" if usb == "corrupt" else "USB Drive (E:)")
+			var usb_size := "9.6 GB free of 14 GB" if usb == "boot" else "15.9 GB free of 16 GB"
+			return [["Local Disk (C:)", "Local Disk", "102 GB free of 120 GB", "c"], [usb_name, "USB Drive", usb_size, "usb"]]
+		"c":
+			return [["Program Files", "File folder", "", ""], ["Users", "File folder", "", ""], ["Windows", "File folder", "", ""]]
+		"usb":
+			if usb != "boot":
+				return []
+			var files := [["boot", "File folder", "", ""], ["efi", "File folder", "", ""], ["sources", "File folder", "", ""], ["autorun.inf", "Setup Information", "1 KB", ""], ["bootmgr", "System file", "405 KB", ""], ["setup.exe", "Application", "92 KB", ""]]
+			if _coc1_2_media and _coc1_2_media.pack_copied:
+				files.insert(3, ["Drivers_Apps", "File folder", "", "usb_pack"])
+			return files
+		"usb_pack":
+			return _coc1_2_media.explorer_items("usb_pack") if _coc1_2_media else []
+	return []
 
 func _create_drive_card(title: String, subtitle: String, fill_ratio: float, icon_path: String) -> Button:
 	var btn = Button.new()
@@ -11337,6 +11714,9 @@ func _start_flashing_progress_flow() -> void:
 		_is_flashing_in_progress = false
 		_usb_is_bootable = true
 		_usb_is_corrupted = false
+		if is_coc1_2:
+			_update_task_tracker_coc1_2()   # ticks "Make the USB Bootable"
+			_refresh_checklist_items_unified_active()
 		if status_msg:
 			status_msg.text = "Status: READY"
 			status_msg.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
@@ -11419,7 +11799,8 @@ func _show_quest_1_2_completion_popup() -> void:
 	vbox.add_child(HSeparator.new())
 
 	var desc = Label.new()
-	desc.text = "Task: Prepare Portable Bootable USB Device\nStatus: SUCCESS!\n\nVerified USB Storage (Drive E:), ISO flashed via MBR / NTFS partition scheme, and boot sector written successfully."
+	var made_with := "Rufus"
+	desc.text = "Task: Prepare Portable Bootable USB Device\nStatus: SUCCESS!\n\nVerified USB Storage (Drive E:), made it bootable with %s on an MBR / NTFS partition, and copied the Drivers_Apps installer pack onto it." % made_with
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	desc.add_theme_font_size_override("font_size", 12)
 	desc.add_theme_color_override("font_color", Color(0.85, 0.95, 0.88))
@@ -11449,6 +11830,12 @@ func _show_quest_1_2_completion_popup() -> void:
 # COC 1.3 IMPLEMENTATION: TASK TRACKER, POST, APTIO BIOS UTILITY
 # ------------------------------------------------------------------------------
 func _setup_coc1_3_environment() -> void:
+	# Clock, spec sheet check and SATA mode in the BIOS (COC 1.3 only, see Coc13Bios.gd)
+	_coc1_3_bios = load("res://Scripts/coc1/Coc13Bios.gd").new()
+	_coc1_3_bios.name = "Coc13Bios"
+	add_child(_coc1_3_bios)
+	_coc1_3_bios.setup(self)
+
 	# Fully assembled PC
 	var sm = get_state_manager()
 	if sm:
@@ -11552,9 +11939,9 @@ func _create_task_tracker_ui_coc1_3(parent: Control = null) -> void:
 		_task_tracker_panel.anchor_top = 0.0
 		_task_tracker_panel.anchor_bottom = 0.0
 		_task_tracker_panel.offset_left = -360
-		_task_tracker_panel.offset_top = 55
+		_task_tracker_panel.offset_top = 10   # Exit Monitor sits top-left in COC 1.3
 		_task_tracker_panel.offset_right = -15
-		_task_tracker_panel.offset_bottom = 295
+		_task_tracker_panel.offset_bottom = 250
 	else:
 		_task_tracker_panel.anchor_left = 1.0
 		_task_tracker_panel.anchor_right = 1.0
@@ -11595,7 +11982,9 @@ func _create_task_tracker_ui_coc1_3(parent: Control = null) -> void:
 		"Insert USB Drive into PC tower",
 		"Turn ON UPS_Main power switch",
 		"Turn ON Main PC power button",
-		"Press [F12] / [DEL] during POST to enter BIOS",
+		"Press [DEL] / [F2] during POST to enter BIOS",
+		"Main Tab: Set Date & Time, Check Hardware vs Spec",
+		"Advanced Tab: Set SATA Mode (AHCI)",
 		"Boot Tab: Set Boot Mode (Legacy) & 1st Boot (USB)",
 		"Security Tab: Set Secure Boot (Disabled)",
 		"Press [F10] to Save Changes & Reset PC"
@@ -11641,6 +12030,17 @@ func _create_task_tracker_ui_coc1_3(parent: Control = null) -> void:
 
 	_update_task_tracker_coc1_3()
 
+## COC 1.3 rows: USB, UPS, PC, BIOS key, Main (clock + spec check), Advanced (AHCI), Boot, Security, F10.
+## _coc1_3_step counts USB, UPS, PC, BIOS key, Boot (5), Security (6) and saved (7).
+func _coc1_3_row_done(i: int) -> bool:
+	match i:
+		4: return _coc1_3_bios != null and (_coc1_3_bios.main_done() or _coc1_3_step >= 7)
+		5: return _coc1_3_bios != null and (_coc1_3_bios.sata_done() or _coc1_3_step >= 7)
+		6: return _coc1_3_step >= 5
+		7: return _coc1_3_step >= 6
+		8: return _coc1_3_step >= 7
+		_: return i < _coc1_3_step
+
 func _update_task_tracker_coc1_3() -> void:
 	for i in range(_task_step_labels.size()):
 		var lbl = _task_step_labels[i]
@@ -11651,7 +12051,7 @@ func _update_task_tracker_coc1_3() -> void:
 		var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
 		var ib_style = icon_box.get_theme_stylebox("panel") as StyleBoxFlat if icon_box else null
 
-		var is_done = (i < _coc1_3_step)
+		var is_done = _coc1_3_row_done(i)
 		if icon_lbl: icon_lbl.text = "✓" if is_done else ""
 		if ib_style:
 			ib_style.bg_color = Color(0.18, 0.25, 0.22, 0.9) if is_done else Color(0.2, 0.22, 0.26, 0.9)
@@ -11754,6 +12154,8 @@ func _open_bios_interface() -> void:
 	_bios_boot_2nd = _saved_bios_boot_2nd
 	_bios_boot_3rd = _saved_bios_boot_3rd
 	_bios_secure_boot = _saved_bios_secure_boot
+	if is_coc1_3 and _coc1_3_bios:
+		_coc1_3_bios.load_saved()
 
 	# Apply BIOS SCREEN background texture to 2D screen texture rect and 3D monitor mesh
 	var bios_tex = load("res://assets/Screens/BIOS SCREEN.png") as Texture2D
@@ -11770,7 +12172,7 @@ func _open_bios_interface() -> void:
 	_bios_overlay = PanelContainer.new()
 	_bios_overlay.name = "BIOSOverlay"
 	_bios_overlay.anchor_left = 0.05
-	_bios_overlay.anchor_right = 0.95
+	_bios_overlay.anchor_right = 0.70 if is_coc1_3 else 0.95   # COC 1.3: leave room for Task Progress
 	_bios_overlay.anchor_top = 0.16 # Lowered so "PC BUILDING" text on BIOS SCREEN background is visible!
 	_bios_overlay.anchor_bottom = 0.96
 
@@ -11790,13 +12192,13 @@ func _open_bios_interface() -> void:
 	if tracker:
 		tracker.visible = true
 		root.move_child(tracker, -1)
-		# Compact Task Progress HUD inside BIOS setup to show ONLY the remaining 3 items
+		# Compact Task Progress HUD inside BIOS setup: hide the 4 hardware steps, keep the BIOS ones
 		if _task_step_labels.size() >= 7:
 			for idx in range(4):
 				var item_parent = _task_step_labels[idx].get_parent()
 				if item_parent: item_parent.visible = false
-			_task_tracker_panel.offset_top = 55
-			_task_tracker_panel.offset_bottom = 175
+			_task_tracker_panel.offset_top = 10
+			_task_tracker_panel.offset_bottom = 130
 
 	_refresh_bios_ui()
 
@@ -11866,6 +12268,10 @@ func _refresh_bios_ui() -> void:
 		t_sb.corner_radius_top_left = 4
 		t_sb.corner_radius_top_right = 4
 		t_btn.add_theme_stylebox_override("normal", t_sb)
+		# Same look under the mouse and when pressed (no rounded hover box)
+		t_btn.add_theme_stylebox_override("hover", t_sb)
+		t_btn.add_theme_stylebox_override("pressed", t_sb)
+		t_btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
 		var tab_i = idx
 		t_btn.pressed.connect(func():
@@ -11902,6 +12308,15 @@ func _refresh_bios_ui() -> void:
 	vbox.add_child(legend_lbl)
 
 func _render_bios_main_tab(parent: VBoxContainer) -> void:
+	if is_coc1_3 and _coc1_3_bios:
+		_render_bios_item_list(parent, _coc1_3_bios.main_items())
+		var spec_note = Label.new()
+		spec_note.text = _coc1_3_bios.main_note()
+		spec_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		spec_note.add_theme_font_size_override("font_size", 11)
+		spec_note.add_theme_color_override("font_color", Color(0.4, 0.85, 1.0))
+		parent.add_child(spec_note)
+		return
 	var items = [
 		["System Date", "[ Fri 08/14/2026 ]"],
 		["System Time", "[ 10:15:30 ]"],
@@ -11919,6 +12334,9 @@ func _render_bios_main_tab(parent: VBoxContainer) -> void:
 	parent.add_child(note)
 
 func _render_bios_advanced_tab(parent: VBoxContainer) -> void:
+	if is_coc1_3 and _coc1_3_bios:
+		_render_bios_item_list(parent, _coc1_3_bios.advanced_items())
+		return
 	var items = [
 		["CPU Configuration", "> Submenu"],
 		["SATA Configuration", "[ AHCI ]"],
@@ -12063,7 +12481,7 @@ func _handle_bios_keyboard_input(keycode: int) -> void:
 
 func _get_max_index_for_active_tab() -> int:
 	match _bios_active_tab:
-		0: return 5
+		0: return 6 if (is_coc1_3 and _coc1_3_bios) else 5
 		1: return 3
 		2: return 4
 		3: return 2
@@ -12071,6 +12489,9 @@ func _get_max_index_for_active_tab() -> int:
 		_: return 0
 
 func _activate_current_bios_item() -> void:
+	# COC 1.3: clock, spec sheet check and SATA mode (Coc13Bios)
+	if is_coc1_3 and _coc1_3_bios and _coc1_3_bios.activate(_bios_active_tab, _bios_selected_index):
+		return
 	match _bios_active_tab:
 		2: # Boot Tab
 			if _bios_selected_index == 0:
@@ -12105,6 +12526,8 @@ func _activate_current_bios_item() -> void:
 				_bios_boot_2nd = "USB: WaysOS_BOOT (16GB)"
 				_bios_boot_3rd = "CD/DVD-ROM Drive"
 				_bios_secure_boot = "Enabled"
+				if is_coc1_3 and _coc1_3_bios:
+					_coc1_3_bios.restore_defaults()
 				_refresh_bios_ui()
 
 func _check_bios_step_progression() -> void:
@@ -12267,6 +12690,8 @@ func _on_bios_save_confirmed() -> void:
 	_saved_bios_boot_2nd = _bios_boot_2nd
 	_saved_bios_boot_3rd = _bios_boot_3rd
 	_saved_bios_secure_boot = _bios_secure_boot
+	if is_coc1_3 and _coc1_3_bios:
+		_coc1_3_bios.commit()
 
 	if _bios_overlay and is_instance_valid(_bios_overlay):
 		_bios_overlay.queue_free()
@@ -12275,8 +12700,11 @@ func _on_bios_save_confirmed() -> void:
 	var is_boot_1st_ok = (_saved_bios_boot_1st == "USB: WaysOS_BOOT (16GB)")
 	var is_boot_mode_ok = (_saved_bios_boot_mode == "Legacy" or _saved_bios_boot_mode == "UEFI-CSM")
 	var is_secure_boot_ok = (_saved_bios_secure_boot == "Disabled")
+	var coc1_3_error: Array = _coc1_3_bios.save_error() if (is_coc1_3 and _coc1_3_bios) else []
 
-	if not is_boot_1st_ok:
+	if not coc1_3_error.is_empty():
+		_show_assessment_error_popup(coc1_3_error[0], coc1_3_error[1])
+	elif not is_boot_1st_ok:
 		_show_assessment_error_popup(
 			"❌ BOOT ORDER ERROR",
 			"System booted from Hard Drive (SSD). You must set USB: WaysOS_BOOT as the 1st Boot Priority to start installation."
@@ -12361,7 +12789,7 @@ func _show_quest_1_3_completion_popup() -> void:
 	vbox.add_child(HSeparator.new())
 
 	var desc = Label.new()
-	desc.text = "Task: Configure BIOS Settings\nStatus: SUCCESS!\n\nBoot mode set to Legacy / UEFI-CSM, 1st boot device set to USB: WaysOS_BOOT (16GB), and Secure Boot disabled."
+	desc.text = "Task: Configure BIOS Settings\nStatus: SUCCESS!\n\nSystem clock set, hardware checked against the spec sheet, SATA set to AHCI, boot mode set to Legacy / UEFI-CSM, 1st boot device set to USB: WaysOS_BOOT (16GB), and Secure Boot disabled."
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	desc.add_theme_font_size_override("font_size", 12)
 	desc.add_theme_color_override("font_color", Color(0.85, 0.95, 0.88))
@@ -13267,7 +13695,7 @@ func _start_coc1_4_oobe_step8a(root: Control) -> void:
 		var u_text = user_input.text.strip_edges()
 		var p_text = pass_input.text.strip_edges()
 		if u_text == "":
-			u_text = "Admin"
+			u_text = "User"   # nothing typed: the account is simply called User
 		if p_text == "":
 			p_text = "Password123"
 
@@ -13279,7 +13707,7 @@ func _start_coc1_4_oobe_step8a(root: Control) -> void:
 	pass_input.text_submitted.connect(func(_t): submit_account.call())
 	next_btn.pressed.connect(submit_account)
 	skip_btn.pressed.connect(func():
-		_coc1_4_oobe_username = "Admin"
+		_coc1_4_oobe_username = "User"
 		_coc1_4_oobe_password = "Password123"
 		_start_coc1_4_oobe_step8b(root)
 	)
@@ -13403,7 +13831,7 @@ func _start_coc1_4_post_privacy_reboot_sequence(root: Control) -> void:
 			root.add_child(welcome_box)
 
 			var user_lbl = Label.new()
-			user_lbl.text = _coc1_4_oobe_username if _coc1_4_oobe_username != "" else "Assembly PC"
+			user_lbl.text = _coc1_user_name()
 			user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			user_lbl.add_theme_font_size_override("font_size", 28)
 			user_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
@@ -13601,7 +14029,24 @@ func _show_quest_1_4_completion_popup() -> void:
 # COC 1.5 — INSTALL UTILITY SOFTWARE & DRIVERS WIZARD & LOGIC
 # ------------------------------------------------------------------------------
 
+## COC 1.6: the finished PC is switched on and its desktop opens with the test tools (Coc16Testing.gd).
+func _setup_coc1_6_environment() -> void:
+	usb_quest_state = USBQuestState.INSERTED
+	ups_main_power_on = true
+	Global.is_pc_power_on = true
+	_set_pc_power_visuals(true)
+	_set_light_indicator_color(Color.GREEN)
+	_coc1_6_testing = load("res://Scripts/coc1/Coc16Testing.gd").new()
+	_coc1_6_testing.name = "Coc16Testing"
+	add_child(_coc1_6_testing)
+	_coc1_6_testing.setup(self)
+
 func _setup_coc1_5_environment() -> void:
+	# License agreements, audio driver update and WaysUpdate (COC 1.5 only, see Coc15Setup.gd)
+	_coc1_5_setup = load("res://Scripts/coc1/Coc15Setup.gd").new()
+	_coc1_5_setup.name = "Coc15Setup"
+	add_child(_coc1_5_setup)
+	_coc1_5_setup.setup(self)
 	usb_quest_state = USBQuestState.INSERTED
 	ups_main_power_on = true
 	Global.is_pc_power_on = true
@@ -13662,14 +14107,7 @@ func _create_task_tracker_ui_coc1_5(parent: Control = null) -> void:
 	header.add_theme_color_override("font_color", Color(1, 1, 1))
 	vbox.add_child(header)
 
-	var steps = [
-		"Open Drivers Folder from Storage Media",
-		"Install Display / GPU Graphics Driver",
-		"Install Network / LAN Adapter Driver",
-		"Install WaysOffice Suite (Word / Excel Tools)",
-		"Install Archive / Compression Utility",
-		"Open Device Manager & Verify Driver Health"
-	]
+	var steps = _coc1_5_step_texts()
 
 	_task_step_labels.clear()
 	for i in range(steps.size()):
@@ -13710,31 +14148,42 @@ func _create_task_tracker_ui_coc1_5(parent: Control = null) -> void:
 		vbox.add_child(item_hbox)
 		_task_step_labels.append(lbl)
 
-func _update_task_tracker_coc1_5() -> void:
-	if _task_step_labels.size() < 6: return
+## COC 1.5 rows: drivers folder, GPU, LAN, Office, archive utility, audio driver update, Device
+## Manager verification, system updates (last: the restart after them ends the mission). Shared by the tracker and the unified checklist.
+func _coc1_5_step_texts() -> Array:
+	return [
+		"Open Drivers Folder from Storage Media",
+		"Install Display / GPU Graphics Driver",
+		"Install Network / LAN Adapter Driver",
+		"Install WaysOffice Suite (Accept License)",
+		"Install Archive Utility (Accept License)",
+		"Update the Audio Driver in Device Manager",
+		"Open Device Manager & Verify Driver Health",
+		"Settings > Update & Security: Install Updates"
+	]
 
-	if _coc1_5_device_manager_opened and _coc1_5_task2_gpu_installed and _coc1_5_task3_lan_installed:
-		_coc1_5_task6_device_manager_verified = true
-
-	var completed_states = [
+func _coc1_5_step_states() -> Array:
+	return [
 		_coc1_5_task1_drivers_opened,
 		_coc1_5_task2_gpu_installed,
 		_coc1_5_task3_lan_installed,
 		_coc1_5_task4_office_installed,
 		_coc1_5_task5_archive_installed,
-		_coc1_5_task6_device_manager_verified
+		_coc1_5_audio_ok(),
+		_coc1_5_task6_device_manager_verified,
+		_coc1_5_setup == null or _coc1_5_setup.updates_installed
 	]
 
-	var steps_text = [
-		"Open Drivers Folder from Storage Media",
-		"Install Display / GPU Graphics Driver",
-		"Install Network / LAN Adapter Driver",
-		"Install WaysOffice Suite (Word / Excel Tools)",
-		"Install Archive / Compression Utility",
-		"Open Device Manager & Verify Driver Health"
-	]
+func _update_task_tracker_coc1_5() -> void:
+	var steps_text = _coc1_5_step_texts()
+	if _task_step_labels.size() < steps_text.size(): return
 
-	for i in range(6):
+	if _coc1_5_device_manager_opened and _coc1_5_task2_gpu_installed and _coc1_5_task3_lan_installed and _coc1_5_audio_ok():
+		_coc1_5_task6_device_manager_verified = true
+
+	var completed_states = _coc1_5_step_states()
+
+	for i in range(steps_text.size()):
 		var lbl = _task_step_labels[i]
 		if not is_instance_valid(lbl): continue
 		var hbox = lbl.get_parent() as HBoxContainer
@@ -13749,6 +14198,9 @@ func _update_task_tracker_coc1_5() -> void:
 			ib_style.bg_color = Color(0.18, 0.25, 0.22, 0.9) if is_done else Color(0.2, 0.22, 0.26, 0.9)
 			ib_style.border_color = Color(0.3, 0.9, 0.4) if is_done else Color(0.4, 0.45, 0.5)
 		lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.6) if is_done else Color(0.85, 0.88, 0.92))
+	# No Complete Assessment shortcut: the mission completes 3 s after the last task (Coc15Setup)
+	if _coc1_5_setup:
+		_coc1_5_setup.on_progress()
 
 func _launch_coc1_5_monitor_ui() -> void:
 	if _monitor_overlay and is_instance_valid(_monitor_overlay):
@@ -13803,7 +14255,7 @@ func _launch_coc1_5_monitor_ui() -> void:
 
 	# Bottom-Right Logged In User Label (matching COC 1.4 Main Screen)
 	var user_status_lbl = Label.new()
-	user_status_lbl.text = "Logged in: Assembly PC"
+	user_status_lbl.text = "Logged in: " + _coc1_user_name()
 	user_status_lbl.anchor_left = 1.0
 	user_status_lbl.anchor_top = 1.0
 	user_status_lbl.anchor_right = 1.0
@@ -13849,6 +14301,7 @@ func _launch_coc1_5_monitor_ui() -> void:
 	# 4. Complete Assessment Icon
 	var btn_complete = _create_pc2_desktop_icon("Complete Assessment", "res://assets/terminal_icon.png")
 	col1_vbox.add_child(btn_complete)
+
 
 	var update_desktop_shortcuts = func():
 		for child in shortcuts_vbox.get_children():
@@ -13947,6 +14400,9 @@ func _launch_coc1_5_monitor_ui() -> void:
 	btn_start.pressed.connect(func():
 		_toggle_start_menu_popup(root)
 	)
+	# COC 1.5: the wallpaper's own bar is the taskbar and its logo the Start button (Coc15Setup)
+	if _coc1_5_setup:
+		_coc1_5_setup.use_wallpaper_taskbar(root, taskbar, net_status_lbl)
 
 	# Desktop Button Connections
 	btn_drivers.pressed.connect(func():
@@ -13964,6 +14420,14 @@ func _launch_coc1_5_monitor_ui() -> void:
 	btn_complete.pressed.connect(func():
 		_trigger_coc1_5_assessment_completion()
 	)
+	# COC 1.5: no desktop shortcuts; File Explorer opens the installers on the USB (Coc15Setup)
+	if _coc1_5_setup:
+		_coc1_5_setup.use_clean_desktop(root, desktop_icons_hbox, {
+			"gpu": func(): _open_coc1_5_gpu_installer(root, update_res_banner_text, flicker_overlay),
+			"lan": func(): _open_coc1_5_lan_installer(root, update_net_status_tray),
+			"office": func(): _open_coc1_5_office_installer(root, shortcuts_vbox, update_desktop_shortcuts),
+			"archive": func(): _open_coc1_5_archive_installer(root),
+		})
 
 func _show_coc1_5_alert(title_text: String, msg_text: String, is_error: bool = false) -> void:
 	if not _monitor_overlay or not is_instance_valid(_monitor_overlay): return
@@ -14492,6 +14956,8 @@ func _open_coc1_5_office_installer(root: Control, shortcuts_vbox: Container, upd
 	chk_word.toggled.connect(func(b): _coc1_5_office_word = b)
 	chk_excel.toggled.connect(func(b): _coc1_5_office_excel = b)
 	chk_ppt.toggled.connect(func(b): _coc1_5_office_ppt = b)
+	if _coc1_5_setup:
+		vbox.add_child(_coc1_5_setup.license_box("office"))
 
 	var pbar = ProgressBar.new()
 	pbar.custom_minimum_size = Vector2(300, 22)
@@ -14509,6 +14975,8 @@ func _open_coc1_5_office_installer(root: Control, shortcuts_vbox: Container, upd
 	btn_hbox.add_child(install_btn)
 
 	install_btn.pressed.connect(func():
+		if _coc1_5_setup and not _coc1_5_setup.license_ok("office"):
+			return
 		# Error 2 — Missing Office Components
 		if not chk_word.button_pressed or not chk_excel.button_pressed or not chk_ppt.button_pressed:
 			_show_coc1_5_alert(
@@ -14601,6 +15069,8 @@ func _open_coc1_5_archive_installer(root: Control) -> void:
 	status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status_lbl.add_theme_font_size_override("font_size", 12)
 	vbox.add_child(status_lbl)
+	if _coc1_5_setup:
+		vbox.add_child(_coc1_5_setup.license_box("archive"))
 
 	var pbar = ProgressBar.new()
 	pbar.custom_minimum_size = Vector2(300, 24)
@@ -14621,6 +15091,8 @@ func _open_coc1_5_archive_installer(root: Control) -> void:
 
 	action_btn.pressed.connect(func():
 		if step_box[0] == 0:
+			if _coc1_5_setup and not _coc1_5_setup.license_ok("archive"):
+				return
 			step_box[0] = 1
 			status_lbl.text = "Extracting and installing WinArchiver files..."
 			action_btn.disabled = true
@@ -14645,6 +15117,10 @@ func _open_coc1_5_archive_installer(root: Control) -> void:
 func _open_coc1_5_device_manager(root: Control) -> void:
 	_coc1_5_device_manager_opened = true
 	_update_task_tracker_coc1_5()
+	# The WaysOS-style Device Manager (Coc15Setup)
+	if _coc1_5_setup:
+		_coc1_5_setup.open_device_manager(root)
+		return
 
 	var existing = root.get_node_or_null("DeviceManagerWindow")
 	if existing: existing.queue_free()
@@ -14716,7 +15192,7 @@ func _open_coc1_5_device_manager(root: Control) -> void:
 	tree_vbox.add_child(host_lbl)
 
 	var on_adapter_inspected = func():
-		if _coc1_5_task2_gpu_installed and _coc1_5_task3_lan_installed:
+		if _coc1_5_task2_gpu_installed and _coc1_5_task3_lan_installed and _coc1_5_audio_ok():
 			_coc1_5_task6_device_manager_verified = true
 			_update_task_tracker_coc1_5()
 
@@ -14789,9 +15265,20 @@ func _open_coc1_5_device_manager(root: Control) -> void:
 	close_btn.pressed.connect(func():
 		win.queue_free()
 		# If Device Manager was inspected with clean status and all 6 tasks are complete, trigger completion banner on close
-		if _coc1_5_task1_drivers_opened and _coc1_5_task2_gpu_installed and _coc1_5_task3_lan_installed and _coc1_5_task4_office_installed and _coc1_5_task5_archive_installed and _coc1_5_task6_device_manager_verified:
+		if _coc1_5_task1_drivers_opened and _coc1_5_task2_gpu_installed and _coc1_5_task3_lan_installed and _coc1_5_task4_office_installed and _coc1_5_task5_archive_installed and _coc1_5_task6_device_manager_verified and _coc1_5_extras_done():
 			_show_coc1_5_quest_completed_window()
 	)
+
+## COC 1.5 additions (Coc15Setup): audio driver updated and system updates installed.
+func _coc1_5_audio_ok() -> bool:
+	return _coc1_5_setup == null or _coc1_5_setup.audio_updated
+
+func _coc1_5_extras_done() -> bool:
+	return _coc1_5_setup == null or _coc1_5_setup.extras_done()
+
+## Every COC 1.5 task done (the same check as Complete Assessment).
+func _coc1_5_all_done() -> bool:
+	return _coc1_5_task1_drivers_opened and _coc1_5_task2_gpu_installed and _coc1_5_task3_lan_installed and _coc1_5_task4_office_installed and _coc1_5_task5_archive_installed and _coc1_5_task6_device_manager_verified and _coc1_5_extras_done()
 
 func _trigger_coc1_5_assessment_completion() -> void:
 	# Error 3 — Skipping Verification (Device Manager Verified Check)
@@ -14804,10 +15291,10 @@ func _trigger_coc1_5_assessment_completion() -> void:
 		return
 
 	# Error 4 — Premature Assessment Complete
-	if not _coc1_5_task1_drivers_opened or not _coc1_5_task2_gpu_installed or not _coc1_5_task3_lan_installed or not _coc1_5_task4_office_installed or not _coc1_5_task5_archive_installed:
+	if not _coc1_5_task1_drivers_opened or not _coc1_5_task2_gpu_installed or not _coc1_5_task3_lan_installed or not _coc1_5_task4_office_installed or not _coc1_5_task5_archive_installed or not _coc1_5_extras_done():
 		_show_coc1_5_alert(
 			"⚠️ INCOMPLETE ASSESSMENT",
-			"All required drivers, office tools, utilities, and Device Manager verification must be completed.",
+			"All required drivers (including the audio driver update), office tools, utilities, system updates and Device Manager verification must be completed.",
 			true
 		)
 		return
@@ -14878,7 +15365,7 @@ func _show_coc1_5_quest_completed_window() -> void:
 	vbox.add_child(HSeparator.new())
 
 	var desc = Label.new()
-	desc.text = "Task: Install Utility Software & Drivers\nStatus: SUCCESS!\n\nAll graphics/LAN drivers deployed, full WaysOffice suite & WinArchiver installed, and hardware health verified in Device Manager."
+	desc.text = "Task: Install Utility Software & Drivers\nStatus: SUCCESS!\n\nGraphics and LAN drivers deployed, audio driver updated from the installer pack, WaysOffice & WinArchiver installed with their licenses accepted, system updates installed, and hardware health verified in Device Manager."
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	desc.add_theme_font_size_override("font_size", 12)
 	desc.add_theme_color_override("font_color", Color(0.85, 0.95, 0.88))

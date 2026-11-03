@@ -173,13 +173,13 @@ var _available_quests: Array = [
 	{
 		"id": 12,
 		"name": "COC 1.2 — Operating System Setup",
-		"desc": "Prepare a portable bootable USB drive using Bootable Maker and WaysOS ISO image for OS deployment.",
+		"desc": "Prepare a portable bootable USB drive from the WaysOS ISO image using Rufus, then add the Drivers_Apps installer pack.",
 		"categories": ["All Quests", "COC 1", "Mission"]
 	},
 	{
 		"id": 13,
 		"name": "COC 1.3 — Configure BIOS Settings",
-		"desc": "Power on the PC, press F2/DEL during POST to enter Aptio BIOS Setup Utility, configure Legacy boot mode, set 1st boot to USB, disable Secure Boot, and save changes.",
+		"desc": "Power on the PC, press DEL/F2 during POST to enter Aptio BIOS Setup Utility, set the system clock, check the hardware against the spec sheet, set SATA to AHCI, configure Legacy boot mode, set 1st boot to USB, disable Secure Boot, and save changes.",
 		"categories": ["All Quests", "COC 1", "Mission"]
 	},
 	{
@@ -191,14 +191,20 @@ var _available_quests: Array = [
 	{
 		"id": 15,
 		"name": "COC 1.5 — Install Utility Software & Drivers",
-		"desc": "Install GPU and LAN drivers, deploy WaysOffice suite and WinArchiver utility, and verify hardware health in Device Manager.",
+		"desc": "Install GPU and LAN drivers, deploy WaysOffice suite and WinArchiver utility (accepting their licenses), update the audio driver, install system updates with WaysUpdate, and verify hardware health in Device Manager.",
+		"categories": ["All Quests", "COC 1", "Mission"]
+	},
+	{
+		"id": 16,
+		"name": "COC 1.6 — System Testing & Turnover",
+		"desc": "Stress-test the CPU, memory, disk and GPU in WaysStress, test every device (USB, audio, monitor, keyboard and mouse, network), then fill in, sign and submit the job completion report.",
 		"categories": ["All Quests", "COC 1", "Mission"]
 	},
 	{
 		"id": 2,
 		"name": "Quest 2: BSOD Recovery",
 		"desc": "A workstation is stuck on the BSOD screen. Reinstall the OS using a bootable USB drive.",
-		"categories": ["All Quests", "COC 2", "Mission"]
+		"categories": ["All Quests", "COC 1", "Mission"]
 	},
 	{
 		"id": 21,
@@ -647,7 +653,7 @@ func _rebuild_quest_list_items() -> void:
 			Global.stop_music()
 			if q_id in [31, 32, 33, 34, 35, 41, 42, 43]:
 				LoadingScreen.go("res://scenes/ServerScene.tscn")
-			elif q_id in [11, 12, 13, 14, 15, 21, 22, 23, 24, 44, 45, 46]:
+			elif q_id in [11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 44, 45, 46]:
 				LoadingScreen.go("res://scenes/COC_1/COC_Base.tscn")
 			else:
 				LoadingScreen.go("res://scenes/quest.tscn")

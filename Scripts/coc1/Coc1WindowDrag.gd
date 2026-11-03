@@ -1,0 +1,86 @@
+# Scripts/coc1/Coc1WindowDrag.gd
+# COC 1 only: windows on the PC screen move like real ones. Long-press the title bar, then drag.
+# COC_BaseScript calls attach_all() on the monitor overlays during COC 1 missions (11-16). A window is
+# a panel sitting on the screen root (or straight on the overlay, like the alerts); its title bar is
+# the row holding the close button (✕), or its first label when it has none. Full-screen pages, the
+# Task Progress panel, Start menus and result cards stay put.
+extends RefCounted
+
+const LONG_PRESS_MS := 250
+const CLOSE_TEXTS := ["✕", "X", "×"]
+const FIXED := ["Tracker", "StartMenu", "Completed", "Completion", "Toast", "Restart", "Taskbar"]
+
+
+## Makes every not-yet-handled window under `overlay` draggable by its title bar.
+static func attach_all(overlay: Node) -> void:
+	var candidates: Array = []
+	for top in overlay.get_children():
+		if top is PanelContainer:
+			candidates.append(top)          # alerts and dialogs placed on the overlay itself
+		elif top is Control:
+			for c in top.get_children():
+				if c is PanelContainer:
+					candidates.append(c)
+	for win in candidates:
+		if win.has_meta("coc1_draggable") or not (win as Control).visible:
+			continue
+		var skip := false
+		for word in FIXED:
+			if word in String(win.name):
+				skip = true
+		if skip:
+			continue
+		var screen := _screen_size(win)
+		if win.size.x >= screen.x * 0.95 and win.size.y >= screen.y * 0.9:
+			continue    # full-screen pages stay put
+		var handle := _title_bar(win)
+		if handle:
+			make_draggable(win, handle)
+
+
+## The row with the close button, else the first label (the window title).
+static func _title_bar(win: Control) -> Control:
+	for b in win.find_children("*", "Button", true, false):
+		if (b as Button).text.strip_edges() in CLOSE_TEXTS:
+			return b.get_parent() as Control
+	for l in win.find_children("*", "Label", true, false):
+		if (l as Label).text.strip_edges() != "":
+			return l as Control
+	return null
+
+
+static func _screen_size(win: Control) -> Vector2:
+	var parent := win.get_parent() as Control
+	return parent.size if parent else win.get_viewport_rect().size
+
+
+## Long-pressing `handle` and then moving drags `win`.
+static func make_draggable(win: Control, handle: Control) -> void:
+	win.set_meta("coc1_draggable", true)
+	if handle.mouse_filter == Control.MOUSE_FILTER_IGNORE:     # labels ignore the mouse by default
+		handle.mouse_filter = Control.MOUSE_FILTER_PASS
+	var state := {"down": false, "at": 0, "drag": false}
+	handle.gui_input.connect(func(e: InputEvent):
+		if e is InputEventMouseButton and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			state["down"] = e.pressed
+			state["drag"] = false
+			state["at"] = Time.get_ticks_msec()
+			win.modulate = Color.WHITE
+			if e.pressed:
+				win.move_to_front()
+		elif e is InputEventMouseMotion and state["down"]:
+			if not state["drag"] and Time.get_ticks_msec() - int(state["at"]) >= LONG_PRESS_MS:
+				state["drag"] = true
+				win.modulate = Color(1, 1, 1, 0.9)
+			if state["drag"]:
+				move_by(win, (e as InputEventMouseMotion).relative)
+	)
+
+
+## Moves `win` by `delta`, keeping its title bar on the screen.
+static func move_by(win: Control, delta: Vector2) -> void:
+	var screen := _screen_size(win)
+	var pos := win.position + delta
+	pos.x = clampf(pos.x, 80.0 - win.size.x, screen.x - 80.0)
+	pos.y = clampf(pos.y, 0.0, screen.y - 40.0)
+	win.position = pos

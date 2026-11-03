@@ -1,13 +1,11 @@
 # Scripts/ui/MissionIntro.gd
-# The briefing every COC mission opens with: what the mission is about, what you will do, one tip and
-# who is teaching it. The game is paused behind it. Start with the button, Enter, Space or E.
+# The briefing every COC mission opens with: what the mission is about, what you will do and one tip.
+# The game is paused behind it. Start with the button, Enter, Space or E.
 #   MissionIntro.show_for(host, 24)       (called by the COC scene when a mission starts)
 extends CanvasLayer
 class_name MissionIntro
 
 signal closed
-
-const NAMES := {"sophie": "Ms. Sophie", "john": "Sir John", "marie": "Ma'am Marie"}
 
 const INTROS := {
 	1: {
@@ -25,19 +23,19 @@ const INTROS := {
 	11: {
 		"title": "Disassemble & Assemble Desktop Hardware",
 		"about": "Take a desktop PC apart and put it back together the way a technician does, respecting which parts depend on each other.",
-		"steps": ["Unplug the power cable and disconnect the VGA cable", "Sit on the assembly chair at the workstation", "Disassemble the 9 PC components", "Reassemble the 9 PC components", "Reconnect the VGA cable and plug the power cable back in"],
+		"steps": ["Read the spec card and safety rules, then take your tools from the toolbox", "Unplug the power and VGA cables, then sit at the workstation", "Disassemble the 9 PC components", "Apply thermal paste, reassemble the 9 components and reconnect the cables", "5S & 3Rs: return the tools and sort the waste into the right bins"],
 		"tip": "A part can only come out when no other part depends on it. The parts list shows what is locked.",
 	},
 	12: {
 		"title": "Operating System Setup",
 		"about": "Prepare a bootable USB drive from a WaysOS ISO image, so a PC can install an operating system from it.",
-		"steps": ["Insert the USB drive into the PC", "Turn on UPS_Main, then the main PC", "Open This PC and verify the USB drive (E:)", "Launch Rufus and select ISO, MBR and NTFS", "Create and verify the bootable USB device"],
-		"tip": "Always check that the PC sees the drive before you format it.",
+		"steps": ["Insert the USB drive into the PC", "Turn on UPS_Main, then the main PC", "Open This PC and verify the USB drive (E:)", "Make the USB bootable with Rufus", "Copy the Drivers_Apps installer pack to the USB, then verify it"],
+		"tip": "Check the device in Rufus: the 14 GB USB (E:) is the one to format, never the PC's own drive. Use NTFS: install.wim is larger than 4 GB.",
 	},
 	13: {
 		"title": "Configure BIOS Settings",
 		"about": "Enter the BIOS setup while the PC starts and change the boot settings so it can start from the USB drive.",
-		"steps": ["Insert the USB drive into the PC tower", "Turn on UPS_Main and the main PC", "Press F12 or DEL during POST to enter the BIOS", "Boot tab: Legacy boot mode and USB as the first boot device", "Security tab: disable Secure Boot", "Press F10 to save the changes and reset"],
+		"steps": ["Insert the USB drive into the PC tower", "Turn on UPS_Main and the main PC", "Press DEL or F2 during POST to enter the BIOS", "Main and Advanced tabs: set the clock, check the hardware vs the spec sheet, SATA to AHCI", "Boot tab: Legacy boot mode and USB as the first boot device", "Security tab: disable Secure Boot", "Press F10 to save the changes and reset"],
 		"tip": "Changes only count after you press F10 to save and reset.",
 	},
 	14: {
@@ -49,8 +47,14 @@ const INTROS := {
 	15: {
 		"title": "Install Utility Software & Drivers",
 		"about": "Make the new system usable: install the graphics and network drivers, the office suite and the archive utility, then check the hardware.",
-		"steps": ["Open the drivers folder on the storage media", "Install the display and the network driver", "Install the office suite and the archive utility", "Open Device Manager and verify driver health"],
-		"tip": "A missing driver shows up as a warning sign in Device Manager.",
+		"steps": ["Open the drivers folder on the storage media", "Install the display and the network driver", "Install the office suite and the archive utility (accept their licenses)", "Update the audio driver in Device Manager from E:\\Drivers_Apps", "Open Device Manager and verify driver health", "Start > Settings > Update & Security: install the updates and restart"],
+		"tip": "A missing or outdated driver shows up as a warning sign in Device Manager.",
+	},
+	16: {
+		"title": "System Testing & Turnover",
+		"about": "Prove the PC you built is ready for its owner: stress-test it, test every device, then hand it over with a signed job report.",
+		"steps": ["Run the CPU, memory, disk and GPU stress tests in WaysStress", "Test the USB ports, speakers, monitor, keyboard and mouse, and network", "Fill in the job completion report from the work you did", "Sign and submit the report to hand over the PC"],
+		"tip": "This PC has no graphics card: its GPU is the integrated one in the CPU.",
 	},
 	21: {
 		"title": "Network Cable Assembly & Testing",
@@ -175,7 +179,6 @@ func _ready() -> void:
 
 func _build() -> void:
 	var data: Dictionary = INTROS[_quest_id]
-	var preset := MissionInstructor.preset_for_quest(_quest_id)
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -204,7 +207,6 @@ func _build() -> void:
 	var title := UITheme.label(String(data["title"]), 24, UITheme.TEXT)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(title)
-	v.add_child(UITheme.label("🎓  %s will guide you. Look at them and press E for a hint." % NAMES.get(preset, "Your instructor"), 12, UITheme.MUTED))
 
 	var about := UITheme.label(String(data["about"]), 15, UITheme.TEXT)
 	about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
