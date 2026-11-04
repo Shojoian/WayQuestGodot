@@ -8,6 +8,9 @@ const DIM := Color(0.38, 0.38, 0.42)
 const ACCENT := Color(0.0, 0.47, 0.84)
 const SELECT := Color(0.8, 0.9, 1.0)
 const BUTTON_BG := Color(0.92, 0.92, 0.94)
+const CMD_SIZE := Vector2(620, 380)
+const CMD_HIDDEN := ["−", "—", "_", "□", "▢", "☐"]    # minimize and maximize buttons
+const SKIN_SKIP := ["Tracker", "StartMenu", "Completed", "Completion", "Restart", "Taskbar"]
 
 
 static func flat(color: Color) -> StyleBoxFlat:
@@ -36,6 +39,12 @@ static func flat_button(text: String, font: Color, bg: Color, font_size: int) ->
 	b.add_theme_constant_override("outline_size", 0)
 	b.add_theme_font_size_override("font_size", font_size)
 	return b
+
+
+## A check box or radio button without the game's dark pill behind it.
+static func plain_check(b: BaseButton) -> void:
+	for state in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		b.add_theme_stylebox_override(state, StyleBoxEmpty.new())
 
 
 static func label(text: String, size: int = 12, color: Color = TEXT) -> Label:
@@ -105,3 +114,214 @@ static func light_window(root: Control, node_name: String, title: String, size: 
 	page.add_child(body)
 	win.set_meta("body", body)
 	return win
+
+
+## Gives the windows a mission builds in code (installers, alerts, browsers) the same light look. Runs
+## again and again from COC_BaseScript, so colours a window sets later are fixed too. `skip` is left alone.
+static func skin_windows(overlay: Node, skip: Node = null) -> void:
+	for w in _windows(overlay):
+		if w == skip or w.has_meta("coc_cmd"):
+			continue
+		var skipped := false
+		for word in SKIN_SKIP:
+			if word in String(w.name):
+				skipped = true
+		if skipped:
+			continue
+		var light: bool = w.has_meta("coc15_light")
+		if not light and not w.has_meta("coc15_skinned"):
+			w.set_meta("coc15_skinned", true)
+			var sb := flat(Color(0.97, 0.97, 0.98))
+			sb.set_border_width_all(1)
+			sb.border_color = ACCENT
+			sb.shadow_color = Color(0, 0, 0, 0.35)
+			sb.shadow_size = 10
+			w.add_theme_stylebox_override("panel", sb)
+		for n in w.find_children("*", "", true, false):
+			if n is Label:
+				_dark_text(n as Label)
+			elif light:
+				continue
+			elif n is PanelContainer and not n.has_meta("coc15_btn"):
+				n.set_meta("coc15_btn", true)
+				(n as Control).add_theme_stylebox_override("panel", flat(Color(0.97, 0.97, 0.98)))
+			elif n is CheckBox:
+				for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+					(n as Control).add_theme_color_override(c, TEXT)
+			elif n is OptionButton and not n.has_meta("coc15_btn"):
+				_skin_button(n as Button)
+				_skin_popup((n as OptionButton).get_popup())
+			elif n is Button and not n.has_meta("coc15_btn"):
+				_skin_button(n as Button)
+			elif (n is TextEdit or n is LineEdit) and not n.has_meta("coc15_btn"):
+				n.set_meta("coc15_btn", true)
+				var tb := flat(Color.WHITE)
+				tb.set_border_width_all(1)
+				tb.border_color = Color(0.75, 0.78, 0.82)
+				for state in ["normal", "read_only", "focus"]:
+					(n as Control).add_theme_stylebox_override(state, tb)
+				(n as Control).add_theme_color_override("font_color", TEXT)
+				(n as Control).add_theme_color_override("font_readonly_color", TEXT)
+				(n as Control).add_theme_color_override("font_placeholder_color", DIM)
+				(n as Control).add_theme_color_override("caret_color", TEXT)
+
+
+static func _skin_button(b: Button) -> void:
+	b.set_meta("coc15_btn", true)
+	var close: bool = b.text.strip_edges() in ["✕", "X", "×"]
+	var sb := flat(Color(0, 0, 0, 0) if close else Color(0.9, 0.9, 0.92))
+	if not close:
+		sb.set_border_width_all(1)
+		sb.border_color = Color(0.68, 0.7, 0.74)
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		b.add_theme_stylebox_override(state, sb)
+	b.add_theme_stylebox_override("disabled", flat(Color(0.95, 0.95, 0.96)))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(c, TEXT)
+	b.add_theme_color_override("font_disabled_color", DIM)
+
+
+## A dropdown's list in the window's light look, with black text.
+static func _skin_popup(p: PopupMenu) -> void:
+	var sb := flat(Color.WHITE)
+	sb.set_border_width_all(1)
+	sb.border_color = Color(0.68, 0.7, 0.74)
+	p.add_theme_stylebox_override("panel", sb)
+	p.add_theme_stylebox_override("hover", flat(SELECT))
+	for c in ["font_color", "font_hover_color", "font_accelerator_color", "font_separator_color"]:
+		p.add_theme_color_override(c, TEXT)
+
+
+## Text on the white windows is black. Only red (errors) and green (done) keep their colour, darkened.
+## Runs often, so it only touches a label that still needs it.
+static func _dark_text(l: Label) -> void:
+	if not l.has_theme_constant_override("outline_size") or l.get_theme_constant("outline_size") != 0:
+		l.add_theme_constant_override("outline_size", 0)
+		l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
+	var c := l.get_theme_color("font_color")
+	if c.v <= 0.6:
+		return
+	var red: bool = c.s >= 0.3 and (c.h < 0.06 or c.h > 0.94)
+	var green: bool = c.s >= 0.3 and c.h > 0.25 and c.h < 0.45
+	l.add_theme_color_override("font_color", Color.from_hsv(c.h, maxf(c.s, 0.7), 0.5) if red or green else TEXT)
+
+
+## The panels on the screen: alerts on the overlay itself, windows on its root.
+static func _windows(overlay: Node) -> Array:
+	var wins: Array = []
+	for top in overlay.get_children():
+		if top is PanelContainer:
+			wins.append(top)
+		elif top is Control:
+			for c in top.get_children():
+				if c is PanelContainer:
+					wins.append(c)
+	return wins
+
+
+## Every Command Prompt in the COC missions looks and works the same: black console and an Enter
+## button beside the input for the mobile app.
+static func style_cmd_windows(overlay: Node) -> void:
+	for w in _windows(overlay):
+		if w.has_meta("coc_cmd"):
+			continue
+		var inputs: Array = w.find_children("*", "LineEdit", true, false)
+		if inputs.is_empty():
+			continue
+		var is_cmd := "cmd" in String(w.name).to_lower()
+		for l in w.find_children("*", "Label", true, false):
+			if "Command Prompt" in (l as Label).text:
+				is_cmd = true
+		if is_cmd:
+			_style_cmd(w, inputs[inputs.size() - 1])
+
+
+static func _style_cmd(win: Control, input: LineEdit) -> void:
+	win.set_meta("coc_cmd", true)
+	var back := Color(0.05, 0.05, 0.06)
+	var text := Color(0.86, 0.87, 0.88)
+	var sb := flat(back)
+	sb.set_border_width_all(1)
+	sb.border_color = Color(0.45, 0.47, 0.5)
+	sb.shadow_color = Color(0, 0, 0, 0.35)
+	sb.shadow_size = 10
+	var has_margin := not win.find_children("*", "MarginContainer", true, false).is_empty()
+	if not has_margin:
+		sb.set_content_margin_all(12)
+	win.add_theme_stylebox_override("panel", sb)
+	# The same size as the COC 2.4 console, only a close button in the title bar
+	win.custom_minimum_size = CMD_SIZE
+	if is_equal_approx(win.anchor_left, 0.5) and is_equal_approx(win.anchor_right, 0.5):
+		win.offset_left = -CMD_SIZE.x * 0.5
+		win.offset_right = CMD_SIZE.x * 0.5
+		win.offset_top = -CMD_SIZE.y * 0.5
+		win.offset_bottom = CMD_SIZE.y * 0.5
+	for n in win.find_children("*", "", true, false):
+		if n is Label:
+			(n as Label).add_theme_color_override("font_color", text)
+			(n as Label).add_theme_constant_override("outline_size", 0)
+			(n as Label).add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
+		elif n is RichTextLabel:
+			(n as Control).add_theme_stylebox_override("normal", flat(back))
+			(n as Control).add_theme_color_override("default_color", text)
+		elif n is PanelContainer or n is ScrollContainer:
+			(n as Control).add_theme_stylebox_override("panel", flat(back))
+		elif n is HSeparator:
+			(n as Control).visible = false
+		elif n is TextEdit or n is LineEdit:
+			for state in ["normal", "read_only", "focus"]:
+				(n as Control).add_theme_stylebox_override(state, flat(back))
+			(n as Control).add_theme_color_override("font_color", text)
+			(n as Control).add_theme_color_override("font_readonly_color", text)
+			(n as Control).add_theme_color_override("caret_color", text)
+			(n as Control).add_theme_constant_override("outline_size", 0)
+	input.placeholder_text = ""
+	for b in win.find_children("*", "Button", true, false):
+		if (b as Button).text.strip_edges() in CMD_HIDDEN:
+			(b as Button).visible = false
+		else:
+			_cmd_button(b as Button, text)
+	var enter := flat_button(" Enter ", Color.BLACK, Color.WHITE, 13)
+	enter.name = "CmdEnter"
+	enter.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	enter.custom_minimum_size = Vector2(76, 0)
+	enter.pressed.connect(func(): input.text_submitted.emit(input.text))
+	input.get_parent().add_child(enter)
+	if not (input.get_parent() is HBoxContainer):
+		# The input sits alone in the column: put it and the button on one row
+		var column := input.get_parent()
+		var row := HBoxContainer.new()
+		var at := input.get_index()
+		column.remove_child(enter)
+		column.add_child(row)
+		column.move_child(row, at)
+		input.reparent(row)
+		input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(enter)
+
+
+## Buttons inside the console: flat dark grey.
+static func _cmd_button(b: Button, text: Color) -> void:
+	var sb := flat(Color(0.16, 0.16, 0.18))
+	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		b.add_theme_stylebox_override(state, sb)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		b.add_theme_color_override(c, text)
+	b.add_theme_constant_override("outline_size", 0)
+
+
+## The Enter button of a welcome screen: white in every COC.
+static func white_button(b: Button) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color.WHITE
+	sb.set_corner_radius_all(4)
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		b.add_theme_stylebox_override(state, sb)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(c, Color.BLACK)
+	b.add_theme_constant_override("outline_size", 0)

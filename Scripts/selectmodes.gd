@@ -209,13 +209,13 @@ var _available_quests: Array = [
 	{
 		"id": 21,
 		"name": "COC 2.1 — Network Cable Assembly & Testing",
-		"desc": "Assemble and create an RJ45 network cable.",
+		"desc": "Read the job ticket, plan the cable route, cut and strip the cable, make the cable type it asks for, test it and run it to the outlet.",
 		"categories": ["All Quests", "COC 2", "Mission"]
 	},
 	{
 		"id": 22,
 		"name": "COC 2.2 — Configure Router / Wireless Access Point GUI",
-		"desc": "Configure router IP, admin authentication, WPA2-PSK WLAN security, and LAN DHCP pool settings via WaysBrowser.",
+		"desc": "Configure the router IP, WAN connection, WPA2-PSK wireless security, LAN DHCP pool, firewall and admin password via WaysBrowser.",
 		"categories": ["All Quests", "COC 2", "Mission"]
 	},
 	{
@@ -228,6 +228,12 @@ var _available_quests: Array = [
 		"id": 24,
 		"name": "COC 2.4 — Test Network Connectivity",
 		"desc": "Perform end-to-end network diagnostics from both wired (PC_Main) and wireless (PC_2) workstations using CMD ipconfig and ping.",
+		"categories": ["All Quests", "COC 2", "Mission"]
+	},
+	{
+		"id": 25,
+		"name": "COC 2.5 — Repeater, Final Inspection & Report",
+		"desc": "Survey the weak Wi-Fi area, set up a repeater, inspect the installation against the manufacturer's instructions and hand over a signed network installation report.",
 		"categories": ["All Quests", "COC 2", "Mission"]
 	},
 	{
@@ -653,7 +659,7 @@ func _rebuild_quest_list_items() -> void:
 			Global.stop_music()
 			if q_id in [31, 32, 33, 34, 35, 41, 42, 43]:
 				LoadingScreen.go("res://scenes/ServerScene.tscn")
-			elif q_id in [11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 44, 45, 46]:
+			elif q_id in [11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 44, 45, 46]:
 				LoadingScreen.go("res://scenes/COC_1/COC_Base.tscn")
 			else:
 				LoadingScreen.go("res://scenes/quest.tscn")

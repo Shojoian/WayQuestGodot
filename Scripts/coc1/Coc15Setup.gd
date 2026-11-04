@@ -319,81 +319,9 @@ func _dm_update_driver(win: Control, root: Control) -> void:
 # One look for every window (installers, alerts): the light WaysOS style
 # ------------------------------------------------------------------------------
 
-const SKIN_SKIP := ["Tracker", "StartMenu", "Completed", "Completion", "Restart", "Taskbar"]
-
-
-## Gives the host's COC 1.5 windows (installers, alerts) the same light look as Settings and Device
-## Manager. Runs every quarter second from COC_BaseScript (colours set later by a window are fixed too).
+## Gives the host's COC 1.5 windows (installers, alerts) the same light look (Coc1Ui).
 func skin_windows(overlay: Node) -> void:
-	var wins: Array = []
-	for top in overlay.get_children():
-		if top is PanelContainer:
-			wins.append(top)
-		elif top is Control:
-			for c in top.get_children():
-				if c is PanelContainer:
-					wins.append(c)
-	for w in wins:
-		if w == _host._quest_completed_window:
-			continue
-		var skip := false
-		for word in SKIN_SKIP:
-			if word in String(w.name):
-				skip = true
-		if skip:
-			continue
-		var light: bool = w.has_meta("coc15_light")
-		if not light and not w.has_meta("coc15_skinned"):
-			w.set_meta("coc15_skinned", true)
-			var sb := _flat(Color(0.97, 0.97, 0.98))
-			sb.set_border_width_all(1)
-			sb.border_color = WIN_ACCENT
-			sb.shadow_color = Color(0, 0, 0, 0.35)
-			sb.shadow_size = 10
-			w.add_theme_stylebox_override("panel", sb)
-		for n in w.find_children("*", "", true, false):
-			if n is Label:
-				_dark_text(n as Label, "font_color")
-			elif light:
-				continue
-			elif n is CheckBox:
-				for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
-					(n as Control).add_theme_color_override(c, WIN_TEXT)
-			elif n is Button and not n.has_meta("coc15_btn"):
-				n.set_meta("coc15_btn", true)
-				var b := n as Button
-				var close: bool = b.text.strip_edges() in ["✕", "X", "×"]
-				var sb := _flat(Color(0, 0, 0, 0) if close else Color(0.9, 0.9, 0.92))
-				if not close:
-					sb.set_border_width_all(1)
-					sb.border_color = Color(0.68, 0.7, 0.74)
-				for state in ["normal", "hover", "pressed", "hover_pressed"]:
-					b.add_theme_stylebox_override(state, sb)
-				var dis := _flat(Color(0.95, 0.95, 0.96))
-				b.add_theme_stylebox_override("disabled", dis)
-				for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
-					b.add_theme_color_override(c, WIN_TEXT)
-				b.add_theme_color_override("font_disabled_color", WIN_DIM)
-			elif (n is TextEdit or n is LineEdit) and not n.has_meta("coc15_btn"):
-				n.set_meta("coc15_btn", true)
-				var tb := _flat(Color.WHITE)
-				tb.set_border_width_all(1)
-				tb.border_color = Color(0.75, 0.78, 0.82)
-				for state in ["normal", "read_only", "focus"]:
-					(n as Control).add_theme_stylebox_override(state, tb)
-				(n as Control).add_theme_color_override("font_color", WIN_TEXT)
-				(n as Control).add_theme_color_override("font_readonly_color", WIN_TEXT)
-
-
-## Light text (made for the dark windows) turned dark enough to read on white: greys become the text
-## colour, colours keep their hue.
-func _dark_text(l: Label, key: String) -> void:
-	var c := l.get_theme_color(key)
-	l.add_theme_constant_override("outline_size", 0)
-	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
-	if c.v <= 0.6:
-		return
-	l.add_theme_color_override(key, WIN_TEXT if c.s < 0.3 else Color.from_hsv(c.h, maxf(c.s, 0.7), 0.5))
+	UI.skin_windows(overlay, _host._quest_completed_window)
 
 
 func _wlabel(text: String, size: int = 12, color: Color = WIN_TEXT) -> Label:

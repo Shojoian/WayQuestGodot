@@ -159,6 +159,9 @@ var _coc1_4_welcome_enter_cb: Callable = Callable()
 var is_coc1_5: bool = false
 var is_coc1_6: bool = false
 var _coc1_6_testing: Node = null # Coc16Testing: stress test, device tests and job report (COC 1.6)
+var _coc2_stage: Node = null # Coc21Job (COC 2.1) or Coc25Finish (COC 2.5): the steps in the room
+var _coc2_2_router: Node = null # Coc22Router: WAN and Security pages (COC 2.2)
+var _coc2_pc: Node = null # Coc2Pc: desktop and adapter settings of the lab PCs (COC 2.2 to 2.4)
 var _coc1_5_task1_drivers_opened: bool = false
 var _coc1_5_task2_gpu_installed: bool = false
 var _coc1_5_task3_lan_installed: bool = false
@@ -180,6 +183,7 @@ var _is_near_coc2_1_chair: bool = false
 var is_coc2_2: bool = false
 var is_coc2_3: bool = false
 var is_coc2_4: bool = false
+var is_coc2_5: bool = false
 var is_coc3_1: bool = false
 var _is_coc3_1_completed: bool = false
 var _coc3_1_tasks_status: Array[bool] = [false, false, false, false, false, false, false, false]
@@ -364,6 +368,8 @@ func _ready() -> void:
 		is_coc2_3 = true
 	elif Global.active_simulator_quest == 24:
 		is_coc2_4 = true
+	elif Global.active_simulator_quest == 25:
+		is_coc2_5 = true
 	elif Global.active_simulator_quest == 31:
 		is_coc3_1 = true
 	elif Global.active_simulator_quest == 32:
@@ -472,6 +478,9 @@ func _ready() -> void:
 		_setup_coc1_6_environment()
 
 	_apply_coc1_props()
+	_apply_coc2_props()
+	if _is_coc_mission():
+		get_tree().node_added.connect(_on_coc_node_added)
 
 	# COC 1-4 missions have no instructor and no classmates in the lab (_is_coc_mission). Free Build
 	# keeps its classmates working at the lab PCs (typing, wiping the case, inspecting parts).
@@ -496,6 +505,7 @@ var _hover_strip_timer: float = 0.0
 
 ## COC 1-4: buttons on the PC screens keep their normal look under the mouse (no hover highlight).
 func _strip_monitor_hover() -> void:
+	_ui_pass_queued = false
 	for overlay in [_monitor_overlay, pc1_monitor_overlay, pc2_monitor_overlay]:
 		if overlay == null or not is_instance_valid(overlay):
 			continue
@@ -504,26 +514,48 @@ func _strip_monitor_hover() -> void:
 				continue
 			b.set_meta("coc_no_hover", true)
 			var btn := b as Button
+			# The Enter button of every welcome screen is white
+			if btn.text.strip_edges() in ["Enter", "Enter Desktop"]:
+				_COC1_UI.white_button(btn)
 			btn.add_theme_stylebox_override("hover", btn.get_theme_stylebox("normal"))
 			btn.add_theme_stylebox_override("hover_pressed", btn.get_theme_stylebox("pressed"))
 			btn.add_theme_color_override("font_hover_color", btn.get_theme_color("font_color"))
 			btn.add_theme_color_override("icon_hover_color", btn.get_theme_color("icon_normal_color"))
+		_COC1_UI.style_cmd_windows(overlay)     # one Command Prompt for COC 1 to 4
 		# COC 1: windows move by long-pressing their title bar (Coc1WindowDrag)
-		if _is_coc1_mission():
+		if _is_coc1_mission() or _is_coc2_mission():
 			_COC1_WINDOW_DRAG.attach_all(overlay)
-		# COC 1.5: every window in the same light WaysOS style
+		# COC 1.5 and COC 2: every window in the same light WaysOS style
 		if is_coc1_5 and _coc1_5_setup:
 			_coc1_5_setup.skin_windows(overlay)
+		elif _is_coc2_mission():
+			_COC1_UI.skin_windows(overlay, _quest_completed_window)
+
+var _ui_pass_queued := false
+
+## A control was added during a COC mission: the pass runs before the frame is drawn, so new windows
+## never show their old design first.
+func _on_coc_node_added(node: Node) -> void:
+	if node is Control and not _ui_pass_queued and _any_monitor_open():
+		_ui_pass_queued = true
+		_strip_monitor_hover.call_deferred()
+
+func _any_monitor_open() -> bool:
+	for overlay in [_monitor_overlay, pc1_monitor_overlay, pc2_monitor_overlay]:
+		if overlay != null and is_instance_valid(overlay):
+			return true
+	return false
 
 const _COC1_WINDOW_DRAG := preload("res://Scripts/coc1/Coc1WindowDrag.gd")
+const _COC1_UI := preload("res://Scripts/coc1/Coc1Ui.gd")
 
 ## The lab PC's screen (Sketchfab_Model/Pantalla) shows only part of its texture: U 0.396 to 0.978 runs
 ## top to bottom and V 0.988 to 0.024 left to right. pc_assembly's rotated picture came out mirrored,
-## so in COC_Base the picture is turned the other way and placed into that part of a larger canvas.
+## so in the COC 1 missions the picture is turned the other way and placed into that part of a larger canvas.
 const _PANTALLA_UV := Rect2(0.396, 0.024, 0.582, 0.964)
 
 func _load_rotated_texture(path: String) -> Texture2D:
-	if not scene_file_path.ends_with("COC_Base.tscn"):
+	if not (scene_file_path.ends_with("COC_Base.tscn") and (_is_coc1_mission() or _is_coc2_mission())):
 		return super._load_rotated_texture(path)
 	var img := Image.load_from_file(ProjectSettings.globalize_path(path))
 	if img == null:
@@ -568,16 +600,93 @@ func _apply_coc1_props() -> void:
 		model.visible = in_coc1
 		if not in_coc1:
 			_disable_collisions_recursive(model)
+	# Scene edits made for COC 1.1 go back to the original outside it: the aim rays of the other missions
+	# hit every area, so a live Specs_card box or the enlarged VGA target would block them.
+	if not is_coc1_1:
+		var spec_card := get_node_or_null("Specs_card")
+		if spec_card:
+			_disable_collisions_recursive(spec_card)
+		var vga_target := get_node_or_null("AssemblyArea/Remove_Vga_Cable") as Node3D
+		if vga_target:
+			vga_target.scale = Vector3.ONE
+
+## The cleaning tools of COC 4 stay off the desks during COC 2 (the toolbox and bins are COC 1 only).
+const _COC2_HIDDEN_PROPS := ["Air_Sprayer", "Brush", "Cleaning_Spray", "Microfiber_Cloth"]
+## Models placed in the lab for COC 2 only; hidden in every other mode.
+const _COC2_ONLY_MODELS := ["WifiRepeater.glb", "CableTrunking.glb", "RJ45WallOutlet.glb", "UTPCableBox.glb"]
+
+func _is_coc2_mission() -> bool:
+	return not is_free_build and Global.active_simulator_quest in [21, 22, 23, 24, 25, 26]
+
+func _apply_coc2_props() -> void:
+	var in_coc2 := _is_coc2_mission()
+	var table2_cable := coc2_table2_cable()
+	if table2_cable:
+		table2_cable.visible = false
+		_disable_collisions_recursive(table2_cable)
+	for model in coc1_only_models("", _COC2_ONLY_MODELS):
+		model.visible = in_coc2
+		if not in_coc2:
+			_disable_collisions_recursive(model)
+	if not in_coc2:
+		return
+	for prop_name in _COC2_HIDDEN_PROPS:
+		var prop := get_node_or_null(NodePath(prop_name)) as Node3D
+		if prop:
+			prop.visible = false
+			_disable_collisions_recursive(prop)
+	# The mission's own script (Scripts/coc2), one per mission like COC 1
+	if is_coc2_1:
+		_coc2_stage = _add_coc2_module("res://Scripts/coc2/Coc21Job.gd", "Coc21Job")
+		_update_task_tracker_coc2_1()
+	elif is_coc2_5:
+		_coc2_stage = _add_coc2_module("res://Scripts/coc2/Coc25Finish.gd", "Coc25Finish")
+	if is_coc2_2:
+		_coc2_2_router = _add_coc2_module("res://Scripts/coc2/Coc22Router.gd", "Coc22Router")
+	if is_coc2_2 or is_coc2_3 or is_coc2_4:
+		_coc2_pc = _add_coc2_module("res://Scripts/coc2/Coc2Pc.gd", "Coc2Pc")
+
+## The socket and wire placed in the scene for the run to table 2 (hidden until COC 2.1 connects it).
+func coc2_table2_cable() -> Node3D:
+	for n in ["RJ45_TO_Table2", "RJ45_To_Table2"]:
+		var node := find_child(n, true, false) as Node3D
+		if node:
+			return node
+	return null
+
+func show_coc2_table2_cable(node: Node3D) -> void:
+	_set_node_tree_visible_recursive(node, true)
+	# The LAN_CABLE_TO_TABLE2_* nodes are only path points: the blue cable is built through them
+	var cables := find_child("ServerCables", true, false)
+	if cables == null or cables.has_node("RJ45_TO_Table2_Cable_Mesh"):
+		return
+	var points: Array = []
+	for n in ["1", "2", "3", "4", "5", "6", "END"]:
+		var point := node.get_node_or_null("LAN_CABLE_TO_TABLE2_" + n) as Node3D
+		if point:
+			points.append(point.global_position)
+	var mesh := MeshInstance3D.new()
+	mesh.name = "RJ45_TO_Table2_Cable_Mesh"
+	cables.add_child(mesh)
+	cables.call("_init_shared_material")
+	cables.call("_build_cable_mesh", mesh, points, cables.get("_blue_material"))
+
+func _add_coc2_module(path: String, node_name: String) -> Node:
+	var module: Node = load(path).new()
+	module.name = node_name
+	add_child(module)
+	module.setup(self)
+	return module
 
 ## Every instance of a COC-1-only model in this scene (see _COC1_ONLY_MODELS).
-func coc1_only_models(file_name: String = "") -> Array[Node3D]:
+func coc1_only_models(file_name: String = "", files: Array = _COC1_ONLY_MODELS) -> Array[Node3D]:
 	var found: Array[Node3D] = []
 	var stack: Array[Node] = [self]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
 		if n != self and n is Node3D and n.scene_file_path != "":
 			var file := n.scene_file_path.get_file()
-			if file in _COC1_ONLY_MODELS and (file_name == "" or file == file_name):
+			if file in files and (file_name == "" or file == file_name):
 				found.append(n)
 				continue
 		stack.append_array(n.get_children())
@@ -1566,14 +1675,9 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 		for i in range(texts_coc1_5.size()):
 			tasks.append({"desc": texts_coc1_5[i], "done": states_coc1_5[i]})
 	elif is_coc2_1:
-		var task_names_coc2_1 = [
-			"Go to Crimping chair", "Select Cable Type Standard",
-			"Align Color Code (End A: Pin 1 to 8)",
-			"Align Color Code (End B: Pin 1 to 8)",
-			"Insert Both Ends into LAN Tester", "Power ON Tester & Verify LED Continuity"
-		]
+		var task_names_coc2_1 = _coc2_1_row_texts()
 		for i in range(task_names_coc2_1.size()):
-			tasks.append({"desc": task_names_coc2_1[i], "done": _coc2_1_tasks_status[i] if i < _coc2_1_tasks_status.size() else false})
+			tasks.append({"desc": task_names_coc2_1[i], "done": _coc2_1_row_done(i)})
 	elif is_coc2_2:
 		var task_names_coc2_2 = [
 			"Connect RJ45 Cable to Router & PC Socket",
@@ -1581,20 +1685,24 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 			"Open WaysBrowser & Enter 192.168.0.1",
 			"Login with Admin Credentials (admin / admin)",
 			"Configure Wireless SSID & Security Key",
+		"Set Up the WAN Connection (Static IP)",
+		"Security: Firewall, Remote Access, Admin Password",
 			"Verify IP Configuration in CMD (ipconfig)"
 		]
 		for i in range(task_names_coc2_2.size()):
-			tasks.append({"desc": task_names_coc2_2[i], "done": _coc2_2_tasks_status[i] if i < _coc2_2_tasks_status.size() else false})
+			tasks.append({"desc": task_names_coc2_2[i], "done": _coc2_2_tasks_status[_COC2_2_ROWS[i]]})
 	elif is_coc2_3:
 		var task_names_coc2_3 = [
 			"Power ON UPS2", "Power ON PC_2 & Access Screen",
+		"Wi-Fi Properties: Obtain IP Automatically (DHCP)",
 			"Connect to Wi-Fi: Ways_Assessment_AP", "Verify Wireless Connection in CMD (ipconfig & ping)"
 		]
 		for i in range(task_names_coc2_3.size()):
-			tasks.append({"desc": task_names_coc2_3[i], "done": _coc2_3_tasks_status[i]})
+			tasks.append({"desc": task_names_coc2_3[i], "done": _coc2_3_tasks_status[_COC2_3_ROWS[i]]})
 	elif is_coc2_4:
 		var task_names_coc2_4 = [
 			"Turn on PC_Main",
+		"PC_Main: Set the Static IP in Network Connections",
 			"PC_Main: ipconfig (192.168.0.100)",
 			"PC_Main: ping 192.168.0.1 (Gateway)",
 			"PC_Main: ping 192.168.0.101 (PC_2)",
@@ -1604,7 +1712,7 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 			"PC_2: ping 192.168.0.100 (PC_Main)"
 		]
 		for i in range(task_names_coc2_4.size()):
-			tasks.append({"desc": task_names_coc2_4[i], "done": _coc2_4_tasks_status[i] if i < _coc2_4_tasks_status.size() else false})
+			tasks.append({"desc": task_names_coc2_4[i], "done": _coc2_4_tasks_status[_COC2_4_ROWS[i]]})
 	elif is_coc3_1:
 		var task_names_coc3_1 = [
 			"Connect LAN Cable to PC 1",
@@ -1867,14 +1975,15 @@ func _update_task_tracker_position() -> void:
 		_task_tracker_panel.offset_top = 55.0 if is_in_monitor else 100.0
 		_task_tracker_panel.offset_bottom = (95.0 if is_in_monitor else 140.0) if is_collapsed else (365.0 if is_in_monitor else 410.0)
 	elif is_coc2_1:
-		_task_tracker_panel.anchor_left = 0.0
-		_task_tracker_panel.anchor_right = 0.0
+		# On the right, under the Pause and Stand Up buttons: the crimping game uses the left side
+		_task_tracker_panel.anchor_left = 1.0
+		_task_tracker_panel.anchor_right = 1.0
 		_task_tracker_panel.anchor_top = 0.0
 		_task_tracker_panel.anchor_bottom = 0.0
-		_task_tracker_panel.offset_left = 20.0
-		_task_tracker_panel.offset_right = 55.0 if is_collapsed else 340.0
-		_task_tracker_panel.offset_top = 35.0
-		_task_tracker_panel.offset_bottom = 75.0 if is_collapsed else 248.0
+		_task_tracker_panel.offset_left = -65.0 if is_collapsed else -350.0
+		_task_tracker_panel.offset_right = -15.0
+		_task_tracker_panel.offset_top = 100.0
+		_task_tracker_panel.offset_bottom = 100.0     # grows to its rows only
 	elif is_coc2_2:
 		var is_in_monitor = (_monitor_overlay != null and is_instance_valid(_monitor_overlay))
 		_task_tracker_panel.anchor_left = 1.0
@@ -2282,7 +2391,35 @@ func _physics_process(delta: float) -> void:
 		return
 	super._physics_process(delta)
 
+## COC 2.2 to 2.4: on the PC screen the Task Progress sits on the desktop, behind every window. Back
+## in the room (the panel goes with the closed screen) it is built again in its own layer.
+func _coc2_keep_tracker_behind() -> void:
+	if is_coc2_2 and _is_coc2_2_completed or is_coc2_3 and _is_coc2_3_completed or is_coc2_4 and _is_coc2_4_completed:
+		return
+	var root: Control = null
+	if _monitor_overlay and is_instance_valid(_monitor_overlay) and not _monitor_overlay.is_queued_for_deletion():
+		for c in _monitor_overlay.get_children():
+			if c is Control:
+				root = c
+				break
+	if root:
+		if _task_tracker_panel and is_instance_valid(_task_tracker_panel) and _task_tracker_panel.get_parent() != root:
+			var layer := _task_tracker_panel.get_parent()
+			_place_task_tracker_behind_windows(root)
+			_task_tracker_panel.z_index = 0        # behind every window, whatever its name
+			if layer is CanvasLayer:
+				(layer as CanvasLayer).hide()
+	elif not _task_tracker_panel or not is_instance_valid(_task_tracker_panel):
+		if is_coc2_2:
+			_update_task_tracker_coc2_2()
+		elif is_coc2_3:
+			_update_task_tracker_coc2_3()
+		elif is_coc2_4:
+			_update_task_tracker_coc2_4()
+
 func _process(delta: float) -> void:
+	if is_coc2_2 or is_coc2_3 or is_coc2_4:
+		_coc2_keep_tracker_behind()
 	if _is_coc_mission():
 		_hover_strip_timer -= delta
 		if _hover_strip_timer <= 0.0:
@@ -6770,6 +6907,9 @@ func _handle_interact() -> void:
 
 		# Restrict all other non-Whitelisted interactions in COC 4.4
 		return
+	# Job ticket, route board, repeater and the other room steps of COC 2 (Coc2Kit)
+	if _coc2_stage and _coc2_stage.try_interact():
+		return
 	if is_coc1_1:
 		# Spec card and toolbox (Coc11Prep)
 		if _coc1_1_prep and _coc1_1_prep.try_interact():
@@ -7117,6 +7257,15 @@ var _coc1_1_flash_timer := 0.0
 ## out each time a part is removed or installed, holds the thermal paste pointed at the crosshair and
 ## squeezes while it goes on. Taking a part puts the paste down. Other missions keep the base rule.
 func _update_arms_visibility() -> void:
+	if is_coc2_1 and _coc2_stage and _coc2_stage.tool_out():
+		_set_arms_visible(true, "grab")     # the cutter while cutting and stripping (Coc21Job)
+		return
+	if is_coc2_1 and _coc2_stage and _coc2_stage.holding_lan():
+		_set_arms_visible(true, "grab")     # the finished LAN cable (Coc21Job)
+		return
+	if is_coc2_2 and _coc2_2_router and _coc2_2_router.holding_cable() and not is_assembly_mode:
+		_set_arms_visible(true, "grab")     # the RJ45 in the fist (Coc22Router)
+		return
 	if not (is_coc1_1 and is_assembly_mode and _coc1_1_prep and _arms_node):
 		_coc1_1_arm_tracking = false
 		if is_coc1_1 and _coc1_1_prep:
@@ -8218,6 +8367,9 @@ func _handle_server_room_click() -> bool:
 				return true
 			var new_pc2_state = not _get_pc_power(2)
 			_set_pc_power(2, new_pc2_state)
+			var pc2_light = _find_node_recursive(get_node_or_null("pc_2"), "PC_2_LIGHT_INDECATOR")
+			if pc2_light:
+				_set_pc_indicator_color(pc2_light, Color(0.0, 1.0, 0.0) if new_pc2_state else Color(0.1, 0.1, 0.1))
 			if new_pc2_state:
 				if _coc2_4_tasks_status[1] and _coc2_4_tasks_status[2] and _coc2_4_tasks_status[3]:
 					_coc2_4_tasks_status[4] = true
@@ -15403,6 +15555,8 @@ func enter_crimping_mode() -> void:
 	if is_coc2_1:
 		if _coc2_1_rj45_cooldown > 0.0:
 			return
+		if _coc2_stage and not _coc2_stage.can_crimp():
+			return
 		_coc2_1_rj45_cooldown = 8.0
 		_coc2_1_tasks_status[0] = true
 		_coc2_1_task_errors[0] = false
@@ -15445,8 +15599,7 @@ func _setup_coc2_1_environment() -> void:
 	# Connect CHAIRS_2 Area3D
 	_setup_coc2_1_chair_area()
 
-	# Start flashing CHAIRS_2 in vibrant blue
-	_start_coc2_1_chair_flashing()
+	# CHAIRS_2 starts flashing once the job ticket and route are done (Coc21Job)
 
 	# Create Task Progress Tracker UI in dedicated CanvasLayer
 	_create_task_tracker_ui_coc2_1()
@@ -15679,14 +15832,7 @@ func _create_task_tracker_ui_coc2_1() -> void:
 	header.add_theme_color_override("font_color", Color(1, 1, 1))
 	_task_tracker_vbox.add_child(header)
 
-	var steps_text = [
-		"Go to Crimping chair",
-		"Select Cable Type Standard",
-		"Align Color Code (End A: Pin 1 to 8)",
-		"Align Color Code (End B: Pin 1 to 8)",
-		"Insert Both Ends into LAN Tester",
-		"Power ON Tester & Verify LED Continuity"
-	]
+	var steps_text = _coc2_1_row_texts()
 
 	_task_step_labels.clear()
 	for i in range(steps_text.size()):
@@ -15751,14 +15897,7 @@ func _update_task_tracker_coc2_1() -> void:
 	var vbox = _task_tracker_panel.get_node_or_null("ChecklistVBox") as VBoxContainer
 	if not vbox: return
 
-	var task_names = [
-		"Go to Crimping chair",
-		"Select Cable Type Standard",
-		"Align Color Code (End A: Pin 1 to 8)",
-		"Align Color Code (End B: Pin 1 to 8)",
-		"Insert Both Ends into LAN Tester",
-		"Power ON Tester & Verify LED Continuity"
-	]
+	var task_names = _coc2_1_row_texts()
 
 	for i in range(task_names.size()):
 		var lbl = vbox.find_child("Task%d" % (i + 1), true, false) as Label
@@ -15768,8 +15907,8 @@ func _update_task_tracker_coc2_1() -> void:
 			var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
 			var ib_style = icon_box.get_theme_stylebox("panel") as StyleBoxFlat if icon_box else null
 
-			var is_done = _coc2_1_tasks_status[i] if i < _coc2_1_tasks_status.size() else false
-			var is_err = _coc2_1_task_errors[i] if i < _coc2_1_task_errors.size() else false
+			var is_done = _coc2_1_row_done(i)
+			var is_err = _coc2_1_row_error(i)
 			lbl.text = task_names[i]
 			
 			if is_done:
@@ -15795,6 +15934,9 @@ func _update_task_tracker_coc2_1() -> void:
 
 func _show_coc2_1_quest_completed_modal() -> void:
 	if _is_coc2_1_completed:
+		return
+	# The ticket's cable type and the cable run come before the job is done (Coc21Job)
+	if _coc2_stage and not _coc2_stage.ready_to_complete():
 		return
 	_is_coc2_1_completed = true
 	Global.update_quest_progress(21, 100.0)
@@ -15961,6 +16103,56 @@ func _show_coc2_1_quest_completed_modal() -> void:
 		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 
+## COC 2.1: [E] is the key for cutting and stripping, so it does not stand the player up meanwhile.
+func exit_crimping_mode() -> void:
+	if is_coc2_1 and _coc2_stage and _coc2_stage.tool_out():
+		return
+	await super.exit_crimping_mode()
+
+## COC 2.1: the cable menu only takes the type on the job ticket (Coc21Job).
+func _on_cable_type_selected(is_straight: bool) -> void:
+	if is_coc2_1 and _coc2_stage and not _coc2_stage.check_type(is_straight):
+		return
+	super._on_cable_type_selected(is_straight)
+
+## COC 2.1: the cable is cut and stripped before the wires fan out (Coc21Job).
+func _ensure_crimping_game_instantiated() -> void:
+	if is_coc2_1 and _coc2_stage and not _coc2_stage.cut_done:
+		_coc2_stage.start_cut(_ensure_crimping_game_instantiated)
+		return
+	super._ensure_crimping_game_instantiated()
+	if is_coc2_1 and _coc2_stage:
+		_coc2_stage.on_game_ready()
+
+## COC 2.1: the cable menu opens over the Task Progress.
+func show_cable_selection_menu() -> void:
+	super.show_cable_selection_menu()
+	var layer := get_node_or_null("CableSelectionLayer") as CanvasLayer
+	if is_coc2_1 and layer:
+		layer.layer = 96
+
+func _coc2_1_row_texts() -> Array:
+	return ["Read the Job Ticket", "Plan the Cable Route", "Go to Crimping chair", "Select the Cable Type on the Ticket",
+		"Cut & Strip the Cable", "Align Color Code (End A: Pin 1 to 8)", "Align Color Code (End B: Pin 1 to 8)",
+		"Insert Both Ends into LAN Tester", "Power ON Tester & Verify LED Continuity", "Connect the Router to Table 2"]
+
+## Rows 2, 3 and 5 to 8 are the original crimping steps.
+func _coc2_1_row_done(i: int) -> bool:
+	if i == 0:
+		return _coc2_stage != null and _coc2_stage.ticket_read
+	if i == 1:
+		return _coc2_stage != null and _coc2_stage.route_done
+	if i == 4:
+		return _coc2_stage != null and _coc2_stage.cut_done
+	if i == 9:
+		return _coc2_stage != null and _coc2_stage.run_done
+	return _coc2_1_tasks_status[i - 2 if i < 4 else i - 3]
+
+func _coc2_1_row_error(i: int) -> bool:
+	if i in [0, 1, 4, 9]:
+		return false
+	return _coc2_1_task_errors[i - 2 if i < 4 else i - 3]
+
 func _on_crimping_completed(success: bool) -> void:
 	if is_coc2_1:
 		if success:
@@ -15968,6 +16160,10 @@ func _on_crimping_completed(success: bool) -> void:
 			_coc2_1_task_errors[5] = false
 			_update_task_tracker_coc2_1()
 			_show_coc2_1_quest_completed_modal()
+		elif _coc2_stage:
+			await get_tree().create_timer(2.5).timeout
+			if is_crimping_mode and _coc2_stage:
+				_coc2_stage.restart_wiring()
 		return
 	super._on_crimping_completed(success)
 
@@ -15975,7 +16171,10 @@ func _on_crimping_completed(success: bool) -> void:
 # COC 2.2 — Configure Router / Wireless Access Point GUI Setup & Logic
 # ==========================================
 var _is_coc2_2_completed: bool = false
-var _coc2_2_tasks_status: Array = [false, false, false, false, false, false]
+var _coc2_2_tasks_status: Array = [false, false, false, false, false, false, false, false]
+const _COC2_2_ROWS := [0, 1, 2, 3, 4, 6, 7, 5]   # WAN and Security come before the CMD check
+var _coc2_2_curr_security: int = 2               # the router comes open: Open / None
+var _coc2_2_curr_router_ip: String = "192.168.0.1"
 var _coc2_2_router_ip: String = "192.168.0.1"
 var _coc2_2_ssid: String = "Ways_Assessment_AP"
 var _coc2_2_wpa_key: String = "Admin@12345"
@@ -16069,7 +16268,7 @@ func _interact_rj45_socket(target_type: String) -> void:
 
 func _setup_coc2_2_environment() -> void:
 	_is_coc2_2_completed = false
-	_coc2_2_tasks_status = [false, false, false, false, false, false]
+	_coc2_2_tasks_status = [false, false, false, false, false, false, false, false]
 	_coc2_2_wlan_configured = false
 	_coc2_2_lan_configured = false
 	_coc2_2_logged_in = false
@@ -16180,6 +16379,8 @@ func _create_task_tracker_ui_coc2_2() -> void:
 		"Open WaysBrowser & Enter 192.168.0.1",
 		"Login with Admin Credentials (admin / admin)",
 		"Configure Wireless SSID & Security Key",
+		"Set Up the WAN Connection (Static IP)",
+		"Security: Firewall, Remote Access, Admin Password",
 		"Verify IP Configuration in CMD (ipconfig)"
 	]
 
@@ -16252,6 +16453,8 @@ func _update_task_tracker_coc2_2() -> void:
 		"Open WaysBrowser & Enter 192.168.0.1",
 		"Login with Admin Credentials (admin / admin)",
 		"Configure Wireless SSID & Security Key",
+		"Set Up the WAN Connection (Static IP)",
+		"Security: Firewall, Remote Access, Admin Password",
 		"Verify IP Configuration in CMD (ipconfig)"
 	]
 
@@ -16263,7 +16466,7 @@ func _update_task_tracker_coc2_2() -> void:
 			var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
 			var ib_style = icon_box.get_theme_stylebox("panel") as StyleBoxFlat if icon_box else null
 
-			var is_done = _coc2_2_tasks_status[i] if i < _coc2_2_tasks_status.size() else false
+			var is_done = _coc2_2_tasks_status[_COC2_2_ROWS[i]]
 			lbl.text = task_names[i]
 
 			if is_done:
@@ -16396,7 +16599,7 @@ func _start_coc2_2_screen_sequence(root: Control) -> void:
 			welcome_box.alignment = BoxContainer.ALIGNMENT_CENTER
 
 			var user_lbl = Label.new()
-			user_lbl.text = "Assembly PC"
+			user_lbl.text = "User"
 			user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			user_lbl.add_theme_font_size_override("font_size", 24)
 			welcome_box.add_child(user_lbl)
@@ -16442,6 +16645,12 @@ func _setup_coc2_2_desktop(root: Control) -> void:
 		_open_coc2_2_cmd(root)
 	)
 	icons_container.add_child(btn_cmd)
+	# No shortcuts: Start and File Explorer on the wallpaper's bar, like COC 1.5 (Coc2Pc)
+	if _coc2_pc:
+		_coc2_pc.use_clean_desktop(root, [icons_container], [
+			["🌐", "WaysBrowser", func(): _open_waysbrowser_gui(root)],
+			["💻", "Command Prompt", func(): _open_coc2_2_cmd(root)],
+		])
 
 func _open_waysbrowser_gui(root: Control) -> void:
 	var existing = root.get_node_or_null("WaysBrowserWindow")
@@ -16770,7 +16979,8 @@ func _render_waysbrowser_page(url: String, content_panel: PanelContainer) -> voi
 			sec_opt.add_item("WPA2-PSK (AES)")
 			sec_opt.add_item("WPA3-Personal")
 			sec_opt.add_item("Open / None")
-			sec_opt.select(0)
+			sec_opt.name = "SecurityMode"
+			sec_opt.select(_coc2_2_curr_security)
 			grid.add_child(sec_opt)
 
 			# Key
@@ -16795,8 +17005,13 @@ func _render_waysbrowser_page(url: String, content_panel: PanelContainer) -> voi
 				var v_key = in_key.text.strip_edges()
 				_coc2_2_curr_ssid = v_ssid
 				_coc2_2_curr_wpa_key = v_key
+				_coc2_2_curr_security = sec_opt.selected
 
-				if v_ssid == _coc2_2_ssid and v_key == _coc2_2_wpa_key and v_key.length() >= 8:
+				if sec_opt.selected != 0:
+					_coc2_2_wlan_configured = false
+					w_msg.text = "⚠️ This job needs WPA2-PSK (AES) as the wireless security mode."
+					w_msg.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
+				elif v_ssid == _coc2_2_ssid and v_key == _coc2_2_wpa_key and v_key.length() >= 8:
 					_coc2_2_wlan_configured = true
 					_coc2_2_tasks_status[4] = true
 					_update_task_tracker_coc2_2()
@@ -16830,7 +17045,7 @@ func _render_waysbrowser_page(url: String, content_panel: PanelContainer) -> voi
 
 			# 1. Router IP
 			var l_rip = Label.new(); l_rip.text = "Router IP Address:"; grid.add_child(l_rip)
-			var in_rip = LineEdit.new(); in_rip.text = "192.168.0.1"; in_rip.editable = false; in_rip.custom_minimum_size.x = 240; grid.add_child(in_rip)
+			var in_rip = LineEdit.new(); in_rip.name = "RouterIP"; in_rip.text = _coc2_2_curr_router_ip; in_rip.custom_minimum_size.x = 240; grid.add_child(in_rip)
 
 			# 2. Subnet Mask
 			var l_sub = Label.new(); l_sub.text = "Subnet Mask:"; grid.add_child(l_sub)
@@ -16860,11 +17075,16 @@ func _render_waysbrowser_page(url: String, content_panel: PanelContainer) -> voi
 				var v_dhcp = chk_dhcp.button_pressed
 				var v_start = in_start.text.strip_edges()
 				var v_end = in_end.text.strip_edges()
+				_coc2_2_curr_router_ip = in_rip.text.strip_edges()
 				_coc2_2_curr_dhcp_enabled = v_dhcp
 				_coc2_2_curr_dhcp_start = v_start
 				_coc2_2_curr_dhcp_end = v_end
 
-				if v_dhcp and v_start == _coc2_2_dhcp_start and v_end == _coc2_2_dhcp_end:
+				if _coc2_2_curr_router_ip != _coc2_2_router_ip:
+					_coc2_2_lan_configured = false
+					l_msg.text = "⚠️ The job sheet gives the router the address 192.168.0.1."
+					l_msg.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
+				elif v_dhcp and v_start == _coc2_2_dhcp_start and v_end == _coc2_2_dhcp_end:
 					_coc2_2_lan_configured = true
 					l_msg.text = "Applying Network Configuration & Restarting Services (3s)..."
 					l_msg.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
@@ -16883,6 +17103,8 @@ func _render_waysbrowser_page(url: String, content_panel: PanelContainer) -> voi
 
 		btn_wlan.pressed.connect(show_wlan_page)
 		btn_lan.pressed.connect(show_lan_page)
+		if _coc2_2_router:
+			_coc2_2_router.add_pages(nav_vbox, body_panel)
 		show_wlan_page.call()
 
 func _open_coc2_2_cmd(root: Control) -> void:
@@ -17012,14 +17234,14 @@ func _open_coc2_2_cmd(root: Control) -> void:
 	var console_out = TextEdit.new()
 	console_out.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	console_out.editable = false
-	console_out.text = "WaysOS Command Processor [Version 10.0.19045.3803]\n(c) Ways Corporation. All rights reserved.\n\nC:\\Users\\Administrator>"
+	console_out.text = "WaysOS Command Processor [Version 10.0.19045.3803]\n(c) Ways Corporation. All rights reserved.\n\nC:\\Users\\User>"
 	console_out.add_theme_color_override("font_color", Color(0.85, 0.9, 0.95))
 	vbox.add_child(console_out)
 
 	# Command Entry HBox
 	var cmd_hbox = HBoxContainer.new()
 	var prompt_lbl = Label.new()
-	prompt_lbl.text = "C:\\Users\\Administrator> "
+	prompt_lbl.text = "C:\\Users\\User> "
 	cmd_hbox.add_child(prompt_lbl)
 
 	var cmd_input = LineEdit.new()
@@ -17028,16 +17250,20 @@ func _open_coc2_2_cmd(root: Control) -> void:
 
 	var verify_btn = Button.new()
 	verify_btn.text = " Complete Verification "
+	verify_btn.name = "CompleteVerifyBtn"
 	verify_btn.pressed.connect(func():
-		if _coc2_2_wlan_configured:
-			_coc2_2_tasks_status[5] = true
-			_update_task_tracker_coc2_2()
+		if _coc2_2_wlan_configured and _coc2_2_tasks_status[5] and _check_coc2_2_completion():
 			if is_instance_valid(win): win.queue_free()
-			_show_coc2_2_completion_modal()
+		elif _coc2_2_wlan_configured:
+			console_out.text += "\n[WARNING] Finish every task in Task Progress first, then run ipconfig or ping.\n\nC:\\Users\\User>"
 		else:
-			console_out.text += "\n[WARNING] Please configure Router Wireless Security before completing verification!\n\nC:\\Users\\Administrator>"
+			console_out.text += "\n[WARNING] Please configure Router Wireless Security before completing verification!\n\nC:\\Users\\User>"
 	)
-	cmd_hbox.add_child(verify_btn)
+	var verify_bar = HBoxContainer.new()
+	verify_bar.name = "VerifyBar"
+	verify_bar.alignment = BoxContainer.ALIGNMENT_END
+	verify_bar.add_child(verify_btn)
+	vbox.add_child(verify_bar)
 	vbox.add_child(cmd_hbox)
 
 	var ran_ipconfig: bool = false
@@ -17048,45 +17274,46 @@ func _open_coc2_2_cmd(root: Control) -> void:
 		var norm_cmd = cmd.to_lower().replace(" ", "")
 		cmd_input.clear()
 		console_out.text += cmd + "\n"
+		if _coc2_2_router and not _coc2_2_router.all_done() and (norm_cmd.begins_with("ipconfig") or norm_cmd.begins_with("ping1")):
+			console_out.text += "\n" + _coc2_2_router.blocked_message() + "\n\nC:\\Users\\User>"
+			return
 
 		if norm_cmd == "ipconfig/all" or norm_cmd == "ipconfig" or norm_cmd == "ipconfigall":
 			ran_ipconfig = true
 			if _coc2_2_wlan_configured:
-				console_out.text += "\nEthernet adapter Ethernet 1:\n   Connection-specific DNS Suffix  . : ways.local\n   IPv4 Address. . . . . . . . . . . : 192.168.0.100(Preferred)\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.0.1\n   DHCP Server . . . . . . . . . . . : 192.168.0.1\n\n[SUCCESS] Configuration verified successfully! Quest 2.2 completing in 3 seconds...\n\nC:\\Users\\Administrator>"
+				console_out.text += "\nEthernet adapter Ethernet 1:\n   Connection-specific DNS Suffix  . : ways.local\n   IPv4 Address. . . . . . . . . . . : 192.168.0.100(Preferred)\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.0.1\n   DHCP Server . . . . . . . . . . . : 192.168.0.1\n\n[SUCCESS] Configuration verified successfully! Quest 2.2 completing in 3 seconds...\n\nC:\\Users\\User>"
 				_coc2_2_tasks_status[5] = true
 				_update_task_tracker_coc2_2()
 				cmd_input.editable = false
 				get_tree().create_timer(3.0).timeout.connect(func():
-					if not _is_coc2_2_completed:
+					if not _is_coc2_2_completed and _check_coc2_2_completion():
 						if is_instance_valid(win): win.queue_free()
-						_show_coc2_2_completion_modal()
 				)
 			else:
-				console_out.text += "\nEthernet adapter Ethernet 1:\n   Autoconfiguration IPv4 Address. . : 169.254.120.44\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : \n\n[NOTE] Please configure Wireless Security in WaysBrowser (192.168.0.1) first!\n\nC:\\Users\\Administrator>"
+				console_out.text += "\nEthernet adapter Ethernet 1:\n   Autoconfiguration IPv4 Address. . : 169.254.120.44\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : \n\n[NOTE] Please configure Wireless Security in WaysBrowser (192.168.0.1) first!\n\nC:\\Users\\User>"
 
 		elif norm_cmd == "ping192.168.0.1":
 			ran_ping = true
 			if _coc2_2_wlan_configured:
-				console_out.text += "\nPinging 192.168.0.1 with 32 bytes of data:\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.0.1:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\nC:\\Users\\Administrator>"
+				console_out.text += "\nPinging 192.168.0.1 with 32 bytes of data:\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.0.1:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\nC:\\Users\\User>"
 				if not _coc2_2_tasks_status[5]:
 					_coc2_2_tasks_status[5] = true
 					_update_task_tracker_coc2_2()
 					cmd_input.editable = false
 					get_tree().create_timer(3.0).timeout.connect(func():
-						if not _is_coc2_2_completed:
+						if not _is_coc2_2_completed and _check_coc2_2_completion():
 							if is_instance_valid(win): win.queue_free()
-							_show_coc2_2_completion_modal()
 					)
 			else:
-				console_out.text += "\nPinging 192.168.0.1 with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPing statistics for 192.168.0.1:\n    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)\n\nC:\\Users\\Administrator>"
+				console_out.text += "\nPinging 192.168.0.1 with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPing statistics for 192.168.0.1:\n    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)\n\nC:\\Users\\User>"
 		elif norm_cmd == "ping":
-			console_out.text += "\nUsage: ping [-t] [-a] [-n count] [-l size] target_name\nExample: ping 192.168.0.1\n\nC:\\Users\\Administrator>"
+			console_out.text += "\nUsage: ping [-t] [-a] [-n count] [-l size] target_name\nExample: ping 192.168.0.1\n\nC:\\Users\\User>"
 		else:
-			console_out.text += "'%s' is not recognized as an internal or external command.\n\nC:\\Users\\Administrator>" % cmd
+			console_out.text += "'%s' is not recognized as an internal or external command.\n\nC:\\Users\\User>" % cmd
 	)
 
 func _check_coc2_2_completion() -> bool:
-	if _coc2_2_tasks_status[0] and _coc2_2_tasks_status[1] and _coc2_2_tasks_status[2] and _coc2_2_tasks_status[3] and _coc2_2_tasks_status[4] and _coc2_2_tasks_status[5]:
+	if not (false in _coc2_2_tasks_status):
 		_show_coc2_2_completion_modal()
 		return true
 	return false
@@ -17249,7 +17476,8 @@ func _show_coc2_2_completion_modal() -> void:
 # COC 2.3 — SET UP WIRELESS SECURITY IMPLEMENTATION
 # ==============================================================================
 var _is_coc2_3_completed: bool = false
-var _coc2_3_tasks_status: Array = [false, false, false, false]
+var _coc2_3_tasks_status: Array = [false, false, false, false, false]
+const _COC2_3_ROWS := [0, 1, 4, 2, 3]            # DHCP on the Wi-Fi adapter comes before the connection
 var _coc2_3_wifi_connected: bool = false
 var _coc2_3_pc2_flashing_tween: Tween = null
 var _coc2_3_pc2_material: StandardMaterial3D = null
@@ -17328,7 +17556,7 @@ func _stop_coc2_3_pc2_flashing() -> void:
 
 func _setup_coc2_3_environment() -> void:
 	_is_coc2_3_completed = false
-	_coc2_3_tasks_status = [false, false, false, false]
+	_coc2_3_tasks_status = [false, false, false, false, false]
 	_coc2_3_wifi_connected = false
 	ups_main_power_on = false
 	Global.is_pc_power_on = false
@@ -17396,6 +17624,7 @@ func _create_task_tracker_ui_coc2_3() -> void:
 	var task_names = [
 		"Power ON UPS2",
 		"Power ON PC_2 & Access Screen",
+		"Wi-Fi Properties: Obtain IP Automatically (DHCP)",
 		"Connect to Wi-Fi: Ways_Assessment_AP",
 		"Verify Wireless Connection in CMD (ipconfig & ping)"
 	]
@@ -17458,6 +17687,7 @@ func _update_task_tracker_coc2_3() -> void:
 	var task_names = [
 		"Power ON UPS2",
 		"Power ON PC_2 & Access Screen",
+		"Wi-Fi Properties: Obtain IP Automatically (DHCP)",
 		"Connect to Wi-Fi: Ways_Assessment_AP",
 		"Verify Wireless Connection in CMD (ipconfig & ping)"
 	]
@@ -17470,7 +17700,7 @@ func _update_task_tracker_coc2_3() -> void:
 			var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
 			var ib_style = icon_box.get_theme_stylebox("panel") as StyleBoxFlat if icon_box else null
 
-			var is_done = _coc2_3_tasks_status[i] if i < _coc2_3_tasks_status.size() else false
+			var is_done = _coc2_3_tasks_status[_COC2_3_ROWS[i]]
 			lbl.text = task_names[i]
 
 			if is_done:
@@ -17601,7 +17831,7 @@ func _start_coc2_3_screen_sequence(root: Control) -> void:
 			welcome_box.alignment = BoxContainer.ALIGNMENT_CENTER
 
 			var user_lbl = Label.new()
-			user_lbl.text = "PC_2"
+			user_lbl.text = "User"
 			user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			user_lbl.add_theme_font_size_override("font_size", 28)
 			welcome_box.add_child(user_lbl)
@@ -17630,7 +17860,7 @@ func _setup_coc2_3_desktop(root: Control) -> void:
 	_update_task_tracker_coc2_3()
 	_refresh_checklist_items_unified_active()
 
-	var disp_name = "Administrator"
+	var disp_name = "User"
 	var user_lbl = Label.new()
 	user_lbl.text = "Logged in: " + disp_name
 	user_lbl.anchor_left = 1.0
@@ -17638,9 +17868,9 @@ func _setup_coc2_3_desktop(root: Control) -> void:
 	user_lbl.anchor_right = 1.0
 	user_lbl.anchor_bottom = 1.0
 	user_lbl.offset_left = -250.0
-	user_lbl.offset_top = -30.0
+	user_lbl.offset_top = -65.0
 	user_lbl.offset_right = -10.0
-	user_lbl.offset_bottom = -10.0
+	user_lbl.offset_bottom = -45.0
 	user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	user_lbl.add_theme_font_size_override("font_size", 12)
 	user_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
@@ -17662,6 +17892,11 @@ func _setup_coc2_3_desktop(root: Control) -> void:
 		_toggle_coc2_3_start_menu(root)
 	)
 	root.add_child(start_btn)
+	if _coc2_pc:
+		_coc2_pc.use_clean_desktop(root, [start_btn], [
+			["🌐", "Network Connections", func(): _open_coc2_3_network_connections_window(root)],
+			["💻", "Command Prompt", func(): _open_coc2_3_cmd(root)],
+		])
 
 func _toggle_coc2_3_start_menu(root: Control) -> void:
 	var existing = root.get_node_or_null("COC2_3_StartMenu")
@@ -17871,6 +18106,8 @@ func _open_coc2_3_network_connections_window(root: Control) -> void:
 		_open_coc2_3_wifi_drawer(root)
 	)
 	wifi_vbox.add_child(conn_btn)
+	if _coc2_pc and is_coc2_3:
+		_coc2_pc.add_properties_button(wifi_vbox, root, "Wi-Fi", false)
 
 	wifi_card.gui_input.connect(func(event: InputEvent):
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.double_click:
@@ -18091,7 +18328,7 @@ func _open_coc2_3_cmd(root: Control) -> void:
 	var console_out = TextEdit.new()
 	console_out.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	console_out.editable = false
-	console_out.text = "WaysOS Command Processor [Version 10.0.19045.3803]\n(c) Ways Corporation. All rights reserved.\n\nC:\\Users\\Administrator>"
+	console_out.text = "WaysOS Command Processor [Version 10.0.19045.3803]\n(c) Ways Corporation. All rights reserved.\n\nC:\\Users\\User>"
 	console_out.add_theme_color_override("font_color", Color(0.85, 0.9, 0.95))
 	vbox.add_child(console_out)
 
@@ -18121,7 +18358,7 @@ func _open_coc2_3_cmd(root: Control) -> void:
 
 	var cmd_hbox = HBoxContainer.new()
 	var prompt_lbl = Label.new()
-	prompt_lbl.text = "C:\\Users\\Administrator> "
+	prompt_lbl.text = "C:\\Users\\User> "
 	cmd_hbox.add_child(prompt_lbl)
 
 	var cmd_input = LineEdit.new()
@@ -18154,22 +18391,24 @@ func _open_coc2_3_cmd(root: Control) -> void:
 		var norm_cmd = cmd.to_lower().replace(" ", "")
 		cmd_input.clear()
 		console_out.text += cmd + "\n"
+		if _coc2_pc and _coc2_3_wifi_connected and _coc2_pc.intercept_cmd(norm_cmd, console_out, "10.0.0.50", "255.0.0.0"):
+			return
 
 		if norm_cmd == "ipconfig/all" or norm_cmd == "ipconfig" or norm_cmd == "ipconfigall":
 			if _coc2_3_wifi_connected:
 				ran_ipconfig = true
-				console_out.text += "\nWireless LAN adapter Wi-Fi:\n   Connection-specific DNS Suffix  . : ways.local\n   IPv4 Address. . . . . . . . . . . : 192.168.0.101\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.0.1\n\nC:\\Users\\Administrator>"
+				console_out.text += "\nWireless LAN adapter Wi-Fi:\n   Connection-specific DNS Suffix  . : ways.local\n   IPv4 Address. . . . . . . . . . . : 192.168.0.101\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.0.1\n\nC:\\Users\\User>"
 			else:
-				console_out.text += "\nWireless LAN adapter Wi-Fi:\n   Media State . . . . . . . . . . . : Media disconnected\n   Connection-specific DNS Suffix  . :\n\nC:\\Users\\Administrator>"
+				console_out.text += "\nWireless LAN adapter Wi-Fi:\n   Media State . . . . . . . . . . . : Media disconnected\n   Connection-specific DNS Suffix  . :\n\nC:\\Users\\User>"
 
 		elif norm_cmd.begins_with("ping"):
 			var target = cmd.replace("ping", "").strip_edges()
 			if target == "":
-				console_out.text += "\nUsage: ping [-t] [-a] [-n count] [-l size] target_name\nExample: ping 192.168.0.1\n\nC:\\Users\\Administrator>"
+				console_out.text += "\nUsage: ping [-t] [-a] [-n count] [-l size] target_name\nExample: ping 192.168.0.1\n\nC:\\Users\\User>"
 			elif target == "192.168.0.1":
 				if _coc2_3_wifi_connected:
 					ran_ping = true
-					console_out.text += "\nPinging 192.168.0.1 with 32 bytes of data:\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.0.1:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\nC:\\Users\\Administrator>"
+					console_out.text += "\nPinging 192.168.0.1 with 32 bytes of data:\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.0.1:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\nC:\\Users\\User>"
 					
 					# Mark Task 4 completed [✓] in Task Progress HUD and reveal verification button
 					_coc2_3_tasks_status[3] = true
@@ -18185,11 +18424,11 @@ func _open_coc2_3_cmd(root: Control) -> void:
 							_show_coc2_3_completion_modal()
 					)
 				else:
-					console_out.text += "\nPinging 192.168.0.1 with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPing statistics for 192.168.0.1:\n    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)\n\nC:\\Users\\Administrator>"
+					console_out.text += "\nPinging 192.168.0.1 with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPing statistics for 192.168.0.1:\n    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)\n\nC:\\Users\\User>"
 			else:
-				console_out.text += "\nPinging %s with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPing statistics for %s:\n    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)\n\nC:\\Users\\Administrator>" % [target, target]
+				console_out.text += "\nPinging %s with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPing statistics for %s:\n    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)\n\nC:\\Users\\User>" % [target, target]
 		else:
-			console_out.text += "'%s' is not recognized as an internal or external command.\n\nC:\\Users\\Administrator>" % cmd
+			console_out.text += "'%s' is not recognized as an internal or external command.\n\nC:\\Users\\User>" % cmd
 	)
 
 func _check_coc2_3_completion() -> bool:
@@ -18360,7 +18599,8 @@ func _show_coc2_3_completion_modal() -> void:
 # COC 2.4 — TEST NETWORK CONNECTIVITY IMPLEMENTATION (ISOLATED SCOPE)
 # ==============================================================================
 var _is_coc2_4_completed: bool = false
-var _coc2_4_tasks_status: Array = [false, false, false, false, false, false, false, false]
+var _coc2_4_tasks_status: Array = [false, false, false, false, false, false, false, false, false]
+const _COC2_4_ROWS := [0, 8, 1, 2, 3, 4, 5, 6, 7]   # the static address comes before ipconfig and ping
 var _coc2_4_main_pc_ipconfig_done: bool = false
 var _coc2_4_main_pc_ping_gw_done: bool = false
 var _coc2_4_main_pc_ping_pc2_done: bool = false
@@ -18502,7 +18742,7 @@ func _stop_coc2_4_pc2_flashing() -> void:
 
 func _setup_coc2_4_environment() -> void:
 	_is_coc2_4_completed = false
-	_coc2_4_tasks_status = [false, false, false, false, false, false, false, false]
+	_coc2_4_tasks_status = [false, false, false, false, false, false, false, false, false]
 	_coc2_4_main_pc_ipconfig_done = false
 	_coc2_4_main_pc_ping_gw_done = false
 	_coc2_4_main_pc_ping_pc2_done = false
@@ -18582,6 +18822,7 @@ func _create_task_tracker_ui_coc2_4() -> void:
 
 	var task_names = [
 		"Turn on PC_Main",
+		"PC_Main: Set the Static IP in Network Connections",
 		"PC_Main: ipconfig (192.168.0.100)",
 		"PC_Main: ping 192.168.0.1 (Gateway)",
 		"PC_Main: ping 192.168.0.101 (PC_2)",
@@ -18648,6 +18889,7 @@ func _update_task_tracker_coc2_4() -> void:
 
 	var task_names = [
 		"Turn on PC_Main",
+		"PC_Main: Set the Static IP in Network Connections",
 		"PC_Main: ipconfig (192.168.0.100)",
 		"PC_Main: ping 192.168.0.1 (Gateway)",
 		"PC_Main: ping 192.168.0.101 (PC_2)",
@@ -18665,7 +18907,7 @@ func _update_task_tracker_coc2_4() -> void:
 			var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
 			var ib_style = icon_box.get_theme_stylebox("panel") as StyleBoxFlat if icon_box else null
 
-			var is_done = _coc2_4_tasks_status[i] if i < _coc2_4_tasks_status.size() else false
+			var is_done = _coc2_4_tasks_status[_COC2_4_ROWS[i]]
 			lbl.text = task_names[i]
 
 			if is_done:
@@ -18815,7 +19057,7 @@ func _start_coc2_4_main_pc_screen_sequence(root: Control) -> void:
 			welcome_box.alignment = BoxContainer.ALIGNMENT_CENTER
 
 			var user_lbl = Label.new()
-			user_lbl.text = "Assembly PC"
+			user_lbl.text = "User"
 			user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			user_lbl.add_theme_font_size_override("font_size", 28)
 			welcome_box.add_child(user_lbl)
@@ -18842,7 +19084,7 @@ func _start_coc2_4_main_pc_screen_sequence(root: Control) -> void:
 func _setup_coc2_4_main_pc_desktop(root: Control) -> void:
 	_update_task_tracker_coc2_4()
 
-	var disp_name = "Administrator"
+	var disp_name = "User"
 	var user_lbl = Label.new()
 	user_lbl.text = "Logged in: " + disp_name
 	user_lbl.anchor_left = 1.0
@@ -18850,9 +19092,9 @@ func _setup_coc2_4_main_pc_desktop(root: Control) -> void:
 	user_lbl.anchor_right = 1.0
 	user_lbl.anchor_bottom = 1.0
 	user_lbl.offset_left = -250.0
-	user_lbl.offset_top = -30.0
+	user_lbl.offset_top = -65.0
 	user_lbl.offset_right = -10.0
-	user_lbl.offset_bottom = -10.0
+	user_lbl.offset_bottom = -45.0
 	user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	user_lbl.add_theme_font_size_override("font_size", 12)
 	user_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
@@ -18887,6 +19129,11 @@ func _setup_coc2_4_main_pc_desktop(root: Control) -> void:
 		_open_coc2_4_main_pc_cmd(root)
 	)
 	root.add_child(start_btn)
+	if _coc2_pc:
+		_coc2_pc.use_clean_desktop(root, [icons_container, start_btn], [
+			["🌐", "Network Connections", func(): _coc2_pc.open_adapter_window(root, "Ethernet")],
+			["💻", "Command Prompt", func(): _open_coc2_4_main_pc_cmd(root)],
+		])
 
 func _launch_coc2_4_pc2_monitor_ui() -> void:
 	if _monitor_overlay and is_instance_valid(_monitor_overlay):
@@ -18993,7 +19240,7 @@ func _start_coc2_4_pc2_screen_sequence(root: Control) -> void:
 			welcome_box.alignment = BoxContainer.ALIGNMENT_CENTER
 
 			var user_lbl = Label.new()
-			user_lbl.text = "PC_2"
+			user_lbl.text = "User"
 			user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			user_lbl.add_theme_font_size_override("font_size", 28)
 			welcome_box.add_child(user_lbl)
@@ -19019,7 +19266,7 @@ func _start_coc2_4_pc2_screen_sequence(root: Control) -> void:
 func _setup_coc2_4_pc2_desktop(root: Control) -> void:
 	_update_task_tracker_coc2_4()
 
-	var disp_name = "Administrator"
+	var disp_name = "User"
 	var user_lbl = Label.new()
 	user_lbl.text = "Logged in: " + disp_name
 	user_lbl.anchor_left = 1.0
@@ -19027,9 +19274,9 @@ func _setup_coc2_4_pc2_desktop(root: Control) -> void:
 	user_lbl.anchor_right = 1.0
 	user_lbl.anchor_bottom = 1.0
 	user_lbl.offset_left = -250.0
-	user_lbl.offset_top = -30.0
+	user_lbl.offset_top = -65.0
 	user_lbl.offset_right = -10.0
-	user_lbl.offset_bottom = -10.0
+	user_lbl.offset_bottom = -45.0
 	user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	user_lbl.add_theme_font_size_override("font_size", 12)
 	user_lbl.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
@@ -19064,6 +19311,10 @@ func _setup_coc2_4_pc2_desktop(root: Control) -> void:
 		_open_coc2_4_pc2_cmd(root)
 	)
 	root.add_child(start_btn)
+	if _coc2_pc:
+		_coc2_pc.use_clean_desktop(root, [icons_container, start_btn], [
+			["💻", "Command Prompt", func(): _open_coc2_4_pc2_cmd(root)],
+		])
 
 func _open_coc2_4_main_pc_cmd(root: Control) -> void:
 	var existing = root.get_node_or_null("CMDWindow_COC2_4_MainPC")
@@ -19129,7 +19380,7 @@ func _open_coc2_4_main_pc_cmd(root: Control) -> void:
 	var console_out = TextEdit.new()
 	console_out.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	console_out.editable = false
-	console_out.text = "WaysOS Command Processor [Version 10.0.19045.3803]\n(c) Ways Corporation. All rights reserved.\n\nC:\\Users\\Administrator>"
+	console_out.text = "WaysOS Command Processor [Version 10.0.19045.3803]\n(c) Ways Corporation. All rights reserved.\n\nC:\\Users\\User>"
 	console_out.add_theme_color_override("font_color", Color(0.85, 0.9, 0.95))
 	vbox.add_child(console_out)
 
@@ -19158,7 +19409,7 @@ func _open_coc2_4_main_pc_cmd(root: Control) -> void:
 
 	var cmd_hbox = HBoxContainer.new()
 	var prompt_lbl = Label.new()
-	prompt_lbl.text = "C:\\Users\\Administrator> "
+	prompt_lbl.text = "C:\\Users\\User> "
 	cmd_hbox.add_child(prompt_lbl)
 
 	var cmd_input = LineEdit.new()
@@ -19176,13 +19427,15 @@ func _open_coc2_4_main_pc_cmd(root: Control) -> void:
 		var norm_cmd = cmd.to_lower().replace(" ", "")
 		cmd_input.clear()
 		console_out.text += cmd + "\n"
+		if _coc2_pc and _coc2_pc.intercept_cmd(norm_cmd, console_out, "169.254.77.12", "255.255.0.0"):
+			return
 
 		if norm_cmd in ["ipconfig/all", "ipconfig", "ipconfigall"]:
 			_coc2_4_main_pc_ipconfig_done = true
 			_coc2_4_tasks_status[1] = true
 			_update_task_tracker_coc2_4()
 			_refresh_checklist_items_unified_active()
-			console_out.text += "\nEthernet adapter Ethernet:\n   Connection-specific DNS Suffix  . : ways.local\n   IPv4 Address. . . . . . . . . . . : 192.168.0.100\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.0.1\n\nC:\\Users\\Administrator>"
+			console_out.text += "\nEthernet adapter Ethernet:\n   Connection-specific DNS Suffix  . : ways.local\n   IPv4 Address. . . . . . . . . . . : 192.168.0.100\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.0.1\n\nC:\\Users\\User>"
 
 		elif norm_cmd.begins_with("ping"):
 			var target = cmd.replace("ping", "").strip_edges()
@@ -19191,17 +19444,17 @@ func _open_coc2_4_main_pc_cmd(root: Control) -> void:
 				_coc2_4_tasks_status[2] = true
 				_update_task_tracker_coc2_4()
 				_refresh_checklist_items_unified_active()
-				console_out.text += "\nPinging 192.168.0.1 with 32 bytes of data:\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.0.1:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\nC:\\Users\\Administrator>"
+				console_out.text += "\nPinging 192.168.0.1 with 32 bytes of data:\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.0.1:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\nC:\\Users\\User>"
 			elif target == "192.168.0.101":
 				_coc2_4_main_pc_ping_pc2_done = true
 				_coc2_4_tasks_status[3] = true
 				_update_task_tracker_coc2_4()
 				_refresh_checklist_items_unified_active()
-				console_out.text += "\nPinging 192.168.0.101 with 32 bytes of data:\nReply from 192.168.0.101: bytes=32 time<1ms TTL=64\nReply from 192.168.0.101: bytes=32 time<1ms TTL=64\nReply from 192.168.0.101: bytes=32 time<1ms TTL=64\nReply from 192.168.0.101: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.0.101:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\nC:\\Users\\Administrator>"
+				console_out.text += "\nPinging 192.168.0.101 with 32 bytes of data:\nReply from 192.168.0.101: bytes=32 time<1ms TTL=64\nReply from 192.168.0.101: bytes=32 time<1ms TTL=64\nReply from 192.168.0.101: bytes=32 time<1ms TTL=64\nReply from 192.168.0.101: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.0.101:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\nC:\\Users\\User>"
 			else:
-				console_out.text += "\nPinging %s with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPing statistics for %s:\n    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)\n\nC:\\Users\\Administrator>" % [target, target]
+				console_out.text += "\nPinging %s with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPing statistics for %s:\n    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)\n\nC:\\Users\\User>" % [target, target]
 		else:
-			console_out.text += "'%s' is not recognized as an internal or external command.\n\nC:\\Users\\Administrator>" % cmd
+			console_out.text += "'%s' is not recognized as an internal or external command.\n\nC:\\Users\\User>" % cmd
 
 		var all_tasks_done = true
 		for s in _coc2_4_tasks_status:
@@ -19282,7 +19535,7 @@ func _open_coc2_4_pc2_cmd(root: Control) -> void:
 	var console_out = TextEdit.new()
 	console_out.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	console_out.editable = false
-	console_out.text = "WaysOS Command Processor [Version 10.0.19045.3803]\n(c) Ways Corporation. All rights reserved.\n\nC:\\Users\\Administrator>"
+	console_out.text = "WaysOS Command Processor [Version 10.0.19045.3803]\n(c) Ways Corporation. All rights reserved.\n\nC:\\Users\\User>"
 	console_out.add_theme_color_override("font_color", Color(0.85, 0.9, 0.95))
 	vbox.add_child(console_out)
 
@@ -19311,7 +19564,7 @@ func _open_coc2_4_pc2_cmd(root: Control) -> void:
 
 	var cmd_hbox = HBoxContainer.new()
 	var prompt_lbl = Label.new()
-	prompt_lbl.text = "C:\\Users\\Administrator> "
+	prompt_lbl.text = "C:\\Users\\User> "
 	cmd_hbox.add_child(prompt_lbl)
 
 	var cmd_input = LineEdit.new()
@@ -19335,7 +19588,7 @@ func _open_coc2_4_pc2_cmd(root: Control) -> void:
 			_coc2_4_tasks_status[5] = true
 			_update_task_tracker_coc2_4()
 			_refresh_checklist_items_unified_active()
-			console_out.text += "\nWireless LAN adapter Wi-Fi:\n   Connection-specific DNS Suffix  . : ways.local\n   IPv4 Address. . . . . . . . . . . : 192.168.0.101\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.0.1\n\nC:\\Users\\Administrator>"
+			console_out.text += "\nWireless LAN adapter Wi-Fi:\n   Connection-specific DNS Suffix  . : ways.local\n   IPv4 Address. . . . . . . . . . . : 192.168.0.101\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.0.1\n\nC:\\Users\\User>"
 
 		elif norm_cmd.begins_with("ping"):
 			var target = cmd.replace("ping", "").strip_edges()
@@ -19344,17 +19597,17 @@ func _open_coc2_4_pc2_cmd(root: Control) -> void:
 				_coc2_4_tasks_status[6] = true
 				_update_task_tracker_coc2_4()
 				_refresh_checklist_items_unified_active()
-				console_out.text += "\nPinging 192.168.0.1 with 32 bytes of data:\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.0.1:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\nC:\\Users\\Administrator>"
+				console_out.text += "\nPinging 192.168.0.1 with 32 bytes of data:\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.0.1:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\nC:\\Users\\User>"
 			elif target == "192.168.0.100":
 				_coc2_4_pc2_ping_pcmain_done = true
 				_coc2_4_tasks_status[7] = true
 				_update_task_tracker_coc2_4()
 				_refresh_checklist_items_unified_active()
-				console_out.text += "\nPinging 192.168.0.100 with 32 bytes of data:\nReply from 192.168.0.100: bytes=32 time<1ms TTL=64\nReply from 192.168.0.100: bytes=32 time<1ms TTL=64\nReply from 192.168.0.100: bytes=32 time<1ms TTL=64\nReply from 192.168.0.100: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.0.100:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\nC:\\Users\\Administrator>"
+				console_out.text += "\nPinging 192.168.0.100 with 32 bytes of data:\nReply from 192.168.0.100: bytes=32 time<1ms TTL=64\nReply from 192.168.0.100: bytes=32 time<1ms TTL=64\nReply from 192.168.0.100: bytes=32 time<1ms TTL=64\nReply from 192.168.0.100: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.0.100:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\nC:\\Users\\User>"
 			else:
-				console_out.text += "\nPinging %s with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPing statistics for %s:\n    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)\n\nC:\\Users\\Administrator>" % [target, target]
+				console_out.text += "\nPinging %s with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPing statistics for %s:\n    Packets: Sent = 4, Received = 0, Lost = 4 (100% loss)\n\nC:\\Users\\User>" % [target, target]
 		else:
-			console_out.text += "'%s' is not recognized as an internal or external command.\n\nC:\\Users\\Administrator>" % cmd
+			console_out.text += "'%s' is not recognized as an internal or external command.\n\nC:\\Users\\User>" % cmd
 
 		var all_tasks_done = true
 		for s in _coc2_4_tasks_status:

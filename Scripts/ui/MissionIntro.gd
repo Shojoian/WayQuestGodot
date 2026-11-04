@@ -58,27 +58,33 @@ const INTROS := {
 	},
 	21: {
 		"title": "Network Cable Assembly & Testing",
-		"about": "Make an Ethernet cable: line up the wires in the T568 colour code, crimp the plugs and test the cable.",
-		"steps": ["Go to the crimping chair", "Select the cable type standard", "Align the colour code on end A (pins 1 to 8)", "Align the colour code on end B (pins 1 to 8)", "Insert both ends into the LAN tester", "Power on the tester and verify the LED continuity"],
+		"about": "Do a full cable job: read the ticket, plan the route, make the cable it asks for, test it and run it to the outlet.",
+		"steps": ["Read the job ticket and plan the cable route", "Go to the crimping chair and select the ticket's cable type", "Cut and strip the cable", "Align the colour code on end A (pins 1 to 8)", "Align the colour code on end B (pins 1 to 8)", "Insert both ends into the LAN tester", "Power on the tester and verify the LED continuity"],
 		"tip": "T568B: orange-white, orange, green-white, blue, blue-white, green, brown-white, brown.",
 	},
 	22: {
 		"title": "Configure Router / Wireless Access Point",
 		"about": "Connect a PC to the router and set up the wireless network from the router's web page.",
-		"steps": ["Plug the RJ45 cable into the router and the PC", "Turn on the UPS and the PC", "Open the browser and go to 192.168.0.1", "Log in as admin", "Set the wireless name and security key", "Check the IP settings in CMD"],
+		"steps": ["Plug the RJ45 cable into the router and the PC", "Turn on the UPS and the PC", "Open the browser and go to 192.168.0.1", "Log in as admin", "Set the wireless name and security key", "Set up the WAN and Security pages", "Check the IP settings in CMD"],
 		"tip": "Use WPA2-PSK for the wireless security.",
 	},
 	23: {
 		"title": "Set Up Wireless Security",
 		"about": "Connect a second PC to the secured Wi-Fi network and prove that the link works.",
-		"steps": ["Turn on UPS 2", "Turn on PC 2 and open its screen", "Connect to the Wi-Fi network Ways_Assessment_AP", "Verify the connection in CMD with ipconfig and ping"],
+		"steps": ["Turn on UPS 2", "Turn on PC 2 and open its screen", "Set the Wi-Fi adapter to obtain its IP automatically", "Connect to the Wi-Fi network Ways_Assessment_AP", "Verify the connection in CMD with ipconfig and ping"],
 		"tip": "ipconfig shows the address the PC received. ping tells you whether the other side answers.",
 	},
 	24: {
 		"title": "Test Network Connectivity",
 		"about": "Check the network from both a wired PC and a wireless PC with the same two commands, ipconfig and ping.",
-		"steps": ["Turn on the main PC and check ipconfig", "Ping the gateway and PC 2", "Turn on PC 2 and check its ipconfig", "Ping the gateway and the main PC"],
+		"steps": ["Turn on the main PC and set its static IP", "Check ipconfig on the main PC", "Ping the gateway and PC 2", "Turn on PC 2 and check its ipconfig", "Ping the gateway and the main PC"],
 		"tip": "If the gateway does not answer, check the cable and the router before anything else.",
+	},
+	25: {
+		"title": "Repeater, Final Inspection & Report",
+		"about": "Finish the job: fix the weak Wi-Fi area, inspect your work and hand it over.",
+		"steps": ["Check the Wi-Fi signal at the far end of the room", "Set up the repeater", "Check the signal again", "Inspect the installation against the manufacturer's instructions", "Fill in and sign the network installation report"],
+		"tip": "A repeater works best halfway between the router and the weak area, where it still has a good signal.",
 	},
 	31: {
 		"title": "Set a Static IP Address on PC 1",
