@@ -161,6 +161,7 @@ var is_coc1_6: bool = false
 var _coc1_6_testing: Node = null # Coc16Testing: stress test, device tests and job report (COC 1.6)
 var _coc2_stage: Node = null # Coc21Job (COC 2.1) or Coc25Finish (COC 2.5): the steps in the room
 var _coc2_2_router: Node = null # Coc22Router: WAN and Security pages (COC 2.2)
+var _coc3_pc: Node = null # Coc3Pc: desktop of the server and client PCs (COC 3)
 var _coc2_pc: Node = null # Coc2Pc: desktop and adapter settings of the lab PCs (COC 2.2 to 2.4)
 var _coc1_5_task1_drivers_opened: bool = false
 var _coc1_5_task2_gpu_installed: bool = false
@@ -185,6 +186,8 @@ var is_coc2_3: bool = false
 var is_coc2_4: bool = false
 var is_coc2_5: bool = false
 var is_coc3_1: bool = false
+const _COC3_JOBS := {36: "Coc36Web", 37: "Coc37Files", 38: "Coc38Printer", 39: "Coc39Report"}
+var _coc3_stage: Node = null # Coc36Web and the later COC 3 server jobs (Scripts/coc3)
 var _is_coc3_1_completed: bool = false
 var _coc3_1_tasks_status: Array[bool] = [false, false, false, false, false, false, false, false]
 var _coc3_1_pc1_ipconfig_done: bool = false
@@ -206,7 +209,7 @@ var _coc3_2_tasks_status: Array[bool] = [false, false, false, false, false]
 var _coc3_2_logged_in_as_admin: bool = false
 var is_coc3_3: bool = false
 var _is_coc3_3_completed: bool = false
-var _coc3_3_tasks_status: Array[bool] = [false, false, false, false, false]
+var _coc3_3_tasks_status: Array[bool] = [false, false, false, false, false, false]
 var _coc3_3_opened_from_tools: bool = false
 var is_coc3_4: bool = false
 var _is_coc3_4_completed: bool = false
@@ -457,6 +460,8 @@ func _ready() -> void:
 		_setup_coc3_4_environment()
 	elif is_coc3_5:
 		_setup_coc3_5_environment()
+	elif _coc3_new_job():
+		_setup_coc3_6_environment()
 	elif is_coc4_1:
 		_setup_coc4_1_environment()
 	elif is_coc4_2:
@@ -479,6 +484,7 @@ func _ready() -> void:
 
 	_apply_coc1_props()
 	_apply_coc2_props()
+	_apply_coc3_props()
 	if _is_coc_mission():
 		get_tree().node_added.connect(_on_coc_node_added)
 
@@ -523,13 +529,17 @@ func _strip_monitor_hover() -> void:
 			btn.add_theme_color_override("icon_hover_color", btn.get_theme_color("icon_normal_color"))
 		_COC1_UI.style_cmd_windows(overlay)     # one Command Prompt for COC 1 to 4
 		# COC 1: windows move by long-pressing their title bar (Coc1WindowDrag)
-		if _is_coc1_mission() or _is_coc2_mission():
+		if _is_coc1_mission() or _is_coc2_mission() or _is_coc3_mission():
 			_COC1_WINDOW_DRAG.attach_all(overlay)
 		# COC 1.5 and COC 2: every window in the same light WaysOS style
 		if is_coc1_5 and _coc1_5_setup:
 			_coc1_5_setup.skin_windows(overlay)
 		elif _is_coc2_mission():
 			_COC1_UI.skin_windows(overlay, _quest_completed_window)
+		elif _is_coc3_mission():
+			_COC1_UI.skin_windows(overlay, _quest_completed_window, _COC3_DARK_NO_MORE)
+			if _coc3_pc:
+				_coc3_pc.tidy(overlay)
 
 var _ui_pass_queued := false
 
@@ -555,18 +565,24 @@ const _COC1_UI := preload("res://Scripts/coc1/Coc1Ui.gd")
 const _PANTALLA_UV := Rect2(0.396, 0.024, 0.582, 0.964)
 
 func _load_rotated_texture(path: String) -> Texture2D:
-	if not (scene_file_path.ends_with("COC_Base.tscn") and (_is_coc1_mission() or _is_coc2_mission())):
+	if not (_is_coc3_mission() or (scene_file_path.ends_with("COC_Base.tscn") and (_is_coc1_mission() or _is_coc2_mission()))):
 		return super._load_rotated_texture(path)
 	var img := Image.load_from_file(ProjectSettings.globalize_path(path))
 	if img == null:
 		return super._load_rotated_texture(path)
+	return _fit_to_monitor(img)
+
+## Turns a full-screen picture and places it on the monitor's part of the model's texture.
+func _fit_to_monitor(img: Image) -> Texture2D:
 	img.rotate_90(COUNTERCLOCKWISE)
 	var canvas_size := Vector2i(roundi(img.get_width() / _PANTALLA_UV.size.x), roundi(img.get_height() / _PANTALLA_UV.size.y))
 	var canvas := Image.create(canvas_size.x, canvas_size.y, false, img.get_format())
 	canvas.fill(Color.BLACK)
 	var at := Vector2i(roundi(_PANTALLA_UV.position.x * canvas_size.x), roundi(_PANTALLA_UV.position.y * canvas_size.y))
 	canvas.blit_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), at)
-	return ImageTexture.create_from_image(canvas)
+	var fitted := ImageTexture.create_from_image(canvas)
+	fitted.set_meta("coc_monitor_ready", true)
+	return fitted
 
 ## A COC 1-4 mission (quest ids 11 to 46), as opposed to Free Build.
 func _is_coc_mission() -> bool:
@@ -646,6 +662,194 @@ func _apply_coc2_props() -> void:
 	if is_coc2_2 or is_coc2_3 or is_coc2_4:
 		_coc2_pc = _add_coc2_module("res://Scripts/coc2/Coc2Pc.gd", "Coc2Pc")
 
+## PC 3 and UPS 3 are out of the room for COC 3 (their wires too); the extension stays, it feeds PC 4.
+const _COC3_REMOVED := ["pc_3", "UPS3", "PLUG1_UPS3_Cable_Mesh", "PLUG2_UPS3_Cable_Mesh", "UPS3_Cable_Mesh"]
+## Placed in ServerScene for COC 3 and hidden until their mission uses them.
+const _COC3_LATER := ["RJ45_TO_Printer", "RJ45_TO_Printer2", "ClipBoard"]
+const _COC3_ONLY_MODELS := ["NetworkPrinter.glb"]
+const _COC3_DARK_NO_MORE := ["COC3_5_RestartPrompt"]   # a form despite its name (Coc1Ui.SKIN_SKIP)
+
+## COC 3.6 to 3.9, the jobs that run from Scripts/coc3.
+func _coc3_new_job() -> bool:
+	return not is_free_build and _COC3_JOBS.has(Global.active_simulator_quest)
+
+func _is_coc3_mission() -> bool:
+	return not is_free_build and Global.active_simulator_quest in [31, 32, 33, 34, 35, 36, 37, 38, 39]
+
+func _apply_coc3_props() -> void:
+	var in_coc3 := _is_coc3_mission()
+	for node_name in _COC3_LATER:
+		var later := find_child(node_name, true, false) as Node3D
+		if later:
+			later.visible = false
+			_disable_collisions_recursive(later)
+	for model in coc1_only_models("", _COC3_ONLY_MODELS):
+		model.visible = in_coc3
+		if not in_coc3:
+			_disable_collisions_recursive(model)
+	var printer_plug := find_child("Extension_Plug_To_Printer", true, false) as Node3D
+	if printer_plug:
+		printer_plug.visible = in_coc3
+		if in_coc3:
+			_build_printer_power_cable(printer_plug)
+		else:
+			_disable_collisions_recursive(printer_plug)
+	if not in_coc3:
+		return
+	for node_name in _COC3_REMOVED:
+		var gone := find_child(node_name, true, false) as Node3D
+		if gone:
+			gone.visible = false
+			_disable_collisions_recursive(gone)
+	_coc3_pc = _add_coc2_module("res://Scripts/coc3/Coc3Pc.gd", "Coc3Pc")
+	if _coc3_new_job():
+		var job: String = _COC3_JOBS[Global.active_simulator_quest]
+		_coc3_stage = _add_coc2_module("res://Scripts/coc3/%s.gd" % job, job)
+
+## The printer's power cable, black like the other power cables, through the points under the plug.
+func _build_printer_power_cable(plug: Node3D) -> void:
+	var points: Array = []
+	for n in ["", "2", "3", "4", "5", "6", "7", "8"]:
+		var point := plug.get_node_or_null("Plug_To_Printer" + n) as Node3D
+		if point:
+			points.append(point.global_position)
+	_build_placed_cable("Extension_To_Printer_Cable_Mesh", points, false)
+
+## Draws a cable through points placed in the scene, the same way ServerCables draws its own.
+func _build_placed_cable(mesh_name: String, points: Array, blue: bool) -> void:
+	var cables := find_child("ServerCables", true, false)
+	if cables == null or cables.has_node(mesh_name):
+		return
+	var mesh := MeshInstance3D.new()
+	mesh.name = mesh_name
+	cables.add_child(mesh)
+	cables.call("_init_shared_material")
+	cables.call("_build_cable_mesh", mesh, points, cables.get("_blue_material") if blue else cables.get("_shared_material"))
+
+## The mission is over: only Return to Main Menu still answers.
+func _coc3_done() -> bool:
+	return (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or (is_coc3_3 and _is_coc3_3_completed) or (is_coc3_4 and _is_coc3_4_completed) or (is_coc3_5 and _is_coc3_5_completed) or (_coc3_stage != null and _coc3_stage.done)
+
+## The monitors of ServerScene show a picture the way the COC_Base one does (_load_rotated_texture).
+var _coc3_screens := {}
+
+func _coc3_screen_texture(tex: Texture2D) -> Texture2D:
+	if tex == null or tex.has_meta("coc_monitor_ready") or not _is_coc3_mission():
+		return tex
+	if _coc3_screens.has(tex):
+		return _coc3_screens[tex]
+	var img := tex.get_image()
+	if img == null:
+		return tex
+	if img.is_compressed():
+		img.decompress()
+	var fitted := _fit_to_monitor(img)
+	_coc3_screens[tex] = fitted
+	return fitted
+
+func _apply_screen_texture_to_pc1_3d(tex: Texture2D) -> void:
+	super._apply_screen_texture_to_pc1_3d(_coc3_screen_texture(tex))
+
+func _apply_screen_texture_to_pc2_3d(tex: Texture2D) -> void:
+	super._apply_screen_texture_to_pc2_3d(_coc3_screen_texture(tex))
+
+## COC 3.8: the LAN cable to the printer, built through the points under RJ45_TO_Printer. `full` adds
+## the plug at the printer's end.
+func coc3_show_printer_lan(full: bool) -> void:
+	var plug := find_child("RJ45_TO_Printer", true, false) as Node3D
+	if plug == null:
+		return
+	plug.visible = true
+	var far := plug.get_node_or_null("RJ45_TO_Printer2") as Node3D
+	if far:
+		far.visible = full
+	var points: Array = []
+	for i in range(1, 14):
+		var point := plug.get_node_or_null("LAN_CABLE_TO_PRINTER_%d" % i) as Node3D
+		if point:
+			points.append(point.global_position)
+	if full:
+		_build_placed_cable("RJ45_TO_Printer_Cable_Mesh", points, true)
+
+## The printer's status light, on the Printer_Light node.
+func coc3_printer_light() -> void:
+	var spot := find_child("Printer_Light", true, false) as Node3D
+	if spot == null or spot.has_node("Glow"):
+		return
+	var glow := MeshInstance3D.new()
+	glow.name = "Glow"
+	var dot := SphereMesh.new()
+	dot.radius = 0.025
+	dot.height = 0.05
+	glow.mesh = dot
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.0, 1.0, 0.0)
+	mat.emission_enabled = true
+	mat.emission = Color(0.0, 1.0, 0.0)
+	mat.emission_energy_multiplier = 4.0
+	glow.material_override = mat
+	spot.add_child(glow)
+	glow.scale = Vector3.ONE / spot.global_transform.basis.get_scale()     # the node is scaled in the scene
+
+## COC 3.6 onward start with the server already built: every earlier job is in place.
+func _setup_coc3_6_environment() -> void:
+	ups_main_power_on = true
+	ups1_power_on = true
+	ups_pc2_power_on = true
+	server_switch_power_on = true
+	Global.is_pc_power_on = true
+	pc1_power_on = true
+	pc1_has_booted = true
+	pc2_has_booted = true
+	_main_pc_has_booted = true
+	for i in [1, 2]:
+		_set_ups_power(i, true)
+		_set_pc_power(i, true)
+	connected_cable_pc1 = true
+	inserted_switch_pc1 = true
+	connected_pc1_side = true
+	connected_cable_pc2 = true
+	inserted_switch_pc2 = true
+	connected_pc2_side = true
+	Global.pc1_ip = "192.168.2.2"
+	Global.pc1_subnet = "255.255.255.0"
+	Global.pc1_gateway = "192.168.2.1"
+	Global.pc1_dns = "192.168.2.2"
+	Global.pc1_network_configured = true
+	Global.pc1_ad_ds_installed = true
+	Global.pc1_domain_controller_promoted = true
+	Global.pc1_domain_name = "circuit.local"
+	Global.pc1_dhcp_installed = true
+	Global.pc1_dhcp_authorized = true
+	Global.pc1_dhcp_scope_configured = true
+	Global.pc1_dhcp_scope_activated = true
+	Global.pc2_domain_joined = true
+	Global.pc2_logged_in_user = "student1"
+	for pc in ["pc_1/RJ45_TO_PC1", "SERVER_SWITCH/RJ45_TO_PC1", "pc_2/RJ45_TO_PC2", "SERVER_SWITCH/RJ45_TO_PC2"]:
+		_set_node_hierarchy_visible(pc, true)
+	_show_full_blue_cable("RJ45_TO_PC1_Cable_Mesh")
+	_show_full_blue_cable("RJ45_TO_PC2_Cable_Mesh")
+	for i in [1, 2]:
+		var ups := find_child("UPS%d" % i, true, false)
+		if ups:
+			var yellow = _find_node_recursive(ups, "LIGHT_YELLOW_UPS%d" % i)
+			var green = _find_node_recursive(ups, "LIGHT_GREEN_UPS%d" % i)
+			if yellow: yellow.visible = false
+			if green: green.visible = true
+		var pc := find_child("pc_%d" % i, true, false)
+		if pc:
+			var light = _find_node_recursive(pc, "PC_%d_LIGHT_INDECATOR" % i)
+			if light:
+				_set_pc_indicator_color(light, Color(0.0, 1.0, 0.0))
+				light.visible = true
+	var desktop := load("res://assets/Screens/MAIN SCREEN.png") as Texture2D
+	_apply_screen_texture_to_pc1_3d(desktop)
+	_apply_screen_texture_to_pc2_3d(desktop)
+
+func _coc3_desktop(root: Control) -> void:
+	if _coc3_pc:
+		_coc3_pc.server_desktop(root)
+
 ## The socket and wire placed in the scene for the run to table 2 (hidden until COC 2.1 connects it).
 func coc2_table2_cable() -> Node3D:
 	for n in ["RJ45_TO_Table2", "RJ45_To_Table2"]:
@@ -657,19 +861,12 @@ func coc2_table2_cable() -> Node3D:
 func show_coc2_table2_cable(node: Node3D) -> void:
 	_set_node_tree_visible_recursive(node, true)
 	# The LAN_CABLE_TO_TABLE2_* nodes are only path points: the blue cable is built through them
-	var cables := find_child("ServerCables", true, false)
-	if cables == null or cables.has_node("RJ45_TO_Table2_Cable_Mesh"):
-		return
 	var points: Array = []
 	for n in ["1", "2", "3", "4", "5", "6", "END"]:
 		var point := node.get_node_or_null("LAN_CABLE_TO_TABLE2_" + n) as Node3D
 		if point:
 			points.append(point.global_position)
-	var mesh := MeshInstance3D.new()
-	mesh.name = "RJ45_TO_Table2_Cable_Mesh"
-	cables.add_child(mesh)
-	cables.call("_init_shared_material")
-	cables.call("_build_cable_mesh", mesh, points, cables.get("_blue_material"))
+	_build_placed_cable("RJ45_TO_Table2_Cable_Mesh", points, true)
 
 func _add_coc2_module(path: String, node_name: String) -> Node:
 	var module: Node = load(path).new()
@@ -1463,7 +1660,7 @@ func _update_coc4_6_held_usb_visual(holding: bool) -> void:
 func _setup_task_checklist_ui(root: Node) -> void:
 	if not root:
 		return
-	if is_coc2_1 or is_coc2_2 or is_coc2_3 or is_coc2_4 or is_coc3_1 or is_coc3_2 or is_coc3_3 or is_coc3_4 or is_coc3_5 or is_coc4_1:
+	if is_coc2_1 or is_coc2_2 or is_coc2_3 or is_coc2_4 or is_coc3_1 or is_coc3_2 or is_coc3_3 or is_coc3_4 or is_coc3_5 or _coc3_new_job() or is_coc4_1:
 		return
 	if root.has_node("ChecklistButton"):
 		return
@@ -1729,7 +1926,7 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 	elif is_coc3_2:
 		var task_names_coc3_2 = [
 			"1. Open Server Manager & Launch Add Roles Wizard",
-			"2. Install Active Directory Domain Services (AD-DS)",
+			"2. Install AD DS & DNS Server Roles",
 			"3. Configure New Forest Root Domain (circuit.local)",
 			"4. Set DSRM Password & Complete Promotion",
 			"5. Restart Server & Log in as Domain Administrator"
@@ -1742,13 +1939,14 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 			"2. Navigate to Users Container (circuit.local)",
 			"3. Create New User Account (student1)",
 			"4. Set Password (Password123) & Set to Never Expire",
-			"5. Complete Account Creation & Verify in ADUC"
+			"5. Complete Account Creation & Verify in ADUC",
+			"6. Create the Students Group & Add student1"
 		]
 		for i in range(task_names_coc3_3.size()):
 			tasks.append({"desc": task_names_coc3_3[i], "done": _coc3_3_tasks_status[i]})
 	elif is_coc3_4:
 		var task_names_coc3_4 = [
-			"1. Open DHCP Manager via Server Manager Tools",
+			"1. Install the DHCP Role, then Open DHCP Manager",
 			"2. Launch New Scope Wizard under IPv4 (Scope1)",
 			"3. Define IP Pool Range (192.168.2.10 – 192.168.2.50)",
 			"4. Configure Gateway (192.168.2.1) & DNS (192.168.2.2)",
@@ -1758,14 +1956,15 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 			tasks.append({"desc": task_names_coc3_4[i], "done": _coc3_4_tasks_status[i]})
 	elif is_coc3_5:
 		var task_names_coc3_5 = [
-			"1. Connect PC 2 & Power ON Client Hardware",
-			"2. Verify DHCP IP Lease (192.168.2.10 in CMD)",
-			"3. Open System Properties & Join Domain (circuit.local)",
-			"4. Authenticate Domain Join (Administrator)",
-			"5. Restart PC 2 & Log in as Domain User (student1)"
+			"1. Connect LAN Cable to PC 2 & Server Switch",
+			"2. Power ON UPS 2 & PC 2",
+			"3. Verify DHCP IP Lease (192.168.2.10 in CMD)",
+			"4. Open System Properties & Join Domain (circuit.local)",
+			"5. Authenticate Domain Join (Administrator)",
+			"6. Restart PC 2 & Log in as Domain User (student1)"
 		]
 		for i in range(task_names_coc3_5.size()):
-			tasks.append({"desc": task_names_coc3_5[i], "done": _coc3_5_tasks_status[i]})
+			tasks.append({"desc": task_names_coc3_5[i], "done": _coc3_5_row_done(i)})
 	elif is_coc4_1:
 		var task_names_coc4_1 = [
 			"Power ON UPS 2 & PC 2 Hardware",
@@ -1952,6 +2151,9 @@ func _create_task_tracker_ui_coc1_1() -> void:
 
 func _update_task_tracker_position() -> void:
 	if not _task_tracker_panel: return
+	if _coc3_stage:
+		_coc3_stage.place_tracker()
+		return
 	var is_collapsed = _task_tracker_panel.get_meta("is_collapsed", false)
 	if is_coc1_1:
 		# Positioned directly below the Pause button (Pause is at right: -24 to -89, top: 24 to 89)
@@ -2385,7 +2587,12 @@ func enter_assembly_mode() -> void:
 			status_label.modulate = Color(0.3, 0.9, 1.0)
 
 func _physics_process(delta: float) -> void:
-	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and (_is_coc4_6_completed or _coc4_6_tasks_status[4])):
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or _coc3_done() or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and (_is_coc4_6_completed or _coc4_6_tasks_status[4])):
+		if player_body:
+			player_body.velocity = Vector3.ZERO
+		return
+	# COC 1 to 3: the player stands still at an open PC screen, typing included
+	if _any_monitor_open() and (_is_coc1_mission() or _is_coc2_mission() or _is_coc3_mission()):
 		if player_body:
 			player_body.velocity = Vector3.ZERO
 		return
@@ -6910,6 +7117,8 @@ func _handle_interact() -> void:
 	# Job ticket, route board, repeater and the other room steps of COC 2 (Coc2Kit)
 	if _coc2_stage and _coc2_stage.try_interact():
 		return
+	if _coc3_stage and _coc3_stage.try_interact():
+		return
 	if is_coc1_1:
 		# Spec card and toolbox (Coc11Prep)
 		if _coc1_1_prep and _coc1_1_prep.try_interact():
@@ -6995,12 +7204,15 @@ func _handle_interact() -> void:
 			if _is_near_coc2_1_chair or (is_near_rj45 and is_looking_at_rj45):
 				enter_crimping_mode()
 		return
-	if (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and _is_coc4_6_completed):
+	if (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or _coc3_done() or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and _is_coc4_6_completed):
 		return
 	super._handle_interact()
 
 func _input(event: InputEvent) -> void:
-	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and _is_coc4_6_completed):
+	if _coc3_done() and event is InputEventKey:
+		get_viewport().set_input_as_handled()
+		return
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or _coc3_done() or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and _is_coc4_6_completed):
 		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
 			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		if event is InputEventMouseMotion:
@@ -7051,7 +7263,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not event:
 		return
 
-	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and _is_coc4_6_completed):
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or _coc3_done() or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and _is_coc4_6_completed):
 		get_viewport().set_input_as_handled()
 		return
 
@@ -7265,6 +7477,12 @@ func _update_arms_visibility() -> void:
 		return
 	if is_coc2_2 and _coc2_2_router and _coc2_2_router.holding_cable() and not is_assembly_mode:
 		_set_arms_visible(true, "grab")     # the RJ45 in the fist (Coc22Router)
+		return
+	if _coc3_pc and _coc3_pc.plugging():
+		_set_arms_visible(true, "grab")     # the hand stays up for the plug motion (Coc3Pc)
+		return
+	if _coc3_stage and _coc3_stage.holding():
+		_set_arms_visible(true, "grab")     # the LAN cable in the fist (Coc38Printer)
 		return
 	if not (is_coc1_1 and is_assembly_mode and _coc1_1_prep and _arms_node):
 		_coc1_1_arm_tracking = false
@@ -16803,6 +17021,8 @@ func _open_waysbrowser_gui(root: Control) -> void:
 
 func _render_waysbrowser_page(url: String, content_panel: PanelContainer) -> void:
 	for c in content_panel.get_children(): c.queue_free()
+	if _coc3_stage and _coc3_stage.render_page(url, content_panel):
+		return
 
 	var clean_url = url.strip_edges()
 	if clean_url == "":
@@ -19789,7 +20009,24 @@ func _show_coc2_4_completion_modal() -> void:
 # COC 3.1 — SET STATIC IP ADDRESS ON PC 1 IMPLEMENTATION
 # ==============================================================================
 
+## The first job starts from a bare server, whatever was played before it.
+func _coc3_fresh_server() -> void:
+	Global.pc1_network_configured = false
+	Global.pc1_ad_ds_installed = false
+	Global.pc1_domain_controller_promoted = false
+	Global.pc1_domain_name = ""
+	_coc3_no_later_work()
+
+## A job only has what the jobs before it left: DHCP comes in 3.4 and PC 2 joins the domain in 3.5.
+func _coc3_no_later_work() -> void:
+	Global.pc1_dhcp_installed = false
+	Global.pc1_dhcp_scope_configured = false
+	Global.pc1_dhcp_scope_activated = false
+	Global.pc2_domain_joined = false
+	Global.pc2_logged_in_user = ""
+
 func _setup_coc3_1_environment() -> void:
+	_coc3_fresh_server()
 	_coc3_1_tasks_status = [false, false, false, false, false, false, false, false]
 	_is_coc3_1_completed = false
 	_coc3_1_pc1_ipconfig_done = false
@@ -19875,6 +20112,7 @@ func _setup_coc3_1_environment() -> void:
 	_start_coc3_1_pc1_flashing()
 
 func _setup_coc3_2_environment() -> void:
+	_coc3_no_later_work()
 	_coc3_2_tasks_status = [false, false, false, false, false]
 	_coc3_2_logged_in_as_admin = false
 	_is_coc3_2_completed = false
@@ -19935,7 +20173,8 @@ func _setup_coc3_2_environment() -> void:
 	)
 
 func _setup_coc3_3_environment() -> void:
-	_coc3_3_tasks_status = [false, false, false, false, false]
+	_coc3_no_later_work()
+	_coc3_3_tasks_status = [false, false, false, false, false, false]
 	_coc3_3_opened_from_tools = false
 	Global.pc1_ad_users.clear()
 	_is_coc3_3_completed = false
@@ -19988,6 +20227,7 @@ func _setup_coc3_3_environment() -> void:
 	)
 
 func _setup_coc3_4_environment() -> void:
+	_coc3_no_later_work()
 	_coc3_4_tasks_status = [false, false, false, false, false]
 	_coc3_4_opened_from_tools = false
 	_coc3_4_ipv4_selected = false
@@ -20009,7 +20249,7 @@ func _setup_coc3_4_environment() -> void:
 	Global.pc1_ad_ds_installed = true
 	Global.pc1_domain_controller_promoted = true
 	Global.pc1_domain_name = "circuit.local"
-	Global.pc1_dhcp_installed = true
+	Global.pc1_dhcp_installed = false       # COC 3.4 starts by installing the role
 	Global.pc1_dhcp_authorized = true
 	Global.pc1_dhcp_scope_configured = false
 	Global.pc1_dhcp_scope_activated = false
@@ -20046,6 +20286,8 @@ func _setup_coc3_4_environment() -> void:
 	)
 
 func _setup_coc3_5_environment() -> void:
+	Global.pc2_domain_joined = false
+	Global.pc2_logged_in_user = ""
 	_coc3_5_tasks_status = [false, false, false, false, false]
 	_is_coc3_5_completed = false
 
@@ -20185,7 +20427,15 @@ func _setup_coc3_5_environment() -> void:
 	# Create modern Task Progress Tracker UI (CanvasLayer layer = 105)
 	_create_task_tracker_ui_coc3_5()
 
+## The cable has its own row; the rest follow the job's five steps.
+func _coc3_5_row_done(i: int) -> bool:
+	if i == 0:
+		return connected_cable_pc2 or (inserted_switch_pc2 and connected_pc2_side)
+	return _coc3_5_tasks_status[i - 1]
+
 func _check_coc3_5_task1_hook() -> void:
+	if is_coc3_5:
+		_update_task_tracker_coc3_5()
 	if is_coc3_5 and not _coc3_5_tasks_status[0]:
 		if (connected_cable_pc2 or (inserted_switch_pc2 and connected_pc2_side)) and _get_ups_power(2) and _get_pc_power(2):
 			_coc3_5_tasks_status[0] = true
@@ -20234,7 +20484,7 @@ func _check_coc3_5_task5_hook(username: String, password: String) -> void:
 func _check_coc3_4_task1_hook() -> void:
 	if is_coc3_4:
 		_coc3_4_opened_from_tools = true
-		if not _coc3_4_tasks_status[0]:
+		if not _coc3_4_tasks_status[0] and Global.pc1_dhcp_installed:
 			_coc3_4_tasks_status[0] = true
 			_update_task_tracker_coc3_4()
 			_refresh_checklist_items_unified_active()
@@ -20285,6 +20535,7 @@ func _check_coc3_2_task1_hook() -> void:
 		_refresh_checklist_items_unified_active()
 
 func _check_coc3_2_task2_hook() -> void:
+	_refresh_coc3_2_server_manager_cards()
 	if is_coc3_2 and not _coc3_2_tasks_status[1] and Global.pc1_ad_ds_installed:
 		_coc3_2_tasks_status[1] = true
 		_update_task_tracker_coc3_2()
@@ -20297,6 +20548,7 @@ func _check_coc3_2_task3_hook(domain_name: String) -> void:
 		_refresh_checklist_items_unified_active()
 
 func _check_coc3_2_task4_hook() -> void:
+	_refresh_coc3_2_server_manager_cards()
 	if is_coc3_2 and not _coc3_2_tasks_status[3]:
 		_coc3_2_tasks_status[3] = true
 		_update_task_tracker_coc3_2()
@@ -20377,10 +20629,11 @@ func _check_coc3_3_task5_hook() -> void:
 			_coc3_3_tasks_status[4] = true
 			_update_task_tracker_coc3_3()
 			_refresh_checklist_items_unified_active()
-			get_tree().create_timer(1.2).timeout.connect(func():
-				if is_coc3_3 and not _is_coc3_3_completed:
-					_show_coc3_3_completion_modal()
-			)
+			if _coc3_3_tasks_status[5]:      # the Students group is the last step (Coc3Pc)
+				get_tree().create_timer(1.2).timeout.connect(func():
+					if is_coc3_3 and not _is_coc3_3_completed:
+						_show_coc3_3_completion_modal()
+				)
 		else:
 			_update_task_tracker_coc3_3()
 			_refresh_checklist_items_unified_active()
@@ -20545,6 +20798,8 @@ func _stop_coc3_1_ups1_flashing() -> void:
 		_set_coc3_1_material_overlay(ups_node, null)
 
 func _create_task_tracker_ui_coc3_1() -> void:
+	if not is_coc3_1:
+		return      # the windows are shared: another mission's panel must not replace this one
 	if _is_coc3_1_completed:
 		return
 	var tracker_layer = get_node_or_null("COC3_1_TaskTrackerLayer") as CanvasLayer
@@ -20649,6 +20904,8 @@ func _create_task_tracker_ui_coc3_1() -> void:
 	_update_task_tracker_coc3_1()
 
 func _update_task_tracker_coc3_1() -> void:
+	if not is_coc3_1:
+		return      # the windows are shared: another mission's panel must not replace this one
 	if _is_coc3_1_completed:
 		return
 	var is_in_monitor = (pc1_monitor_overlay != null and is_instance_valid(pc1_monitor_overlay)) or (_monitor_overlay != null and is_instance_valid(_monitor_overlay))
@@ -20703,6 +20960,8 @@ func _update_task_tracker_coc3_1() -> void:
 	_place_task_tracker_behind_windows()
 
 func _create_task_tracker_ui_coc3_2() -> void:
+	if not is_coc3_2:
+		return      # the windows are shared: another mission's panel must not replace this one
 	if _is_coc3_2_completed:
 		return
 	var tracker_layer = get_node_or_null("COC3_2_TaskTrackerLayer") as CanvasLayer
@@ -20755,7 +21014,7 @@ func _create_task_tracker_ui_coc3_2() -> void:
 
 	var task_names = [
 		"Open Server Manager & Add Roles Wizard",
-		"Install Active Directory Domain Services (AD-DS)",
+		"Install AD DS & DNS Server Roles",
 		"Configure New Forest Root Domain (circuit.local)",
 		"Set DSRM Password & Complete Promotion",
 		"Verify Domain Controller Installation"
@@ -20804,6 +21063,8 @@ func _create_task_tracker_ui_coc3_2() -> void:
 	_update_task_tracker_coc3_2()
 
 func _update_task_tracker_coc3_2() -> void:
+	if not is_coc3_2:
+		return      # the windows are shared: another mission's panel must not replace this one
 	if _is_coc3_2_completed:
 		return
 	var is_in_monitor = (pc1_monitor_overlay != null and is_instance_valid(pc1_monitor_overlay)) or (_monitor_overlay != null and is_instance_valid(_monitor_overlay))
@@ -20822,7 +21083,7 @@ func _update_task_tracker_coc3_2() -> void:
 
 	var task_names = [
 		"Open Server Manager & Add Roles Wizard",
-		"Install Active Directory Domain Services (AD-DS)",
+		"Install AD DS & DNS Server Roles",
 		"Configure New Forest Root Domain (circuit.local)",
 		"Set DSRM Password & Complete Promotion",
 		"Verify Domain Controller Installation"
@@ -20855,6 +21116,8 @@ func _update_task_tracker_coc3_2() -> void:
 	_place_task_tracker_behind_windows()
 
 func _create_task_tracker_ui_coc3_3() -> void:
+	if not is_coc3_3:
+		return      # the windows are shared: another mission's panel must not replace this one
 	if _is_coc3_3_completed:
 		return
 	var tracker_layer = get_node_or_null("COC3_3_TaskTrackerLayer") as CanvasLayer
@@ -20910,7 +21173,8 @@ func _create_task_tracker_ui_coc3_3() -> void:
 		"Navigate to Users Container (circuit.local)",
 		"Create New User Account (student1)",
 		"Set Password (Password123) & Set to Never Expire",
-		"Complete Account Creation & Verify in ADUC"
+		"Complete Account Creation & Verify in ADUC",
+		"Create the Students Group & Add student1"
 	]
 
 	_task_step_labels.clear()
@@ -20956,6 +21220,8 @@ func _create_task_tracker_ui_coc3_3() -> void:
 	_update_task_tracker_coc3_3()
 
 func _update_task_tracker_coc3_3() -> void:
+	if not is_coc3_3:
+		return      # the windows are shared: another mission's panel must not replace this one
 	if _is_coc3_3_completed:
 		return
 	var is_in_monitor = (pc1_monitor_overlay != null and is_instance_valid(pc1_monitor_overlay)) or (_monitor_overlay != null and is_instance_valid(_monitor_overlay))
@@ -20977,7 +21243,8 @@ func _update_task_tracker_coc3_3() -> void:
 		"Navigate to Users Container (circuit.local)",
 		"Create New User Account (student1)",
 		"Set Password (Password123) & Set to Never Expire",
-		"Complete Account Creation & Verify in ADUC"
+		"Complete Account Creation & Verify in ADUC",
+		"Create the Students Group & Add student1"
 	]
 
 	for i in range(task_names.size()):
@@ -21032,6 +21299,8 @@ func _update_task_tracker_coc3_3() -> void:
 	_place_task_tracker_behind_windows()
 
 func _create_task_tracker_ui_coc3_4() -> void:
+	if not is_coc3_4:
+		return      # the windows are shared: another mission's panel must not replace this one
 	if _is_coc3_4_completed:
 		return
 	var tracker_layer = get_node_or_null("COC3_4_TaskTrackerLayer") as CanvasLayer
@@ -21083,7 +21352,7 @@ func _create_task_tracker_ui_coc3_4() -> void:
 	_task_tracker_vbox.add_child(header)
 
 	var task_names = [
-		"Open DHCP Manager via Server Manager Tools",
+		"Install the DHCP Role, then Open DHCP Manager",
 		"Launch New Scope Wizard under IPv4 (Scope1)",
 		"Define IP Pool Range (192.168.2.10 – 192.168.2.50)",
 		"Configure Gateway (192.168.2.1) & DNS (192.168.2.2)",
@@ -21133,6 +21402,8 @@ func _create_task_tracker_ui_coc3_4() -> void:
 	_update_task_tracker_coc3_4()
 
 func _update_task_tracker_coc3_4() -> void:
+	if not is_coc3_4:
+		return      # the windows are shared: another mission's panel must not replace this one
 	if _is_coc3_4_completed:
 		return
 	var is_in_monitor = (pc1_monitor_overlay != null and is_instance_valid(pc1_monitor_overlay)) or (_monitor_overlay != null and is_instance_valid(_monitor_overlay))
@@ -21150,7 +21421,7 @@ func _update_task_tracker_coc3_4() -> void:
 	if not vbox: return
 
 	var task_names = [
-		"Open DHCP Manager via Server Manager Tools",
+		"Install the DHCP Role, then Open DHCP Manager",
 		"Launch New Scope Wizard under IPv4 (Scope1)",
 		"Define IP Pool Range (192.168.2.10 – 192.168.2.50)",
 		"Configure Gateway (192.168.2.1) & DNS (192.168.2.2)",
@@ -21209,6 +21480,8 @@ func _update_task_tracker_coc3_4() -> void:
 	_place_task_tracker_behind_windows()
 
 func _create_task_tracker_ui_coc3_5() -> void:
+	if not is_coc3_5:
+		return      # the windows are shared: another mission's panel must not replace this one
 	if _is_coc3_5_completed:
 		return
 	var tracker_layer = get_node_or_null("COC3_5_TaskTrackerLayer") as CanvasLayer
@@ -21260,7 +21533,8 @@ func _create_task_tracker_ui_coc3_5() -> void:
 	_task_tracker_vbox.add_child(header)
 
 	var task_names = [
-		"Connect PC 2 & Power ON Client Hardware",
+		"Connect LAN Cable to PC 2 & Server Switch",
+		"Power ON UPS 2 & PC 2",
 		"Verify DHCP Lease via Command Prompt (ipconfig /all)",
 		"Open System Properties & Join Domain (circuit.local)",
 		"Authorize Domain Join with Domain Admin Credentials",
@@ -21310,6 +21584,8 @@ func _create_task_tracker_ui_coc3_5() -> void:
 	_update_task_tracker_coc3_5()
 
 func _update_task_tracker_coc3_5() -> void:
+	if not is_coc3_5:
+		return      # the windows are shared: another mission's panel must not replace this one
 	var is_in_monitor = (pc1_monitor_overlay != null and is_instance_valid(pc1_monitor_overlay)) or (_monitor_overlay != null and is_instance_valid(_monitor_overlay)) or (pc2_monitor_overlay != null and is_instance_valid(pc2_monitor_overlay))
 	var is_paused = (get_node_or_null("PauseMenuCanvas") != null) or get_tree().paused
 	var tracker_layer = get_node_or_null("COC3_5_TaskTrackerLayer") as CanvasLayer
@@ -21327,7 +21603,8 @@ func _update_task_tracker_coc3_5() -> void:
 	if not vbox: return
 
 	var task_names = [
-		"Connect PC 2 & Power ON Client Hardware",
+		"Connect LAN Cable to PC 2 & Server Switch",
+		"Power ON UPS 2 & PC 2",
 		"Verify DHCP Lease via Command Prompt (ipconfig /all)",
 		"Open System Properties & Join Domain (circuit.local)",
 		"Authorize Domain Join with Domain Admin Credentials",
@@ -21347,7 +21624,7 @@ func _update_task_tracker_coc3_5() -> void:
 		var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
 		var lbl = hbox.get_child(1) as Label if hbox.get_child_count() > 1 else null
 
-		var is_done = _coc3_5_tasks_status[i] if i < _coc3_5_tasks_status.size() else false
+		var is_done: bool = _coc3_5_row_done(i)
 		if lbl:
 			lbl.text = task_names[i]
 
@@ -22046,6 +22323,7 @@ func _setup_coc3_1_desktop(root: Control) -> void:
 
 	_update_task_tracker_coc3_1()
 	_place_task_tracker_behind_windows(root)
+	_coc3_desktop(root)
 
 func _create_coc3_2_desktop_icon(label_text: String, icon_path: String) -> Button:
 	var btn = Button.new()
@@ -22155,6 +22433,7 @@ func _setup_coc3_2_desktop(root: Control) -> void:
 
 	_update_task_tracker_coc3_2()
 	_place_task_tracker_behind_windows(root)
+	_coc3_desktop(root)
 
 func _setup_coc3_3_desktop(root: Control) -> void:
 	# Clean up any existing COC3_3 desktop icons
@@ -22209,6 +22488,7 @@ func _setup_coc3_3_desktop(root: Control) -> void:
 
 	_update_task_tracker_coc3_3()
 	_place_task_tracker_behind_windows(root)
+	_coc3_desktop(root)
 
 func _setup_coc3_4_desktop(root: Control) -> void:
 	# Clean up any existing desktop icons
@@ -22264,6 +22544,7 @@ func _setup_coc3_4_desktop(root: Control) -> void:
 
 	_update_task_tracker_coc3_4()
 	_place_task_tracker_behind_windows(root)
+	_coc3_desktop(root)
 
 func _setup_coc3_5_desktop(root: Control) -> void:
 	# Clean up any existing desktop icons
@@ -22387,6 +22668,7 @@ func _setup_coc3_5_desktop(root: Control) -> void:
 
 	_update_task_tracker_coc3_5()
 	_place_task_tracker_behind_windows(root)
+	_coc3_desktop(root)
 
 # --- Unified Dark UI Theme Helpers (Shared between COC 3.1 & COC 3.2) ---
 func _get_unified_dark_window_style() -> StyleBoxFlat:
@@ -22512,7 +22794,7 @@ func _style_unified_checkbox(chk: CheckBox) -> void:
 	chk.add_theme_color_override("font_hover_pressed_color", Color(1.0, 1.0, 1.0))
 
 func _open_pc1_server_manager_window() -> void:
-	if not (is_coc3_2 or is_coc3_3 or is_coc3_4):
+	if not (is_coc3_2 or is_coc3_3 or is_coc3_4 or _coc3_new_job()):
 		super._open_pc1_server_manager_window()
 		return
 
@@ -22901,7 +23183,7 @@ func _open_pc1_cmd_window() -> void:
 	super._open_pc1_cmd_window()
 
 func _open_pc1_add_roles_wizard() -> void:
-	if not is_coc3_2:
+	if not (is_coc3_2 or is_coc3_4 or _coc3_new_job()):
 		super._open_pc1_add_roles_wizard()
 		return
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
@@ -23004,8 +23286,16 @@ func _open_pc1_add_roles_wizard() -> void:
 	_render_add_roles_wizard_page(right_vbox, page_state, pc1_add_roles_wizard)
 	root.add_child(pc1_add_roles_wizard)
 
+## COC 3.2 installs AD DS with DNS and nothing else; COC 3.4 adds DHCP to the same server.
+func _coc3_roles_ok(state: Dictionary) -> bool:
+	if _coc3_stage:
+		return state.get("job_role_checked", false)
+	if is_coc3_4:
+		return state.get("dhcp_checked", false)
+	return state.get("adds_checked", false) and state.get("dns_checked", false) and not state.get("dhcp_checked", false)
+
 func _render_add_roles_wizard_page(container: VBoxContainer, state: Dictionary, dialog: Control) -> void:
-	if not is_coc3_2:
+	if not (is_coc3_2 or is_coc3_4 or _coc3_new_job()):
 		super._render_add_roles_wizard_page(container, state, dialog)
 		return
 
@@ -23037,7 +23327,7 @@ func _render_add_roles_wizard_page(container: VBoxContainer, state: Dictionary, 
 		next_btn.custom_minimum_size = Vector2(75, 28)
 		_style_unified_primary_button(next_btn)
 		if page_idx == 3:
-			next_btn.disabled = not state.get("adds_checked", false)
+			next_btn.disabled = not _coc3_roles_ok(state)
 		next_btn.pressed.connect(func():
 			state["current_page"] += 1
 			_render_add_roles_wizard_page(container, state, dialog)
@@ -23073,27 +23363,30 @@ func _render_add_roles_wizard_page(container: VBoxContainer, state: Dictionary, 
 			container.add_child(s_lbl)
 		3:
 			p_title.text = "Select Server Roles"
-			var chk_adds = CheckBox.new()
-			chk_adds.text = "Active Directory Domain Services"
-			chk_adds.button_pressed = state.get("adds_checked", false)
-			_style_unified_checkbox(chk_adds)
-			chk_adds.toggled.connect(func(pressed: bool):
-				state["adds_checked"] = pressed
-				if next_btn and is_instance_valid(next_btn):
-					next_btn.disabled = not pressed
-			)
-			container.add_child(chk_adds)
-
-			var chk_dhcp = CheckBox.new()
-			chk_dhcp.text = "DHCP Server"
-			chk_dhcp.button_pressed = false
-			_style_unified_checkbox(chk_dhcp)
-			container.add_child(chk_dhcp)
-
-			var chk_dns = CheckBox.new()
-			chk_dns.text = "DNS Server"
-			_style_unified_checkbox(chk_dns)
-			container.add_child(chk_dns)
+			var role_list := [["Active Directory Domain Services", "adds_checked"], ["DHCP Server", "dhcp_checked"], ["DNS Server", "dns_checked"]]
+			if _coc3_stage:
+				for done_role in _coc3_stage.installed_roles():
+					role_list.append([done_role, "installed_checked"])
+				role_list.append([_coc3_stage.new_role()[0], "job_role_checked"])
+			for role in role_list:
+				var chk = CheckBox.new()
+				var key: String = role[1]
+				var installed: bool = (is_coc3_4 and key != "dhcp_checked") or (_coc3_stage != null and key != "job_role_checked")
+				chk.text = role[0] + (" (Installed)" if installed else "")
+				chk.button_pressed = installed or state.get(key, false)
+				chk.disabled = installed
+				_style_unified_checkbox(chk)
+				chk.toggled.connect(func(pressed: bool):
+					state[key] = pressed
+					if next_btn and is_instance_valid(next_btn):
+						next_btn.disabled = not _coc3_roles_ok(state)
+				)
+				container.add_child(chk)
+			var role_note = Label.new()
+			role_note.text = ("This job installs the %s role." % _coc3_stage.new_role()[0]) if _coc3_stage else "This job installs the DHCP Server role." if is_coc3_4 else "A domain controller needs DNS: this job installs AD DS and DNS Server. DHCP comes later."
+			role_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			role_note.add_theme_font_size_override("font_size", 12)
+			container.add_child(role_note)
 		4:
 			p_title.text = "Select Features"
 			var f_lbl = Label.new()
@@ -23103,9 +23396,13 @@ func _render_add_roles_wizard_page(container: VBoxContainer, state: Dictionary, 
 			f_lbl.add_theme_font_size_override("font_size", 12)
 			container.add_child(f_lbl)
 		5:
-			p_title.text = "Active Directory Domain Services (AD DS)"
+			p_title.text = _coc3_stage.new_role()[0] if _coc3_stage else "DHCP Server" if is_coc3_4 else "Active Directory Domain Services (AD DS)"
 			var ds_lbl = Label.new()
 			ds_lbl.text = "AD DS stores information about objects on the network and makes this information easy for administrators and users to find and use."
+			if _coc3_stage:
+				ds_lbl.text = _coc3_stage.new_role()[1]
+			elif is_coc3_4:
+				ds_lbl.text = "DHCP gives computers their IP address, gateway and DNS server automatically. The server itself keeps a static address."
 			ds_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			ds_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.94))
 			ds_lbl.add_theme_font_size_override("font_size", 12)
@@ -23114,6 +23411,7 @@ func _render_add_roles_wizard_page(container: VBoxContainer, state: Dictionary, 
 			p_title.text = "Confirm Installation Selections"
 			var conf_lbl = Label.new()
 			conf_lbl.text = "Roles to install:\n  • Active Directory Domain Services\n  • Remote Server Administration Tools"
+			conf_lbl.text = ("Roles to install:\n  • " + _coc3_stage.new_role()[0]) if _coc3_stage else "Roles to install:\n  • DHCP Server" if is_coc3_4 else "Roles to install:\n  • Active Directory Domain Services\n  • DNS Server\n  • Remote Server Administration Tools"
 			conf_lbl.add_theme_color_override("font_color", Color(0.85, 0.88, 0.94))
 			conf_lbl.add_theme_font_size_override("font_size", 12)
 			container.add_child(conf_lbl)
@@ -23144,9 +23442,13 @@ func _render_add_roles_wizard_page(container: VBoxContainer, state: Dictionary, 
 			var t = get_tree().create_tween()
 			t.tween_property(p_bar, "value", 100.0, 2.0)
 			t.finished.connect(func():
-				if state.get("adds_checked", false):
+				if _coc3_stage:
+					_coc3_stage.on_role_installed()
+				elif is_coc3_4:
+					Global.pc1_dhcp_installed = true
+				elif _coc3_roles_ok(state):
 					Global.pc1_ad_ds_installed = true
-				res_lbl.text = "Installation succeeded on PC_1. Feature installation: Active Directory Domain Services."
+				res_lbl.text = "Installation succeeded on PC_1: " + ((_coc3_stage.new_role()[0] + ".") if _coc3_stage else "DHCP Server." if is_coc3_4 else "Active Directory Domain Services and DNS Server.")
 				res_lbl.add_theme_color_override("font_color", Color(0.35, 0.9, 0.5))
 				_update_server_manager_header_icons()
 			)
@@ -23591,7 +23893,7 @@ func _run_pc1_restart_cutscene() -> void:
 
 	var bg = ColorRect.new()
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.06, 0.08, 0.12, 1.0)
+	bg.color = Color.BLACK
 	restart_overlay.add_child(bg)
 
 	var vbox = VBoxContainer.new()
@@ -23613,18 +23915,11 @@ func _run_pc1_restart_cutscene() -> void:
 	vbox.add_child(spinner)
 
 	var r_lbl = Label.new()
-	r_lbl.text = "Restarting Server..."
+	r_lbl.text = "Restarting"
 	r_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	r_lbl.add_theme_font_size_override("font_size", 22)
+	r_lbl.add_theme_font_size_override("font_size", 18)
 	r_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
 	vbox.add_child(r_lbl)
-
-	var sub_lbl = Label.new()
-	sub_lbl.text = "Configuring Active Directory Domain Services for circuit.local"
-	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub_lbl.add_theme_font_size_override("font_size", 12)
-	sub_lbl.add_theme_color_override("font_color", Color(0.4, 0.8, 1.0))
-	vbox.add_child(sub_lbl)
 
 	bg.add_child(vbox)
 
@@ -24435,6 +24730,11 @@ func _open_coc3_1_ipv4_properties(root: Control) -> void:
 	body_vbox.add_child(btn_hbox)
 
 func _open_coc3_1_cmd(root: Control) -> void:
+	if not is_coc3_1:      # the later jobs share this console; their server already has its address
+		_coc3_1_ip = "192.168.2.2"
+		_coc3_1_subnet = "255.255.255.0"
+		_coc3_1_gateway = "192.168.2.1"
+		_coc3_1_tasks_status[6] = true
 	var existing = root.get_node_or_null("CMDWindow_COC3_1")
 	if existing and is_instance_valid(existing):
 		root.move_child(existing, root.get_child_count() - 1)
@@ -24602,6 +24902,8 @@ func _check_coc3_1_overall_completion() -> void:
 	pass
 
 func _show_coc3_1_completion_modal(_target_container: Control = null) -> void:
+	if not is_coc3_1:
+		return
 	if _is_coc3_1_completed:
 		return
 	_is_coc3_1_completed = true
@@ -25449,6 +25751,8 @@ func _open_pc1_aduc_window() -> void:
 		_open_pc1_new_user_wizard()
 	)
 	bc_hbox.add_child(new_user_top_btn)
+	if is_coc3_3 and _coc3_pc:
+		_coc3_pc.add_group_button(bc_hbox)
 	breadcrumb_bar.add_child(bc_hbox)
 	right_vbox.add_child(breadcrumb_bar)
 
@@ -25545,6 +25849,8 @@ func _refresh_aduc_user_list() -> void:
 		{"name": "Domain Admins", "type": "Security Group", "desc": "Designated administrators of the domain"},
 		{"name": "Domain Users", "type": "Security Group", "desc": "All domain users"}
 	]
+	if _coc3_pc and _coc3_pc.group_made:
+		defaults.append({"name": "Students", "type": "Security Group", "desc": "Student accounts of the lab"})
 
 	for d in defaults:
 		var row = PanelContainer.new()
@@ -28544,13 +28850,33 @@ func _trigger_pc2_domain_restart_sequence() -> void:
 
 	var screen_tex_rect = root.get_node_or_null("ScreenTexture") as TextureRect
 
-	# Step 1: Pure black screen for 1.0s
+	# Step 1: black screen with Restarting and the spinner in the middle, like the other COCs
 	var black_overlay = ColorRect.new()
 	black_overlay.color = Color(0, 0, 0, 1)
 	black_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(black_overlay)
+	var restart_box := VBoxContainer.new()
+	restart_box.name = "RestartingBox"
+	restart_box.set_anchors_preset(Control.PRESET_CENTER)
+	restart_box.offset_left = -130.0
+	restart_box.offset_right = 130.0
+	restart_box.offset_top = -60.0
+	restart_box.offset_bottom = 60.0
+	restart_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	restart_box.add_theme_constant_override("separation", 14)
+	black_overlay.add_child(restart_box)
+	var restart_spinner = RoundLoadingSpinner.new()
+	restart_spinner.custom_minimum_size = Vector2(56, 56)
+	restart_spinner.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	restart_box.add_child(restart_spinner)
+	var restart_lbl := Label.new()
+	restart_lbl.text = "Restarting"
+	restart_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	restart_lbl.add_theme_font_size_override("font_size", 18)
+	restart_lbl.add_theme_color_override("font_color", Color.WHITE)
+	restart_box.add_child(restart_lbl)
 
-	await get_tree().create_timer(1.0).timeout
+	await get_tree().create_timer(2.5).timeout
 	if not is_instance_valid(pc2_monitor_overlay):
 		return
 
@@ -28840,13 +29166,8 @@ func _show_coc3_5_completion_modal(target_container: Control = null) -> void:
 	if ui_node and ui_node.get_node_or_null("COC3_5_CompletionModal"): return
 	if get_node_or_null("COC3_5_CompletionModal"): return
 
-	var parent_node: Node = target_container
-	if not parent_node or not is_instance_valid(parent_node):
-		parent_node = ui_node
-	if not parent_node: parent_node = self
-
-	var existing = parent_node.get_node_or_null("COC3_5_CompletionModal")
-	if existing and is_instance_valid(existing): return
+	if get_node_or_null("COC3_5_CompletionModalLayer"): return
+	var parent_node: Node = _coc3_5_completion_layer()
 
 	var modal = PanelContainer.new()
 	modal.name = "COC3_5_CompletionModal"
@@ -28854,9 +29175,9 @@ func _show_coc3_5_completion_modal(target_container: Control = null) -> void:
 	modal.anchor_top = 0.5
 	modal.anchor_right = 0.5
 	modal.anchor_bottom = 0.5
-	modal.offset_left = -260
+	modal.offset_left = -240
 	modal.offset_top = -150
-	modal.offset_right = 260
+	modal.offset_right = 240
 	modal.offset_bottom = 150
 
 	var ps = StyleBoxFlat.new()
@@ -28871,9 +29192,6 @@ func _show_coc3_5_completion_modal(target_container: Control = null) -> void:
 	ps.shadow_size = 16
 	modal.add_theme_stylebox_override("panel", ps)
 	parent_node.add_child(modal)
-	if parent_node is Control:
-		_place_task_tracker_behind_windows(parent_node)
-		modal.move_to_front()
 
 	var margin = MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 22)
@@ -28893,12 +29211,6 @@ func _show_coc3_5_completion_modal(target_container: Control = null) -> void:
 	title.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
 	vbox.add_child(title)
 
-	var badge = Label.new()
-	badge.text = "🏆 100% COC 3 MASTERY 🏆"
-	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	badge.add_theme_font_size_override("font_size", 14)
-	badge.add_theme_color_override("font_color", Color(1.0, 0.84, 0.0))
-	vbox.add_child(badge)
 
 	vbox.add_child(HSeparator.new())
 
@@ -28911,8 +29223,8 @@ func _show_coc3_5_completion_modal(target_container: Control = null) -> void:
 	vbox.add_child(desc)
 
 	var finish_btn = Button.new()
-	finish_btn.text = " Finish & Return "
-	finish_btn.custom_minimum_size = Vector2(160, 40)
+	finish_btn.text = " Return to Main Menu "
+	finish_btn.custom_minimum_size = Vector2(260, 42)
 	finish_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	finish_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
@@ -28926,9 +29238,43 @@ func _show_coc3_5_completion_modal(target_container: Control = null) -> void:
 		Global.active_simulator_quest = 0
 		Global.is_pc_quest_mode = false
 		Global.reset_mode_states()
-		LoadingScreen.go("res://scenes/selectmodes.tscn")
+		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
 	vbox.add_child(finish_btn)
+
+## Same end as COC 3.1 to 3.4: screen off, room UI gone, dark backdrop that takes every click.
+func _coc3_5_completion_layer() -> CanvasLayer:
+	_is_coc3_5_completed = true
+	var layer := CanvasLayer.new()
+	layer.name = "COC3_5_CompletionModalLayer"
+	layer.layer = 200
+	add_child(layer)
+	var tracker_layer = get_node_or_null("COC3_5_TaskTrackerLayer")
+	if tracker_layer:
+		tracker_layer.queue_free()
+	if _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		_task_tracker_panel.queue_free()
+		_task_tracker_panel = null
+	if pc2_monitor_overlay and is_instance_valid(pc2_monitor_overlay):
+		_close_pc2_monitor_overlay()
+	var ui_node = get_node_or_null("UI")
+	if ui_node:
+		ui_node.visible = false
+	var pause_btn = find_child("PauseButton", true, false)
+	if pause_btn:
+		pause_btn.visible = false
+	var pause_menu = get_node_or_null("PauseMenuCanvas")
+	if pause_menu:
+		pause_menu.queue_free()
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	var dim_bg := ColorRect.new()
+	dim_bg.name = "DimBackground"
+	dim_bg.color = Color(0.0, 0.0, 0.0, 0.7)
+	dim_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim_bg.mouse_filter = Control.MOUSE_FILTER_STOP
+	layer.add_child(dim_bg)
+	return layer
 
 func _close_pc2_monitor_overlay() -> void:
 	super._close_pc2_monitor_overlay()

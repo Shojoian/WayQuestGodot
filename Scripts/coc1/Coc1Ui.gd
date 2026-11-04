@@ -5,8 +5,8 @@ extends RefCounted
 
 const TEXT := Color(0.1, 0.1, 0.12)
 const DIM := Color(0.38, 0.38, 0.42)
-const ACCENT := Color(0.0, 0.47, 0.84)
-const SELECT := Color(0.8, 0.9, 1.0)
+const ACCENT := Color(0.28, 0.28, 0.31)
+const SELECT := Color(0.85, 0.85, 0.87)
 const BUTTON_BG := Color(0.92, 0.92, 0.94)
 const CMD_SIZE := Vector2(620, 380)
 const CMD_HIDDEN := ["−", "—", "_", "□", "▢", "☐"]    # minimize and maximize buttons
@@ -118,7 +118,7 @@ static func light_window(root: Control, node_name: String, title: String, size: 
 
 ## Gives the windows a mission builds in code (installers, alerts, browsers) the same light look. Runs
 ## again and again from COC_BaseScript, so colours a window sets later are fixed too. `skip` is left alone.
-static func skin_windows(overlay: Node, skip: Node = null) -> void:
+static func skin_windows(overlay: Node, skip: Node = null, force: Array = []) -> void:
 	for w in _windows(overlay):
 		if w == skip or w.has_meta("coc_cmd"):
 			continue
@@ -126,7 +126,7 @@ static func skin_windows(overlay: Node, skip: Node = null) -> void:
 		for word in SKIN_SKIP:
 			if word in String(w.name):
 				skipped = true
-		if skipped:
+		if skipped and not String(w.name) in force:
 			continue
 		var light: bool = w.has_meta("coc15_light")
 		if not light and not w.has_meta("coc15_skinned"):
@@ -180,6 +180,31 @@ static func _skin_button(b: Button) -> void:
 	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(c, TEXT)
 	b.add_theme_color_override("font_disabled_color", DIM)
+
+
+static var _eye: ImageTexture = null
+
+## A drawn eye for the show-password buttons.
+static func eye_icon() -> ImageTexture:
+	if _eye:
+		return _eye
+	var img := Image.create(40, 40, false, Image.FORMAT_RGBA8)
+	for y in 40:
+		for x in 40:
+			var hits := 0
+			for sx in 3:
+				for sy in 3:
+					var px := (x + (sx + 0.5) / 3.0 - 20.0) / 17.0
+					var py := (y + (sy + 0.5) / 3.0 - 20.0) / 17.0
+					var lid := 0.62 * (1.0 - px * px)
+					var edge := absf(absf(py) - lid)
+					var pupil := Vector2(px, py).length()
+					if (absf(px) <= 1.0 and edge < 0.09) or pupil < 0.3:
+						hits += 1
+			if hits > 0:
+				img.set_pixel(x, y, Color(TEXT.r, TEXT.g, TEXT.b, hits / 9.0))
+	_eye = ImageTexture.create_from_image(img)
+	return _eye
 
 
 ## A dropdown's list in the window's light look, with black text.

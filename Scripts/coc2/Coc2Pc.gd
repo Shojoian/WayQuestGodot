@@ -11,6 +11,7 @@ const STATIC_IP := {"ip": "192.168.0.100", "mask": "255.255.255.0", "gateway": "
 const PROMPT := "C:\\Users\\User>"
 
 var ipv4_done := false
+var menu_user := "User"      # the account shown at the top of the Start menu
 var _host: Node = null
 
 
@@ -67,7 +68,7 @@ func _toggle_start_menu(root: Control, entries: Array) -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 2)
 	menu.add_child(v)
-	var who := UI.label("  👤 User", 13, Color.WHITE)
+	var who := UI.label("  👤 " + menu_user, 13, Color.WHITE)
 	who.custom_minimum_size.y = 40
 	who.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	v.add_child(who)

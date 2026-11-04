@@ -6,7 +6,8 @@
 # Task Progress panel, Start menus and result cards stay put.
 extends RefCounted
 
-const LONG_PRESS_MS := 250
+const LONG_PRESS_MS := 120
+const GRAB_HEIGHT := 56.0            # the top of the window, title bar or not
 const CLOSE_TEXTS := ["✕", "X", "×"]
 const FIXED := ["Tracker", "StartMenu", "Completed", "Completion", "Toast", "Restart", "Taskbar"]
 
@@ -57,21 +58,27 @@ static func _screen_size(win: Control) -> Vector2:
 ## Long-pressing `handle` and then moving drags `win`.
 static func make_draggable(win: Control, handle: Control) -> void:
 	win.set_meta("coc1_draggable", true)
-	if handle.mouse_filter == Control.MOUSE_FILTER_IGNORE:     # labels ignore the mouse by default
-		handle.mouse_filter = Control.MOUSE_FILTER_PASS
+	# Everything between the title and the window lets the press through to the window
+	var n: Control = handle
+	while n != null and n != win:
+		if n.mouse_filter != Control.MOUSE_FILTER_PASS:
+			n.mouse_filter = Control.MOUSE_FILTER_PASS
+		n = n.get_parent() as Control
+	# So do the title's own spacers and labels; only its buttons and fields keep their clicks
+	for c in handle.find_children("*", "Control", true, false):
+		if not (c is BaseButton or c is LineEdit):
+			(c as Control).mouse_filter = Control.MOUSE_FILTER_PASS
 	var state := {"down": false, "at": 0, "drag": false}
-	handle.gui_input.connect(func(e: InputEvent):
+	win.gui_input.connect(func(e: InputEvent):
 		if e is InputEventMouseButton and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-			state["down"] = e.pressed
+			state["down"] = e.pressed and (e as InputEventMouseButton).position.y <= GRAB_HEIGHT
 			state["drag"] = false
 			state["at"] = Time.get_ticks_msec()
-			win.modulate = Color.WHITE
-			if e.pressed:
+			if state["down"]:
 				win.move_to_front()
 		elif e is InputEventMouseMotion and state["down"]:
 			if not state["drag"] and Time.get_ticks_msec() - int(state["at"]) >= LONG_PRESS_MS:
 				state["drag"] = true
-				win.modulate = Color(1, 1, 1, 0.9)
 			if state["drag"]:
 				move_by(win, (e as InputEventMouseMotion).relative)
 	)

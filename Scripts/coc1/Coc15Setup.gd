@@ -97,7 +97,7 @@ const PACK := [
 	["WaysOffice_Setup.exe", "Application", "1.9 GB", "office"],
 	["WinArchiver_Setup.exe", "Application", "4 MB", "archive"],
 ]
-const WIN_SELECT := Color(0.8, 0.9, 1.0)
+const WIN_SELECT := Color(0.85, 0.85, 0.87)
 const UI := preload("res://Scripts/coc1/Coc1Ui.gd")
 const EXPLORER := preload("res://Scripts/coc1/Coc1Explorer.gd")
 
@@ -551,7 +551,7 @@ const SETTINGS_PAGES := [
 ]
 const WIN_TEXT := Color(0.1, 0.1, 0.12)
 const WIN_DIM := Color(0.38, 0.38, 0.42)
-const WIN_ACCENT := Color(0.0, 0.47, 0.84)
+const WIN_ACCENT := Color(0.28, 0.28, 0.31)
 
 
 ## Settings home like the real one: a light window, "Find a setting" search and the category tiles.

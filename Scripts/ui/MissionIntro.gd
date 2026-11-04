@@ -94,20 +94,20 @@ const INTROS := {
 	},
 	32: {
 		"title": "Promote Domain Controller",
-		"about": "Turn the server into a domain controller by installing Active Directory Domain Services and creating a new domain.",
-		"steps": ["Install the Active Directory Domain Services role", "Create a new forest with the root domain circuit.local", "Set the DSRM password", "Complete the promotion and restart", "Log in as the domain administrator"],
+		"about": "Turn the server into a domain controller by installing Active Directory Domain Services and DNS Server, then creating a new domain.",
+		"steps": ["Install the Active Directory Domain Services and DNS Server roles", "Create a new forest with the root domain circuit.local", "Set the DSRM password", "Complete the promotion and restart", "Log in as the domain administrator"],
 		"tip": "Read each wizard page. The promotion only works if the root domain name is typed correctly.",
 	},
 	33: {
 		"title": "Create a Domain User Account",
-		"about": "Create the user student1 in Active Directory Users and Computers.",
-		"steps": ["Open Active Directory Users and Computers", "Go to the Users container of circuit.local", "Create the new user student1", "Set the password Password123 and never expire", "Complete the account and verify it in ADUC"],
+		"about": "Create the user student1 in Active Directory Users and Computers, then put it in the Students group.",
+		"steps": ["Open Active Directory Users and Computers", "Go to the Users container of circuit.local", "Create the new user student1", "Set the password Password123 and never expire", "Complete the account and verify it in ADUC", "Create the group Students and add student1 to it"],
 		"tip": "Passwords on school machines usually expire. Tick the option that stops that for this account.",
 	},
 	34: {
 		"title": "Configure and Activate a DHCP Scope",
 		"about": "Set up DHCP so computers get their addresses automatically.",
-		"steps": ["Open DHCP Manager from the Server Manager tools", "Start the New Scope Wizard under IPv4 (Scope1)", "Define the IP pool 192.168.2.10 to 192.168.2.50", "Configure the gateway 192.168.2.1 and the DNS server 192.168.2.2", "Activate the scope and verify its status"],
+		"steps": ["Install the DHCP Server role, then open DHCP Manager from the Server Manager tools", "Start the New Scope Wizard under IPv4 (Scope1)", "Define the IP pool 192.168.2.10 to 192.168.2.50", "Configure the gateway 192.168.2.1 and the DNS server 192.168.2.2", "Activate the scope and verify its status"],
 		"tip": "A scope hands out addresses only after it is activated.",
 	},
 	35: {
@@ -115,6 +115,30 @@ const INTROS := {
 		"about": "Connect a client PC to the network, let it get an address from DHCP and join it to the domain.",
 		"steps": ["Connect PC 2 and turn on the client hardware", "Verify the DHCP lease with ipconfig /all", "Open System Properties and join the domain circuit.local", "Authorize with the domain administrator credentials", "Restart PC 2 and log in as the domain user circuit\\student1"],
 		"tip": "If PC 2 has no address, the DHCP scope is not active yet.",
+	},
+	36: {
+		"title": "DNS & Web Server",
+		"about": "Put a website on the server and give it a name, so client PCs can open it by typing an address.",
+		"steps": ["PC 1: install the Web Server (IIS) role in Server Manager", "PC 1: add the website CircuitSite in IIS Manager", "PC 1: add the DNS record www to 192.168.2.2 in DNS Manager", "PC 2: run nslookup www.circuit.local", "PC 2: open http://www.circuit.local in the browser"],
+		"tip": "DNS turns a name into an address. If the browser cannot find the site, check the record first.",
+	},
+	37: {
+		"title": "File Server & Permissions",
+		"about": "Give each group the folders it needs and keep everyone else out, then prove it as a student.",
+		"steps": ["PC 1: install the File Server role", "PC 1: create the folders Students and Faculty in C:\\Shares", "PC 1: Students folder: Change on the share, Modify on NTFS", "PC 1: Faculty folder: No Access for the Students group", "PC 2: save a file in \\\\PC_1\\Students from File Explorer", "PC 2: try \\\\PC_1\\Faculty and get Access Denied"],
+		"tip": "Give only the access a group needs. Full Control would let students change the permissions too.",
+	},
+	38: {
+		"title": "Printer Server",
+		"about": "Share one network printer so every PC in the lab can print through the server.",
+		"steps": ["Plug the LAN cable into the switch and the printer", "Turn on the printer", "PC 1: install Print and Document Services", "PC 1: add the printer at 192.168.2.20 and share it as CircuitPrinter", "PC 2: connect to \\\\PC_1\\CircuitPrinter and print a test page", "Collect the page at the printer"],
+		"tip": "If the server cannot find the printer, check its cable and power first.",
+	},
+	39: {
+		"title": "Policies, Checks & Report",
+		"about": "Lock the network down, check everything works, and hand the server over with a signed report.",
+		"steps": ["PC 1: set the password policy in Group Policy Management", "PC 1: create StudentsPolicy to block USB storage and link it", "PC 2: run gpupdate /force", "PC 1: open Server Health and start the stopped service", "Go through the pre-deployment checklist at the clipboard", "Fill in and sign the enterprise report"],
+		"tip": "A GPO does nothing until it is linked, and clients only get it after an update.",
 	},
 	41: {
 		"title": "Create a Restore Point and Registry Backup",

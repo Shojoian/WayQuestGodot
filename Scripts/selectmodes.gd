@@ -267,6 +267,30 @@ var _available_quests: Array = [
 		"categories": ["All Quests", "COC 3", "Mission"]
 	},
 	{
+		"id": 36,
+		"name": "COC 3.6 — DNS & Web Server",
+		"desc": "Install the Web Server (IIS) role, add the website and its DNS record on PC 1, then prove it from PC 2 with nslookup and the browser.",
+		"categories": ["All Quests", "COC 3", "Mission"]
+	},
+	{
+		"id": 37,
+		"name": "COC 3.7 — File Server & Permissions",
+		"desc": "Install the file server, create the user folders, set share and NTFS permissions by group, then test them from PC 2 as student1.",
+		"categories": ["All Quests", "COC 3", "Mission"]
+	},
+	{
+		"id": 38,
+		"name": "COC 3.8 — Printer Server",
+		"desc": "Connect and turn on the network printer, install the print server role, share the printer, then print a test page from PC 2.",
+		"categories": ["All Quests", "COC 3", "Mission"]
+	},
+	{
+		"id": 39,
+		"name": "COC 3.9 — Policies, Checks & Report",
+		"desc": "Set the Group Policy, check every server function, pass the pre-deployment checklist and sign the enterprise report.",
+		"categories": ["All Quests", "COC 3", "Mission"]
+	},
+	{
 		"id": 41,
 		"name": "COC 4.1 — Create System Restore Point & Registry Backup",
 		"desc": "Turn on UPS 2 & PC 2, open System Protection via sysdm.cpl, configure System Protection on Drive (C:), create restore point 'Before_Maintenance_RP', open Registry Editor via regedit, and export full backup 'Registry_Backup'.",
@@ -657,7 +681,7 @@ func _rebuild_quest_list_items() -> void:
 			Global.show_quest_intro = true
 			Global.is_pc_quest_mode = true
 			Global.stop_music()
-			if q_id in [31, 32, 33, 34, 35, 41, 42, 43]:
+			if q_id in [31, 32, 33, 34, 35, 36, 37, 38, 39, 41, 42, 43]:
 				LoadingScreen.go("res://scenes/ServerScene.tscn")
 			elif q_id in [11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 44, 45, 46]:
 				LoadingScreen.go("res://scenes/COC_1/COC_Base.tscn")
