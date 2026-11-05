@@ -1,8 +1,8 @@
 # Scripts/ui/feedback_panel.gd
-# "Feedback & suggestions" box for the Settings screen. The message is kept on the device in
+# "Feedback & suggestions" box (opened from the "?" button next to the profile on the main menu). The message is kept on the device in
 # user://feedback_queue.json and sent to POST <api_base>/feedback.php (token, category, message,
 # platform, app_version). If the server is unreachable, or does not have feedback.php yet, the message
-# stays queued and is retried the next time Settings is opened. See docs/backend/feedback.php.
+# stays queued and is retried the next time the box is opened. See docs/backend/feedback.php.
 class_name FeedbackPanel
 extends VBoxContainer
 

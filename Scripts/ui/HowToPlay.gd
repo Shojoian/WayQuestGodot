@@ -54,7 +54,6 @@ const PAGES := {
 			["SCREEN", [
 				["Pause button (top right)", "Pause menu: settings, profile, back to the main menu"],
 				["START MISSION", "Tap it to begin after reading the briefing"],
-				["Quiz Bank badge", "Tap it when a quiz is waiting"],
 			]],
 			["FREE BUILD", [
 				["Workshop button (top left)", "Travel to a station or restart"],

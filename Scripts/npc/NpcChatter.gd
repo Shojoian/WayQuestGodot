@@ -54,7 +54,7 @@ const TOPICS := [
 	"I tried reading the motherboard manual. It has more pages than my novel.",
 	"Rain is coming, I think. My umbrella is in my other bag. Of course.",
 	"Working with cables is relaxing, until they tangle.",
-	"I scored well on the last quiz. The Quiz Bank is a good way to practise.",
+	"I scored well on the quiz after my last mission. Every one is different.",
 ]
 
 static var _last: String = ""

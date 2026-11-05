@@ -5,6 +5,7 @@ const SELECT_MODES_PATH = "res://scenes/panoselectmodes.tscn"
 const SETTINGS_MENU_PATH = "res://scenes/settings.tscn"
 
 var profile_card: PanelContainer = null
+var feedback_btn: Button = null
 var is_profile_collapsed: bool = false
 var exp_lbl: Label = null
 
@@ -12,32 +13,33 @@ var exp_lbl: Label = null
 func _ready() -> void:
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-	
+
 	# Fade in panel
 	$MenuPanel.modulate.a = 0
 	var f_tween = create_tween()
 	f_tween.tween_property($MenuPanel, "modulate:a", 1.0, 0.4).set_trans(Tween.TRANS_SINE)
-	
+
 	_add_how_to_play_button()
 
 	# Dynamically set up profile card if logged in
 	_setup_profile_card()
+	_setup_feedback_button()
 	Global.xp_updated.connect(_on_xp_updated)
 	if profile_card:
 		profile_card.modulate.a = 0
 		var p_tween = create_tween()
 		p_tween.tween_property(profile_card, "modulate:a", 1.0, 0.4).set_trans(Tween.TRANS_SINE)
-		
+
 	_polish()
 	Global.register_buttons(self)
-	
+
 	# Start BG music (loops through menus until a mode is chosen)
 	Global.start_music()
-	
+
 	var bg = get_node_or_null("BG")
 	if bg:
 		bg.visible = false
-	
+
 	Global.orientation_changed.connect(_update_layout)
 	_update_layout(Global.is_portrait)
 
@@ -78,7 +80,7 @@ func _update_layout(is_portrait: bool) -> void:
 	var panel = get_node_or_null("MenuPanel")
 	var title = get_node_or_null("TitleLogo")
 	var buttons = find_child("ButtonContainers")
-	
+
 	if is_portrait:
 		# Portrait: full-width panel near center, logo above it
 		if panel:
@@ -114,6 +116,16 @@ func _update_layout(is_portrait: bool) -> void:
 			profile_card.offset_left = -125 if is_profile_collapsed else -170
 			profile_card.offset_right = 125 if is_profile_collapsed else 170
 			profile_card.offset_top = 20
+		if feedback_btn:
+			feedback_btn.anchor_left = 0.5 if profile_card else 1.0
+			feedback_btn.anchor_right = feedback_btn.anchor_left
+			feedback_btn.anchor_top = 0.0
+			feedback_btn.anchor_bottom = 0.0
+			var x0: float = (profile_card.offset_right + 10.0) if profile_card else -76.0
+			feedback_btn.offset_left = x0
+			feedback_btn.offset_right = x0 + 56.0
+			feedback_btn.offset_top = 20
+			feedback_btn.offset_bottom = 76
 	else:
 		# Landscape: compact panel, logo above
 		if panel:
@@ -148,7 +160,17 @@ func _update_layout(is_portrait: bool) -> void:
 			profile_card.offset_left = -270 if is_profile_collapsed else -350
 			profile_card.offset_right = -20
 			profile_card.offset_top = 20
-	
+		if feedback_btn:
+			feedback_btn.anchor_left = 1.0
+			feedback_btn.anchor_right = 1.0
+			feedback_btn.anchor_top = 0.0
+			feedback_btn.anchor_bottom = 0.0
+			var x1: float = (profile_card.offset_left - 10.0) if profile_card else -20.0
+			feedback_btn.offset_left = x1 - 56.0
+			feedback_btn.offset_right = x1
+			feedback_btn.offset_top = 20
+			feedback_btn.offset_bottom = 76
+
 	# Add micro-animations to all buttons
 	if buttons:
 		for btn in buttons.get_children():
@@ -212,6 +234,69 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		_on_exit_pressed()
 
+## The "?" button beside the profile: feedback & suggestions (used to live in Settings).
+func _setup_feedback_button() -> void:
+	feedback_btn = Button.new()
+	feedback_btn.name = "FeedbackButton"
+	feedback_btn.text = "?"
+	feedback_btn.tooltip_text = "Feedback & suggestions"
+	feedback_btn.focus_mode = Control.FOCUS_NONE
+	feedback_btn.custom_minimum_size = Vector2(56, 56)
+	UITheme.button(feedback_btn, &"secondary", 28)
+	for st in ["normal", "hover", "pressed"]:
+		var sb := feedback_btn.get_theme_stylebox(st).duplicate() as StyleBoxFlat
+		if sb:
+			sb.set_corner_radius_all(28)
+			sb.content_margin_left = 0
+			sb.content_margin_right = 0
+			feedback_btn.add_theme_stylebox_override(st, sb)
+	feedback_btn.add_theme_font_override("font", load("res://assets/ui/font_bold.tres"))
+	feedback_btn.pressed.connect(_open_feedback)
+	add_child(feedback_btn)
+
+
+func _open_feedback() -> void:
+	Global.play_click()
+	if has_node("FeedbackDialog"):
+		return
+	var layer := CanvasLayer.new()
+	layer.name = "FeedbackDialog"
+	layer.layer = 20
+	add_child(layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(center)
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UITheme.panel(18, UITheme.BG, Color(0.0, 0.85, 1.0, 0.55), 22))
+	card.custom_minimum_size = Vector2(minf(640.0, get_viewport_rect().size.x - 32.0), 0)
+	center.add_child(card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	card.add_child(v)
+	var head := HBoxContainer.new()
+	v.add_child(head)
+	var t := UITheme.label("❓  Help us improve WayQuest", 20, UITheme.ACCENT)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(t)
+	var close := Button.new()
+	close.text = "✕"
+	close.focus_mode = Control.FOCUS_NONE
+	close.custom_minimum_size = Vector2(48, 48)
+	UITheme.button(close, &"secondary", 18)
+	close.pressed.connect(func():
+		Global.play_click()
+		layer.queue_free())
+	head.add_child(close)
+	v.add_child(FeedbackPanel.new())
+	dim.gui_input.connect(func(e: InputEvent):
+		if e is InputEventMouseButton and e.pressed:
+			layer.queue_free())
+
+
 func _setup_profile_card() -> void:
 	if not Global.is_logged_in():
 		return
@@ -222,9 +307,6 @@ func _setup_profile_card() -> void:
 		Global.play_click()
 		ProfileScreen.open(self))
 	card.quizzes_pressed.connect(_on_quiz_btn_pressed)
-	card.bank_pressed.connect(func():
-		Global.play_click()
-		QuizInbox.open_bank())
 	card.sign_out_pressed.connect(func():
 		Global.play_click()
 		Global.clear_auth()

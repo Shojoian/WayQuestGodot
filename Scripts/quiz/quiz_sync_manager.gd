@@ -39,6 +39,8 @@ var _in_flight: bool = false
 ## Results that already failed during the current flush. They are skipped until the next flush so
 ## one result the server rejects can never block the ones queued behind it.
 var _tried_this_round: Array = []
+## A quiz sent as several results (one per bank quiz): its parts' scores add up here until all are in.
+var _parents: Dictionary = {}
 
 
 func _ready() -> void:
@@ -59,11 +61,36 @@ func _ready() -> void:
 
 
 ## Queue `result` (see quiz_overlay.gd for its fields) and try to send it now.
+## The server grades one quiz per request. A post-mission quiz mixes questions of several bank
+## quizzes (each bank question is its own quiz), so each quiz's answers are sent as their own result;
+## the overlay is told once, with the summed score, when all of them are in.
 func submit(result: Dictionary) -> void:
 	if String(result.get("session_id", "")) == "":
 		result["session_id"] = _new_session_id()
 	result["rounds"] = int(result.get("rounds", 0))
-	_pending.append(result)
+	var groups := {}
+	for a in result.get("answers", []):
+		var gid := int(a.get("quiz_id", result.get("quiz_id", 0)))
+		if not groups.has(gid):
+			groups[gid] = []
+		groups[gid].append(a)
+	if groups.size() <= 1:
+		_pending.append(result)
+	else:
+		var parent := String(result["session_id"])
+		_parents[parent] = {"left": groups.size(), "score": 0, "total": 0, "exp": 0}
+		var i := 0
+		for gid in groups:
+			var part := result.duplicate(true)
+			part["session_id"] = "%s-%d" % [parent, i]
+			part["parent"] = parent
+			part["quiz_id"] = gid
+			part["answers"] = groups[gid]
+			part["total"] = (groups[gid] as Array).size()
+			part["correct"] = (groups[gid] as Array).filter(func(x): return x.get("correct", false)).size()
+			part["time_seconds"] = float(result.get("time_seconds", 0.0)) / groups.size()
+			_pending.append(part)
+			i += 1
 	_save_pending()
 	_pump()
 
@@ -289,14 +316,29 @@ func _finish_success(result: Dictionary, response: Dictionary) -> void:
 	_save_pending()
 	# The server graded it: show its XP and score, and keep the in-game XP in step with it.
 	var earned := int(response.get("exp_earned", result.get("points", 0)))
+	var score := int(response.get("score", result.get("correct", 0)))
+	var total := int(response.get("total", result.get("total", 0)))
 	result["points"] = earned
-	QuizHistory.apply_server_result(String(result.get("session_id", "")), earned, int(response.get("score", result.get("correct", 0))), int(response.get("total", result.get("total", 0))))
 	if response.has("new_total_xp"):
 		Global.logged_in_xp = int(response["new_total_xp"])
 	else:
 		Global.logged_in_xp += earned
 	Global._save_auth()
-	sync_succeeded.emit(result, response)
+	var parent := String(result.get("parent", ""))
+	if parent == "":
+		QuizHistory.apply_server_result(String(result.get("session_id", "")), earned, score, total)
+		sync_succeeded.emit(result, response)
+	elif _parents.has(parent):              # one part of a mixed quiz: report the whole quiz when all are in
+		var p: Dictionary = _parents[parent]
+		p["left"] = int(p["left"]) - 1
+		p["score"] = int(p["score"]) + score
+		p["total"] = int(p["total"]) + total
+		p["exp"] = int(p["exp"]) + earned
+		if int(p["left"]) <= 0:
+			_parents.erase(parent)
+			QuizHistory.apply_server_result(parent, int(p["exp"]), int(p["score"]), int(p["total"]))
+			sync_succeeded.emit({"session_id": parent}, {"success": true, "score": p["score"], "total": p["total"],
+					"exp_earned": p["exp"], "new_total_xp": Global.logged_in_xp})
 	_pump()                              # send the next queued result, if any
 
 

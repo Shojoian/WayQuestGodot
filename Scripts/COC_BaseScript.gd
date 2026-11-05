@@ -404,6 +404,14 @@ func _ready() -> void:
 	# This guarantees COC_Base.tscn starts fully assembled regardless of where or how it is opened.
 	if not is_free_build:
 		_pre_register_all_parts()
+	else:
+		# Free Build starts with the PC already built: take it apart and put it back together from the
+		# parts drawer (the inventory still lists every part, so each one can be removed and reinstalled).
+		var fsm = get_state_manager()
+		if fsm:
+			fsm.installed_parts.clear()
+			for p in ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD", "CasePanel"]:
+				fsm.register_installed_part(p)
 
 	super._ready()
 

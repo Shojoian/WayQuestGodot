@@ -8,7 +8,6 @@ class_name ProfileCard
 signal toggled(collapsed: bool)
 signal profile_pressed
 signal quizzes_pressed
-signal bank_pressed
 signal sign_out_pressed
 
 const XP_PER_LEVEL := 100
@@ -21,7 +20,6 @@ var _bar: ProgressBar
 var _chip_values: Array[Label] = []
 var _collapse_btn: Button
 var _mini_level: Label
-var _bank_btn: Button
 
 
 func _ready() -> void:
@@ -33,8 +31,6 @@ func _ready() -> void:
 		Global.xp_updated.connect(_on_xp)
 	if QuizHistory.has_signal("changed") and not QuizHistory.changed.is_connected(refresh):
 		QuizHistory.changed.connect(refresh)
-	if not QuizInbox.changed.is_connected(refresh):
-		QuizInbox.changed.connect(refresh)
 
 
 func _build() -> void:
@@ -118,11 +114,6 @@ func _build() -> void:
 	UITheme.button(profile_btn, &"primary", 14)
 	profile_btn.pressed.connect(func(): profile_pressed.emit())
 	_details.add_child(profile_btn)
-	_bank_btn = Button.new()
-	_bank_btn.focus_mode = Control.FOCUS_NONE
-	UITheme.button(_bank_btn, &"secondary", 13)
-	_bank_btn.pressed.connect(func(): bank_pressed.emit())
-	_details.add_child(_bank_btn)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	_details.add_child(row)
@@ -198,8 +189,6 @@ func refresh() -> void:
 	_xp_lbl.text = "%d / %d XP" % [into, XP_PER_LEVEL]
 	_bar.value = into
 	_mini_level.text = "Lv %d  ·  %d XP" % [level, xp]
-	var waiting := QuizInbox.count()
-	_bank_btn.text = "🗂  Quiz Bank  (%d waiting)" % waiting if waiting > 0 else "🗂  Quiz Bank"
 	var st: Dictionary = QuizHistory.stats()
 	_chip_values[0].text = str(int(st.get("quizzes", 0)))
 	_chip_values[1].text = "%d%%" % int(round(float(st.get("accuracy", 0.0)) * 100.0))

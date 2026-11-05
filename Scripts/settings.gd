@@ -18,7 +18,7 @@ func _ready() -> void:
 	$MenuPanel.modulate.a = 0
 	var f_tween = create_tween()
 	f_tween.tween_property($MenuPanel, "modulate:a", 1.0, 0.4).set_trans(Tween.TRANS_SINE)
-	
+
 	Global.register_buttons(self)
 	if embedded:
 		var bg := get_node_or_null("Background")
@@ -27,36 +27,36 @@ func _ready() -> void:
 		var back := get_node_or_null("%BackButton") as Button
 		if back:
 			back.text = "BACK"
-	
+
 	Global.orientation_changed.connect(_update_layout)
 	_update_layout(Global.is_portrait)
-	
+
 	# Initialize slider values from current bus volumes
 	var music_slider = %MusicSlider
 	var sfx_slider = %SFXSlider
-	
+
 	music_slider.value = db_to_linear(AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Music")))
 	sfx_slider.value = db_to_linear(AudioServer.get_bus_volume_db(AudioServer.get_bus_index("SFX")))
-	
+
 	music_slider.value_changed.connect(_on_music_volume_changed)
 	sfx_slider.value_changed.connect(_on_sfx_volume_changed)
 	%MusicPercent.text = "%d%%" % int(music_slider.value * 100)
 	%SFXPercent.text = "%d%%" % int(sfx_slider.value * 100)
-	
+
 	# Initialize graphics quality slider
 	var graphics_slider = %GraphicsSlider
 	if graphics_slider:
 		graphics_slider.value = Global.graphics_quality
 		_update_graphics_label(Global.graphics_quality)
 		graphics_slider.value_changed.connect(_on_graphics_quality_changed)
-	
+
 	# Initialize sensitivity slider
 	var sens_slider = %SensSlider
 	if sens_slider:
 		sens_slider.value = Global.mouse_sensitivity
 		_update_sens_label(Global.mouse_sensitivity)
 		sens_slider.value_changed.connect(_on_sensitivity_changed)
-		
+
 	# Initialize speech volume slider
 	var speech_slider = %SpeechSlider
 	if speech_slider:
@@ -64,14 +64,13 @@ func _ready() -> void:
 		var pct = %SpeechPercent
 		if pct: pct.text = "%d%%" % int(Global.speech_volume * 100)
 		speech_slider.value_changed.connect(_on_speech_volume_changed)
-	
+
 	_build_columns()
 	_build_controls_section()
 	_build_audio_toggles()
 	if not Global.is_mobile:
 		_initialize_screen_settings()
-	_build_feedback()
-	
+
 	# Add micro-animations to buttons
 	var back_btn = %BackButton
 	if back_btn:
@@ -200,31 +199,23 @@ func _on_dominant_hand_chosen(hand: String) -> void:
 	Global.save_settings()
 
 
-func _build_feedback() -> void:
-	var scroll_vbox := _scroll_vbox()
-	if scroll_vbox == null:
-		return
-	scroll_vbox.add_child(HSeparator.new())
-	scroll_vbox.add_child(FeedbackPanel.new())
-
-
 func _initialize_screen_settings() -> void:
 	var scroll_vbox: Control = _left if _left else _scroll_vbox()
 	if not scroll_vbox:
 		return
-		
+
 	var label_settings_normal = LabelSettings.new()
 	label_settings_normal.font_color = Color(0.8, 0.9, 1, 0.9)
-	
+
 	var screen_label = Label.new()
 	screen_label.text = "🖥️  DISPLAY"
 	screen_label.label_settings = label_settings_normal
 	scroll_vbox.add_child(screen_label)
-	
+
 	var screen_row = VBoxContainer.new()
 	screen_row.add_theme_constant_override("separation", 4)
 	scroll_vbox.add_child(screen_row)
-	
+
 	fullscreen_btn = CheckBox.new()
 	fullscreen_btn.text = "Fullscreen"
 	fullscreen_btn.focus_mode = Control.FOCUS_NONE
@@ -233,7 +224,7 @@ func _initialize_screen_settings() -> void:
 	fullscreen_btn.add_theme_color_override("font_pressed_color", Color(0.4, 0.7, 1, 1))
 	fullscreen_btn.add_theme_font_size_override("font_size", 14)
 	screen_row.add_child(fullscreen_btn)
-	
+
 	borderless_btn = CheckBox.new()
 	borderless_btn.text = "Borderless Window"
 	borderless_btn.focus_mode = Control.FOCUS_NONE
@@ -242,17 +233,17 @@ func _initialize_screen_settings() -> void:
 	borderless_btn.add_theme_color_override("font_pressed_color", Color(0.4, 0.7, 1, 1))
 	borderless_btn.add_theme_font_size_override("font_size", 14)
 	screen_row.add_child(borderless_btn)
-	
+
 	# Set initial state
 	var current_mode = DisplayServer.WINDOW_MODE_WINDOWED
 	var is_borderless = false
 	if DisplayServer.get_name() != "headless":
 		current_mode = DisplayServer.window_get_mode()
 		is_borderless = DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_BORDERLESS)
-	
+
 	fullscreen_btn.button_pressed = (current_mode == DisplayServer.WINDOW_MODE_FULLSCREEN or current_mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
 	borderless_btn.button_pressed = is_borderless
-	
+
 	# Connections
 	fullscreen_btn.toggled.connect(_on_fullscreen_toggled)
 	borderless_btn.toggled.connect(_on_borderless_toggled)
@@ -394,7 +385,7 @@ func _on_speech_volume_changed(value: float) -> void:
 	Global.speech_volume = value
 	var pct = %SpeechPercent
 	if pct: pct.text = "%d%%" % int(value * 100)
-	
+
 	# Play TTS volume preview with the friendly, natural female teacher voice
 	TTSManager.stop()
 	TTSManager.speak("Voice volume " + str(int(value * 100)) + " percent.", "sophie")

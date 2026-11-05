@@ -24,7 +24,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_rng.randomize()
 	Global.mission_completed.connect(_on_mission_completed)
-	QuizInbox.arrived.connect(_on_quiz_arrived)
+	QuizScheduler.quiz_started.connect(_on_quiz_arrived)
 	if DisplayServer.get_name() == "headless":
 		set_process(false)
 		return
@@ -122,7 +122,7 @@ func shake_camera(power: float = 0.05, seconds: float = 0.25) -> void:
 
 # ── Reactions ───────────────────────────────────────────────────────────────
 
-func _on_quiz_arrived(_quiz: Dictionary) -> void:
+func _on_quiz_arrived() -> void:
 	play("notify", -4.0)
 	vibrate(90)
 	get_tree().create_timer(0.18).timeout.connect(vibrate.bind(90))

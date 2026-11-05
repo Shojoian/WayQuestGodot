@@ -60,7 +60,7 @@ func _build() -> void:
 	v.add_theme_constant_override("separation", 6)
 	_drawer.add_child(v)
 	v.add_child(UITheme.label(("🗄  Parts drawer  %s" % FreeBuildWorkshop.key_hint(&"toggle_parts")).strip_edges(), 16, UITheme.ACCENT))
-	var hint := UITheme.label("Tap a part to take it out. Sit at the workstation to install it.", 11, UITheme.MUTED)
+	var hint := UITheme.label("The PC starts built. Sit at the workstation, tap an installed part and press E to take it out; tap it again here to reinstall it.", 11, UITheme.MUTED)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.custom_minimum_size.x = DRAWER_W - 30
 	v.add_child(hint)

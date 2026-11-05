@@ -1302,9 +1302,12 @@ func update_hud() -> void:
 			status_label.text = "Press E to Remove"
 		elif next_part != "":
 			status_label.text = "Install the %s next." % _get_display_name(next_part)
+		elif Global.is_free_build:
+			# Free Build starts with the PC built: say how to take it apart instead of "all installed".
+			status_label.text = "The PC is built. Sit at the workstation and pick a part in the drawer to take it out." if not is_assembly_mode else "Pick an installed part in the list, then press E to remove it."
 		else:
 			status_label.text = "All parts installed successfully!"
-			
+
 	_update_part_highlights()
 			
 	# Toggle screen power and power button light dynamically based on PC power state

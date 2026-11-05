@@ -442,21 +442,6 @@ func _ready() -> void:
 	btn_take_quizzes.pressed.connect(_on_take_quizzes_pressed)
 	profile_vbox.add_child(btn_take_quizzes)
 
-	var btn_bank := Button.new()
-	btn_bank.text = "🗂  Quiz Bank  (%d waiting)" % QuizInbox.count()
-	btn_bank.custom_minimum_size = Vector2(0, 44)
-	btn_bank.focus_mode = Control.FOCUS_NONE
-	UITheme.button(btn_bank, &"secondary", 15)
-	btn_bank.pressed.connect(func():
-		Global.play_click()
-		QuizInbox.open_bank())
-	var refresh_bank := func():
-		if is_instance_valid(btn_bank):
-			btn_bank.text = "🗂  Quiz Bank  (%d waiting)" % QuizInbox.count()
-	QuizInbox.changed.connect(refresh_bank)
-	btn_bank.tree_exiting.connect(func(): QuizInbox.changed.disconnect(refresh_bank))
-	profile_vbox.add_child(btn_bank)
-
 	# ── Leaderboard Section ──
 	var divider_rect = ColorRect.new()
 	divider_rect.custom_minimum_size = Vector2(0, 1)

@@ -20,7 +20,9 @@ enum State { IDLE, ARRIVING, BRIEFING, FAULT, DIAGNOSE, REPAIR, DONE }
 const DATA_PATH := "res://data/random_quests.json"
 const FLOOR_Y := 2.665
 const INSPECT_RANGE := 13.0
-const GIVER_SPEED := 4.2
+const GIVER_SPEED := 6.5
+## The diagnosis opens by itself when the player walks up to the fault marker.
+const AUTO_INSPECT_RANGE := 7.0
 const GIVER_HEIGHT := 6.2
 
 const GIVERS := {
@@ -47,6 +49,11 @@ var _fix_progress: float = 0.0
 var _holding: bool = false
 var _reopen_cooldown: float = 0.0
 var _time: float = 0.0
+var _streak: int = 0
+var _best_streak: int = 0
+var _auto_armed: bool = true
+## Phones: bigger text and buttons in the job card, speech and dialog.
+var _touch: bool = false
 
 var _giver: Node3D
 var _giver_human: LowPolyHumanoid
@@ -96,10 +103,11 @@ func setup(host_node: Node3D, is_dedicated: bool) -> void:
 	dedicated = is_dedicated
 	FreeBuildWorkshop.ensure_actions()
 	_rng.randomize()
+	_touch = Global.is_mobile or OS.has_feature("mobile")
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_load_problems()
 	_build_hud()
-	_next_job_in = 4.0 if dedicated else _rng.randf_range(90.0, 240.0)
+	_next_job_in = 2.5 if dedicated else _rng.randf_range(90.0, 240.0)
 
 
 func _exit_tree() -> void:
@@ -185,8 +193,13 @@ func _process(delta: float) -> void:
 		State.BRIEFING, State.FAULT:
 			_face_player()
 			_update_inspect_prompt()
-			if state == State.FAULT and _reopen_cooldown <= 0.0 and Input.is_action_just_pressed("interact") and _near_beacon() and _is_calm():
-				_open_dialog()
+			if state == State.FAULT and _reopen_cooldown <= 0.0 and _is_calm():
+				var d := _beacon_distance()
+				if d > AUTO_INSPECT_RANGE + 2.0:
+					_auto_armed = true               # walked away after "Not now": the next approach opens it again
+				if (Input.is_action_just_pressed("interact") and _near_beacon()) or (_auto_armed and d < AUTO_INSPECT_RANGE):
+					_auto_armed = false
+					_open_dialog()
 		State.REPAIR:
 			_update_repair(delta)
 		State.DONE:
@@ -211,6 +224,11 @@ func _player() -> Node3D:
 	return host.get("player_body") as Node3D
 
 
+func _beacon_distance() -> float:
+	var pl := _player()
+	return pl.global_position.distance_to(_beacon.global_position) if pl != null and _beacon != null else 999.0
+
+
 func _near_beacon() -> bool:
 	var pl := _player()
 	return pl != null and _beacon != null and pl.global_position.distance_to(_beacon.global_position) < INSPECT_RANGE
@@ -232,9 +250,11 @@ func _spawn_giver(key: String) -> void:
 	var door_in := Vector3(AmbientStudent.DOOR_X - 1.5, FLOOR_Y, AmbientStudent.DOOR_Z)
 	var aisle := Vector3(AmbientStudent.AISLE_X, FLOOR_Y, AmbientStudent.DOOR_Z)
 	_giver_spawn = Vector3(AmbientStudent.DOOR_X + 3.0, FLOOR_Y, AmbientStudent.DOOR_Z)
-	var dir := Vector3(origin.x - aisle.x, 0.0, origin.z - aisle.z)
-	dir = dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
-	_giver_stand = Vector3(origin.x, FLOOR_Y, origin.z) - dir * 6.0
+	# Down the aisle to the player's row; when the player stands in the aisle, stop a few steps short.
+	var row_z := origin.z
+	if absf(origin.x - AmbientStudent.AISLE_X) < 3.0:
+		row_z = origin.z - signf(origin.z - AmbientStudent.DOOR_Z) * 4.0
+	_giver_stand = Vector3(AmbientStudent.AISLE_X, FLOOR_Y, row_z)
 	_giver_route = [door_in, aisle]
 	_leave_route = []
 	_giver.global_position = _giver_spawn
@@ -283,6 +303,7 @@ func _walk_giver(delta: float) -> void:
 		_giver_human.look_target = _player()
 		_giver_human.anim_player.speed_scale = 1.0
 		_giver_human.anim_player.play(&"talk")
+		GameAudio.voice(String(problem.get("_giver", "")))
 		_enter_briefing()
 		return
 	var dir := to.normalized()
@@ -366,6 +387,7 @@ func _on_speech_ok() -> void:
 	if state != State.BRIEFING:
 		return
 	state = State.FAULT
+	_auto_armed = true
 	_build_fault()
 	if _giver_human:
 		_giver_human.anim_player.play(&"point")
@@ -681,6 +703,7 @@ func _close_dialog(back_to_fault: bool) -> void:
 	_holding = false
 	if back_to_fault and state in [State.DIAGNOSE, State.REPAIR]:
 		state = State.FAULT
+		_auto_armed = false
 		_clear_tool_prop()
 	_refresh_card()
 
@@ -697,6 +720,7 @@ func _on_choice(index: int) -> void:
 		b.modulate = Color(0.5, 1.0, 0.6)
 		_dlg_feedback.text = "✔  That is the diagnosis. Now fix it."
 		_dlg_feedback.add_theme_color_override("font_color", Color(0.3, 1.0, 0.6))
+		GameAudio.play("toggle_on", -6.0)
 		_begin_repair()
 	else:
 		_wrongs += 1
@@ -704,6 +728,13 @@ func _on_choice(index: int) -> void:
 		b.modulate = Color(1.0, 0.45, 0.45)
 		_dlg_feedback.text = "✘  Not quite.  Hint: %s" % problem.get("hint", "")
 		_dlg_feedback.add_theme_color_override("font_color", Color(1.0, 0.6, 0.5))
+		GameAudio.play("error", -8.0)
+		GameAudio.vibrate(60)
+		var x0 := b.position.x
+		var tw := create_tween()
+		for k in 4:
+			tw.tween_property(b, "position:x", x0 + (6.0 if k % 2 == 0 else -6.0), 0.04)
+		tw.tween_property(b, "position:x", x0, 0.04)
 		if _giver_human:
 			_giver_human.anim_player.play(&"worry")
 
@@ -724,7 +755,10 @@ func _update_repair(delta: float) -> void:
 		return
 	_dlg_hold.text = "Working…" if working else "🔧  Hold to repair"
 	if working:
-		_fix_progress += delta / maxf(0.5, float(problem.get("fix_seconds", 2.5)))
+		var step: float = delta / (maxf(0.5, float(problem.get("fix_seconds", 2.5))) * 0.8)
+		if int(_fix_progress * 8.0) != int((_fix_progress + step) * 8.0):
+			GameAudio.play("tick", -14.0, 0.9 + _fix_progress * 0.4)
+		_fix_progress += step
 		_dlg_bar.value = clampf(_fix_progress, 0.0, 1.0) * 100.0
 		if _fix_progress >= 1.0:
 			_complete_job()
@@ -748,6 +782,10 @@ func _complete_job() -> void:
 	points_total += pts
 	_last_points = pts
 	jobs_done += 1
+	_streak = _streak + 1 if _wrongs == 0 else 0
+	_best_streak = maxi(_best_streak, _streak)
+	GameAudio.play("success", -4.0)
+	GameAudio.vibrate(80)
 	var result := {
 		"session_id": Crypto.new().generate_random_bytes(12).hex_encode(),
 		"points": pts,
@@ -770,7 +808,18 @@ func _complete_job() -> void:
 	if Global.is_logged_in():
 		QuizHistory.record(result)
 		QuizSyncManager.submit(result)
-	_show_toast("✅  %s\n+%d points%s" % [problem.get("success", "Fixed!"), pts, "" if Global.is_logged_in() else "  (log in to save points)"], 5.0)
+	var secs := (Time.get_ticks_msec() - _job_started_ms) / 1000.0
+	_show_toast("✅  +%d points   ·   %d s%s%s" % [pts, int(secs), ("   ·   🔥 streak x%d" % _streak) if _streak >= 2 else "", "" if Global.is_logged_in() else "\n(log in to save points)"], 4.0)
+	if _speech and _giver_human:                       # the giver says thank you
+		var g: Dictionary = GIVERS.get(String(problem.get("_giver", "")), {})
+		_speech_name.text = "%s  ·  %s" % [g.get("name", ""), g.get("role", "")]
+		_speech_text.text = "Thank you! %s" % problem.get("success", "")
+		_speech_ok.visible = false
+		_speech.visible = true
+		get_tree().create_timer(3.6).timeout.connect(func():
+			if is_instance_valid(_speech) and state != State.BRIEFING:
+				_speech.visible = false
+				_speech_ok.visible = true)
 	if _giver_human:
 		_giver_human.anim_player.speed_scale = 1.0
 		_giver_human.anim_player.play(&"cheer")
@@ -781,7 +830,7 @@ func _complete_job() -> void:
 		tw.chain().tween_callback(_clear_fault)
 	_refresh_card()
 	job_finished.emit(result)
-	get_tree().create_timer(4.0).timeout.connect(_finish_job)
+	get_tree().create_timer(3.0).timeout.connect(_finish_job)
 
 
 func _finish_job() -> void:
@@ -789,7 +838,7 @@ func _finish_job() -> void:
 		return
 	_leaving = true
 	state = State.IDLE
-	_next_job_in = 5.0 if dedicated else _rng.randf_range(240.0, 480.0)
+	_next_job_in = 3.0 if dedicated else _rng.randf_range(240.0, 480.0)
 	problem = {}
 	_refresh_card()
 
@@ -806,6 +855,7 @@ func skip_job() -> void:
 	_clear_fault()
 	_leaving = true
 	state = State.IDLE
+	_streak = 0
 	_next_job_in = 3.0 if dedicated else _rng.randf_range(120.0, 300.0)
 	problem = {}
 	_refresh_card()
@@ -838,21 +888,25 @@ func _build_hud() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 3)
 	_card.add_child(v)
-	_card_title = UITheme.label("", 15, Color(1.0, 0.8, 0.3))
+	var big := 1.25 if _touch else 1.0
+	var vw := host.get_viewport().get_visible_rect().size.x if host else 1280.0
+	_card.custom_minimum_size = Vector2(minf(340.0 * big, vw - 140.0), 0)
+	_card_title = UITheme.label("", int(15 * big), Color(1.0, 0.8, 0.3))
 	v.add_child(_card_title)
-	_card_line = UITheme.label("", 12, UITheme.TEXT)
+	_card_line = UITheme.label("", int(12 * big), UITheme.TEXT)
 	_card_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_card_line.custom_minimum_size.x = 320
+	_card_line.custom_minimum_size.x = _card.custom_minimum_size.x - 20
 	v.add_child(_card_line)
-	_card_stats = UITheme.label("", 11, UITheme.MUTED)
+	_card_stats = UITheme.label("", int(11 * big), UITheme.MUTED)
 	v.add_child(_card_stats)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	v.add_child(row)
 	_inspect_btn = Button.new()
-	_inspect_btn.text = "🔍  Inspect  %s" % ("[E]" if not Global.is_mobile else "")
+	_inspect_btn.text = "🔍  Inspect  %s" % ("[E]" if not _touch else "")
 	_inspect_btn.focus_mode = Control.FOCUS_NONE
-	UITheme.button(_inspect_btn, &"primary", 13)
+	UITheme.button(_inspect_btn, &"primary", int(13 * big))
+	_inspect_btn.custom_minimum_size.y = 52 if _touch else 0
 	_inspect_btn.visible = false
 	_inspect_btn.pressed.connect(func():
 		if state == State.FAULT and _near_beacon() and _is_calm():
@@ -862,7 +916,8 @@ func _build_hud() -> void:
 	_skip_btn = Button.new()
 	_skip_btn.text = ("Skip job  %s" % FreeBuildWorkshop.key_hint(&"skip_job")).strip_edges()
 	_skip_btn.focus_mode = Control.FOCUS_NONE
-	UITheme.button(_skip_btn, &"ghost", 12)
+	UITheme.button(_skip_btn, &"ghost", int(12 * big))
+	_skip_btn.custom_minimum_size.y = 52 if _touch else 0
 	_skip_btn.pressed.connect(skip_job)
 	row.add_child(_skip_btn)
 
@@ -871,34 +926,35 @@ func _build_hud() -> void:
 	bottom_wrap.alignment = BoxContainer.ALIGNMENT_END
 	_hud.add_child(bottom_wrap)
 	bottom_wrap.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bottom_wrap.offset_bottom = -120
+	bottom_wrap.offset_bottom = -190 if _touch else -120          # above the touch controls
 	_speech = PanelContainer.new()
 	_speech.process_mode = Node.PROCESS_MODE_ALWAYS      # its button must work while the game is frozen
 	_speech.add_theme_stylebox_override("panel", UITheme.panel(14, UITheme.BG, Color(0.0, 0.85, 1.0, 0.6), 14))
 	_speech.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_speech.custom_minimum_size = Vector2(520, 0)
+	_speech.custom_minimum_size = Vector2(minf(560.0, vw - 32.0), 0)
 	_speech.visible = false
 	bottom_wrap.add_child(_speech)
 	var sv := VBoxContainer.new()
 	sv.add_theme_constant_override("separation", 6)
 	_speech.add_child(sv)
-	_speech_name = UITheme.label("", 15, UITheme.ACCENT)
+	_speech_name = UITheme.label("", int(15 * big), UITheme.ACCENT)
 	sv.add_child(_speech_name)
-	_speech_text = UITheme.label("", 14, UITheme.TEXT)
+	_speech_text = UITheme.label("", int(14 * big), UITheme.TEXT)
 	_speech_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_speech_text.custom_minimum_size.x = 490
+	_speech_text.custom_minimum_size.x = _speech.custom_minimum_size.x - 30
 	sv.add_child(_speech_text)
 	_speech_ok = Button.new()
 	_speech_ok.text = "I'll take a look  ▶"
 	_speech_ok.focus_mode = Control.FOCUS_ALL
-	UITheme.button(_speech_ok, &"primary", 14)
+	UITheme.button(_speech_ok, &"primary", int(14 * big))
+	_speech_ok.custom_minimum_size.y = 56 if _touch else 0
 	_speech_ok.pressed.connect(_on_speech_ok)
 	sv.add_child(_speech_ok)
 
-	_toast = UITheme.label("", 15, Color(0.5, 1.0, 0.7))
+	_toast = UITheme.label("", int(15 * big), Color(0.5, 1.0, 0.7))
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_toast.custom_minimum_size.x = 520
+	_toast.custom_minimum_size.x = minf(520.0, vw - 32.0)
 	_toast.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_toast.visible = false
 	top_wrap.add_child(_toast)
@@ -922,18 +978,21 @@ func _build_dialog() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UITheme.panel(16, UITheme.BG, Color(1.0, 0.75, 0.2, 0.7), 18))
-	panel.custom_minimum_size = Vector2(560, 0)
+	var big := 1.25 if _touch else 1.0
+	var vw := host.get_viewport().get_visible_rect().size.x if host else 1280.0
+	var dw := minf(560.0 * (1.1 if _touch else 1.0), vw - 32.0)
+	panel.custom_minimum_size = Vector2(dw, 0)
 	center.add_child(panel)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	panel.add_child(v)
-	_dlg_title = UITheme.label("", 17, Color(1.0, 0.8, 0.3))
+	_dlg_title = UITheme.label("", int(17 * big), Color(1.0, 0.8, 0.3))
 	_dlg_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_dlg_title.custom_minimum_size.x = 520
+	_dlg_title.custom_minimum_size.x = dw - 40
 	v.add_child(_dlg_title)
-	_dlg_text = UITheme.label("", 15, UITheme.TEXT)
+	_dlg_text = UITheme.label("", int(15 * big), UITheme.TEXT)
 	_dlg_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_dlg_text.custom_minimum_size.x = 520
+	_dlg_text.custom_minimum_size.x = dw - 40
 	v.add_child(_dlg_text)
 	_dlg_choices = VBoxContainer.new()
 	_dlg_choices.add_theme_constant_override("separation", 6)
@@ -943,23 +1002,23 @@ func _build_dialog() -> void:
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.focus_mode = Control.FOCUS_ALL
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		b.custom_minimum_size = Vector2(520, UITheme.MIN_TOUCH)
-		UITheme.button(b, &"secondary", 14)
+		b.custom_minimum_size = Vector2(dw - 40, 56.0 if _touch else UITheme.MIN_TOUCH)
+		UITheme.button(b, &"secondary", int(14 * big))
 		b.pressed.connect(_on_choice.bind(i))
 		_dlg_choices.add_child(b)
 		_choice_buttons.append(b)
-	_dlg_feedback = UITheme.label("", 13, UITheme.MUTED)
+	_dlg_feedback = UITheme.label("", int(13 * big), UITheme.MUTED)
 	_dlg_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_dlg_feedback.custom_minimum_size.x = 520
+	_dlg_feedback.custom_minimum_size.x = dw - 40
 	v.add_child(_dlg_feedback)
 	_dlg_repair = VBoxContainer.new()
 	_dlg_repair.add_theme_constant_override("separation", 8)
 	_dlg_repair.visible = false
 	v.add_child(_dlg_repair)
-	_dlg_fix_label = UITheme.label("", 15, UITheme.TEXT)
+	_dlg_fix_label = UITheme.label("", int(15 * big), UITheme.TEXT)
 	_dlg_repair.add_child(_dlg_fix_label)
 	_dlg_bar = ProgressBar.new()
-	_dlg_bar.custom_minimum_size = Vector2(520, 22)
+	_dlg_bar.custom_minimum_size = Vector2(dw - 40, 26)
 	_dlg_bar.show_percentage = false
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = Color(0.3, 1.0, 0.5)
@@ -973,7 +1032,7 @@ func _build_dialog() -> void:
 	_dlg_hold = Button.new()
 	_dlg_hold.text = "🔧  Hold to repair"
 	_dlg_hold.focus_mode = Control.FOCUS_NONE
-	_dlg_hold.custom_minimum_size = Vector2(520, 64)
+	_dlg_hold.custom_minimum_size = Vector2(dw - 40, 72 if _touch else 64)
 	UITheme.button(_dlg_hold, &"primary", 18)
 	_dlg_hold.button_down.connect(_on_hold_down)
 	_dlg_hold.button_up.connect(_on_hold_up)
@@ -982,7 +1041,8 @@ func _build_dialog() -> void:
 	_dlg_close = Button.new()
 	_dlg_close.text = "Not now"
 	_dlg_close.focus_mode = Control.FOCUS_NONE
-	UITheme.button(_dlg_close, &"ghost", 12)
+	UITheme.button(_dlg_close, &"ghost", int(12 * big))
+	_dlg_close.custom_minimum_size.y = 48 if _touch else 0
 	_dlg_close.pressed.connect(func():
 		Global.play_click()
 		_close_dialog(true))
@@ -993,14 +1053,14 @@ func _update_inspect_prompt() -> void:
 	if _inspect_btn:
 		_inspect_btn.visible = state == State.FAULT and _near_beacon()
 	if _card_line and state == State.FAULT:
-		_card_line.text = "Go to the ⚠ marker and press Interact (E) to inspect it." if not _near_beacon() else "You are close. Press Interact (E) or tap Inspect."
+		_card_line.text = "Walk to the ⚠ marker to inspect it." if not _near_beacon() else ("Tap Inspect." if _touch else "Press Interact (E) or click Inspect.")
 
 
 func _refresh_card() -> void:
 	if _card == null:
 		return
 	_card.visible = state != State.IDLE or dedicated
-	_card_stats.text = "Jobs done: %d    Points: %d" % [jobs_done, points_total]
+	_card_stats.text = "Jobs done: %d    Points: %d%s" % [jobs_done, points_total, ("    🔥 x%d" % _streak) if _streak >= 2 else ""]
 	match state:
 		State.IDLE:
 			_card_title.text = "🔧  Random Quests"

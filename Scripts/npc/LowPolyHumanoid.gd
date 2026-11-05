@@ -174,69 +174,106 @@ func apply_preset(preset: StringName) -> void:
 
 func _build() -> void:
 	var w := build
+	var M := HumanoidMeshes
 	var long_arms := blazer or long_sleeves
+	var fem := skirt or heels or hair_style == HairStyle.BOB
 	var hips := _joint(self, "Hips", Vector3(0, HIPS_Y, 0))
-	_box(hips, Vector3(0.34 * w, 0.2, 0.2), Vector3(0, 0.0, 0), pants_color)
+	# Hips: a soft rounded block that tucks into the thighs.
+	M.add(hips, M.loft("hips %.3f" % w, [
+		[-0.13, 0.0, 0.0, 0.150 * w, 0.090], [-0.08, 0.0, 0.0, 0.168 * w, 0.100], [0.0, 0.0, 0.0, 0.172 * w, 0.104],
+		[0.08, 0.0, 0.0, 0.162 * w, 0.100], [0.12, 0.0, 0.0, 0.155 * w, 0.096]], 28, 2.6, Vector2(0, TAU), false, true),
+		Vector3.ZERO, pants_color)
 	if belt:
-		_box(hips, Vector3(0.355 * w, 0.035, 0.215), Vector3(0, 0.085, 0), Color(0.08, 0.07, 0.07))
+		M.add(hips, M.loft("belt %.3f" % w, [[0.07, 0.0, 0.0, 0.168 * w, 0.106], [0.105, 0.0, 0.0, 0.162 * w, 0.103]], 28, 2.6), Vector3.ZERO, Color(0.08, 0.07, 0.07), Vector3.ONE, Vector3.ZERO, 0.0)
+		_box(hips, Vector3(0.04, 0.028, 0.012), Vector3(0, 0.088, -0.108), Color(0.75, 0.75, 0.78))
 	if skirt:
-		# Pleated skirt: a flared box that stays with the hips while the legs swing under it.
-		_box(hips, Vector3(0.4 * w, 0.26, 0.28), Vector3(0, -0.12, 0), pants_color)
-		_box(hips, Vector3(0.42 * w, 0.03, 0.3), Vector3(0, -0.245, 0), pants_color.darkened(0.12))
+		# Pleated skirt: flat facets read as pleats under toon light; it stays with the hips.
+		var sk := CylinderMesh.new()
+		sk.top_radius = 0.165 * w
+		sk.bottom_radius = 0.245 * w
+		sk.height = 0.27
+		sk.radial_segments = 22
+		sk.rings = 1
+		sk.cap_top = false
+		sk.cap_bottom = false
+		var skm := M.add(hips, sk, Vector3(0, -0.12, 0), pants_color, Vector3(1, 1, 0.82))
+		skm.material_override = M.material(pants_color, 0.004, 0.0, true)
+		var hem := CylinderMesh.new()
+		hem.top_radius = 0.245 * w
+		hem.bottom_radius = 0.247 * w
+		hem.height = 0.02
+		hem.radial_segments = 22
+		hem.cap_top = false
+		hem.cap_bottom = false
+		M.add(hips, hem, Vector3(0, -0.245, 0), pants_color.darkened(0.18), Vector3(1, 1, 0.82), Vector3.ZERO, 0.0, 0.0, true)
 
 	var spine := _joint(hips, "Spine", Vector3(0, 0.1, 0))
-	_box(spine, Vector3(0.38 * w, 0.5, 0.22), Vector3(0, 0.25, 0), shirt_color)
+	# Torso: waist, chest and sloping shoulders, rounding into the neck.
+	var chest := 0.118 if fem else 0.112
+	M.add(spine, M.loft("torso %.3f %s" % [w, fem], [
+		[-0.02, 0.0, 0.0, 0.155 * w, 0.098], [0.08, 0.0, 0.0, (0.150 if fem else 0.162) * w, 0.100], [0.2, 0.0, -0.004, 0.172 * w, chest],
+		[0.32, 0.0, -0.004, 0.188 * w, chest], [0.42, 0.0, 0.0, 0.196 * w, 0.108], [0.47, 0.0, 0.0, 0.180 * w, 0.098],
+		[0.51, 0.0, 0.0, 0.11 * w, 0.075], [0.535, 0.0, 0.0, 0.05, 0.048]], 32, 2.7, Vector2(0, TAU), true, false),
+		Vector3.ZERO, shirt_color)
 	if blazer:
-		# White top showing in the V of the jacket, plus a lighter lapel edge on each side.
-		_box(spine, Vector3(0.13 * w, 0.3, 0.012), Vector3(0, 0.33, -0.112), inner_color)
+		# White top in the V of the open jacket, lapel edges, two buttons.
+		_box(spine, Vector3(0.12 * w, 0.3, 0.01), Vector3(0, 0.34, -chest - 0.004), inner_color)
 		for sx in [-1, 1]:
-			_box(spine, Vector3(0.035, 0.3, 0.016), Vector3(0.085 * w * sx, 0.33, -0.114), shirt_color.lightened(0.18))
+			_box(spine, Vector3(0.03, 0.28, 0.012), Vector3(0.075 * w * sx, 0.35, -chest - 0.006), shirt_color.lightened(0.15), Vector3(0, 0, -0.22 * sx))
+			_box(spine, Vector3(0.016, 0.016, 0.01), Vector3(0.09 * w * sx, 0.16, -chest - 0.002), shirt_color.darkened(0.35))
 	if polo_collar:
-		_box(spine, Vector3(0.2 * w, 0.045, 0.14), Vector3(0, 0.505, -0.02), accent_color)
-		_box(spine, Vector3(0.05 * w, 0.14, 0.012), Vector3(0, 0.43, -0.113), shirt_color.darkened(0.08))
-		_box(spine, Vector3(0.05, 0.05, 0.014), Vector3(0.09 * w, 0.3, -0.113), shirt_color.darkened(0.06))  # chest pocket
+		M.add(spine, M.loft("collar", [[0.49, 0.0, 0.0, 0.075, 0.07], [0.54, 0.0, 0.0, 0.07, 0.065], [0.56, 0.0, -0.004, 0.078, 0.072]], 24, 2.2), Vector3.ZERO, accent_color, Vector3.ONE, Vector3.ZERO, 0.003, 0.0, true)
+		_box(spine, Vector3(0.045 * w, 0.13, 0.01), Vector3(0, 0.43, -chest + 0.002), shirt_color.darkened(0.08))
+		for by in [0.45, 0.40]:
+			_box(spine, Vector3(0.012, 0.012, 0.01), Vector3(0, by, -chest - 0.004), shirt_color.darkened(0.25))
 	if sailor:
-		# Square sailor collar over the shoulders, front V and a bow.
-		_box(spine, Vector3(0.4 * w, 0.025, 0.25), Vector3(0, 0.505, 0.0), accent_color)
-		_box(spine, Vector3(0.3 * w, 0.18, 0.02), Vector3(0, 0.42, 0.108), accent_color)
-		_box(spine, Vector3(0.09, 0.07, 0.03), Vector3(0, 0.4, -0.12), bow_color)
-		_box(spine, Vector3(0.03, 0.09, 0.025), Vector3(0, 0.32, -0.117), bow_color.darkened(0.1))
+		# Sailor collar over the shoulders and down the back, a V at the front, the bow.
+		M.add(spine, M.loft("sailor %.3f" % w, [[0.40, 0.0, 0.01, 0.20 * w, 0.115], [0.47, 0.0, 0.0, 0.186 * w, 0.104], [0.515, 0.0, 0.0, 0.12 * w, 0.08]], 28, 2.6, Vector2(-0.95, PI + 0.95)), Vector3.ZERO, accent_color, Vector3.ONE, Vector3.ZERO, 0.003, 0.0, true)
+		_box(spine, Vector3(0.28 * w, 0.17, 0.012), Vector3(0, 0.40, 0.108), accent_color)
+		for sx in [-1, 1]:
+			_box(spine, Vector3(0.045, 0.026, 0.02), Vector3(0.022 * sx, 0.41, -chest - 0.012), bow_color, Vector3(0, 0, 0.35 * sx))
+			_box(spine, Vector3(0.016, 0.06, 0.012), Vector3(0.012 * sx, 0.36, -chest - 0.01), bow_color.darkened(0.1), Vector3(0, 0, -0.2 * sx))
 
 	var neck := _joint(spine, "Neck", Vector3(0, 0.52, 0))
-	_box(neck, Vector3(0.08, 0.08, 0.08), Vector3(0, 0.02, 0), skin_color)
+	M.add(neck, M.limb(0.04, 0.042, 0.06), Vector3(0, 0.07, 0), skin_color, Vector3.ONE, Vector3.ZERO, 0.0)
 	var head := _joint(neck, "Head", Vector3(0, 0.05, 0))
-	_part(head, "Head", skin_color)
-	_part(head, "FaceWhite", Color(0.96, 0.96, 0.98))
-	_part(head, "FaceDark", Color(0.1, 0.09, 0.11))
-	_part(head, "Brows", hair_color.darkened(0.1))
+	_build_head(head, fem)
 	_build_hair(head)
 	if glasses:
 		var frame := Color(0.07, 0.07, 0.09)
 		for sx in [-1, 1]:
-			_box(head, Vector3(0.075, 0.055, 0.014), Vector3(0.052 * sx, 0.16, -0.118), frame)
-			_box(head, Vector3(0.05, 0.03, 0.012), Vector3(0.052 * sx, 0.16, -0.121), Color(0.7, 0.85, 0.95, 1))
-			_box(head, Vector3(0.012, 0.012, 0.2), Vector3(0.105 * sx, 0.16, -0.02), frame)
-		_box(head, Vector3(0.03, 0.012, 0.014), Vector3(0, 0.17, -0.118), frame)
+			var cx: float = 0.046 * sx
+			# thin rims round each lens (the eyes show through)
+			_box(head, Vector3(0.07, 0.007, 0.007), Vector3(cx, 0.182, -0.121), frame)
+			_box(head, Vector3(0.07, 0.007, 0.007), Vector3(cx, 0.138, -0.121), frame)
+			_box(head, Vector3(0.007, 0.05, 0.007), Vector3(cx - 0.0345, 0.16, -0.121), frame)
+			_box(head, Vector3(0.007, 0.05, 0.007), Vector3(cx + 0.0345, 0.16, -0.12), frame)
+			_box(head, Vector3(0.006, 0.006, 0.16), Vector3(0.107 * sx, 0.172, -0.045), frame)
+		_box(head, Vector3(0.024, 0.006, 0.007), Vector3(0, 0.168, -0.124), frame)
 
 	for side in [-1, 1]:
 		var tag := "L" if side < 0 else "R"
-		var shoulder := _joint(spine, "Shoulder" + tag, Vector3(0.25 * w * side, 0.46, 0))
+		var shoulder := _joint(spine, "Shoulder" + tag, Vector3(0.21 * w * side, 0.46, 0))
 		var forearm: Node3D
 		if long_arms:
-			_box(shoulder, Vector3(0.11, 0.3, 0.11), Vector3(0, -0.14, 0), shirt_color)
+			M.add(shoulder, M.limb(0.058, 0.05, 0.29), Vector3.ZERO, shirt_color)
 			forearm = _joint(shoulder, "Forearm" + tag, Vector3(0, -0.29, 0))
-			# Long sleeve down to the wrist, with a cuff and a little skin showing.
-			_box(forearm, Vector3(0.1, 0.22, 0.1), Vector3(0, -0.11, 0), shirt_color)
-			_box(forearm, Vector3(0.09, 0.015, 0.09), Vector3(0, -0.225, 0), cuff_color)
-			_box(forearm, Vector3(0.075, 0.03, 0.075), Vector3(0, -0.255, 0), skin_color)
+			M.add(forearm, M.limb(0.05, 0.044, 0.22), Vector3.ZERO, shirt_color)
+			M.add(forearm, M.limb(0.047, 0.047, 0.015), Vector3(0, -0.215, 0), cuff_color, Vector3.ONE, Vector3.ZERO, 0.003)
+			M.add(forearm, M.limb(0.034, 0.032, 0.05), Vector3(0, -0.225, 0), skin_color, Vector3.ONE, Vector3.ZERO, 0.0)
 		else:
 			# Short sleeve ending mid upper arm, bare skin below.
-			_box(shoulder, Vector3(0.115, 0.16, 0.115), Vector3(0, -0.08, 0), shirt_color)
-			_box(shoulder, Vector3(0.1, 0.15, 0.1), Vector3(0, -0.235, 0), skin_color)
+			M.add(shoulder, M.limb(0.052, 0.046, 0.29), Vector3.ZERO, skin_color)
+			M.add(shoulder, M.limb(0.064, 0.06, 0.15), Vector3(0, 0.005, 0), shirt_color)
+			if polo_collar:
+				M.add(shoulder, M.limb(0.061, 0.061, 0.012), Vector3(0, -0.14, 0), accent_color, Vector3.ONE, Vector3.ZERO, 0.0)
 			forearm = _joint(shoulder, "Forearm" + tag, Vector3(0, -0.29, 0))
-			_box(forearm, Vector3(0.09, 0.26, 0.09), Vector3(0, -0.13, 0), skin_color)
+			M.add(forearm, M.limb(0.045, 0.036, 0.25), Vector3.ZERO, skin_color)
 		var hand := _joint(forearm, "Hand" + tag, Vector3(0, -0.27, 0))
-		_part(hand, "Hand", skin_color)
+		# Mitten hand: palm, a fist of fingers and a thumb on the front side.
+		M.add(hand, M.ellipsoid(), Vector3(0, -0.035, 0), skin_color, Vector3(0.024, 0.042, 0.034))
+		M.add(hand, M.ellipsoid(), Vector3(0, -0.075, 0.003), skin_color, Vector3(0.021, 0.03, 0.03))
+		M.add(hand, M.ellipsoid(), Vector3(0.0, -0.03, -0.03), skin_color, Vector3(0.012, 0.026, 0.012), Vector3(0.5, 0, 0))
 		var socket := Marker3D.new()
 		socket.name = "Socket" + tag
 		socket.position = Vector3(0, -0.08, -0.02)
@@ -246,39 +283,75 @@ func _build() -> void:
 		else:
 			socket_r = socket
 
-		var thigh := _joint(hips, "Thigh" + tag, Vector3(0.1 * w * side, -0.05, 0))
+		var thigh := _joint(hips, "Thigh" + tag, Vector3(0.09 * w * side, -0.05, 0))
 		var shin: Node3D
+		var leg_col := skin_color if skirt else pants_color
+		M.add(thigh, M.limb(0.08 * w, 0.06, 0.42), Vector3.ZERO, leg_col)
+		shin = _joint(thigh, "Shin" + tag, Vector3(0, -0.42, 0))
 		if skirt:
-			# Bare thighs and upper shins, navy knee socks.
-			_box(thigh, Vector3(0.14 * w + 0.01, 0.42, 0.14), Vector3(0, -0.21, 0), skin_color)
-			shin = _joint(thigh, "Shin" + tag, Vector3(0, -0.42, 0))
-			_box(shin, Vector3(0.115, 0.14, 0.115), Vector3(0, -0.07, 0), skin_color)
-			_box(shin, Vector3(0.12, 0.26, 0.12), Vector3(0, -0.27, 0), sock_color)
+			M.add(shin, M.limb(0.056, 0.042, 0.38), Vector3.ZERO, skin_color)
+			M.add(shin, M.limb(0.06, 0.05, 0.25), Vector3(0, -0.12, 0), sock_color)
 		else:
-			_box(thigh, Vector3(0.15 * w + 0.01, 0.42, 0.15), Vector3(0, -0.21, 0), pants_color)
-			shin = _joint(thigh, "Shin" + tag, Vector3(0, -0.42, 0))
-			_box(shin, Vector3(0.12, 0.4, 0.12), Vector3(0, -0.2, 0), pants_color)
+			M.add(shin, M.limb(0.06, 0.05, 0.38), Vector3.ZERO, pants_color)
+			M.add(shin, M.limb(0.054, 0.054, 0.012), Vector3(0, -0.37, 0), pants_color.darkened(0.15), Vector3.ONE, Vector3.ZERO, 0.0)
 		var foot := _joint(shin, "Foot" + tag, Vector3(0, -0.4, 0))
-		_part(foot, "Sole", Color(0.22, 0.22, 0.24))
-		_part(foot, "Shoe", shoes_color)
+		# Shoe: rounded toe box over a darker sole (with a small heel for heels).
+		M.add(foot, M.ellipsoid(), Vector3(0, -0.012, -0.035), shoes_color, Vector3(0.048, 0.034, 0.1), Vector3.ZERO, 0.004, 0.35)
+		M.add(foot, M.ellipsoid(), Vector3(0, -0.04, -0.035), Color(0.12, 0.11, 0.11), Vector3(0.05, 0.012, 0.103), Vector3.ZERO, 0.0)
 		if heels:
-			_box(foot, Vector3(0.05, 0.05, 0.05), Vector3(0, -0.02, 0.06), shoes_color.lightened(0.1))
+			_box(foot, Vector3(0.03, 0.045, 0.03), Vector3(0, -0.045, 0.05), shoes_color.darkened(0.2))
+
+
+## Head: a rounded skull over a tapering jaw, cartoon eyes, brows, nose, smile and ears.
+func _build_head(head: Node3D, fem: bool) -> void:
+	var M := HumanoidMeshes
+	var jaw := 0.072 if fem else 0.082
+	M.add(head, M.loft("head %s" % fem, [
+		[0.0, 0.0, -0.02, 0.028, 0.035], [0.025, 0.0, -0.016, jaw * 0.72, 0.065], [0.06, 0.0, -0.008, jaw, 0.092],
+		[0.11, 0.0, -0.002, 0.1, 0.107], [0.165, 0.0, 0.0, 0.106, 0.112], [0.22, 0.0, 0.004, 0.102, 0.11],
+		[0.262, 0.0, 0.006, 0.082, 0.094], [0.292, 0.0, 0.006, 0.046, 0.055], [0.304, 0.0, 0.006, 0.006, 0.008]],
+		28, 2.15, Vector2(0, TAU), true, true), Vector3.ZERO, skin_color)
+	for sx in [-1, 1]:
+		# Eyes: white, a dark iris with a highlight, an upper lash line.
+		var ex: float = 0.043 * sx
+		M.add(head, M.ellipsoid(), Vector3(ex, 0.158, -0.104), Color(0.97, 0.97, 0.98), Vector3(0.019, 0.016, 0.009), Vector3.ZERO, 0.0)
+		M.add(head, M.ellipsoid(), Vector3(ex + 0.002 * sx, 0.156, -0.111), Color(0.16, 0.1, 0.07), Vector3(0.0115, 0.0135, 0.006), Vector3.ZERO, 0.0)
+		M.add(head, M.ellipsoid(), Vector3(ex + 0.005 * sx, 0.161, -0.1155), Color(1, 1, 1), Vector3(0.0035, 0.0035, 0.002), Vector3.ZERO, 0.0)
+		_box(head, Vector3(0.04, 0.0045, 0.006), Vector3(ex, 0.1705, -0.111), Color(0.08, 0.06, 0.06), Vector3(0, 0, -0.08 * sx))
+		# Brows: soft arch, outer end lower.
+		_box(head, Vector3(0.026, 0.0065, 0.008), Vector3(ex - 0.008 * sx, 0.197, -0.108), hair_color.darkened(0.15), Vector3(0, 0, 0.12 * sx))
+		_box(head, Vector3(0.02, 0.006, 0.008), Vector3(ex + 0.014 * sx, 0.193, -0.106), hair_color.darkened(0.15), Vector3(0, 0, -0.25 * sx))
+		# Ears and a touch of blush.
+		M.add(head, M.ellipsoid(), Vector3(0.104 * sx, 0.142, 0.012), skin_color.darkened(0.04), Vector3(0.014, 0.028, 0.02))
+		M.add(head, M.ellipsoid(), Vector3(0.062 * sx, 0.112, -0.093), skin_color.lerp(Color(0.95, 0.45, 0.45), 0.3), Vector3(0.016, 0.009, 0.006), Vector3.ZERO, 0.0)
+	M.add(head, M.ellipsoid(), Vector3(0, 0.127, -0.112), skin_color.darkened(0.06), Vector3(0.011, 0.017, 0.012), Vector3.ZERO, 0.0)
+	# Smile: a curved line, slightly open for the women's presets.
+	for i in 5:
+		var t: float = (float(i) - 2.0) / 2.0
+		_box(head, Vector3(0.016, 0.0055, 0.006), Vector3(t * 0.021, 0.086 + 0.008 * t * t, -0.1035 + 0.004 * absf(t)), Color(0.42, 0.15, 0.15), Vector3(0, 0, -0.4 * t))
+	if fem:
+		M.add(head, M.ellipsoid(), Vector3(0, 0.082, -0.1), skin_color.lerp(Color(0.85, 0.4, 0.4), 0.45), Vector3(0.014, 0.004, 0.004), Vector3.ZERO, 0.0)
 
 
 func _build_hair(head: Node3D) -> void:
-	# Top of the head and the fringe / side parting.
-	_box(head, Vector3(0.23, 0.07, 0.25), Vector3(0, 0.255, 0.005), hair_color)
-	_box(head, Vector3(0.23, 0.06, 0.05), Vector3(0.0, 0.21, -0.12), hair_color)
-	_box(head, Vector3(0.05, 0.08, 0.05), Vector3(-0.08, 0.17, -0.125), hair_color)
+	var M := HumanoidMeshes
+	var col := hair_color
+	# The hair hugs the skull 1-2 cm out; under the hairline the front is open for the face.
+	var face := Vector2(-PI * 0.5 - (0.62 if hair_style == HairStyle.BOB else 1.0), -PI * 0.5 + (0.62 if hair_style == HairStyle.BOB else 1.0))   # the open front sector
+	var back := Vector2(face.y, face.x + TAU)
 	if hair_style == HairStyle.BOB:
-		# Shoulder-length bob: solid back and sides falling to just below the chin.
-		_box(head, Vector3(0.24, 0.34, 0.07), Vector3(0, 0.07, 0.125), hair_color)
-		for sx in [-1, 1]:
-			_box(head, Vector3(0.04, 0.32, 0.22), Vector3(0.12 * sx, 0.1, 0.01), hair_color)
+		var rings: Array = [[-0.03, 0.0, 0.016, 0.14, 0.128], [0.03, 0.0, 0.012, 0.13, 0.126], [0.1, 0.0, 0.008, 0.124, 0.126], [0.165, 0.0, 0.008, 0.121, 0.127]]
+		M.add(head, M.loft("bob back", rings, 24, 2.3, back), Vector3.ZERO, col, Vector3.ONE, Vector3.ZERO, 0.0, 0.0, true)
+		# the cap over the top of the head, down to the hairline at the front
+		M.add(head, M.loft("bob cap", [[0.165, 0.0, 0.01, 0.12, 0.126], [0.21, 0.0, 0.008, 0.117, 0.124], [0.255, 0.0, 0.008, 0.1, 0.108], [0.295, 0.0, 0.008, 0.062, 0.07], [0.318, 0.0, 0.008, 0.008, 0.008]], 28, 2.2, Vector2(0, TAU), true, false), Vector3.ZERO, col, Vector3.ONE, Vector3.ZERO, 0.004, 0.0)
+		# side-parted fringe sweeping across the forehead
+		M.add(head, M.ellipsoid(), Vector3(0.018, 0.212, -0.096), col, Vector3(0.075, 0.03, 0.036), Vector3(0.15, 0, -0.28), 0.0, 0.0)
+		M.add(head, M.ellipsoid(), Vector3(-0.07, 0.2, -0.085), col, Vector3(0.032, 0.04, 0.04), Vector3(0.1, 0, 0.3), 0.0, 0.0)
 	else:
-		_box(head, Vector3(0.22, 0.2, 0.06), Vector3(0, 0.15, 0.1), hair_color)
-		# Swept-back quiff at the front.
-		_box(head, Vector3(0.2, 0.05, 0.08), Vector3(0, 0.285, -0.07), hair_color)
+		M.add(head, M.loft("short back", [[0.09, 0.0, 0.02, 0.11, 0.112], [0.14, 0.0, 0.012, 0.114, 0.12], [0.18, 0.0, 0.01, 0.115, 0.122]], 24, 2.3, back), Vector3.ZERO, col, Vector3.ONE, Vector3.ZERO, 0.0, 0.0, true)
+		M.add(head, M.loft("short cap", [[0.18, 0.0, 0.01, 0.115, 0.122], [0.225, 0.0, 0.008, 0.113, 0.12], [0.265, 0.0, 0.01, 0.096, 0.104], [0.3, 0.0, 0.012, 0.058, 0.066], [0.318, 0.0, 0.012, 0.008, 0.008]], 28, 2.2, Vector2(0, TAU), true, false), Vector3.ZERO, col, Vector3.ONE, Vector3.ZERO, 0.004, 0.0)
+		# swept-up quiff at the front
+		M.add(head, M.ellipsoid(), Vector3(0.0, 0.272, -0.06), col, Vector3(0.088, 0.05, 0.06), Vector3(-0.35, 0, 0), 0.004, 0.0)
 
 
 func _joint(parent: Node3D, joint_name: String, pos: Vector3) -> Node3D:
@@ -375,14 +448,12 @@ static func _rounded_box(size: Vector3) -> ArrayMesh:
 	return mesh
 
 
-func _box(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> MeshInstance3D:
+func _box(parent: Node3D, size: Vector3, pos: Vector3, color: Color, rot := Vector3.ZERO) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = _rounded_box(size)
 	mi.position = pos
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = 0.9
-	mi.material_override = mat
+	mi.rotation = rot
+	mi.material_override = HumanoidMeshes.material(color, 0.003 if minf(size.x, minf(size.y, size.z)) > 0.02 else 0.0)
 	parent.add_child(mi)
 	return mi
 

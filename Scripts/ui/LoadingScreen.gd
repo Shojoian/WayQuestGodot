@@ -24,7 +24,7 @@ const TIPS := [
 	"Set the USB drive first in the boot order if the PC does not start the installer.",
 	"Press E to interact, F to use a tool, T for the workshop in Free Build, Tab to show or hide the cursor.",
 	"Look at the thing you want to use. The prompt under the crosshair tells you what E will do.",
-	"Finished missions give you a quiz in the Quiz Bank. Answer it any time.",
+	"Every finished mission ends with a short quiz. The questions never repeat until you have seen them all.",
 	"A static IP address must be unique in the network. Two devices with the same address will clash.",
 	"DHCP gives out IP addresses automatically, but only after its scope is activated.",
 	"ping 127.0.0.1 tests the network software of the PC itself.",

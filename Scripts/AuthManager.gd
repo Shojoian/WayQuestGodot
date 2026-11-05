@@ -117,7 +117,7 @@ func _post(kind: StringName, route: String, form: Dictionary) -> void:
 		"&".join(parts))
 	if err != OK:
 		http.queue_free()
-		_emit_failure(kind, "Network error. Check your connection.")
+		_emit_failure(kind, "No internet connection. Turn on Wi-Fi or mobile data, then try again.")
 		return
 	is_busy = true
 	request_started.emit(kind)
@@ -130,7 +130,7 @@ func _on_request_completed(result: int, code: int, _headers: PackedStringArray, 
 	is_busy = false
 	http.queue_free()
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
-		_emit_failure(kind, "Server unreachable. Check your connection and try again.")
+		_emit_failure(kind, NetPermission.describe_failure(result, code))
 		return
 	var json: Variant = JSON.parse_string(body.get_string_from_utf8())
 	if not json is Dictionary:
