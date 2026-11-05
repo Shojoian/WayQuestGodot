@@ -127,6 +127,7 @@ var _started := false
 var _loc: Object = null
 var _loc_running := false
 var _loc_denied := false
+var _loc_off := false
 var _loc_poll_s := 0.0
 var _fallback_done := false
 ## Last time the phone delivered a fix good enough to use.
@@ -400,8 +401,16 @@ func _start_device() -> bool:
 	# true when already granted; otherwise Android shows the prompt and the
 	# answer arrives in _on_permission_result
 	if OS.request_permissions():
-		_loc_running = bool(_loc.call("startLocation"))
+		_restart_location()
 	return true
+
+
+## Android blocks a listener registered while Location is off and never lets it
+## resume, so turning Location on left the app stuck on the demo spot until a
+## force close. The plugin outlives this scene, so only a new listener is safe.
+func _restart_location() -> void:
+	_loc.call("stopLocation")
+	_loc_running = bool(_loc.call("startLocation"))
 
 
 func _on_permission_result(permission: String, granted: bool) -> void:
@@ -418,6 +427,10 @@ func _on_permission_result(permission: String, granted: bool) -> void:
 
 ## Every DEVICE_POLL_S: forwards a new phone fix, or says why there is none.
 func _poll_device() -> void:
+	var loc_on := bool(_loc.call("isLocationEnabled"))
+	if loc_on and _loc_off:
+		_restart_location()
+	_loc_off = not loc_on
 	if not _loc_running:
 		# the permission can also be granted from the system settings later
 		if not _loc_denied or bool(_loc.call("hasLocationPermission")):

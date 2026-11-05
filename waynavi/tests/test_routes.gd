@@ -7,6 +7,7 @@ extends SceneTree
 ## Exit code 0 = every check passed, 1 = at least one failed.
 
 const CAMPUS := preload("res://waynavi/scripts/campus_data.gd")
+const GPS := preload("res://waynavi/scripts/gps_service.gd")
 const FIXTURE := "res://waynavi/tests/fixtures/building_names.json"
 const CACHE := "user://building_names.json"
 
@@ -41,6 +42,7 @@ func _init() -> void:
 	_test_magnet(data)
 	_test_follow_and_arrival()
 	_test_evac(data)
+	_test_location_toggle()
 
 	print("")
 	print("=== %d passed, %d failed, %d skipped ===" % [_pass, _fail, _skip])
@@ -806,3 +808,43 @@ func _segment_hits_polygon(a: Vector2, b: Vector2, poly: PackedVector2Array) -> 
 		if hit != null:
 			return true
 	return false
+
+
+# --------------------------------------------------------- location switch --
+class FakeSensors extends RefCounted:
+	var enabled := false
+	var restarts := 0
+
+	func isLocationEnabled() -> bool:
+		return enabled
+
+	func stopLocation() -> void:
+		restarts += 1
+
+	func startLocation() -> bool:
+		return true
+
+	func hasLocationPermission() -> bool:
+		return true
+
+	func hasLocation() -> bool:
+		return false
+
+
+## Android never revives a listener registered with Location off: the only way
+## out of the demo spot is a new listener once the switch comes back on.
+func _test_location_toggle() -> void:
+	print("")
+	print("=== location switch ===")
+	var gps: Node = GPS.new()
+	var loc := FakeSensors.new()
+	gps._loc = loc
+	gps._poll_device()
+	gps._poll_device()
+	check("Location off: the listener is left alone", loc.restarts == 0, str(loc.restarts))
+	loc.enabled = true
+	gps._poll_device()
+	check("Location back on: a new listener is registered", loc.restarts == 1, str(loc.restarts))
+	gps._poll_device()
+	check("and only once", loc.restarts == 1, str(loc.restarts))
+	gps.free()

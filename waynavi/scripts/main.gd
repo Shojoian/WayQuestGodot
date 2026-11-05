@@ -1510,7 +1510,8 @@ func _sync_recenter() -> void:
 ## Everything the card's wording depends on.
 func _sheet_signature() -> String:
 	if _dest.is_empty():
-		return "idle|%s|%d" % [str(_gps_ok), int(_start_offset / 10.0)]
+		return "idle|%s|%d|%s|%s" % [str(_gps_ok), int(_start_offset / 10.0),
+			str(_gps_fix.get("source", "")), _location_name()]
 	return "route|%s|%d|%s|%s|%d|%d|%s|%s" % [
 		str(_dest.get("name", "")), _step_index, str(_arrived), str(_gps_ok),
 		int(_remaining_m() / 10.0), int(_route_total / 10.0), str(_sheet_min),
