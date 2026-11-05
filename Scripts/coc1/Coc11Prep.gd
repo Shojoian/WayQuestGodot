@@ -40,6 +40,11 @@ const LEFTOVERS := [
 	{"id": "tissue", "name": "Tissue with old thermal paste", "goes": "general",
 		"why": "A dirty tissue cannot be recycled: it goes in the GENERAL waste bin."},
 ]
+const TRASH_MODELS := {
+	"box": ["Trash_Cardboard_Box.glb", 0.7], "bag": ["Trash_AntiStatic_Bag.glb", 0.7],
+	"cable": ["Trash_SATA_Cable.glb", 1.0], "battery": ["Trash_CMOS_Battery.glb", 0.28],
+	"tissue": ["Trash_Tissue.glb", 0.34],
+}
 const BIN_NAMES := {"recycle": "RECYCLABLE", "ewaste": "E-WASTE", "general": "GENERAL", "toolbox": "toolbox"}
 const BIN_ORDER := ["recycle", "ewaste", "general"]   # left to right
 const BIN_NODES := {"recycle": "Office_Bin_1_Recycle", "ewaste": "Office_Bin_2_EWaste", "general": "Office_Bin_3_General"}
@@ -664,6 +669,11 @@ func _spawn_leftovers() -> void:
 		item.name = "COC11_Leftover_" + info["id"]
 		add_child(item)
 		item.global_position = _table_top + Vector3(0, 0, spots[info["id"]])
+		var model := _trash_model(info["id"])
+		if model:
+			item.add_child(model)
+			_leftovers[info["id"]] = item
+			continue
 		item.scale = Vector3.ONE * 1.4
 		match info["id"]:
 			"box":
@@ -707,6 +717,28 @@ func _spawn_leftovers() -> void:
 				item.add_child(wad)
 				item.add_child(_box(Vector3(0.07, 0.01, 0.06), Vector3(0.03, 0.14, 0.02), Color(0.55, 0.56, 0.6)))
 		_leftovers[info["id"]] = item
+
+
+## The user's trash model, resting on the table, or null when its file is missing. [file, longest side]
+func _trash_model(id: String) -> Node3D:
+	var spec: Array = TRASH_MODELS[id]
+	var path := "res://assets/Trash/" + String(spec[0])
+	if not ResourceLoader.exists(path):
+		return null
+	var model := (load(path) as PackedScene).instantiate() as Node3D
+	preload("res://Scripts/coc1/TrashLook.gd").apply(model)
+	var box := AABB()
+	var first := true
+	for m in model.find_children("*", "MeshInstance3D", true, false):
+		var b: AABB = (m as MeshInstance3D).transform * (m as MeshInstance3D).get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	if first or box.get_longest_axis_size() <= 0.0:
+		return model
+	var size: float = float(spec[1]) / box.get_longest_axis_size()
+	model.scale = Vector3.ONE * size
+	model.position = Vector3(-box.get_center().x, -box.position.y, -box.get_center().z) * size
+	return model
 
 
 ## The white thermal paste on the CPU, at the scene's AssemblyArea/Thermal_Paste node (on the CPU

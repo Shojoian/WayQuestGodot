@@ -53,6 +53,18 @@ var squeeze: float = 0.0
 var point: float = 0.0
 ## Working motion while a tool is in use: &"brush", &"wipe", &"spray", &"blow" or &"" (none).
 var work_kind: StringName = &""
+## Where the hand reaches while it works, added to the working motion (COC 4: up to the crosshair).
+var work_reach := Vector3.ZERO
+## How far the hand lies flat and open while it works (COC 4.9: palm down on the table).
+var _work_open := 0.0
+## Lifts the hand into view while it holds a tool (COC 4.4). Zero everywhere else.
+var hold_raise := Vector3.ZERO
+var _raise_now := Vector3.ZERO
+var reach_move := Vector3(-0.15, 0.17, -0.22)
+const REACH_SECONDS := 0.55
+var _reach_time := 0.0
+const FLAT_POS := Vector3(0.065, -0.13, -0.5)
+const FLAT_ROT := Vector3(112.0, 0.0, 0.0)
 var _work_amount: float = 0.0
 var _work_phase: float = 0.0
 var _work_squeeze: float = 0.0
@@ -138,6 +150,7 @@ func _process(delta: float) -> void:
 	var work_rot := Vector3.ZERO
 	_work_amount = move_toward(_work_amount, 1.0 if work_kind != &"" else 0.0, delta * 6.0)
 	_work_squeeze = 0.0
+	_work_open = 0.0
 	if _work_amount > 0.001:
 		var w := _work_amount
 		match work_kind:
@@ -149,6 +162,15 @@ func _process(delta: float) -> void:
 				_work_phase += delta * 11.0
 				work_pos = Vector3(sin(_work_phase) * 0.07, 0.0, sin(_work_phase * 0.5) * 0.015) * w
 				work_rot = Vector3(0.0, sin(_work_phase) * 0.12, sin(_work_phase) * 0.18) * w
+			&"wipe_circle":    # round and round, the wrist turning with the hand, like wiping a real surface
+				_work_phase += delta * 9.0
+				work_pos = Vector3(cos(_work_phase) * 0.06, sin(_work_phase) * 0.045, 0.0) * w
+				work_rot = Vector3(sin(_work_phase) * 0.1, cos(_work_phase) * 0.1, sin(_work_phase) * 0.28) * w
+			&"wipe_flat":      # palm down on the surface, round and round
+				_work_phase += delta * 9.0
+				_work_open = w
+				work_pos = Vector3(cos(_work_phase) * 0.07, sin(_work_phase) * 0.05, 0.0) * w
+				work_rot = Vector3(0.0, cos(_work_phase) * 0.05, sin(_work_phase) * 0.04) * w
 			&"spray":          # a trigger pump every half second: finger squeeze and a small recoil
 				_work_phase += delta * 12.0
 				var pulse := maxf(0.0, sin(_work_phase))
@@ -160,8 +182,16 @@ func _process(delta: float) -> void:
 				work_pos = Vector3(sin(_work_phase) * 0.004, sin(_work_phase * 1.3) * 0.004, 0.012) * w
 				work_rot = Vector3(-0.04, 0.0, 0.0) * w
 				_work_squeeze = w
+	_raise_now = _raise_now.lerp(hold_raise, clampf(delta * 8.0, 0.0, 1.0))
+	work_pos += work_reach * _work_amount + _raise_now
+	if _reach_time > 0.0:
+		_reach_time = maxf(0.0, _reach_time - delta)
+		work_pos += reach_move * sin(PI * (1.0 - _reach_time / REACH_SECONDS))
 	_sway_root.position = (bob + _sway_offset + _impulse + lowered + work_pos) * view_scale
 	_sway_root.rotation = work_rot
+	if _arm and _uses_glb():
+		_arm.position = _rest_pos(1.0).lerp(FLAT_POS * view_scale, _work_open)
+		_arm.rotation_degrees = _rest_rot(1.0).lerp(FLAT_ROT, _work_open)
 	_pose_fingers()
 
 
@@ -188,6 +218,7 @@ const ITEM_SPECS := {
 	"lan_cable": {"len": 0.16, "grip": 0.30, "flip": false, "twist": 0.0},
 	"Brush2": {"len": 0.24, "grip": 0.28, "flip": false, "twist": 0.0},
 	"Brush": {"len": 0.24, "grip": 0.28, "flip": false, "twist": 0.0},
+	"COC4_Brush": {"len": 0.24, "grip": 0.28, "flip": true, "twist": 0.0},
 	"Cleaning_Spray": {"len": 0.21, "grip": 0.40, "flip": false, "twist": 0.0},
 	"Air_Sprayer": {"len": 0.18, "grip": 0.40, "flip": false, "twist": 0.0},
 	"Microfiber_Cloth": {"len": 0.16, "grip": 0.50, "flip": false, "twist": 0.0},
@@ -302,6 +333,11 @@ func set_shown(on: bool, instant: bool = false) -> void:
 ## Plays an interaction clip: &"Push" (point and press a button), &"Insert" (USB), &"Plug" (cable),
 ## &"Pickup" (reach and grab), &"Use". Falls back to Use when the clip does not exist.
 ## Starts or stops the working motion of the tool in the fist (&"" stops it).
+## The arm stretches out to what the crosshair is on, and comes back.
+func reach() -> void:
+	_reach_time = REACH_SECONDS
+
+
 func set_work(kind: StringName) -> void:
 	work_kind = kind
 
@@ -457,7 +493,7 @@ func _make_arm_glb(arm_name: String, side: float) -> Node3D:
 func _pose_fingers() -> void:
 	if _skel == null:
 		return
-	var t := clampf(grip, 0.0, 1.0)
+	var t := clampf(grip, 0.0, 1.0) * (1.0 - _work_open * 0.8)
 	var tt_amt := maxf(t, clampf(point, 0.0, 1.0) * 0.8)       # the thumb tucks in while pointing
 	for i in 4:
 		var stagger := 4.0 * (1.5 - float(i)) * 0.5

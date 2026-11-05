@@ -161,7 +161,7 @@ var _available_quests: Array = [
 	{
 		"id": 11,
 		"name": "COC 1.1 — Disassemble & Assemble Desktop Hardware",
-		"desc": "Sit at the workstation, disassemble the PC components following hardware dependencies, then reassemble the PC.",
+		"desc": "Read the spec card, take your tools, unplug the cables, take the PC apart and rebuild it in order with new thermal paste, then return the tools and sort the waste (5S & 3Rs).",
 		"categories": ["All Quests", "COC 1", "Mission"]
 	},
 	{
@@ -179,7 +179,7 @@ var _available_quests: Array = [
 	{
 		"id": 13,
 		"name": "COC 1.3 — Configure BIOS Settings",
-		"desc": "Power on the PC, press DEL/F2 during POST to enter Aptio BIOS Setup Utility, set the system clock, check the hardware against the spec sheet, set SATA to AHCI, configure Legacy boot mode, set 1st boot to USB, disable Secure Boot, and save changes.",
+		"desc": "Insert the USB drive, power on the PC, press DEL or F2 during POST to enter the BIOS, set the clock, check the hardware against the spec sheet, set SATA to AHCI, set Legacy boot and USB first, disable Secure Boot, and save.",
 		"categories": ["All Quests", "COC 1", "Mission"]
 	},
 	{
@@ -221,13 +221,13 @@ var _available_quests: Array = [
 	{
 		"id": 23,
 		"name": "COC 2.3 — Set Up Wireless Security",
-		"desc": "Power on UPS2 & PC_2, access desktop, connect to Ways_Assessment_AP Wi-Fi network with WPA2 security, and verify IP configuration and connectivity via CMD.",
+		"desc": "Turn on UPS 2 and PC 2, set the Wi-Fi adapter to get its IP automatically, connect to Ways_Assessment_AP with WPA2 security, and verify the IP and connection in CMD.",
 		"categories": ["All Quests", "COC 2", "Mission"]
 	},
 	{
 		"id": 24,
 		"name": "COC 2.4 — Test Network Connectivity",
-		"desc": "Perform end-to-end network diagnostics from both wired (PC_Main) and wireless (PC_2) workstations using CMD ipconfig and ping.",
+		"desc": "Set PC_Main's static IP, then test the network from the wired PC_Main and the wireless PC 2 with ipconfig and ping.",
 		"categories": ["All Quests", "COC 2", "Mission"]
 	},
 	{
@@ -245,19 +245,19 @@ var _available_quests: Array = [
 	{
 		"id": 32,
 		"name": "COC 3.2 — Promote Domain Controller",
-		"desc": "Install Active Directory Domain Services (AD-DS), configure new forest root domain (circuit.local), set DSRM password, complete promotion, restart server, and log in as Domain Administrator.",
+		"desc": "Install the AD DS and DNS Server roles, create the new forest circuit.local, set the DSRM password, finish the promotion, restart the server, and log in as the domain administrator.",
 		"categories": ["All Quests", "COC 3", "Mission"]
 	},
 	{
 		"id": 33,
 		"name": "COC 3.3 — Create Domain User Account (student1) in ADUC",
-		"desc": "Open Active Directory Users and Computers (ADUC), navigate to Users container in circuit.local, create new domain user account student1@circuit.local, set password Password123 to never expire, and verify in ADUC.",
+		"desc": "Open Active Directory Users and Computers, create the domain user student1 with the password Password123 set to never expire, then create the Students group and add student1 to it.",
 		"categories": ["All Quests", "COC 3", "Mission"]
 	},
 	{
 		"id": 34,
 		"name": "COC 3.4 — Configure & Activate DHCP Scope (192.168.2.10 - .50) (ACTIVE)",
-		"desc": "Open DHCP Manager, launch New Scope Wizard under IPv4 for Scope1, define IP range 192.168.2.10 to 192.168.2.50, configure Gateway 192.168.2.1 and DNS 192.168.2.2, activate scope, and verify active status.",
+		"desc": "Install the DHCP Server role, run the New Scope Wizard for 192.168.2.10 to 192.168.2.50 with gateway 192.168.2.1 and DNS 192.168.2.2, then activate the scope and check its status.",
 		"categories": ["All Quests", "COC 3", "Mission"]
 	},
 	{
@@ -293,37 +293,55 @@ var _available_quests: Array = [
 	{
 		"id": 41,
 		"name": "COC 4.1 — Create System Restore Point & Registry Backup",
-		"desc": "Turn on UPS 2 & PC 2, open System Protection via sysdm.cpl, configure System Protection on Drive (C:), create restore point 'Before_Maintenance_RP', open Registry Editor via regedit, and export full backup 'Registry_Backup'.",
+		"desc": "Turn on UPS 2 and PC 2, turn on System Protection for drive C:, create the restore point Before_Maintenance_RP, then export the full registry as Registry_Backup.",
 		"categories": ["All Quests", "COC 4", "Mission"]
 	},
 	{
 		"id": 42,
 		"name": "COC 4.2 — Create System Image Backup",
-		"desc": "Turn on UPS 2 & PC 2, open Control Panel / Backup and Restore (sdclt), select 'Create a system image', set destination to Backup Drive (D:), confirm system partitions, and start full backup creation.",
+		"desc": "Turn on UPS 2 and PC 2, open Backup and Restore from Control Panel, create a system image on Backup Drive (D:), and check that the backup finished.",
 		"categories": ["All Quests", "COC 4", "Mission"]
 	},
 	{
 		"id": 43,
 		"name": "COC 4.3 — Software Maintenance & Threat Remediation",
-		"desc": "Turn on UPS 2 & PC 2, run Disk Cleanup (cleanmgr), run Drive Optimization (dfrgui), open Windows Security Virus & Threat Protection, perform Quick Scan, and remediate detected malware.",
+		"desc": "Turn on UPS 2 and PC 2, run Disk Cleanup and Optimize Drives from Windows Administrative Tools, then run a Quick Scan in Windows Security and quarantine the threat.",
 		"categories": ["All Quests", "COC 4", "Mission"]
 	},
 	{
 		"id": 44,
-		"name": "COC 4.4 — Hardware Preventive Inspection & 5S Cleaning",
-		"desc": "Perform hardware inspection, power isolation, ESD safety compliance, component cleaning, and 5S workplace organization.",
+		"name": "COC 4.4 — Hardware Preventive Inspection & Cleaning",
+		"desc": "Wear PPE and the ESD strap, isolate the power, open the PC, clip the strap to the case, clean each part with the right tool to 100%, then close the PC and power it back on.",
 		"categories": ["All Quests", "COC 4", "Mission"]
 	},
 	{
 		"id": 45,
 		"name": "COC 4.5 — Network & Connection Troubleshooting",
-		"desc": "Perform network troubleshooting by connecting the RJ45 cable, power cycling the router, renewing the IP address via ipconfig /renew, performing ping tests, and verifying internet access in the browser.",
+		"desc": "Plug the RJ45 cable into the router and the Main PC, power cycle the router, turn on the PC, run ipconfig /renew, ping the gateway and DNS, and check the browser.",
 		"categories": ["All Quests", "COC 4", "Mission"]
 	},
 	{
 		"id": 46,
 		"name": "COC 4.6 — System Recovery & Disaster Restore",
-		"desc": "Perform system recovery by inserting the USB recovery media, powering ON the PC, accessing System Properties (sysdm.cpl), running the System Restore Wizard to the baseline restore point, and executing disaster recovery.",
+		"desc": "Read the contingency plan, insert the Recovery USB, turn on UPS_Main and the Main PC, open System Protection from Control Panel, restore to the baseline point, and confirm the recovery after the restart.",
+		"categories": ["All Quests", "COC 4", "Mission"]
+	},
+	{
+		"id": 47,
+		"name": "COC 4.7 — Maintenance Plan & Updates",
+		"desc": "Set a routine maintenance schedule, install the updates and restart, and schedule a weekly backup to Backup Drive (D:).",
+		"categories": ["All Quests", "COC 4", "Mission"]
+	},
+	{
+		"id": 48,
+		"name": "COC 4.8 — Fault Diagnosis & Part Replacement",
+		"desc": "Read the job ticket, wear PPE, find the bad part with Event Viewer and the right test, shut down and open the PC safely, swap the part, send the old one to e-waste, and pass the stress test.",
+		"categories": ["All Quests", "COC 4", "Mission"]
+	},
+	{
+		"id": 49,
+		"name": "COC 4.9 — Final Inspection, 5S & Report",
+		"desc": "Inspect the finished PC, complete all five 5S steps, sort the waste under WEEE and the 3Rs, and sign the repair report.",
 		"categories": ["All Quests", "COC 4", "Mission"]
 	}
 ]
@@ -510,9 +528,9 @@ func _quest_done(q_id: int) -> bool:
 
 
 ## Missions unlock in order: each one needs the one before it in the list. Teachers and admins
-## can open any mission.
+## can open any mission, and so can anyone testing from the Godot editor (never an exported game).
 func _locked_by(index: int) -> String:
-	if Global.is_teacher() or Global.is_admin():
+	if Global.is_teacher() or Global.is_admin() or OS.has_feature("editor"):
 		return ""
 	if index <= 0:
 		return ""
@@ -681,9 +699,9 @@ func _rebuild_quest_list_items() -> void:
 			Global.show_quest_intro = true
 			Global.is_pc_quest_mode = true
 			Global.stop_music()
-			if q_id in [31, 32, 33, 34, 35, 36, 37, 38, 39, 41, 42, 43]:
+			if q_id in [31, 32, 33, 34, 35, 36, 37, 38, 39, 41, 42, 43, 47]:
 				LoadingScreen.go("res://scenes/ServerScene.tscn")
-			elif q_id in [11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 44, 45, 46]:
+			elif q_id in [11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 44, 45, 46, 48, 49]:
 				LoadingScreen.go("res://scenes/COC_1/COC_Base.tscn")
 			else:
 				LoadingScreen.go("res://scenes/quest.tscn")

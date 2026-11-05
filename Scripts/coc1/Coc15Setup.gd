@@ -841,7 +841,7 @@ func _restart_after_updates(root: Control) -> void:
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	cover.add_child(box)
 	var user_lbl := Label.new()
-	user_lbl.text = _host._coc1_user_name()
+	user_lbl.text = _welcome_name()
 	user_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	user_lbl.add_theme_font_size_override("font_size", 28)
 	user_lbl.add_theme_color_override("font_color", Color.WHITE)
@@ -860,6 +860,10 @@ func _restart_after_updates(root: Control) -> void:
 		_host._apply_screen_texture_to_main_pc_3d(desktop)
 	cover.queue_free()
 	_restarting = false
+
+
+func _welcome_name() -> String:
+	return _host._coc1_user_name()
 
 
 ## Back on the desktop: the mission completes 3 seconds later when every task is done (on_progress).

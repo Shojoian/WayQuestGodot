@@ -462,6 +462,8 @@ func _ready() -> void:
 		_setup_coc3_5_environment()
 	elif _coc3_new_job():
 		_setup_coc3_6_environment()
+	elif _coc4_new_job():
+		_setup_coc4_job_environment()
 	elif is_coc4_1:
 		_setup_coc4_1_environment()
 	elif is_coc4_2:
@@ -485,6 +487,7 @@ func _ready() -> void:
 	_apply_coc1_props()
 	_apply_coc2_props()
 	_apply_coc3_props()
+	_apply_coc4_props()
 	if _is_coc_mission():
 		get_tree().node_added.connect(_on_coc_node_added)
 
@@ -494,7 +497,7 @@ func _ready() -> void:
 	if DisplayServer.get_name() != "headless" and is_free_build:
 		AmbientStudent.spawn_group(self, 3, true)
 	# Every COC opens with a short briefing: what the mission is about and what you will do.
-	if not is_free_build and qid >= 11 and qid <= 46:
+	if not is_free_build and qid >= 11 and qid <= 49:
 		MissionIntro.show_for(self, qid)
 
 ## Props that belong to other COCs (the crimping set of COC 2, the cleaning tools of COC 4) are hidden
@@ -529,7 +532,7 @@ func _strip_monitor_hover() -> void:
 			btn.add_theme_color_override("icon_hover_color", btn.get_theme_color("icon_normal_color"))
 		_COC1_UI.style_cmd_windows(overlay)     # one Command Prompt for COC 1 to 4
 		# COC 1: windows move by long-pressing their title bar (Coc1WindowDrag)
-		if _is_coc1_mission() or _is_coc2_mission() or _is_coc3_mission():
+		if _is_coc1_mission() or _is_coc2_mission() or _is_coc3_mission() or _is_coc4_mission():
 			_COC1_WINDOW_DRAG.attach_all(overlay)
 		# COC 1.5 and COC 2: every window in the same light WaysOS style
 		if is_coc1_5 and _coc1_5_setup:
@@ -540,6 +543,10 @@ func _strip_monitor_hover() -> void:
 			_COC1_UI.skin_windows(overlay, _quest_completed_window, _COC3_DARK_NO_MORE)
 			if _coc3_pc:
 				_coc3_pc.tidy(overlay)
+		elif _is_coc4_mission():
+			_COC1_UI.skin_windows(overlay, _quest_completed_window, _COC4_FORMS)
+			if _coc4_pc:
+				_coc4_pc.tidy(overlay)
 
 var _ui_pass_queued := false
 
@@ -565,7 +572,7 @@ const _COC1_UI := preload("res://Scripts/coc1/Coc1Ui.gd")
 const _PANTALLA_UV := Rect2(0.396, 0.024, 0.582, 0.964)
 
 func _load_rotated_texture(path: String) -> Texture2D:
-	if not (_is_coc3_mission() or (scene_file_path.ends_with("COC_Base.tscn") and (_is_coc1_mission() or _is_coc2_mission()))):
+	if not (_is_coc3_mission() or _is_coc4_mission() or (scene_file_path.ends_with("COC_Base.tscn") and (_is_coc1_mission() or _is_coc2_mission()))):
 		return super._load_rotated_texture(path)
 	var img := Image.load_from_file(ProjectSettings.globalize_path(path))
 	if img == null:
@@ -587,7 +594,7 @@ func _fit_to_monitor(img: Image) -> Texture2D:
 ## A COC 1-4 mission (quest ids 11 to 46), as opposed to Free Build.
 func _is_coc_mission() -> bool:
 	var qid: int = Global.active_simulator_quest
-	return not is_free_build and qid >= 11 and qid <= 46
+	return not is_free_build and qid >= 11 and qid <= 49
 
 ## No people outside the windows during a COC mission either: the campus stays, its walkers go.
 func _setup_outdoor_scenery() -> void:
@@ -596,6 +603,83 @@ func _setup_outdoor_scenery() -> void:
 	if scenery and _is_coc_mission():
 		for walker in scenery.find_children("Walker*", "", true, false):
 			walker.queue_free()
+
+## COC 4 uses the bench props of its own jobs: the crimping set stays off the tables.
+const _COC4_HIDDEN_PROPS := ["RJ45-Crimpt", "rj45 socket", "RJ45_HAND", "rj46", "CRIMPING_TOOL", "cables", "WIRES"]
+## Models the user placed for COC 4 in the lab; hidden in every other mode.
+const _COC4_MODEL_FOLDER := "res://assets/MODELS2/"
+var _coc4_pc: Node = null
+
+func _is_coc4_mission() -> bool:
+	return not is_free_build and Global.active_simulator_quest in [41, 42, 43, 44, 45, 46, 47, 48, 49]
+
+## COC 4.7 to 4.9, the jobs that run from Scripts/coc4. They use the COC 3 job hooks through _coc3_stage.
+const _COC4_JOBS := {47: "Coc47Plan", 48: "Coc48Repair", 49: "Coc49Finish"}
+const _COC4_OLD_TOOLS := ["Air_Sprayer", "Brush", "Cleaning_Spray", "Microfiber_Cloth"]
+var _coc4_prep: Node = null
+
+func _coc4_new_job() -> bool:
+	return not is_free_build and _COC4_JOBS.has(Global.active_simulator_quest)
+
+func _setup_coc4_job_environment() -> void:
+	if Global.active_simulator_quest == 47:
+		ups_pc2_power_on = true
+		_set_ups_power(2, true)
+		_set_pc_power(2, true)
+		pc2_has_booted = true
+		_coc1_5_task3_lan_installed = true
+		return
+	var starts_on: bool = Global.active_simulator_quest == 49
+	ups_main_power_on = starts_on
+	Global.is_pc_power_on = starts_on
+	_main_pc_has_booted = starts_on
+	_set_pc_power_visuals(starts_on)
+	if starts_on:
+		_set_light_indicator_color(Color.GREEN)
+	for prop_name in _COC4_OLD_TOOLS:
+		var prop := get_node_or_null(NodePath(prop_name)) as Node3D
+		if prop:
+			prop.visible = false
+			_disable_collisions_recursive(prop)
+
+## The mission is over: only Return to Main Menu still answers.
+func _coc4_done() -> bool:
+	return _coc4_pc != null and _coc4_pc.ended
+
+func _coc4_models() -> Array[Node3D]:
+	var found: Array[Node3D] = []
+	var stack: Array[Node] = [self]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n != self and n is Node3D and n.scene_file_path.begins_with(_COC4_MODEL_FOLDER):
+			found.append(n)
+			continue
+		stack.append_array(n.get_children())
+	return found
+
+func _apply_coc4_props() -> void:
+	var in_coc4 := _is_coc4_mission()
+	for model in _coc4_models():
+		model.visible = false        # each job shows the ones it uses
+		_disable_collisions_recursive(model)
+	if not in_coc4:
+		return
+	for prop_name in _COC4_HIDDEN_PROPS:
+		var prop := get_node_or_null(NodePath(prop_name)) as Node3D
+		if prop:
+			prop.visible = false
+			_disable_collisions_recursive(prop)
+	_coc4_pc = _add_coc2_module("res://Scripts/coc4/Coc4Pc.gd", "Coc4Pc")
+	if _coc4_new_job():
+		_coc3_pc = _coc4_pc
+		var job: String = _COC4_JOBS[Global.active_simulator_quest]
+		_coc3_stage = _add_coc2_module("res://Scripts/coc4/%s.gd" % job, job)
+	elif is_coc4_4 or is_coc4_5 or is_coc4_6:
+		_coc4_prep = _add_coc2_module("res://Scripts/coc4/Coc44Prep.gd", "Coc44Prep")
+
+func _coc4_desktop(root: Control) -> void:
+	if _coc4_pc:
+		_coc4_pc.desktop(root)
 
 func _is_coc1_mission() -> bool:
 	return not is_free_build and Global.active_simulator_quest in [11, 12, 13, 14, 15, 16]
@@ -667,6 +751,7 @@ const _COC3_REMOVED := ["pc_3", "UPS3", "PLUG1_UPS3_Cable_Mesh", "PLUG2_UPS3_Cab
 ## Placed in ServerScene for COC 3 and hidden until their mission uses them.
 const _COC3_LATER := ["RJ45_TO_Printer", "RJ45_TO_Printer2", "ClipBoard"]
 const _COC3_ONLY_MODELS := ["NetworkPrinter.glb"]
+const _COC4_FORMS := ["SystemRestoreCompletionDialog"]   # a form despite its name (Coc1Ui.SKIN_SKIP)
 const _COC3_DARK_NO_MORE := ["COC3_5_RestartPrompt"]   # a form despite its name (Coc1Ui.SKIN_SKIP)
 
 ## COC 3.6 to 3.9, the jobs that run from Scripts/coc3.
@@ -734,7 +819,7 @@ func _coc3_done() -> bool:
 var _coc3_screens := {}
 
 func _coc3_screen_texture(tex: Texture2D) -> Texture2D:
-	if tex == null or tex.has_meta("coc_monitor_ready") or not _is_coc3_mission():
+	if tex == null or tex.has_meta("coc_monitor_ready") or not (_is_coc3_mission() or _is_coc4_mission()):
 		return tex
 	if _coc3_screens.has(tex):
 		return _coc3_screens[tex]
@@ -1967,7 +2052,7 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 			tasks.append({"desc": task_names_coc3_5[i], "done": _coc3_5_row_done(i)})
 	elif is_coc4_1:
 		var task_names_coc4_1 = [
-			"Power ON UPS 2 & PC 2 Hardware",
+			"Room: turn on UPS 2, then PC 2, and enter the desktop",
 			"Open System Protection via System Properties (sysdm.cpl)",
 			"Configure Protection Settings on Drive (C:)",
 			"Create Restore Point ('Before_Maintenance_RP')",
@@ -1977,21 +2062,21 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 			tasks.append({"desc": task_names_coc4_1[i], "done": _coc4_1_tasks_status[i]})
 	elif is_coc4_2:
 		var task_names_coc4_2 = [
-			"Open Control Panel & Launch Backup and Restore (sdclt)",
-			"Select \"Create a system image\" in Left Sidebar",
-			"Choose Backup Destination (Backup Drive D:)",
-			"Confirm Backup Settings & Partitions Included",
-			"Start Backup & Verify Successful Creation"
+			"Start > Control Panel > System and Security > Backup and Restore (Windows 7)",
+			"Click Create a system image on the left",
+			"Choose On a hard disk: Backup Drive (D:), then Next",
+			"Check the drives listed, then click Start backup",
+			"Wait for the backup, choose No, then click Close"
 		]
 		for i in range(task_names_coc4_2.size()):
 			tasks.append({"desc": task_names_coc4_2[i], "done": _coc4_2_tasks_status[i]})
 	elif is_coc4_3:
 		var task_names_coc4_3 = [
-			"Power ON UPS 2 & PC 2 Hardware",
-			"Run Disk Cleanup on Drive (C:)",
-			"Defragment & Optimize Drive (C:)",
-			"Run Windows Security Quick Scan",
-			"Quarantine & Remediate Threats"
+			"Room: turn on UPS 2, then PC 2, and enter the desktop",
+			"Start > Windows Administrative Tools > Disk Cleanup: choose C:, tick the files, Delete Files",
+			"Start > Windows Administrative Tools > Defragment and Optimize Drives: Optimize C:",
+			"Start > Settings > Update & Security > Windows Security: Virus & threat protection, Quick scan",
+			"Choose Quarantine, then click Start actions"
 		]
 		for i in range(task_names_coc4_3.size()):
 			tasks.append({"desc": task_names_coc4_3[i], "done": _coc4_3_tasks_status[i]})
@@ -2587,12 +2672,12 @@ func enter_assembly_mode() -> void:
 			status_label.modulate = Color(0.3, 0.9, 1.0)
 
 func _physics_process(delta: float) -> void:
-	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or _coc3_done() or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and (_is_coc4_6_completed or _coc4_6_tasks_status[4])):
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or _coc3_done() or _coc4_done() or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and (_is_coc4_6_completed or _coc4_6_tasks_status[4])):
 		if player_body:
 			player_body.velocity = Vector3.ZERO
 		return
-	# COC 1 to 3: the player stands still at an open PC screen, typing included
-	if _any_monitor_open() and (_is_coc1_mission() or _is_coc2_mission() or _is_coc3_mission()):
+	# COC 1 to 4: the player stands still at an open PC screen, typing included
+	if _any_monitor_open() and (_is_coc1_mission() or _is_coc2_mission() or _is_coc3_mission() or _is_coc4_mission()):
 		if player_body:
 			player_body.velocity = Vector3.ZERO
 		return
@@ -3053,7 +3138,8 @@ func _process(delta: float) -> void:
 			is_near_usb = false
 			is_near_usb_insert = false
 		is_near_monitor = false
-		is_looking_at_power_cable = false
+		if not is_coc4_4:      # COC 4.4 unplugs and plugs this cable with Interact
+			is_looking_at_power_cable = false
 		if not is_coc4_6 and hovered_server_button in ["USB_DESK", "USB_PC"]:
 			hovered_server_button = ""
 		if is_coc4_5:
@@ -3099,7 +3185,7 @@ func _process(delta: float) -> void:
 							_hovered_coc4_5_router_power = true
 
 				if not _coc4_5_tasks_status[0]:
-					if not _coc4_5_pc_side_connected:
+					if _coc4_5_pc_side_connected:
 						var pc_area = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main_PC_Socket")
 						if not pc_area: pc_area = find_child("RJ45_TO_PC_Main_PC_Socket", true, false)
 						if not pc_area: pc_area = get_node_or_null("AssemblyArea/Monitor_Main_PC")
@@ -4086,7 +4172,7 @@ func _process_power_cable_raycast() -> void:
 					# find the closest UNFINISHED dirt node in the PC case so cleaning never gets stuck!
 					var act_tool_lower = _active_cleaning_tool.to_lower()
 					var is_using_spray = (act_tool_lower.contains("spray") or act_tool_lower.contains("cleaning_spray")) and not act_tool_lower.contains("air")
-					if _is_aiming_at_dirt_target and _dirt_node_progress.get(_hovered_dirt_area_name, 0.0) >= 100.0 and not is_using_spray:
+					if _is_aiming_at_dirt_target and _dirt_node_progress.get(_hovered_dirt_area_name, 0.0) >= 100.0 and not is_using_spray and not is_coc4_4:
 						var dirt_root = find_child("Dirt_PC_Case", true, false)
 						if dirt_root and player_camera:
 							var ray_dir = player_camera.project_ray_normal(center_pos)
@@ -4687,6 +4773,10 @@ func _pickup_cleaning_tool(tool_name: String) -> void:
 	elif friendly_name == "Brush": glb_path = "res://assets/CLEANING TOOLS/Brush.glb"
 	elif friendly_name == "Cleaning Spray": glb_path = "res://assets/CLEANING TOOLS/Cleaning_Spray.glb"
 	elif friendly_name == "Microfiber Cloth": glb_path = "res://assets/CLEANING TOOLS/Microfiber_Cloth.glb"
+	if is_coc4_4 and _coc4_prep:
+		var new_path: String = _coc4_prep.held_tool_path(friendly_name)
+		if new_path != "":
+			glb_path = new_path
 
 	var loaded_model: Node3D = null
 	if glb_path != "" and ResourceLoader.exists(glb_path):
@@ -4806,7 +4896,8 @@ func _pickup_cleaning_tool(tool_name: String) -> void:
 		if _viewmodel_node.get_parent() != player_camera and arms_vm and friendly_name != "Side Panel":
 			# In the fist: the hand sizes, turns and places the tool from its own mesh bounds.
 			loaded_model.transform = Transform3D.IDENTITY
-			var info := arms_vm.hold_item(_viewmodel_node, tool_name)
+			var hold_key: String = "COC4_Brush" if is_coc4_4 and "Brush" in tool_name else tool_name
+			var info := arms_vm.hold_item(_viewmodel_node, hold_key)
 			if not info.is_empty():
 				_tool_in_hand = true
 				_tool_grip_base = _viewmodel_node.transform
@@ -4834,7 +4925,7 @@ func _update_tool_wobble(delta: float) -> void:
 	if _cleaning_anim_timer > 0.0:
 		var act := _active_cleaning_tool.to_lower()
 		if act.contains("cloth") or act.contains("microfiber"):
-			kind = &"wipe"
+			kind = &"wipe_flat" if is_coc4_4 else &"wipe"
 		elif act.contains("brush"):
 			kind = &"brush"
 		elif act.contains("air"):
@@ -4842,6 +4933,8 @@ func _update_tool_wobble(delta: float) -> void:
 		elif act.contains("spray"):
 			kind = &"spray"
 	arms.set_work(kind)
+	if is_coc4_4 and _coc4_prep:
+		_coc4_prep.aim_tool(arms, kind)      # the tool points at the crosshair
 
 
 const HOTBAR_TOOLS := ["Brush", "Cleaning Spray", "Microfiber Cloth", "Air Sprayer"]
@@ -4912,8 +5005,16 @@ func _unequip_active_tool() -> void:
 		_viewmodel_node.visible = false
 	_update_cleaning_hotbar_ui()
 
+## COC 4: every press, plug and pick-up stretches the arm out to the crosshair.
+func _arm_action(kind: StringName) -> void:
+	super._arm_action(kind)
+	if _is_coc4_mission() and _arms_node:
+		(_arms_node as ViewmodelArms).reach()
+
 func _hide_desk_tool_model(tool_name: String) -> void:
 	var raw_name = tool_name.replace(" ", "_")
+	if is_coc4_4 and _coc4_prep:
+		_coc4_prep.tool_taken(raw_name)
 	var names_to_check = [raw_name, tool_name, "Air_Sprayer", "Brush2", "Brush", "Cleaning_Spray", "Microfiber_Cloth"]
 
 	for t_name in names_to_check:
@@ -5222,6 +5323,8 @@ func _update_cleaning_hotbar_ui() -> void:
 func _process_5s_cleaning_lmb_input(delta: float) -> void:
 	if not (is_coc4_4 or is_free_build) or _coc4_4_tasks_status[3]: return
 	if _active_cleaning_tool == "": return
+	if is_coc4_4 and _coc4_prep and not _coc4_prep.can_clean():
+		return
 
 	if _coc4_4_spray_warning_cooldown > 0.0:
 		_coc4_4_spray_warning_cooldown -= delta
@@ -5327,6 +5430,14 @@ func _process_5s_cleaning_lmb_input(delta: float) -> void:
 				elif is_brush or is_sprayer:
 					speed_multiplier = 2.5
 
+			# COC 4.4: every tool has its own job, so all four get used
+			if is_coc4_4 and _coc4_prep:
+				var right_tool: String = _coc4_prep.tool_for(target_area)
+				is_tool_valid = _active_cleaning_tool == right_tool
+				speed_multiplier = 1.6 if is_tool_valid else 0.0
+				if not is_tool_valid and cur_prog < 100.0 and is_lmb_just_pressed:
+					_show_coc4_4_notification("Not this tool. Use the %s here." % _coc4_prep.tool_label(right_tool))
+
 			if is_tool_valid and cur_prog < 100.0 and speed_multiplier > 0.0:
 				is_actively_cleaning_target = true
 				var rate = delta * 45.0 * speed_multiplier
@@ -5355,7 +5466,10 @@ func _process_5s_cleaning_lmb_input(delta: float) -> void:
 		var is_aiming_electronic = _is_aiming_at_dirt_target and (_hovered_dirt_area_name.to_lower().contains("psu") or _hovered_dirt_area_name.to_lower().contains("hhd") or _hovered_dirt_area_name.to_lower().contains("hdd") or _hovered_dirt_area_name.to_lower().contains("cpu") or _hovered_dirt_area_name.to_lower().contains("motherboard") or _hovered_dirt_area_name.to_lower().contains("ram") or _hovered_dirt_area_name.to_lower().contains("fan"))
 		var is_forbidden_now = (is_spray_tool and is_aiming_electronic)
 
-		if not is_forbidden_now:
+		# COC 4.4: the hand only works on dust this tool can really clean
+		if is_coc4_4 and not is_actively_cleaning_target:
+			_cleaning_anim_timer = 0.0
+		elif not is_forbidden_now:
 			_cleaning_anim_timer += delta * 16.0
 			if active_model:
 				if is_brush_tool:
@@ -5382,7 +5496,7 @@ func _process_5s_cleaning_lmb_input(delta: float) -> void:
 
 		# Viewmodel tool particles (air blast only, and not forbidden)
 		if _cleaning_particles and is_instance_valid(_cleaning_particles):
-			_cleaning_particles.emitting = (is_lmb_pressed and is_air_tool and not is_forbidden_now)
+			_cleaning_particles.emitting = (is_lmb_pressed and (is_air_tool or (is_coc4_4 and is_spray_tool)) and not is_forbidden_now and (not is_coc4_4 or is_actively_cleaning_target))
 
 		# Contact Dust Particle Emission strictly restricted to Brush and Air Sprayer
 		if _dust_particles_instance and is_instance_valid(_dust_particles_instance):
@@ -5824,6 +5938,9 @@ func _remove_coc4_4_side_panel() -> void:
 
 # --- TASK 4: REINSTALL SIDE PANEL ---
 func _reinstall_coc4_4_side_panel() -> void:
+	if _coc4_prep and _coc4_prep.ppe and _coc4_prep.ppe.clipped:
+		_coc4_prep.say("Unclip the ESD strap before you close the PC.", true)
+		return
 	_side_panel_removed = false
 	Global.play_click()
 
@@ -6094,11 +6211,15 @@ func _create_task_tracker_ui_coc4_4() -> void:
 	_task_tracker_vbox.add_child(header)
 
 	var task_names = [
-		"Unplug PC Power Cable",
-		"Remove PC Case Side Panel",
-		"Perform 5S Cleaning on PC Components",
-		"Reinstall PC Case Side Panel",
-		"Reconnect Power Cable & Turn ON Main PC"
+		"Toolbox: put on gloves and mask",
+		"Table 2: wear the ESD wrist strap",
+		"Back of the Main PC: unplug the power cable",
+		"Main PC case: remove the side panel",
+		"Table 2: pick up all 4 cleaning tools",
+		"Main PC: clip the ESD strap to the case (stay close or it comes off)",
+		"Clean to 100%: brush on CPU and board, air duster on PSU and HDD, cloth inside the case, spray on the side",
+		"Main PC: unclip the strap, then put the side panel back",
+		"Back of the Main PC: plug in the power, turn on UPS_Main, then the Main PC"
 	]
 
 	_task_step_labels.clear()
@@ -6156,11 +6277,15 @@ func _update_task_tracker_coc4_4() -> void:
 	if not vbox: return
 
 	var task_names = [
-		"Unplug PC Power Cable",
-		"Remove PC Case Side Panel",
-		"Perform 5S Cleaning on PC Components",
-		"Reinstall PC Case Side Panel",
-		"Reconnect Power Cable & Turn ON Main PC"
+		"Toolbox: put on gloves and mask",
+		"Table 2: wear the ESD wrist strap",
+		"Back of the Main PC: unplug the power cable",
+		"Main PC case: remove the side panel",
+		"Table 2: pick up all 4 cleaning tools",
+		"Main PC: clip the ESD strap to the case (stay close or it comes off)",
+		"Clean to 100%: brush on CPU and board, air duster on PSU and HDD, cloth inside the case, spray on the side",
+		"Main PC: unclip the strap, then put the side panel back",
+		"Back of the Main PC: plug in the power, turn on UPS_Main, then the Main PC"
 	]
 
 	for i in range(task_names.size()):
@@ -6175,7 +6300,7 @@ func _update_task_tracker_coc4_4() -> void:
 		if hbox.get_child_count() > 1:
 			lbl = hbox.get_child(1) as Label
 
-		var is_done = _coc4_4_tasks_status[i]
+		var is_done: bool = _coc4_prep.row44(i) if _coc4_prep else false
 		if is_done:
 			if icon_lbl:
 				icon_lbl.text = "✓"
@@ -6211,6 +6336,10 @@ func _update_task_tracker_coc4_4() -> void:
 	_update_task_tracker_position()
 
 func _show_coc4_4_quest_complete_modal() -> void:
+	if _coc4_pc:
+		_is_coc4_4_completed = true
+		_coc4_pc.complete(44, "COC 4.4 COMPLETED!", "Task: Hardware Preventive Inspection & Cleaning\nStatus: SUCCESS!\n\nWore PPE and an ESD strap, isolated the power, cleaned every part with the right tool, closed the PC, and booted the system.")
+		return
 	Global.update_quest_progress(44, 100.0)
 	_is_coc4_4_completed = true
 	if player_body:
@@ -6802,6 +6931,8 @@ func _coc_step_hint(text: String) -> void:
 
 
 func _handle_interact() -> void:
+	if _coc4_prep and _coc4_prep.try_interact():
+		return      # PPE in COC 4.4, the contingency plan in COC 4.6 (Coc44Prep)
 	if is_coc4_6:
 		if _coc4_6_tasks_status[4]:
 			return
@@ -6845,6 +6976,8 @@ func _handle_interact() -> void:
 				dist_pc = player_camera.global_position.distance_to(usb_pc.global_position)
 			if _hovered_coc4_6_usb_pc or hovered_server_button == "USB_PC":
 				_coc4_6_usb_inserted = true
+				_arm_action(&"Insert")
+				await get_tree().create_timer(0.45).timeout
 				_update_coc4_6_held_usb_visual(false)
 
 				if usb_pc:
@@ -6934,29 +7067,27 @@ func _handle_interact() -> void:
 
 		# Task 1: Connect RJ45 Cable (Two-step placement)
 		if not _coc4_5_tasks_status[0]:
-			if not _coc4_5_pc_side_connected and not _hovered_coc4_5_pc_socket:
-				_coc_step_hint("Aim at the PC's network port to plug in the RJ45 cable.")
+			if not _coc4_5_pc_side_connected and not _hovered_coc4_5_router_socket:
+				_coc_step_hint("Aim at the router's port to plug in the RJ45 cable.")
 				return
-			if _coc4_5_pc_side_connected and not _hovered_coc4_5_router_socket:
-				_coc_step_hint("Now aim at the router's port to plug in the other end.")
+			if _coc4_5_pc_side_connected and not _hovered_coc4_5_pc_socket:
+				_coc_step_hint("Now aim at the PC's network port to plug in the other end.")
 				return
 			if not _coc4_5_pc_side_connected:
 				_coc4_5_pc_side_connected = true
 
-				# Make AssemblyArea/Router/RJ45_TO_PC_Main_PC_Socket visible
-				var pc_sock = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main_PC_Socket")
-				if not pc_sock: pc_sock = find_child("RJ45_TO_PC_Main_PC_Socket", true, false)
-				if pc_sock:
-					pc_sock.visible = true
-					for child in pc_sock.get_children():
+				# Router end first, the other end stays in the hand
+				_arm_action(&"Plug")
+				var r_sock = get_node_or_null("AssemblyArea/Router/RJ45 SOCKET ROUTER")
+				if r_sock:
+					r_sock.visible = true
+					for child in r_sock.get_children():
 						if "visible" in child: child.visible = true
-
-				# Transition CableManager to state 3 (CONNECTED_PC) to render stretching blue cable
 				var cm = get_node_or_null("CableManager")
 				if cm:
 					cm.visible = true
 					cm.process_mode = PROCESS_MODE_INHERIT
-					cm.transition_to_state(3) # CableState.CONNECTED_PC
+					cm.transition_to_state(2) # CableState.CONNECTED_ROUTER
 
 				var click_sfx = load("res://Sounds/placing.mp3")
 				if click_sfx:
@@ -6967,7 +7098,8 @@ func _handle_interact() -> void:
 					ap.finished.connect(ap.queue_free)
 				return
 			else:
-				# Complete connection at Router side
+				# The second end goes into the PC
+				_arm_action(&"Plug")
 				var cm = get_node_or_null("CableManager")
 				if cm:
 					cm.transition_to_state(4) # CableState.CONNECTED_BOTH
@@ -7204,15 +7336,15 @@ func _handle_interact() -> void:
 			if _is_near_coc2_1_chair or (is_near_rj45 and is_looking_at_rj45):
 				enter_crimping_mode()
 		return
-	if (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or _coc3_done() or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and _is_coc4_6_completed):
+	if (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or _coc3_done() or _coc4_done() or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and _is_coc4_6_completed):
 		return
 	super._handle_interact()
 
 func _input(event: InputEvent) -> void:
-	if _coc3_done() and event is InputEventKey:
+	if (_coc3_done() or _coc4_done()) and event is InputEventKey:
 		get_viewport().set_input_as_handled()
 		return
-	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or _coc3_done() or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and _is_coc4_6_completed):
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or _coc3_done() or _coc4_done() or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and _is_coc4_6_completed):
 		if Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
 			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		if event is InputEventMouseMotion:
@@ -7263,7 +7395,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not event:
 		return
 
-	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or _coc3_done() or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and _is_coc4_6_completed):
+	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or _coc3_done() or _coc4_done() or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and _is_coc4_6_completed):
 		get_viewport().set_input_as_handled()
 		return
 
@@ -7483,6 +7615,9 @@ func _update_arms_visibility() -> void:
 		return
 	if _coc3_stage and _coc3_stage.holding():
 		_set_arms_visible(true, "grab")     # the LAN cable in the fist (Coc38Printer)
+		return
+	if _coc4_prep and _coc4_prep.holding():
+		_set_arms_visible(true, "grab")     # the RJ45 in the fist, both gloved hands (Coc44Prep)
 		return
 	if not (is_coc1_1 and is_assembly_mode and _coc1_1_prep and _arms_node):
 		_coc1_1_arm_tracking = false
@@ -9171,6 +9306,7 @@ func _setup_coc4_5_desktop_ui(root: Control) -> void:
 	_update_coc4_5_tray(root)
 	_place_task_tracker_behind_windows(root)
 	_update_task_tracker_coc4_5()
+	_coc4_desktop(root)
 
 func _update_coc4_5_hud(_unused_root: Control = null) -> void:
 	_update_task_tracker_coc4_5()
@@ -9237,11 +9373,11 @@ func _create_task_tracker_ui_coc4_5() -> void:
 	_task_tracker_vbox.add_child(header)
 
 	var task_names = [
-		"Connect RJ45 Cable to PC Socket",
-		"Power Cycle Router (5s Reset)",
-		"Power ON PC & Run 'ipconfig /renew'",
-		"Perform Gateway & DNS Ping Tests",
-		"Verify Web Browser Internet Access"
+		"Plug the RJ45 cable into the router, then into the Main PC LAN port",
+		"Press the router's power button and wait 5 seconds",
+		"Turn on UPS_Main and the Main PC, then Start > Command Prompt: ipconfig /renew",
+		"Command Prompt: ping 192.168.1.1 and ping 8.8.8.8",
+		"Start > WaysBrowser: check internet access"
 	]
 
 	_task_step_labels.clear()
@@ -9304,11 +9440,11 @@ func _update_task_tracker_coc4_5() -> void:
 	if not vbox: return
 
 	var task_names = [
-		"Connect RJ45 Cable to PC Socket",
-		"Power Cycle Router (5s Reset)",
-		"Power ON PC & Run 'ipconfig /renew'",
-		"Perform Gateway & DNS Ping Tests",
-		"Verify Web Browser Internet Access"
+		"Plug the RJ45 cable into the router, then into the Main PC LAN port",
+		"Press the router's power button and wait 5 seconds",
+		"Turn on UPS_Main and the Main PC, then Start > Command Prompt: ipconfig /renew",
+		"Command Prompt: ping 192.168.1.1 and ping 8.8.8.8",
+		"Start > WaysBrowser: check internet access"
 	]
 
 	for i in range(task_names.size()):
@@ -10057,6 +10193,10 @@ func _show_coc4_5_browser_window(root: Control) -> void:
 		)
 
 func _show_coc4_5_quest_complete_modal(root: Control = null) -> void:
+	if _coc4_pc:
+		_is_coc4_5_completed = true
+		_coc4_pc.complete(45, "COC 4.5 COMPLETED!", "Task: Network & Connection Troubleshooting\nStatus: SUCCESS!\n\nConnected the RJ45 cable, power cycled the router, renewed the IP address, passed the ping tests, and verified internet access in the browser.")
+		return
 	_is_coc4_5_completed = true
 	if player_body:
 		player_body.velocity = Vector3.ZERO
@@ -29421,7 +29561,7 @@ func _setup_coc4_1_environment() -> void:
 		var cable2 = server_cables.get_node_or_null("RJ45_TO_PC2_Cable_Mesh")
 		if cable2: cable2.visible = true
 
-	# Hardware starts OFF for Task 1: "Power ON UPS 2 & PC 2 Hardware"
+	# Hardware starts OFF for Task 1: "Room: turn on UPS 2, then PC 2, and enter the desktop"
 	var ups2_parent = get_node_or_null("UPS2")
 	if not ups2_parent: ups2_parent = find_child("UPS2", true, false)
 	if not ups2_parent: ups2_parent = get_node_or_null("UPS_2")
@@ -29772,7 +29912,7 @@ func _create_task_tracker_ui_coc4_1() -> void:
 	_task_tracker_vbox.add_child(header)
 
 	var task_names = [
-		"Power ON UPS 2 & PC 2 Hardware",
+		"Room: turn on UPS 2, then PC 2, and enter the desktop",
 		"Open System Protection via System Properties (sysdm.cpl)",
 		"Configure Protection Settings on Drive (C:)",
 		"Create Restore Point ('Before_Maintenance_RP')",
@@ -29834,7 +29974,7 @@ func _update_task_tracker_coc4_1() -> void:
 	if not vbox: return
 
 	var task_names = [
-		"Power ON UPS 2 & PC 2 Hardware",
+		"Room: turn on UPS 2, then PC 2, and enter the desktop",
 		"Open System Protection via System Properties (sysdm.cpl)",
 		"Configure Protection Settings on Drive (C:)",
 		"Create Restore Point ('Before_Maintenance_RP')",
@@ -29982,6 +30122,7 @@ func _setup_coc4_1_desktop_ui(root: Control) -> void:
 
 	_place_task_tracker_behind_windows(root)
 	_update_task_tracker_coc4_1()
+	_coc4_desktop(root)
 
 func _toggle_coc4_1_start_menu(root: Control) -> void:
 	var existing = root.get_node_or_null("COC41_StartMenuPopup")
@@ -31395,6 +31536,11 @@ func _check_coc4_1_overall_completion() -> void:
 	)
 
 func _show_coc4_1_completion_modal(parent_root: Node) -> void:
+	if _coc4_pc:
+		_stop_coc4_1_pc2_flashing()
+		_stop_coc4_1_ups2_flashing()
+		_coc4_pc.complete(41, "COC 4.1 COMPLETED!", "Task: Create System Restore Point & Registry Backup\nStatus: SUCCESS!\n\nConfigured System Protection on Drive (C:), created restore point 'Before_Maintenance_RP', and exported a full backup 'Registry_Backup.reg'.")
+		return
 	Global.update_quest_progress(41, 100.0)
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_stop_coc4_1_pc2_flashing()
@@ -32005,11 +32151,12 @@ func _create_task_tracker_ui_coc4_2() -> void:
 	_task_tracker_vbox.add_child(header)
 
 	var task_names = [
-		"Open Control Panel & Launch Backup and Restore (sdclt)",
-		"Select \"Create a system image\" in Left Sidebar",
-		"Choose Backup Destination (Backup Drive D:)",
-		"Confirm Backup Settings & Partitions Included",
-		"Start Backup & Verify Successful Creation"
+		"Room: turn on UPS 2, then PC 2, and enter the desktop",
+		"Start > Control Panel > System and Security > Backup and Restore (Windows 7)",
+		"Click Create a system image on the left",
+		"Choose On a hard disk: Backup Drive (D:), then Next",
+		"Check the drives listed, then click Start backup",
+		"Wait for the backup, choose No, then click Close"
 	]
 
 	_task_step_labels.clear()
@@ -32067,11 +32214,12 @@ func _update_task_tracker_coc4_2() -> void:
 	if not vbox: return
 
 	var task_names = [
-		"Open Control Panel & Launch Backup and Restore (sdclt)",
-		"Select \"Create a system image\" in Left Sidebar",
-		"Choose Backup Destination (Backup Drive D:)",
-		"Confirm Backup Settings & Partitions Included",
-		"Start Backup & Verify Successful Creation"
+		"Room: turn on UPS 2, then PC 2, and enter the desktop",
+		"Start > Control Panel > System and Security > Backup and Restore (Windows 7)",
+		"Click Create a system image on the left",
+		"Choose On a hard disk: Backup Drive (D:), then Next",
+		"Check the drives listed, then click Start backup",
+		"Wait for the backup, choose No, then click Close"
 	]
 
 	for i in range(task_names.size()):
@@ -32087,7 +32235,7 @@ func _update_task_tracker_coc4_2() -> void:
 		var icon_lbl = icon_box.get_node_or_null("IconLabel") as Label if icon_box else null
 		var lbl = hbox.get_child(1) as Label if hbox.get_child_count() > 1 else null
 
-		var is_done = _coc4_2_tasks_status[i] if i < _coc4_2_tasks_status.size() else false
+		var is_done: bool = (_get_ups_power(2) and _get_pc_power(2)) if i == 0 else _coc4_2_tasks_status[i - 1]
 		if lbl:
 			lbl.text = task_names[i]
 
@@ -32217,6 +32365,7 @@ func _setup_coc4_2_desktop_ui(root: Control) -> void:
 	)
 	root.add_child(logo_btn)
 	root.move_child(logo_btn, root.get_child_count() - 1)
+	_coc4_desktop(root)
 
 func _show_coc4_2_error_modal(root: Control, title_text: String, on_closed_callback: Callable = Callable(), msg_text: String = "") -> void:
 	var existing = root.get_node_or_null("COC42_ErrorModal")
@@ -33266,6 +33415,12 @@ func _check_coc4_2_overall_completion() -> void:
 	)
 
 func _show_coc4_2_completion_modal(parent_root: Node) -> void:
+	if _coc4_pc:
+		_is_coc4_2_completed = true
+		_stop_coc4_2_pc2_flashing()
+		_stop_coc4_2_ups2_flashing()
+		_coc4_pc.complete(42, "COC 4.2 COMPLETED!", "Task: Create Full System Image Backup\nStatus: SUCCESS!\n\nOpened Backup and Restore, set the destination to Backup Drive (D:), confirmed the system partitions, and completed the full image.")
+		return
 	Global.update_quest_progress(42, 100.0)
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_is_coc4_2_completed = true
@@ -33898,11 +34053,11 @@ func _create_task_tracker_ui_coc4_3() -> void:
 	_task_tracker_vbox.add_child(header)
 
 	var task_names = [
-		"Power ON UPS 2 & PC 2 Hardware",
-		"Run Disk Cleanup on Drive (C:)",
-		"Defragment & Optimize Drive (C:)",
-		"Run Windows Security Quick Scan",
-		"Quarantine & Remediate Threats"
+		"Room: turn on UPS 2, then PC 2, and enter the desktop",
+		"Start > Windows Administrative Tools > Disk Cleanup: choose C:, tick the files, Delete Files",
+		"Start > Windows Administrative Tools > Defragment and Optimize Drives: Optimize C:",
+		"Start > Settings > Update & Security > Windows Security: Virus & threat protection, Quick scan",
+		"Choose Quarantine, then click Start actions"
 	]
 
 	_task_step_labels.clear()
@@ -33960,11 +34115,11 @@ func _update_task_tracker_coc4_3() -> void:
 	if not vbox: return
 
 	var task_names = [
-		"Power ON UPS 2 & PC 2 Hardware",
-		"Run Disk Cleanup on Drive (C:)",
-		"Defragment & Optimize Drive (C:)",
-		"Run Windows Security Quick Scan",
-		"Quarantine & Remediate Threats"
+		"Room: turn on UPS 2, then PC 2, and enter the desktop",
+		"Start > Windows Administrative Tools > Disk Cleanup: choose C:, tick the files, Delete Files",
+		"Start > Windows Administrative Tools > Defragment and Optimize Drives: Optimize C:",
+		"Start > Settings > Update & Security > Windows Security: Virus & threat protection, Quick scan",
+		"Choose Quarantine, then click Start actions"
 	]
 
 	for i in range(task_names.size()):
@@ -34095,6 +34250,7 @@ func _setup_coc4_3_desktop_ui(root: Control) -> void:
 			if event.keycode == KEY_R and (event.meta_pressed or event.ctrl_pressed or event.alt_pressed):
 				_open_coc4_3_run_dialog(root)
 	)
+	_coc4_desktop(root)
 
 func _close_coc4_3_start_menu(root: Control) -> void:
 	if not root or not is_instance_valid(root): return
@@ -35604,6 +35760,12 @@ func _check_coc4_3_overall_completion() -> void:
 	)
 
 func _show_coc4_3_completion_modal(parent_root: Node) -> void:
+	if _coc4_pc:
+		_is_coc4_3_completed = true
+		_stop_coc4_3_pc2_flashing()
+		_stop_coc4_3_ups2_flashing()
+		_coc4_pc.complete(43, "COC 4.3 COMPLETED!", "Task: Software Maintenance & Threat Remediation\nStatus: SUCCESS!\n\nRan Disk Cleanup, optimized Drive (C:), performed a Quick Scan in Windows Security, and removed the detected threat.")
+		return
 	Global.update_quest_progress(43, 100.0)
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_is_coc4_3_completed = true
@@ -35985,7 +36147,7 @@ func _set_coc4_6_light_indicator(col: Color) -> void:
 				child.visible = true
 
 func _update_coc4_6_blinking_guides() -> void:
-	if not is_coc4_6 or _is_coc4_6_completed:
+	if not is_coc4_6 or _is_coc4_6_completed or _coc4_prep == null or not _coc4_prep.ready_to_work:
 		_stop_coc4_6_usb_desk_flashing()
 		_stop_coc4_6_usb_pc_flashing()
 		_stop_coc4_6_ups_main_flashing()
@@ -36083,11 +36245,12 @@ func _create_task_tracker_ui_coc4_6() -> void:
 	_task_tracker_vbox.add_child(header)
 
 	var task_names = [
-		"Pick Up & Insert USB Recovery Media",
-		"Power ON UPS & Main PC, then Access OS Desktop",
-		"Open System Protection (sysdm.cpl)",
-		"Run System Restore Wizard to Baseline",
-		"Perform System Restart & Verify Recovery"
+		"Clipboard: read the Contingency Plan",
+		"Desk: pick up the Recovery USB and insert it in the Main PC",
+		"Room: turn on UPS_Main, then the Main PC, and enter the desktop",
+		"Start > Control Panel > System and Security > System: open System Protection",
+		"System Restore: choose the baseline point, Finish, then Yes",
+		"Wait for the restart, enter the desktop, then click Close"
 	]
 
 	_task_step_labels.clear()
@@ -36151,11 +36314,12 @@ func _update_task_tracker_coc4_6() -> void:
 	if not vbox: return
 
 	var task_names = [
-		"Pick Up & Insert USB Recovery Media",
-		"Power ON UPS & Main PC, then Access OS Desktop",
-		"Open System Protection (sysdm.cpl)",
-		"Run System Restore Wizard to Baseline",
-		"Perform System Restart & Verify Recovery"
+		"Clipboard: read the Contingency Plan",
+		"Desk: pick up the Recovery USB and insert it in the Main PC",
+		"Room: turn on UPS_Main, then the Main PC, and enter the desktop",
+		"Start > Control Panel > System and Security > System: open System Protection",
+		"System Restore: choose the baseline point, Finish, then Yes",
+		"Wait for the restart, enter the desktop, then click Close"
 	]
 
 	for i in range(task_names.size()):
@@ -36170,7 +36334,7 @@ func _update_task_tracker_coc4_6() -> void:
 		if hbox.get_child_count() > 1:
 			lbl = hbox.get_child(1) as Label
 
-		var is_done = _coc4_6_tasks_status[i]
+		var is_done = ((_coc4_prep != null and _coc4_prep.ready_to_work) if i == 0 else _coc4_6_tasks_status[i - 1])
 		if is_done:
 			if icon_lbl:
 				icon_lbl.text = "✓"
@@ -36665,6 +36829,7 @@ func _setup_coc4_6_desktop_ui(root: Control) -> void:
 
 	_place_task_tracker_behind_windows(root)
 	_update_task_tracker_coc4_6()
+	_coc4_desktop(root)
 
 func _show_coc4_6_this_pc_context_menu(root: Control, global_pos: Vector2) -> void:
 	if not root or not is_instance_valid(root): return
@@ -36742,11 +36907,11 @@ func _open_coc4_6_run_dialog(root: Control) -> void:
 	style.border_width_right = 2
 	style.border_width_bottom = 2
 	style.set_corner_radius_all(6)
+	style.set_content_margin_all(10)
 	win.add_theme_stylebox_override("panel", style)
 
 	var vbox = VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 8)
-	vbox.set_content_margin_all(10)
 	win.add_child(vbox)
 
 	var title_hbox = HBoxContainer.new()
@@ -37884,6 +38049,8 @@ func _show_coc4_6_reboot_simulation(root: Control) -> void:
 
 func _show_coc4_6_completion_dialog(root: Control) -> void:
 	if not root: return
+	if _coc4_pc:
+		_coc4_pc.after_restart(root)
 	_update_coc4_6_monitor_sub_instruction(root, "Review restoration confirmation and click [Close] to complete recovery.")
 
 	# Ensure previous sysdm.cpl window is closed
@@ -37966,12 +38133,16 @@ func _show_coc4_6_completion_dialog(root: Control) -> void:
 		var exit_btn = root.get_node_or_null("ExitMonitorButton")
 		if exit_btn: exit_btn.visible = false
 
-		_show_coc4_6_quest_complete_modal(root)
+		get_tree().create_timer(3.0).timeout.connect(func(): _show_coc4_6_quest_complete_modal(root))
 	)
 	c_btn_hbox.add_child(close_btn)
 	c_vbox.add_child(c_btn_hbox)
 
 func _show_coc4_6_quest_complete_modal(root: Control = null) -> void:
+	if _coc4_pc:
+		_is_coc4_6_completed = true
+		_coc4_pc.complete(46, "COC 4.6 COMPLETED!", "Task: System Recovery & Disaster Restore\nStatus: SUCCESS!\n\nFollowed the contingency plan, connected the Recovery USB, ran System Restore to the baseline point, and verified the recovery.")
+		return
 	_is_coc4_6_completed = true
 	if player_body:
 		player_body.velocity = Vector3.ZERO

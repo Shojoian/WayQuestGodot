@@ -77,7 +77,7 @@ func _on_mission_completed(quest_id: int) -> void:
 		return
 	QuizHistory.mark_mission_quiz_given(quest_id)
 	var coc := ""
-	if quest_id >= 11 and quest_id <= 46 and quest_id % 10 != 0:
+	if quest_id >= 11 and quest_id <= 49 and quest_id % 10 != 0:
 		coc = "COC %d.%d" % [quest_id / 10, quest_id % 10]
 	var pool := _load_questions()
 	var picked := _select_questions(pool, coc)
@@ -240,7 +240,7 @@ func _select_questions(pool: Array, coc_override: String = "") -> Array:
 ## "COC 4.4" when the player is in simulator quest 44, "" otherwise (free build, old quests).
 func _current_coc_label() -> String:
 	var id: int = Global.active_simulator_quest
-	if id >= 11 and id <= 46 and id % 10 != 0:
+	if id >= 11 and id <= 49 and id % 10 != 0:
 		return "COC %d.%d" % [id / 10, id % 10]
 	return ""
 
