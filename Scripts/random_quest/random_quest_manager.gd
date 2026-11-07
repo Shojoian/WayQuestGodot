@@ -23,6 +23,7 @@ const INSPECT_RANGE := 13.0
 const GIVER_SPEED := 6.5
 ## The diagnosis opens by itself when the player walks up to the fault marker.
 const AUTO_INSPECT_RANGE := 7.0
+const TALK_DISTANCE := 7.0           # the giver stops this far from the player (about 2 m), fully in view
 const GIVER_HEIGHT := 6.2
 
 const GIVERS := {
@@ -184,7 +185,9 @@ func _process(delta: float) -> void:
 	_animate_beacon(delta)
 	match state:
 		State.IDLE:
-			if _is_calm():
+			# The next giver comes in only once the last one has walked out (two givers at once, one
+			# left behind in the room, otherwise)
+			if _is_calm() and not _leaving:
 				_next_job_in -= delta
 				if _next_job_in <= 0.0:
 					start_job()
@@ -237,6 +240,10 @@ func _near_beacon() -> bool:
 # --------------------------------------------------------------------------------------------------
 # Giver NPC
 func _spawn_giver(key: String) -> void:
+	if _giver and is_instance_valid(_giver):
+		_giver.queue_free()                   # never two givers: a previous one still on its way out goes
+	_leaving = false
+	_leave_route = []
 	_giver = Node3D.new()
 	_giver.name = "RandomQuestGiver"
 	host.add_child(_giver)
@@ -252,8 +259,8 @@ func _spawn_giver(key: String) -> void:
 	_giver_spawn = Vector3(AmbientStudent.DOOR_X + 3.0, FLOOR_Y, AmbientStudent.DOOR_Z)
 	# Down the aisle to the player's row; when the player stands in the aisle, stop a few steps short.
 	var row_z := origin.z
-	if absf(origin.x - AmbientStudent.AISLE_X) < 3.0:
-		row_z = origin.z - signf(origin.z - AmbientStudent.DOOR_Z) * 4.0
+	if absf(origin.x - AmbientStudent.AISLE_X) < TALK_DISTANCE:
+		row_z = origin.z - signf(origin.z - AmbientStudent.DOOR_Z) * TALK_DISTANCE
 	_giver_stand = Vector3(AmbientStudent.AISLE_X, FLOOR_Y, row_z)
 	_giver_route = [door_in, aisle]
 	_leave_route = []
@@ -299,7 +306,14 @@ func _walk_giver(delta: float) -> void:
 	if to.length() < 0.5 and not _giver_route.is_empty():
 		_giver_route.remove_at(0)
 		return
-	if to.length() < 0.5:
+	# On the last stretch, stop at talking distance from where the player is now (they may have moved)
+	var pl := _player()
+	var near_player := false
+	if pl and _giver_route.is_empty():
+		var gap := pl.global_position - _giver.global_position
+		gap.y = 0.0
+		near_player = gap.length() < TALK_DISTANCE
+	if to.length() < 0.5 or near_player:
 		_giver_human.look_target = _player()
 		_giver_human.anim_player.speed_scale = 1.0
 		_giver_human.anim_player.play(&"talk")
@@ -354,8 +368,25 @@ func _enter_briefing() -> void:
 	_speech_text.text = String(problem["intro"])
 	_speech.visible = true
 	_speech_ok.grab_focus.call_deferred()
+	_look_at_giver()
 	_freeze_for_briefing()
 	_refresh_card()
+
+
+## Turns the player to the giver, eyes on their face, so the briefing is not given to their back.
+func _look_at_giver() -> void:
+	var body := _player()
+	var cam: Camera3D = host.get("player_camera") as Camera3D
+	if body == null or _giver == null:
+		return
+	var d := _giver.global_position - body.global_position
+	body.rotation.y = atan2(-d.x, -d.z)
+	if cam:
+		var face_y := _giver.global_position.y + GIVER_HEIGHT * 0.9
+		var flat := Vector2(d.x, d.z).length()
+		# Look a little below the face so it sits in the upper third, above the speech box
+		var below := deg_to_rad(cam.fov) * 0.18
+		cam.rotation.x = clampf(atan2(face_y - cam.global_position.y, flat) - below, -0.5, 0.5)
 
 
 ## While the giver talks the cursor is shown and the player cannot move (same as the repair dialog).
@@ -368,6 +399,8 @@ func _freeze_for_briefing() -> void:
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	for a in [&"move_forward", &"move_back", &"move_left", &"move_right", &"jump", &"sprint", &"interact", &"use_tool"]:
 		Input.action_release(a)
+	if _giver:
+		_giver.process_mode = Node.PROCESS_MODE_ALWAYS     # keeps talking and turning while the room is frozen
 	get_tree().paused = true
 
 
@@ -375,6 +408,8 @@ func _unfreeze_after_briefing() -> void:
 	if not _brief_frozen:
 		return
 	_brief_frozen = false
+	if _giver:
+		_giver.process_mode = Node.PROCESS_MODE_INHERIT
 	get_tree().paused = _brief_was_paused
 	if _brief_mouse == Input.MOUSE_MODE_CAPTURED and not Global.is_mobile:
 		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
@@ -395,7 +430,7 @@ func _on_speech_ok() -> void:
 
 
 func _anchor_node(target: String) -> Node3D:
-	var node_name := {"pc": "AssemblyArea", "ups": "UPS_Main", "switch": "SERVER_SWITCH", "desk": "Brush"}.get(target, "AssemblyArea") as String
+	var node_name := {"pc": "AssemblyArea", "ups": "UPS_Main", "switch": "SERVER_SWITCH", "desk": "Cleaning_Spray"}.get(target, "AssemblyArea") as String
 	var n := host.find_child(node_name, true, false) as Node3D
 	if n == null:
 		n = host.find_child("AssemblyArea", true, false) as Node3D

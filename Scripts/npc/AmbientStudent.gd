@@ -98,11 +98,11 @@ func _begin_walk_in(index: int) -> void:
 	var seat := global_position
 	_path = [Vector3(DOOR_X - 1.5, seat.y, DOOR_Z), Vector3(AISLE_X, seat.y, DOOR_Z),
 			Vector3(AISLE_X, seat.y, seat.z), seat]
-	global_position = Vector3(DOOR_X + 3.0, seat.y, DOOR_Z)
-	humanoid.position = Vector3.ZERO
 	var chair := get_node_or_null("Chair")
 	if chair:
-		chair.reparent(host)             # the chair stays at the seat
+		chair.reparent(host)             # the chair stays at the seat (before the student moves to the door)
+	global_position = Vector3(DOOR_X + 3.0, seat.y, DOOR_Z)
+	humanoid.position = Vector3.ZERO
 	_wait = index * 4.0 + randf_range(0.5, 2.0)
 	visible = false
 	_walking = true
@@ -185,6 +185,7 @@ func _build(index: int) -> void:
 	humanoid.skin_color = look["skin"]
 	humanoid.hair_style = LowPolyHumanoid.HairStyle.SHORT if int(look["style"]) == 0 else LowPolyHumanoid.HairStyle.BOB
 	humanoid.build = randf_range(0.85, 1.0)
+	humanoid.model_glb = LowPolyHumanoid.STUDENT_MODELS[(index + randi()) % LowPolyHumanoid.STUDENT_MODELS.size()]
 	add_child(humanoid)
 	# The hips drop to the seat; the humanoid's own scale maps its units to the room's.
 	humanoid.position = Vector3(0, 0, 0.35)       # slightly forward of the chair back

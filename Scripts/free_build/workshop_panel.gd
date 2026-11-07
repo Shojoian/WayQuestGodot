@@ -17,7 +17,7 @@ var _confirm_restart: bool = false
 # name -> [icon, label, node to look at, offset from that node to stand at (x, z)]
 const STATIONS := [
 	["🖥", "Workstation", "AssemblyArea", Vector2(3.8, 3.2)],
-	["🧹", "Cleaning tools", "Brush", Vector2(2.4, 1.8)],
+	["🧹", "Cleaning tools", "Cleaning_Spray", Vector2(2.4, 1.8)],
 	["🗄", "Parts cabinet", "PartsCabinet", Vector2(-6.5, 0.0)],
 	["🌐", "Router & UPS", "UPS_Main", Vector2(0.0, 3.4)],
 	["🗄", "Server switch", "SERVER_SWITCH", Vector2(-3.2, -3.0)],
@@ -223,6 +223,10 @@ func _travel(st: Array) -> void:
 	var target: Node3D = host.find_child(st[2], true, false) as Node3D
 	var stand: Vector3
 	var look_at_point: Vector3
+	if st[2] == "AssemblyArea" and stand_at_chair(host):
+		_panel.visible = false               # next to the chair, so Interact sits down right away
+		_open_btn.text = _open_label()
+		return
 	if st[2] == "AssemblyArea" and _spawn_xform != Transform3D.IDENTITY:
 		stand = _spawn_xform.origin          # the spawn point already faces the workstation
 		look_at_point = target.global_position if target else stand + Vector3.FORWARD
@@ -243,8 +247,30 @@ func _travel(st: Array) -> void:
 	_open_btn.text = _open_label()
 
 
-## Spiral outwards from `wanted` until the player's collision shape fits there.
+## Puts the player next to the workstation chair (in reach to sit), facing the workstation.
+## Returns false when the scene has no chair.
+static func stand_at_chair(host_node: Node) -> bool:
+	var chair: Node3D = host_node.get("chair_area") as Node3D
+	var body: CharacterBody3D = host_node.get("player_body") as CharacterBody3D
+	if chair == null or body == null:
+		return false
+	var wanted := Vector3(chair.global_position.x, body.global_position.y, chair.global_position.z)
+	var stand := free_spot_near(body, wanted)
+	body.global_position = stand
+	body.velocity = Vector3.ZERO
+	var area: Node3D = host_node.get_node_or_null("AssemblyArea") as Node3D
+	if area:
+		var d := area.global_position - stand
+		body.rotation.y = atan2(-d.x, -d.z)
+	return true
+
+
 func _free_spot_near(body: CharacterBody3D, wanted: Vector3) -> Vector3:
+	return free_spot_near(body, wanted)
+
+
+## Spiral outwards from `wanted` until the player's collision shape fits there.
+static func free_spot_near(body: CharacterBody3D, wanted: Vector3) -> Vector3:
 	var xf := body.global_transform
 	for ring in 8:
 		var steps := 1 if ring == 0 else 8

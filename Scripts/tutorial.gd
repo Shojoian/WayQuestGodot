@@ -497,8 +497,7 @@ func _start_step(step: Step) -> void:
 	_update_table_nodes_visibility_and_glow(step)
 	
 	if teacher_3d and is_instance_valid(teacher_3d):
-		var is_sitting_step = step >= Step.EXPLAIN_INTRO and step <= Step.EXPLAIN_OUTRO
-		teacher_3d.global_position.y = (2.486 - 0.6) if is_sitting_step else 2.486
+		_apply_teacher_seat(step >= Step.EXPLAIN_INTRO and step <= Step.EXPLAIN_OUTRO)
 	
 	if step == Step.INTRO_APPROACH_TEACHER or step == Step.OS_INSTALLING:
 		is_dialogue_active = false
@@ -1834,6 +1833,48 @@ func _install_animated_teacher() -> void:
 	for mesh in teacher_3d.find_children("*", "MeshInstance3D", true, false):
 		(mesh as MeshInstance3D).visible = false
 	teacher_3d.add_child(sophie)
+	_add_teacher_chair(sophie)
+	_apply_teacher_seat(current_step >= Step.EXPLAIN_INTRO and current_step <= Step.EXPLAIN_OUTRO)
+
+
+## A chair under the animated Sophie (child of her, so it turns with her), shown while she sits.
+func _add_teacher_chair(sophie: LowPolyHumanoid) -> void:
+	var scene := load("res://assets/chair.glb") as PackedScene
+	if scene == null:
+		return
+	var chair := scene.instantiate() as Node3D
+	chair.name = "TeacherChair"
+	sophie.add_child(chair)
+	var inv := sophie.global_transform.affine_inverse()
+	var box := AABB()
+	var first := true
+	for m in chair.find_children("*", "MeshInstance3D", true, false):
+		var b: AABB = inv * (m as MeshInstance3D).global_transform * (m as MeshInstance3D).get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	if first or box.size.y < 0.0001:
+		chair.queue_free()
+		return
+	# Sophie's own units (she is built 1.86 tall): the seat just under her seated hips (0.53).
+	var k := 0.49 / box.size.y
+	chair.scale = Vector3.ONE * k
+	var c := box.get_center()
+	chair.position = Vector3(-c.x * k, -box.position.y * k, -c.z * k + 0.06)   # a little behind the hips
+	chair.visible = false
+
+
+## Explain steps: the animated Sophie sits on her chair; the old static model was just lowered instead.
+func _apply_teacher_seat(sitting: bool) -> void:
+	var sophie := teacher_3d.get_node_or_null("AnimatedSophie") as LowPolyHumanoid
+	if sophie == null:
+		teacher_3d.global_position.y = (2.486 - 0.6) if sitting else 2.486
+		return
+	teacher_3d.global_position.y = 2.486
+	if sophie.seated != sitting:
+		sophie.set_seated(sitting)
+	var chair := sophie.get_node_or_null("TeacherChair") as Node3D
+	if chair:
+		chair.visible = sitting
 
 func _draw_path_to(target: Vector3) -> void:
 	_clear_path()

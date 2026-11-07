@@ -60,7 +60,7 @@ func _build() -> void:
 	v.add_theme_constant_override("separation", 6)
 	_drawer.add_child(v)
 	v.add_child(UITheme.label(("🗄  Parts drawer  %s" % FreeBuildWorkshop.key_hint(&"toggle_parts")).strip_edges(), 16, UITheme.ACCENT))
-	var hint := UITheme.label("The PC starts built. Sit at the workstation, tap an installed part and press E to take it out; tap it again here to reinstall it.", 11, UITheme.MUTED)
+	var hint := UITheme.label("The PC starts built. Tap a part: you sit down at the workstation, where the parts list is on the left. Pick an installed part and press E to take it out; pick it again to put it back in.", 11, UITheme.MUTED)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.custom_minimum_size.x = DRAWER_W - 30
 	v.add_child(hint)
@@ -200,7 +200,17 @@ func _missing(data: PCComponentData) -> Array[String]:
 func _on_card(data: PCComponentData, is_in: bool, ready: bool) -> void:
 	Global.play_click()
 	if not bool(host.get("is_assembly_mode")):
-		_toast("Sit at the workstation chair (press E near it) to install parts.")
+		# Parts are taken out and put in at the workstation: go there and sit, then do it.
+		var why: String = str(host.call("_free_busy_reason", "seat")) if host.has_method("_free_busy_reason") else ""
+		if why == "" and FreeBuildWorkshop.stand_at_chair(host) and host.has_method("enter_assembly_mode"):
+			set_open(false)
+			host.call("enter_assembly_mode")
+			await get_tree().create_timer(0.7).timeout
+			if is_instance_valid(host) and bool(host.get("is_assembly_mode")):
+				var sm = host.call("get_state_manager")
+				_on_card(data, sm.is_part_installed(data.part_name), sm.are_dependencies_met(data.required_dependencies))
+			return
+		_toast("Sit at the workstation chair (press E near it) to install parts." if why == "" else "One thing at a time: you are %s." % why)
 		return
 	if is_in:
 		var cur: String = str(host.get("selected_part_name"))

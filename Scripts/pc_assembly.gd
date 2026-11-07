@@ -1298,13 +1298,17 @@ func update_hud() -> void:
 					next_part = data.part_name
 					break
 		var is_pc_assembly_scene = not Global.is_tutorial_mode and Global.active_simulator_quest == 0
-		if is_pc_assembly_scene and selected_part_name != "" and sm.is_part_installed(selected_part_name):
+		if Global.is_free_build and not is_assembly_mode:
+			# Standing: the parts drawer, the Workshop and the Random Quest card say what to do; a
+			# leftover build hint here only covered the screen (and Random Quest's dialogs).
+			status_label.text = ""
+		elif is_pc_assembly_scene and selected_part_name != "" and sm.is_part_installed(selected_part_name):
 			status_label.text = "Press E to Remove"
 		elif next_part != "":
 			status_label.text = "Install the %s next." % _get_display_name(next_part)
 		elif Global.is_free_build:
 			# Free Build starts with the PC built: say how to take it apart instead of "all installed".
-			status_label.text = "The PC is built. Sit at the workstation and pick a part in the drawer to take it out." if not is_assembly_mode else "Pick an installed part in the list, then press E to remove it."
+			status_label.text = "Pick an installed part in the list, then press E to remove it."
 		else:
 			status_label.text = "All parts installed successfully!"
 
@@ -2657,6 +2661,13 @@ func _get_right_hand_socket() -> Node3D:
 func _update_arms_visibility() -> void:
 	## Show arms when the player is holding/dragging any DraggableComponent,
 	## or is holding the USB cable / RJ45 cable.
+	# A PC part being placed (also at the workstation): in the hand(s) instead of floating in view.
+	var dragged := _dragged_component()
+	if _arms_node and dragged and not is_crimping_mode and not is_chairs3_mode:
+		_put_dragged_part_in_hand(dragged)
+		_set_arms_visible(true, "grab")
+		return
+	_put_dragged_part_in_hand(null)
 	if not _arms_node or is_assembly_mode or is_crimping_mode or is_chairs3_mode:
 		_set_arms_visible(false)
 		return
@@ -2680,6 +2691,46 @@ func _update_arms_visibility() -> void:
 	_set_arms_visible(wanted, "grab" if is_holding else "Rest")
 
 var _arms_interact_timer: float = 0.0
+var _held_part_view: PartInHand = null   # the dragged part, shown in the first-person hand(s)
+var _last_dragged_part := ""
+
+
+## Free Build: once a part is in, it is no longer "selected" (E would take it straight back out).
+func _after_part_placed(part: String) -> void:
+	var sm = get_state_manager()
+	if Global.is_free_build and sm and selected_part_name == part and sm.is_part_installed(part):
+		selected_part_name = ""
+		update_hud()
+
+
+## The DraggableComponent the player is placing right now (null if none).
+func _dragged_component() -> DraggableComponent:
+	for child in get_children():
+		if child is DraggableComponent and child.is_dragging and child.component_data and not child.is_queued_for_deletion():
+			return child
+	return null
+
+
+## Shows `dragged`'s part in the hand(s) (PartInHand) and hides its floating copy; null empties the hand.
+func _put_dragged_part_in_hand(dragged: DraggableComponent) -> void:
+	if dragged == null:
+		if _held_part_view:
+			_held_part_view.show_part_in_hand("", null)
+		if _last_dragged_part != "":
+			_after_part_placed(_last_dragged_part)
+			_last_dragged_part = ""
+		return
+	_last_dragged_part = dragged.component_data.part_name
+	if _held_part_view == null:
+		_held_part_view = PartInHand.new()
+		_held_part_view.name = "HeldPartView"
+		add_child(_held_part_view)
+		_held_part_view.setup(self)
+	dragged.visible = false
+	var part: String = dragged.component_data.part_name
+	var source := parts_map.get(part) as Node3D
+	_held_part_view.show_part_in_hand(part, source if source else dragged)
+	_held_part_view.update_two_hands()
 
 ## Which interaction clip fits what the player is doing: insert the USB they hold, plug the cable
 ## they hold, press whatever button they look at, pick up a loose item, or the generic Use.

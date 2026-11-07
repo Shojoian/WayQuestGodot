@@ -50,6 +50,7 @@ func _random_outfit() -> void:
 	humanoid.hair_style = LowPolyHumanoid.HairStyle.BOB if _rng.randf() < 0.4 else LowPolyHumanoid.HairStyle.SHORT
 	humanoid.glasses = _rng.randf() < 0.25
 	humanoid.build = _rng.randf_range(0.88, 1.08)
+	humanoid.model_glb = LowPolyHumanoid.STUDENT_MODELS[_rng.randi() % LowPolyHumanoid.STUDENT_MODELS.size()]
 
 
 func _process(delta: float) -> void:

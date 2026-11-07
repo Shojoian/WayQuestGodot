@@ -274,6 +274,7 @@ func hold_item(container: Node3D, key: String) -> Dictionary:
 	var b := Basis(q).scaled(Vector3.ONE * s)
 	container.transform = Transform3D(b, -(b * grip_local))
 	_overlay_item(container)
+	fit_grip(container)
 	return {"top": box.get_center() + a * (length * 0.5), "axis": a, "scale": s}
 
 
@@ -296,19 +297,36 @@ func attach_item(item: Node3D, preset: String = "", grip: Dictionary = {}) -> bo
 	if dominant_hand == "left" and not _uses_glb():
 		item.transform = _mirror(item.transform)
 	_overlay_item(item)
+	fit_grip(item)
 	return true
 
 
-## Draws the item on top of the world (so it can't clip into walls) but just under the hands,
-## which use render priority 100, so the fingers close over it.
+## How far the hand and held items are pulled towards the camera in depth (BaseMaterial3D z clip
+## scale): they stay in front of walls and desks, but are depth-tested against each other, so the
+## fingers hide the part of an item they close over and the item hides the fingers behind it.
+const Z_CLIP := 0.08
+
+
+static func viewmodel_material(mat: BaseMaterial3D) -> void:
+	mat.no_depth_test = false
+	mat.use_z_clip_scale = true
+	mat.z_clip_scale = Z_CLIP
+
+
+## Draws the item like the hand (viewmodel_material): over the world, depth-sorted with the fingers.
 func _overlay_item(node: Node) -> void:
 	if node is MeshInstance3D and (node as MeshInstance3D).mesh:
 		var mi := node as MeshInstance3D
+		if mi.material_override is BaseMaterial3D:
+			var over := (mi.material_override as BaseMaterial3D).duplicate() as BaseMaterial3D
+			viewmodel_material(over)
+			over.render_priority = 99
+			mi.material_override = over
 		for i in mi.mesh.get_surface_count():
 			var src := mi.get_active_material(i)
-			if src is StandardMaterial3D:
-				var mat := (src as StandardMaterial3D).duplicate() as StandardMaterial3D
-				mat.no_depth_test = true
+			if src is BaseMaterial3D:
+				var mat := (src as BaseMaterial3D).duplicate() as BaseMaterial3D
+				viewmodel_material(mat)
 				mat.render_priority = 99
 				mi.set_surface_override_material(i, mat)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -320,6 +338,30 @@ func _overlay_item(node: Node) -> void:
 func detach_item(item: Node3D) -> void:
 	if item.get_parent():
 		item.get_parent().remove_child(item)
+	if right_socket and right_socket.get_child_count() == 0:
+		_grip_limit = 1.0
+
+
+## How far the fingers may close (0..1 of the full fist); set by fit_grip from the held item.
+var _grip_limit := 1.0
+const PALM_Y := 0.012          # the palm surface above the socket, socket space (m, x view_scale)
+const FIST_RADIUS := 0.016     # what a fully closed fist wraps (m, x view_scale)
+
+
+## Fits the hand to `item` (already in the socket): moves it off the palm if it would sink in, and
+## stops the fingers on its surface instead of closing through it.
+func fit_grip(item: Node3D) -> void:
+	if right_socket == null or item.get_parent() != right_socket:
+		return
+	var box: AABB = item.transform * _items_aabb(item)
+	if box.size.length() < 0.00001:
+		return
+	var vs := view_scale
+	var sink := box.end.y - PALM_Y * vs
+	if sink > 0.0:
+		item.position.y -= sink
+	var r := maxf(box.size.y, box.size.z) * 0.5
+	_grip_limit = clampf(1.0 - (r - FIST_RADIUS * vs) / (0.05 * vs), 0.3, 1.0)
 
 
 ## Shows or hides the hands with a short slide. Hidden hands cost nothing and block nothing.
@@ -493,7 +535,7 @@ func _make_arm_glb(arm_name: String, side: float) -> Node3D:
 func _pose_fingers() -> void:
 	if _skel == null:
 		return
-	var t := clampf(grip, 0.0, 1.0) * (1.0 - _work_open * 0.8)
+	var t := minf(clampf(grip, 0.0, 1.0), _grip_limit) * (1.0 - _work_open * 0.8)
 	var tt_amt := maxf(t, clampf(point, 0.0, 1.0) * 0.8)       # the thumb tucks in while pointing
 	for i in 4:
 		var stagger := 4.0 * (1.5 - float(i)) * 0.5
@@ -507,11 +549,10 @@ func _pose_fingers() -> void:
 			tip = lerpf(tip, GRIP_TIP, clampf(point, 0.0, 1.0))
 		_skel.set_bone_pose_rotation(_finger_bones[i], Quaternion(Vector3.RIGHT, deg_to_rad(base)))
 		_skel.set_bone_pose_rotation(_finger_tip_bones[i], Quaternion(Vector3.RIGHT, deg_to_rad(tip)))
-	# Thumb: folds over the item. Its rest pose has a small outward angle that is kept.
+	# Thumb: swings in from its base to lie along the item; it stays straight (no bend at its tip joint).
 	var th := _skel.get_bone_rest(_thumb_bones[0]).basis.get_rotation_quaternion()
-	_skel.set_bone_pose_rotation(_thumb_bones[0], th * Quaternion(Vector3.RIGHT, deg_to_rad(lerpf(-8.0, -38.0, tt_amt))) * Quaternion(Vector3.BACK, deg_to_rad(lerpf(0.0, 28.0, tt_amt))))
-	var tt := _skel.get_bone_rest(_thumb_bones[1]).basis.get_rotation_quaternion()
-	_skel.set_bone_pose_rotation(_thumb_bones[1], tt * Quaternion(Vector3.RIGHT, deg_to_rad(lerpf(-6.0, -40.0, tt_amt))))
+	_skel.set_bone_pose_rotation(_thumb_bones[0], th * Quaternion(Vector3.RIGHT, deg_to_rad(lerpf(-4.0, -18.0, tt_amt))) * Quaternion(Vector3.BACK, deg_to_rad(lerpf(0.0, 16.0, tt_amt))))
+	_skel.set_bone_pose_rotation(_thumb_bones[1], _skel.get_bone_rest(_thumb_bones[1]).basis.get_rotation_quaternion())
 
 
 func _make_arm(arm_name: String, side: float) -> Node3D:
@@ -597,8 +638,8 @@ func _grip_rot(side: float) -> Vector3:
 
 
 const REST_CURL := -46.0
-const GRIP_BASE := -72.0
-const GRIP_TIP := -84.0
+const GRIP_BASE := -92.0          # a closed fist: fingers wrap a 2 cm handle at the socket
+const GRIP_TIP := -98.0
 const THUMB_REST := Vector3(8.0, 30.0, -10.0)      # y and z flip for the left hand
 const THUMB_GRIP := Vector3(-30.0, 22.0, -52.0)
 const ARM := "Sway/Model/Arm"
@@ -776,9 +817,7 @@ func _apply_overlay_materials(node: Node) -> void:
 			if mi.name in ["ArmMesh", "FingerMesh"]:
 				mat.vertex_color_use_as_albedo = true
 				mat.albedo_color = Color.WHITE
-			# The skinned arm is one mesh, so it needs its own depth test to draw its fingers in
-			# the right order; held items (priority 99, no depth test) are drawn over it.
-			mat.no_depth_test = not (mi.name in ["ArmMesh", "FingerMesh"])
+			viewmodel_material(mat)
 			mat.render_priority = _priority_for(mi)
 			mi.set_surface_override_material(i, mat)
 	for child in node.get_children():

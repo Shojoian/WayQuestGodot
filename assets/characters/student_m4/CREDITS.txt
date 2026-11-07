@@ -1,0 +1,8 @@
+student_m4.glb - WayQuest character
+
+Based on "Guy ReadyPlayerMe Avatar" by 4licia
+https://sketchfab.com/3d-models/guy-readyplayerme-avatar-00c481fb77344ab79bd63383f8726d98
+Licensed under Creative Commons Attribution 4.0 (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+
+Changes: bone names cleaned, rescaled to 1.68 m, outfit re-coloured into a school uniform.
+Rebuild script: tools/blender/characters/build_characters.py

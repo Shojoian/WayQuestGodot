@@ -36,6 +36,15 @@ enum HairStyle { SHORT, BOB }
 @export var heels: bool = false
 ## Width multiplier for shoulders and hips (1.0 = default, 0.88 = slimmer).
 @export_range(0.7, 1.3) var build: float = 1.0
+## A skinned model (assets/characters/<name>/<name>.glb) worn instead of the procedural body; its
+## bones follow the joints, so every clip still works. Empty = the procedural body.
+@export var model_glb: String = ""
+## Students and passers-by, in the school uniform (assets/characters/student_*).
+const STUDENT_MODELS: Array[String] = [
+	"res://assets/characters/student_m1/student_m1.glb", "res://assets/characters/student_m3/student_m3.glb",
+	"res://assets/characters/student_m4/student_m4.glb", "res://assets/characters/student_f2/student_f2.glb",
+	"res://assets/characters/student_f3/student_f3.glb",
+]
 
 var anim_player: AnimationPlayer
 var socket_r: Marker3D
@@ -76,10 +85,12 @@ const HIPS_Y := 0.95
 func _ready() -> void:
 	_build()
 	_build_animations()
+	if model_glb != "" and ResourceLoader.exists(model_glb):
+		_wear_skinned_model()
 	scale = Vector3.ONE * (body_height / REF_HEIGHT)
 	anim_player.playback_default_blend_time = 0.2
 	anim_player.animation_finished.connect(_on_anim_finished)
-	anim_player.play(&"idle")
+	anim_player.play(&"sit_idle" if seated else &"idle")
 
 
 # ── Optional behaviour for standalone use (no NPC / AnimationTree) ─────────────
@@ -90,6 +101,15 @@ var look_target: Node3D
 ## (e.g. the tutorial teacher dialogue UI), and idle resumes afterwards.
 var talk_source: Object
 var turn_speed: float = 4.0
+## Sitting (sit_idle, and sit_talk while `talk_source` types) instead of standing. See set_seated.
+var seated := false
+
+
+## Sits down (on whatever the caller put under the hips) or stands up.
+func set_seated(on: bool) -> void:
+	seated = on
+	if anim_player:
+		anim_player.play(&"sit_idle" if on else &"idle")
 
 
 func _process(delta: float) -> void:
@@ -103,13 +123,16 @@ func _process(delta: float) -> void:
 			rotation.y = lerp_angle(rotation.y, world_yaw - parent.global_rotation.y, clampf(delta * turn_speed, 0.0, 1.0))
 	if is_instance_valid(talk_source) and anim_player:
 		var typing: bool = talk_source.get("is_typing") == true
-		if typing and anim_player.current_animation != "talk":
-			anim_player.play(&"talk")
+		var talk_clip := &"sit_talk" if seated else &"talk"
+		if typing and anim_player.current_animation != talk_clip:
+			anim_player.play(talk_clip)
+		elif not typing and seated and anim_player.current_animation == "sit_talk":
+			anim_player.play(&"sit_idle")            # sit_talk loops; stop when the text is done
 
 
 func _on_anim_finished(anim_name: StringName) -> void:
 	if anim_name in [&"talk", &"cheer", &"worry", &"point"]:
-		anim_player.play(&"idle")
+		anim_player.play(&"sit_idle" if seated else &"idle")
 
 
 # ── Character presets ───────────────────────────────────────────────────────
@@ -126,6 +149,7 @@ func apply_preset(preset: StringName) -> void:
 	match preset:
 		&"sophie":
 			body_height = 1.68
+			model_glb = "res://assets/characters/sophie/sophie.glb"
 			shirt_color = Color(0.13, 0.16, 0.27)       # navy blazer
 			inner_color = Color(0.92, 0.92, 0.94)       # white V-neck top
 			cuff_color = Color(0.92, 0.92, 0.94)
@@ -140,6 +164,7 @@ func apply_preset(preset: StringName) -> void:
 			build = 0.88
 		&"john":
 			body_height = 1.74
+			model_glb = "res://assets/characters/john/john.glb"
 			shirt_color = Color(0.93, 0.93, 0.95)       # white polo
 			accent_color = Color(0.25, 0.28, 0.4)       # navy collar trim
 			pants_color = Color(0.33, 0.29, 0.26)
@@ -153,6 +178,7 @@ func apply_preset(preset: StringName) -> void:
 			build = 0.96
 		&"marie":
 			body_height = 1.62
+			model_glb = "res://assets/characters/marie/marie.glb"
 			shirt_color = Color(0.9, 0.91, 0.96)        # white sailor blouse
 			accent_color = Color(0.55, 0.62, 0.76)      # blue-grey collar and cuffs
 			cuff_color = Color(0.55, 0.62, 0.76)
@@ -352,6 +378,16 @@ func _build_hair(head: Node3D) -> void:
 		M.add(head, M.loft("short cap", [[0.18, 0.0, 0.01, 0.115, 0.122], [0.225, 0.0, 0.008, 0.113, 0.12], [0.265, 0.0, 0.01, 0.096, 0.104], [0.3, 0.0, 0.012, 0.058, 0.066], [0.318, 0.0, 0.012, 0.008, 0.008]], 28, 2.2, Vector2(0, TAU), true, false), Vector3.ZERO, col, Vector3.ONE, Vector3.ZERO, 0.004, 0.0)
 		# swept-up quiff at the front
 		M.add(head, M.ellipsoid(), Vector3(0.0, 0.272, -0.06), col, Vector3(0.088, 0.05, 0.06), Vector3(-0.35, 0, 0), 0.004, 0.0)
+
+
+## Hides the procedural body and puts the skinned model on the same joints (see skinned_body.gd).
+func _wear_skinned_model() -> void:
+	for m in find_children("*", "MeshInstance3D", true, false):
+		m.queue_free()
+	var body: Node3D = preload("res://Scripts/npc/skinned_body.gd").new()
+	body.name = "SkinnedBody"
+	add_child(body)
+	body.setup(self, REF_HEIGHT, HIPS_Y, model_glb)
 
 
 func _joint(parent: Node3D, joint_name: String, pos: Vector3) -> Node3D:
