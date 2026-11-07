@@ -30,6 +30,10 @@ const LEFTOVERS := [
 const DUST_SPOTS := [["Top_Right_Dust", 0.7, 1.3], ["Top_Left_Dust", -0.7, 1.3], ["Bottom_Right_Dust3", 0.7, 0.2], ["Bottom_Left_Dust4", -0.7, 0.2]]
 const FLECKS := 40
 const WIPE_REACH := 0.32
+const WIPE_HAND := Vector3(-0.06, 0.0, -0.15)    # the arm reaches down to the table, palm over the crosshair
+const HELD_LOOK := 0.5        # the hand is close to the eye: at this size it looks as big as it did on the table
+const CLOTH_DROP := 0.25     # how high the cloth comes down from when the wiping starts
+const WIPE_CLOTH := 0.55      # smaller, the hand would hide all of it from where the player stands
 const WHERE := {"ewaste": "E-WASTE", "recycle": "RECYCLABLE", "general": "GENERAL", "toolbox": "toolbox"}
 const TRASH_FILES := {"ram": ["Trash_Old_RAM.glb", 0.42], "battery": ["Trash_CMOS_Battery.glb", 0.2], "box": ["Trash_Cardboard_Box.glb", 0.55], "tissue": ["Trash_Tissue.glb", 0.24], "cable": ["Trash_Good_Cable.glb", 0.55]}
 const TOOLS := [["Air_Duster.glb", "air duster"], ["ESD_Brush.glb", "brush"], ["Multimeter.glb", "multimeter"], ["Microfiber_Cloth.glb", "cloth"]]
@@ -55,6 +59,9 @@ var tools := {}                  # file: Node3D still on the table
 var dust := {}                   # index: its mesh
 var has_cloth := false
 var _dust_centres := {}
+var _cloth_scale := 1.0
+var _cloth_length := 0.5
+var _cloth_up := 1.0          # 0 lying on the table, 1 lifted
 
 var _held_id := ""
 var _held: Node3D = null
@@ -214,7 +221,10 @@ func room_action(id: String) -> void:
 		hand(&"Pickup")
 		has_cloth = true
 		_held = part_model(MODELS + "Microfiber_Cloth.glb", "COC49_Cloth")
-		hold_in_hand(_held, 0.8)
+		add_child(_held)
+		_held.scale = Vector3.ONE * _cloth_scale
+		_cloth_length = _world_box(_held).get_longest_axis_size()
+		_hold_same_size(_held)
 		_job_progress()
 	elif id.begins_with("item:"):
 		_pick_up(id.substr(5))
@@ -288,16 +298,41 @@ func step(delta: float) -> void:
 	if _held:
 		_held.visible = not touched
 	if arms:
+		arms.work_reach = WIPE_HAND
 		rub_cloth(point, Vector3.UP, touched, arms)
+		_lay_cloth(point, touched, delta)
 	if dust.is_empty():
 		free_cloth()
 		has_cloth = false
 		if arms:
 			arms.set_work(&"")
+			arms.work_reach = Vector3.ZERO
 		if _held:
 			_held.queue_free()
 		_held = null
 		_job_progress()
+
+
+## The cloth stays under the palm, where rub_cloth puts it, and comes down flat on Table 2. Looking far
+## along the table the palm's line runs long, so it is kept within reach of the dust being wiped.
+func _lay_cloth(point: Vector3, touched: bool, delta: float) -> void:
+	_cloth_up = move_toward(_cloth_up, 0.0 if touched else 1.0, delta / 0.2)
+	if _table_cloth == null or not touched:
+		return
+	var from_dust := _table_cloth.global_position - point
+	from_dust.y = 0.0
+	_table_cloth.scale = Vector3.ONE * maxf(_cloth_length, WIPE_CLOTH)
+	_table_cloth.global_position = point + from_dust.limit_length(WIPE_REACH * 2.0)
+	var bottom := _world_box(_table_cloth).position.y
+	_table_cloth.global_position.y += table_spot(0, 0).y + 0.002 - bottom + CLOTH_DROP * _cloth_up
+
+
+## In the hand it looks the size it had on the table, each model in its own proportion.
+func _hold_same_size(node: Node3D) -> void:
+	var size := node.global_transform.basis.get_scale().x
+	hold_in_hand(node, 1.0)
+	var grow := size * HELD_LOOK / node.global_transform.basis.get_scale().x
+	node.transform = Transform3D(node.transform.basis.scaled(Vector3.ONE * grow), node.transform.origin * grow)
 
 
 func _pick_up(id: String) -> void:
@@ -305,7 +340,7 @@ func _pick_up(id: String) -> void:
 	_held_id = id
 	_held = left[id]
 	left.erase(id)
-	hold_in_hand(_held, 0.8)
+	_hold_same_size(_held)
 	_job_progress()
 
 
@@ -333,6 +368,8 @@ func _put(where: String) -> void:
 func _tool(file: String) -> void:
 	hand(&"Pickup")
 	var node := tools[file] as Node3D
+	if file == "Microfiber_Cloth.glb":
+		_cloth_scale = node.global_transform.basis.get_scale().x
 	node.visible = false
 	tools.erase(file)
 	_job_progress()

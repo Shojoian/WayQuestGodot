@@ -15,8 +15,10 @@ var strap := false
 var clipped := false
 var on_clip_off := Callable()    # the player walked too far and the clip came off
 const CLIP_REACH := 5.5
+const STRAP_SIZE := 1.9
+const STRAP_SPOT := Vector3(0.0, 0.035, -0.012)  # the middle of the wrist, Hand bone space
 
-var _bare := {}            # MeshInstance3D: its original mesh
+var _bare := {}            # MeshInstance3D: [its original mesh, its original material]
 var _mask_layer: CanvasLayer = null
 var _cord: MeshInstance3D = null
 var _clip: Node3D = null
@@ -41,37 +43,39 @@ func wear_gloves() -> void:
 			_glove_mesh(m as MeshInstance3D)
 
 
-## The arm is one painted mesh: only the skin held by the hand and finger bones changes colour.
+## The arm's texture holds the skin and the sleeve, its vertex colours only the shading. The gloved arm
+## drops the texture: each vertex takes the colour it had there, with skin turned into the glove.
 func _glove_mesh(mi: MeshInstance3D) -> void:
 	var src := mi.mesh as ArrayMesh
-	if src == null:
+	var mat := mi.get_surface_override_material(0) as StandardMaterial3D
+	if src == null or mat == null or mat.albedo_texture == null:
 		return
+	var picture := mat.albedo_texture.get_image()
+	if picture == null:
+		return
+	if picture.is_compressed():
+		picture.decompress()
+	var size := picture.get_size() - Vector2i.ONE
+	var arrays := src.surface_get_arrays(0)
+	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	for i in colors.size():
+		var at := Vector2i(int(fposmod(uvs[i].x, 1.0) * size.x), int(fposmod(uvs[i].y, 1.0) * size.y))
+		var paint := picture.get_pixelv(at)
+		var skin := paint.r > paint.b + 0.08
+		colors[i] = (GLOVE_COLOR if skin else paint) * colors[i].r
+		colors[i].a = 1.0
+	arrays[Mesh.ARRAY_COLOR] = colors
+	var per: int = (arrays[Mesh.ARRAY_BONES] as PackedInt32Array).size() / colors.size()
 	var out := ArrayMesh.new()
-	for s in src.get_surface_count():
-		var arrays := src.surface_get_arrays(s)
-		var colors = arrays[Mesh.ARRAY_COLOR]
-		var bones = arrays[Mesh.ARRAY_BONES]
-		var weights = arrays[Mesh.ARRAY_WEIGHTS]
-		var count: int = (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
-		if colors == null or bones == null or count == 0:
-			return
-		var per: int = (bones as PackedInt32Array).size() / count
-		for i in count:
-			var c: Color = colors[i]
-			if c.r <= c.b + 0.12:
-				continue          # the sleeve
-			var top := 0
-			for k in per:
-				if weights[i * per + k] > weights[i * per + top]:
-					top = k
-			if bones[i * per + top] != 0:     # bone 0 is the forearm
-				colors[i] = GLOVE_COLOR
-		arrays[Mesh.ARRAY_COLOR] = colors
-		var flags := Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0
-		out.add_surface_from_arrays(src.surface_get_primitive_type(s), arrays, [], {}, flags)
-		out.surface_set_material(s, src.surface_get_material(s))
-	_bare[mi] = src
+	out.add_surface_from_arrays(src.surface_get_primitive_type(0), arrays, [], {}, Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0)
+	out.surface_set_material(0, src.surface_get_material(0))
+	_bare[mi] = [src, mat]
 	mi.mesh = out
+	var gloved := mat.duplicate() as StandardMaterial3D
+	gloved.albedo_texture = null
+	gloved.vertex_color_is_srgb = true
+	mi.set_surface_override_material(0, gloved)
 
 
 func wear_mask() -> void:
@@ -114,9 +118,10 @@ func wear_strap() -> void:
 		var hide_me := model.find_child(part, true, false) as Node3D
 		if hide_me:
 			hide_me.visible = false
-	var size := 1.15
-	model.scale = Vector3.ONE * size
-	model.position = Vector3(0.09, -0.011, 0.0) * size + Vector3(0, 0.02, 0)     # the band's centre
+	# Turned so the band's long side lies across the wrist, and sized to go round the glove
+	var band := model.find_child("ESD_WristBand", true, false) as MeshInstance3D
+	var fit_basis := Basis(Vector3.UP, PI * 0.5).scaled(Vector3.ONE * STRAP_SIZE)
+	model.transform = Transform3D(fit_basis, STRAP_SPOT - fit_basis * band.get_aabb().get_center())
 	var arms = host.get("_arms_node")
 	if arms:
 		arms._apply_overlay_materials(model)
@@ -220,4 +225,5 @@ func open_form(kit: Node, changed: Callable) -> void:
 func _exit_tree() -> void:
 	for mi in _bare:
 		if is_instance_valid(mi):
-			(mi as MeshInstance3D).mesh = _bare[mi]
+			(mi as MeshInstance3D).mesh = _bare[mi][0]
+			(mi as MeshInstance3D).set_surface_override_material(0, _bare[mi][1])

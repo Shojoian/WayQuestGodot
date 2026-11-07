@@ -177,22 +177,32 @@ func _carry_side_panel() -> void:
 
 ## The cloth: the open hand on the dust, with the cloth flat under it.
 func _rub_44() -> void:
-	var vm = host.get("_viewmodel_node")
 	var arms = host.get("_arms_node")
 	var on: bool = arms != null and arms.work_kind == &"wipe_flat" and host._dirt_raycast_hit_pos != Vector3.ZERO
-	if "Cloth" in String(host._active_cleaning_tool) and vm:
-		vm.visible = not on
+	# Only the model hides: the hand counts as holding the cloth, so it stays in view while it wipes
+	var cloth_model = host.get("_viewmodel_active_model")
+	if "Cloth" in String(host._active_cleaning_tool) and cloth_model:
+		(cloth_model as Node3D).visible = not on
 	if arms:
 		var cam: Transform3D = (host.player_camera as Camera3D).global_transform
 		var depth: float = maxf(0.8, (host._dirt_raycast_hit_pos - cam.origin).dot(-cam.basis.z))
 		rub_cloth(host._dirt_raycast_hit_pos, cam.basis.z, on, arms, 1.0 - maxf(0.72, depth * 0.5) / depth)    # stands off the slanted case
 
 
+const AIR_LEAN := deg_to_rad(-25.0)  # the duster's top leans to the player's left
+
+
+const SPRAY_TOP := Vector3(-0.57, 0.65, 0.48)   # the bottle's top as the hand takes it, camera space
+
+
+const AIR_IN_HAND := Vector3(-0.02, 0.0, 0.0)   # the can sits in the fingers, camera space
+
+
 ## The tool stays in the fist and turns there, so the brush head or the nozzle faces the crosshair.
 func aim_tool(arms: Node, kind: StringName) -> void:
 	var vm := host.get("_viewmodel_node") as Node3D
 	var tool_name := String(host._active_cleaning_tool)
-	arms.work_reach = Vector3(-0.02, 0.03, -0.04) if kind != &"" and not "Cloth" in tool_name else Vector3.ZERO
+	arms.work_reach = Vector3(-0.02, 0.03, -0.04) if kind != &"" and "Brush" in tool_name else Vector3.ZERO
 	if vm == null or not ("Air" in tool_name or "Spray" in tool_name or "Brush" in tool_name):
 		return
 	var base: Transform3D = host._tool_grip_base
@@ -201,15 +211,37 @@ func aim_tool(arms: Node, kind: StringName) -> void:
 	var target: Vector3 = cam.global_transform * Vector3(0, 0, -1.0)
 	var want: Vector3 = (socket.basis.inverse() * (target - socket.origin)).normalized()
 	# The brush head is its -Z end, the duster's straw points along +Z, the spray bottle sprays from its top
-	var head_local := Vector3(0, 0, -1) if "Brush" in tool_name else (Vector3(0, 0, 1) if "Air" in tool_name else Vector3(0, 1, 0))
-	var head: Vector3 = (base.basis * head_local).normalized()
-	var spin := Basis(Quaternion(head, want))
+	var spin: Basis
+	if "Brush" in tool_name:
+		spin = Basis(Quaternion((base.basis * Vector3(0, 0, -1)).normalized(), want))
+	else:
+		# Upright like the player would hold it, with the nozzle (+Z of the model) on the crosshair
+		var up_view: Vector3 = (socket.basis.inverse() * cam.global_transform.basis.y).normalized()
+		var up: Vector3 = (up_view - want * up_view.dot(want)).normalized()
+		if "Air" in tool_name:
+			up = up.rotated(want, AIR_LEAN)
+		spin = Basis(up.cross(want).normalized(), up, want) * base.basis.orthonormalized().inverse()
 	vm.transform = Transform3D(spin * base.basis, spin * base.origin)
+	if "Cleaning" in tool_name:
+		vm.transform = _spray_hold(socket, cam.global_transform, target, base)
+	elif "Air" in tool_name:
+		vm.position += socket.basis.inverse() * (cam.global_transform.basis * AIR_IN_HAND)
 	var particles := host.get("_cleaning_particles") as GPUParticles3D
 	if particles and not "Brush" in tool_name:
-		particles.position = Vector3(0, 0.207, 0.088) if "Air" in tool_name else Vector3(0, 0.088, 0.0)
+		particles.position = Vector3(0, 0.207, 0.088) if "Air" in tool_name else Vector3(0, 0.087, 0.005)
 		var from := vm.global_transform * particles.position
 		(particles.process_material as ParticleProcessMaterial).direction = (vm.global_transform.basis.inverse() * (target - from)).normalized()
+
+
+## The bottle keeps one pose from pick up to spraying: as the hand takes it, only turned on its own
+## axis so the nozzle faces the crosshair. Set in camera space, so the pumping hand does not swing it.
+func _spray_hold(socket: Transform3D, view: Transform3D, target: Vector3, base: Transform3D) -> Transform3D:
+	var top := SPRAY_TOP.normalized()
+	var aim: Vector3 = (view.basis.inverse() * (target - socket.origin)).normalized()
+	var front := (aim - top * aim.dot(top)).normalized()
+	var held := Basis(top.cross(front), top, front)
+	var fit := (socket.basis.inverse() * view.basis * held).orthonormalized()
+	return Transform3D(fit * Basis.from_scale(base.basis.get_scale()), base.origin)
 
 
 ## Held tools are drawn solid, so they do not show their inside.
@@ -224,6 +256,15 @@ func _solid_tool() -> void:
 		_solid(vm)
 
 
+## The cans are held the same way from pick up on, also before the strap is clipped.
+func _hold_cans() -> void:
+	var arms = host.get("_arms_node")
+	var tool_name := String(host._active_cleaning_tool)
+	if arms and host._tool_in_hand and ("Air" in tool_name or "Cleaning" in tool_name):
+		(arms.get_node("Sway") as Node3D).rotation = Vector3.ZERO     # the fist does not dip while it sprays
+		aim_tool(arms, arms.work_kind)
+
+
 ## A held tool is lifted so it shows above the tool bar.
 func _raise_hand() -> void:
 	var arms = host.get("_arms_node")
@@ -231,7 +272,12 @@ func _raise_hand() -> void:
 		return
 	var tool_name := String(host._active_cleaning_tool)
 	var holding_tool: bool = tool_name != "" and not "Panel" in tool_name
-	arms.hold_raise = Vector3(0.02, 0.1, -0.02) if holding_tool and arms.work_kind != &"wipe_flat" else Vector3.ZERO    # beside the tool bar, tool leaning in to the crosshair
+	var beside := 0.02
+	if "Air" in tool_name:
+		beside = -0.03
+	elif "Cleaning" in tool_name:
+		beside = 0.05
+	arms.hold_raise = Vector3(beside, 0.1, -0.02) if holding_tool and arms.work_kind != &"wipe_flat" else Vector3.ZERO    # beside the tool bar, tool leaning in to the crosshair
 	if not holding_tool:
 		arms.work_reach = Vector3.ZERO
 
@@ -251,6 +297,7 @@ func step(delta: float) -> void:
 		_rub_44()
 		_raise_hand()
 		_solid_tool()
+		_hold_cans()
 		var key := str(s, ppe.clipped, host._collected_tools.size())
 		if key != _state_key:
 			_state_key = key

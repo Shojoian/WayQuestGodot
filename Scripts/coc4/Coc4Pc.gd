@@ -30,6 +30,23 @@ func desktop(root: Control) -> void:
 	use_clean_desktop(root, old, _entries(root))
 
 
+## Shut Down is not an application: it sits on its own at the bottom of Start.
+func _toggle_start_menu(root: Control, entries: Array) -> void:
+	super._toggle_start_menu(root, entries)
+	var menu := root.get_node_or_null("COC2_StartMenu")
+	if menu == null or menu.is_queued_for_deletion():
+		return
+	var shut := menu.find_child("App_ShutDown", true, false) as Control
+	if shut == null:
+		return
+	var list := shut.get_parent()
+	var gap := Control.new()
+	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	list.add_child(gap)
+	list.add_child(HSeparator.new())
+	list.move_child(shut, -1)
+
+
 ## COC 4.6: the restart brings the old desktop back and hides the taskbar.
 func after_restart(root: Control) -> void:
 	desktop(root)

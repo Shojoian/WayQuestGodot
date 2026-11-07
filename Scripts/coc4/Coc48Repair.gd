@@ -14,7 +14,7 @@ const ROWS := [
 	"Main PC: shut down, UPS_Main off, unplug, open, clip the strap",
 	"Swap the faulty part. Old part: E-WASTE bin",
 	"Main PC: unclip the strap, close, plug in, UPS_Main on, PC on",
-	"Main PC monitor: pass WaysStress",
+	"Final test. New PSU: multimeter again. New RAM or HDD: pass WaysStress",
 ]
 const FAULTS := {
 	"ram": {
@@ -33,12 +33,14 @@ const FAULTS := {
 		"log": [["Critical", "Kernel-Power", "41", "The system rebooted without cleanly shutting down first."], ["Warning", "Power-Troubleshooter", "1", "The system has resumed from a power loss."]],
 	},
 }
-const STRESS := [["cpu", "CPU load"], ["ram", "Memory"], ["disk", "Disk"], ["gpu", "Graphics"]]
+const STRESS_SECONDS := 3.5
+const RAM_TOTAL_GB := 16.0
 
 var fault := ""
 var ticket_read := false
 var ups_on := false
 var psu_ok := false              # the multimeter showed a good PSU
+var psu_retested := false        # the multimeter showed the new PSU is good
 var pc_on := false
 var log_read := false
 var tested := false              # the test that shows the bad part has been run
@@ -49,13 +51,19 @@ var old_out := false
 var old_binned := false
 var spare_taken := false
 var spare_in := false
-var stress := {}
+var stress_passed := false
 
 var _strap: Node3D = null
 var _meter: Node3D = null
 var _spot := Vector3.ZERO
 var _held: Node3D = null
 var _meter_held: Node3D = null
+var _meter_grip := Vector3.ZERO
+const METER_SIZE := 1.4
+const METER_IN_HAND := Vector3(0.0, 0.04, 0.0)       # gripped low, so the fingers leave the screen clear
+const METER_MIDDLE := Vector3(0.0, 0.026, -0.008)    # the body's middle, model space
+const PSU_SPOT := Vector3(0.0, -0.21, -0.47)         # between the wrists and the fingers
+const METER_RAISE := Vector3(0.0, 0.11, 0.0)         # the fist lifts the meter's screen above the prompt
 
 
 func setup(h: Node) -> void:
@@ -99,7 +107,12 @@ func _show_spares() -> void:
 
 
 func row_done(i: int) -> bool:
-	return [ticket_read, ppe.all_on(), pc_on or log_read, log_read, tested, diagnosed, (panel_off and ppe.clipped) or old_out, old_binned and spare_in, spare_in and not panel_off and pc_on, stress.size() == STRESS.size()][i]
+	return [ticket_read, ppe.all_on(), pc_on or log_read, log_read, tested, diagnosed, (panel_off and ppe.clipped) or old_out, old_binned and spare_in, spare_in and not panel_off and pc_on, _final_test_done()][i]
+
+
+## A new PSU is proved with the multimeter; RAM and HDD jobs end in WaysStress.
+func _final_test_done() -> bool:
+	return psu_retested if fault == "psu" else stress_passed
 
 
 func pc_available() -> bool:
@@ -116,7 +129,7 @@ func idle_text() -> String:
 	if pc_on and not log_read:
 		return "Next: read Event Viewer: Start > Windows Administrative Tools."
 	if pc_on and spare_in:
-		return "Next: run WaysStress on the Main PC."
+		return "" if fault == "psu" else "Next: run WaysStress on the Main PC."
 	if pc_on and diagnosed:
 		return "Next: shut down the Main PC from Start."
 	if pc_on:
@@ -171,6 +184,10 @@ func extra_targets() -> Array:
 		return [["diagnose", clip.global_position + Vector3(0, 0.2, 0), 1.2, "Write down the faulty part"]]
 	if pc_on:
 		return out
+	if fault == "psu" and spare_in and not psu_retested:
+		if _meter_held == null:
+			return [["meter", _meter.global_position + Vector3(0, 0.1, 0), 0.6, "Take the multimeter"]]
+		return [["psu_test", _part_pos("psu"), 0.9, "Test the new PSU with the multimeter"]]
 	var want_open: bool = (diagnosed and not spare_in) or (log_read and not tested and not psu_ok)
 	if want_open:
 		return _opening_step()
@@ -214,7 +231,7 @@ func _opening_step() -> Array:
 
 func _job_progress() -> void:
 	progress()
-	finish_when_done(48, "COC 4.8 COMPLETED!", "Task: Fault Diagnosis & Part Replacement\nStatus: SUCCESS!\n\nDiagnosed the faulty %s, replaced it with a spare, sent the old part to e-waste, and passed the stress test." % FAULTS[fault]["name"])
+	finish_when_done(48, "COC 4.8 COMPLETED!", "Task: Fault Diagnosis & Part Replacement\nStatus: SUCCESS!\n\nDiagnosed the faulty %s, replaced it with a spare, sent the old part to e-waste, and %s." % [FAULTS[fault]["name"], "passed the multimeter test" if fault == "psu" else "passed the stress test"])
 
 
 func room_action(id: String) -> void:
@@ -235,7 +252,9 @@ func room_action(id: String) -> void:
 			hand(&"Pickup")
 			_meter.visible = false
 			_meter_held = part_model(MODELS + "Multimeter.glb", "COC48_HeldMeter")
-			hold_in_hand(_meter_held, 0.8)
+			hold_in_hand(_meter_held, METER_SIZE)
+			_meter_grip = _meter_held.transform * METER_MIDDLE
+			host._arms_node.hold_raise = METER_RAISE
 			_job_progress()
 		"psu_test":
 			_open_meter()
@@ -302,12 +321,22 @@ func room_action(id: String) -> void:
 			_job_progress()
 
 
+func _leave_hands(part: Node3D) -> void:
+	_follow_through = false
+	if fault == "psu":
+		draw_with_hands(part, false)
+	to_room(part)
+
+
 ## The part comes up from where it is into the hands; a big one between both hands.
 func _lift_part(from: Vector3, node_name: String) -> void:
 	hand(&"Pickup")
 	var part := centred_part(PARTS + FAULTS[fault]["file"], node_name, 0.4)
 	part.global_position = from
 	_held = part
+	if fault == "psu":
+		carry_two_hands(part, 0.8, PSU_SPOT, true)
+		return
 	if FAULTS[fault]["big"]:
 		carry_two_hands(part, 0.8)
 		return
@@ -325,7 +354,7 @@ func _throw_part() -> void:
 	var part := _held
 	_held = null
 	_follow = null
-	to_room(part)
+	_leave_hands(part)
 	var top := bin_pos("ewaste")
 	var arc := create_tween()
 	arc.tween_property(part, "global_position", top + Vector3(0, 0.7, 0), 0.45).set_trans(Tween.TRANS_SINE)
@@ -342,7 +371,7 @@ func _fit_part() -> void:
 	var part := _held
 	_held = null
 	_follow = null
-	to_room(part)
+	_leave_hands(part)
 	var seat := create_tween()
 	seat.tween_property(part, "global_position", _part_pos(fault), 0.7).set_trans(Tween.TRANS_SINE)
 	await seat.finished
@@ -352,11 +381,29 @@ func _fit_part() -> void:
 	(host.parts_map[FAULTS[fault]["node"]] as Node3D).visible = true
 
 
+func step(delta: float) -> void:
+	super.step(delta)
+	_stand_meter()
+
+
+## The meter stands in the hand with its face to the player, whichever way the fist turns.
+func _stand_meter() -> void:
+	if _meter_held == null:
+		return
+	var socket := (_meter_held.get_parent() as Node3D).global_transform.basis
+	var view: Basis = (host.player_camera as Camera3D).global_transform.basis
+	var upright := Basis(Vector3.RIGHT, Vector3.BACK, Vector3.DOWN)     # the model lies with its face up
+	var scale_now := _meter_held.transform.basis.get_scale()
+	var stood := (socket.inverse() * view * upright).orthonormalized() * Basis.from_scale(scale_now)
+	_meter_held.transform = Transform3D(stood, _meter_grip + socket.inverse() * view * METER_IN_HAND - stood * METER_MIDDLE)
+
+
 func _put_meter_back() -> void:
 	if _meter_held:
 		_meter_held.queue_free()
 		_meter_held = null
 		_meter.visible = true
+		host._arms_node.hold_raise = Vector3.ZERO
 
 
 ## RAM fits in one hand; the HDD and the PSU take both.
@@ -429,7 +476,8 @@ func _open_diagnosis() -> void:
 
 ## The meter's own face: yellow body, grey LCD, one probe button per rail.
 func _open_meter() -> void:
-	var bad := fault == "psu"
+	var retest := fault == "psu" and spare_in
+	var bad := fault == "psu" and not spare_in
 	var rails := {"+12V": "10.61" if bad else "12.02", "+5V": "4.52" if bad else "5.01", "+3.3V": "3.05" if bad else "3.31"}
 	var limits := {"+12V": "11.40 to 12.60 V", "+5V": "4.75 to 5.25 V", "+3.3V": "3.14 to 3.47 V"}
 	var win := open_window("COC48_Meter", "Multimeter", Vector2(400, 320))
@@ -473,13 +521,15 @@ func _open_meter() -> void:
 			seen[rail] = true
 			if seen.size() == rails.size():
 				ok.disabled = false
-				note.text = "Below the limits: this PSU has failed." if bad else "All rails are normal. The PSU is good."
+				note.text = "Below the limits: this PSU has failed." if bad else ("All rails are normal. The new PSU is good." if retest else "All rails are normal. The PSU is good.")
 				note.add_theme_color_override("font_color", Color(0.75, 0.1, 0.1) if bad else Color(0.05, 0.5, 0.2))
 		)
 		row.add_child(b)
 	ok.pressed.connect(func():
 		if bad:
 			tested = true
+		elif retest:
+			psu_retested = true
 		else:
 			psu_ok = true
 		win.queue_free()
@@ -631,43 +681,99 @@ func shut_pc_down() -> void:
 	)
 
 
+## CPU & GPU and RAM run together. Bad RAM crashes the PC; a run before the repair does not count.
 func open_stress() -> void:
 	var screen := pc_root(1)
-	if not spare_in:
-		host._show_free_toast("Run the stress test after the repair.", 3.0, screen)
-		return
-	var body := form(screen, "COC48_Stress", "WaysStress", Vector2(560, 220))
-	for spec in STRESS:
-		var row := HBoxContainer.new()
-		row.name = "Row_" + spec[0]
-		row.add_theme_constant_override("separation", 10)
-		var title := UI.label(spec[1], 13)
-		title.custom_minimum_size.x = 110
-		row.add_child(title)
-		var bar := ProgressBar.new()
-		bar.name = "Bar"
-		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		bar.custom_minimum_size.y = 18
-		row.add_child(grey_bar(bar))
-		var result := UI.label("PASS" if stress.has(spec[0]) else "not run", 12, UI.DIM)
-		result.custom_minimum_size.x = 100
-		row.add_child(result)
-		var run := UI.flat_button(" Run ", UI.TEXT, UI.BUTTON_BG, 12)
-		run.name = "Run"
-		row.add_child(run)
-		var kind: String = spec[0]
-		run.pressed.connect(func():
-			run.disabled = true
-			var tween := create_tween()
-			result.text = "Running"
-			tween.tween_property(bar, "value", 100.0, 2.0)
-			tween.finished.connect(func():
-				stress[kind] = true
-				if is_instance_valid(result):
-					result.text = {"cpu": "PASS 71 °C", "ram": "PASS 0 errors", "disk": "PASS 41 °C", "gpu": "PASS 64 °C"}[kind]
-					result.add_theme_color_override("font_color", Color(0.05, 0.5, 0.2))
+	var body := form(screen, "COC48_Stress", "WaysStress", Vector2(560, 300))
+	body.add_child(UI.label("CPU & GPU Performance", 14))
+	var cpu := _stress_row(body, "CPU", "Cpu")
+	var gpu := _stress_row(body, "GPU", "Gpu")
+	body.add_child(UI.label("RAM (Memory)", 14))
+	var ram := _stress_row(body, "Memory", "Ram")
+	var status := UI.label("Ready", 12, UI.DIM)
+	status.name = "StressStatus"
+	body.add_child(status)
+	var run := action_button("Start Test")
+	run.name = "Run"
+	body.add_child(run)
+	run.pressed.connect(func():
+		run.disabled = true
+		status.text = "Running"
+		var bad_ram := fault == "ram" and not spare_in
+		var tween := create_tween()
+		tween.tween_method(func(t: float):
+			if not is_instance_valid(status):
+				tween.kill()
+				return
+			if bad_ram and t >= 0.6:
+				tween.kill()
+				_memory_crash()
+				return
+			_stress_show(cpu, t, "%d%%   %d °C" % [int(t * 100.0), int(lerpf(38.0, 71.0, t))])
+			_stress_show(gpu, t, "%d%%   %d °C" % [int(t * 100.0), int(lerpf(36.0, 64.0, t))])
+			var used := lerpf(2.4, 14.6, t)
+			_stress_show(ram, used / RAM_TOTAL_GB, "In Use: %.1f GB / %d GB" % [used, int(RAM_TOTAL_GB)])
+		, 0.0, 1.0, STRESS_SECONDS)
+		tween.finished.connect(func():
+			if not is_instance_valid(status):
+				return
+			status.text = "PASS: temperatures stable, 0 memory errors"
+			status.add_theme_color_override("font_color", Color(0.05, 0.5, 0.2))
+			if spare_in:
+				stress_passed = true
 				_job_progress()
-			)
 		)
-		body.add_child(row)
+	)
+
+
+func _stress_row(body: VBoxContainer, title_text: String, id: String) -> Array:
+	var row := HBoxContainer.new()
+	row.name = "Row" + id
+	row.add_theme_constant_override("separation", 10)
+	var title := UI.label(title_text, 13)
+	title.custom_minimum_size.x = 70
+	row.add_child(title)
+	var bar := ProgressBar.new()
+	bar.name = "Bar"
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.custom_minimum_size.y = 18
+	row.add_child(grey_bar(bar))
+	bar.show_percentage = false          # the reading beside the bar shows it
+	var reading := UI.label("0%   -- °C" if id != "Ram" else "In Use: -- GB / %d GB" % int(RAM_TOTAL_GB), 13)
+	reading.name = "Reading"
+	reading.custom_minimum_size.x = 170
+	row.add_child(reading)
+	body.add_child(row)
+	return [bar, reading]
+
+
+func _stress_show(row: Array, fill: float, text: String) -> void:
+	(row[0] as ProgressBar).value = fill * 100.0
+	(row[1] as Label).text = text
+
+
+## Bad RAM under load: blue screen with its stop code, then the PC restarts.
+func _memory_crash() -> void:
+	var screen := pc_root(1)
+	var blue := ColorRect.new()
+	blue.name = "COC48_BlueScreen"
+	blue.color = Color(0.0, 0.2, 0.55)
+	blue.set_anchors_preset(Control.PRESET_FULL_RECT)
+	blue.z_index = 60
+	screen.add_child(blue)
+	var page := UI.label(":(\n\nYour PC ran into a problem and needs to restart.\n\nStop code: MEMORY_MANAGEMENT", 20, Color.WHITE)
+	page.set_anchors_preset(Control.PRESET_CENTER)
+	page.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	page.offset_left = -300.0
+	page.offset_right = 300.0
+	page.offset_top = -90.0
+	page.offset_bottom = 90.0
+	blue.add_child(page)
+	await get_tree().create_timer(4.0).timeout
+	if not is_instance_valid(blue):
+		return
+	blue.queue_free()
+	restart_pc([], func():
+		host._show_free_toast("WaysStress stopped: MEMORY_MANAGEMENT. Check the memory.", 5.0, pc_root(1))
+	)

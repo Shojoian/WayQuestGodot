@@ -57,12 +57,18 @@ func _fit_later(win: Control) -> void:
 
 var booted := false
 var _both_hands_time := 0.0
+var _hand_low := 0.0
 
 
 func step(delta: float) -> void:
 	_hand_time = maxf(0.0, _hand_time - delta)
 	_move_panel(delta)
 	_move_follow(delta)
+	if _carried or _hand_low > 0.0:
+		# Down with the panel, then the empty hand comes back up gently
+		_hand_low = (_panel_t - 1.0) * 0.8 if _carried and _panel_t > 1.0 else move_toward(_hand_low, 0.0, delta * 1.6)
+		var right_arm := (host.get("_arms_node") as Node3D).get_node("Sway") as Node3D
+		right_arm.position.y -= _hand_low
 	if _both_hands_time > 0.0:
 		_both_hands_time -= delta
 		if _both_hands_time <= 0.0:
@@ -164,12 +170,16 @@ var _follow: Node3D = null
 var _follow_t := 0.0
 var _follow_from := Transform3D()
 var _follow_scale := 1.0
+var _follow_spot := Vector3.ZERO
+var _follow_through := false
 
 
-## A big part comes into the space between both hands and stays there.
-func carry_two_hands(part: Node3D, size: float) -> void:
+## A big part comes into the space between both hands and stays there. `through`: the hands go through it.
+func carry_two_hands(part: Node3D, size: float, spot := Vector3(0.0, -0.2, -0.62), through := false) -> void:
 	_left_hand_no_strap()
 	_follow = part
+	_follow_spot = spot
+	_follow_through = through
 	_follow_t = 0.0
 	_follow_from = part.global_transform
 	_follow_scale = size
@@ -181,8 +191,30 @@ func _move_follow(delta: float) -> void:
 		return
 	_follow_t = move_toward(_follow_t, 1.0, delta / 0.55)
 	var cam := (host.player_camera as Camera3D).global_transform
-	var held := cam * Transform3D(Basis(Vector3.UP, 0.3).scaled(Vector3.ONE * _follow_scale), Vector3(0.0, -0.2, -0.62))
+	var held := cam * Transform3D(Basis(Vector3.UP, 0.3).scaled(Vector3.ONE * _follow_scale), _follow_spot)
 	_follow.global_transform = _follow_from.interpolate_with(held, smoothstep(0.0, 1.0, _follow_t))
+	if _follow_through and _follow_t >= 0.85:
+		_follow_through = false
+		draw_with_hands(_follow, true)
+
+
+## On: drawn like a held item, so it and the hands pass through each other. Off again before it leaves them.
+func draw_with_hands(node: Node, on: bool) -> void:
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh:
+		var mi := node as MeshInstance3D
+		for i in mi.mesh.get_surface_count():
+			var src := mi.get_active_material(i) as BaseMaterial3D
+			if src == null:
+				continue
+			var mat := src.duplicate() as BaseMaterial3D
+			mat.use_z_clip_scale = false
+			mat.render_priority = 0
+			if on:
+				ViewmodelArms.viewmodel_material(mat)
+				mat.render_priority = 99
+			mi.set_surface_override_material(i, mat)
+	for child in node.get_children():
+		draw_with_hands(child, on)
 
 
 ## The Main PC's own panel. The other PCs in the room have one too, so it is looked up under AssemblyArea.
@@ -214,13 +246,15 @@ func _panel_copy(start: float) -> bool:
 	copy.mesh = source.mesh
 	copy.position = -box.get_center()
 	copy.material_override = source.material_override
+	for i in source.mesh.get_surface_count():
+		copy.set_surface_override_material(i, source.get_active_material(i))
 	_carried.add_child(copy)
 	add_child(_carried)
 	_panel_case = source.global_transform * Transform3D(Basis(), box.get_center())
 	var long_axis := box.get_longest_axis_index()
 	var thin_axis := box.get_shortest_axis_index()
 	_panel_thin = thin_axis
-	var size := 0.5 / box.size[long_axis]
+	var size := _panel_size() / box.size[long_axis]
 	var axes := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 	axes[long_axis] = Vector3.UP * size
 	axes[thin_axis] = Vector3.BACK * size
@@ -244,10 +278,10 @@ func _panel_out() -> Vector3:
 
 func _panel_hands(low: float) -> Transform3D:
 	var cam := (host.player_camera as Camera3D).global_transform
-	return cam * Transform3D(_panel_face, Vector3(0.0, -0.22 - low, -0.72))
+	return cam * Transform3D(_panel_face, _panel_spot() + Vector3.DOWN * low)
 
 
-func _move_panel(delta: float) -> void:
+func _move_panel_carried(delta: float) -> void:
 	if _carried == null:
 		return
 	if _panel_t == 1.0 and _panel_goal == 1.0:
@@ -274,14 +308,6 @@ func _move_panel(delta: float) -> void:
 			_panel_done = Callable()
 
 
-## The panel lifts off the case into both hands, stays `seconds`, then goes down out of view.
-func take_panel(seconds: float) -> void:
-	if _panel_copy(0.0):
-		hand(&"Pickup")
-		_panel_goal = 1.0
-		_carry_time = seconds
-
-
 ## Up into both hands from below, for when the panel is already off and waits to go back on.
 func carry_panel(seconds: float) -> void:
 	if _carried:
@@ -292,14 +318,123 @@ func carry_panel(seconds: float) -> void:
 		_carry_time = seconds
 
 
-## From the hands onto the case, then the real panel shows and the hands are empty.
+func _panel_spot() -> Vector3:
+	return Vector3(0.0, -0.37, -0.37)    # between the wrists and the fingers, so the hands go through it
+
+
+func _panel_size() -> float:
+	return 0.63
+
+
+var _placing := false
+var _panel_over := false
+var _place_t := 0.0
+const PLACE_OUT := 0.6      # how far from the case it appears
+var _taking := false
+var _take_t := 0.0
+var _take_seconds := 0.0
+
+
+## No turning as it comes off: straight out from the case, fading, then up from below into the hands.
+func take_panel(seconds: float) -> void:
+	if _panel_copy(2.0):
+		hand(&"Pickup")
+		_own_panel_materials()
+		_panel_goal = 2.0
+		_take_seconds = seconds
+		_take_t = 0.0
+		_taking = true
+
+
+## The copy starts with the real panel's materials: fading them would fade the real one too.
+func _own_panel_materials() -> void:
+	var mesh := _carried.get_child(0) as MeshInstance3D
+	for i in mesh.mesh.get_surface_count():
+		var src := mesh.get_active_material(i)
+		if src:
+			mesh.set_surface_override_material(i, src.duplicate())
+
+
+func _panel_alpha(alpha: float) -> void:
+	var mesh := _carried.get_child(0) as MeshInstance3D
+	for i in mesh.mesh.get_surface_count():
+		var mat := mesh.get_surface_override_material(i) as BaseMaterial3D
+		if mat:
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if alpha < 1.0 else BaseMaterial3D.TRANSPARENCY_DISABLED
+			mat.albedo_color.a = alpha
+
+
+## The panel does not turn as it goes on: it goes down with the hands, then fades in square to
+## the case and comes straight in.
 func place_panel(done: Callable) -> void:
 	if _carried == null and not _panel_copy(1.5):
 		done.call()
 		return
 	hand(&"Insert")
-	_panel_goal = 0.0
 	_panel_done = done
+	_panel_t = maxf(_panel_t, 1.0)
+	_place_t = 0.0
+	_placing = true
+
+
+## In the hands the panel is drawn like a held item, so it and the hands pass through each other.
+func _panel_in_hands(on: bool) -> void:
+	if _carried == null:
+		_panel_over = false
+		return
+	if on == _panel_over:
+		return
+	_panel_over = on
+	var mesh := _carried.get_child(0) as MeshInstance3D
+	for i in mesh.mesh.get_surface_count():
+		var src := mesh.get_active_material(i) as BaseMaterial3D
+		if src == null:
+			continue
+		var mat := src.duplicate() as BaseMaterial3D
+		mat.use_z_clip_scale = false
+		mat.render_priority = 0
+		if on:
+			ViewmodelArms.viewmodel_material(mat)
+			mat.render_priority = 99
+		mesh.set_surface_override_material(i, mat)
+
+
+func _move_panel(delta: float) -> void:
+	if _taking:
+		var along := _panel_out().normalized() * PLACE_OUT
+		_take_t = move_toward(_take_t, 1.0, delta / 0.9)
+		_carried.global_transform = Transform3D(_panel_case.basis, _panel_case.origin + along * smoothstep(0.0, 1.0, _take_t))
+		_panel_alpha(minf(1.0, (1.0 - _take_t) / 0.4))
+		if _take_t == 1.0:
+			_taking = false
+			_carried.global_transform = _panel_hands(0.8)
+			_panel_alpha(1.0)
+			_panel_goal = 1.0
+			_carry_time = _take_seconds
+		return
+	if not _placing:
+		_move_panel_carried(delta)
+		_panel_in_hands(_panel_t >= 0.85)
+		return
+	var out := _panel_out().normalized()
+	_panel_in_hands(_panel_t < 2.0)
+	if _panel_t < 2.0:
+		_panel_t = move_toward(_panel_t, 2.0, delta / 0.6)
+		_carried.global_transform = _panel_hands((_panel_t - 1.0) * 0.8)
+		return
+	if _place_t == 0.0:
+		_own_panel_materials()
+	_place_t = move_toward(_place_t, 1.0, delta / 0.9)
+	_carried.global_transform = Transform3D(_panel_case.basis, _panel_case.origin + out * PLACE_OUT * (1.0 - smoothstep(0.0, 1.0, _place_t)))
+	_panel_alpha(minf(1.0, _place_t / 0.4))
+	if _place_t == 1.0:
+		_placing = false
+		_carried.queue_free()
+		_carried = null
+		if _follow == null:
+			remove_left_hand()
+		_panel_done.call()
+		_panel_done = Callable()
 
 
 ## A big part: held in front, with the left hand on it too.

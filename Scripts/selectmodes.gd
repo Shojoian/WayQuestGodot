@@ -335,7 +335,7 @@ var _available_quests: Array = [
 	{
 		"id": 48,
 		"name": "COC 4.8 — Fault Diagnosis & Part Replacement",
-		"desc": "Read the job ticket, wear PPE, find the bad part with Event Viewer and the right test, shut down and open the PC safely, swap the part, send the old one to e-waste, and pass the stress test.",
+		"desc": "Read the job ticket, wear PPE, find the bad part with Event Viewer and the right test, shut down and open the PC safely, swap the part, send the old one to e-waste, and pass the final test.",
 		"categories": ["All Quests", "COC 4", "Mission"]
 	},
 	{

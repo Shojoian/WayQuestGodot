@@ -185,7 +185,7 @@ const INTROS := {
 	48: {
 		"title": "Fault Diagnosis & Part Replacement",
 		"about": "Find out which part failed, prove it with the right test, and replace it safely.",
-		"steps": ["Read the job ticket and wear your PPE", "Turn on UPS_Main, then the Main PC, and read Event Viewer", "Test the part it points to and write it on the clipboard", "Shut down, UPS_Main off, unplug, open the PC, clip the strap", "Swap the part: the old one goes in the E-WASTE bin", "Unclip, close the PC, plug in, UPS_Main on, PC on", "Pass every test in WaysStress"],
+		"steps": ["Read the job ticket and wear your PPE", "Turn on UPS_Main, then the Main PC, and read Event Viewer", "Test the part it points to and write it on the clipboard", "Shut down, UPS_Main off, unplug, open the PC, clip the strap", "Swap the part: the old one goes in the E-WASTE bin", "Unclip, close the PC, plug in, UPS_Main on, PC on", "Final test: multimeter for a new PSU, WaysStress for new RAM or HDD"],
 		"tip": "The fault changes each time. Read the symptoms before you choose a test.",
 	},
 	49: {

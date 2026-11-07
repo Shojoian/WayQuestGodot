@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cwnpm3bbkijcg"
-path="res://.godot/imported/marie_Image_2.png-652f49375a53b7326288fbd6d4c57914.ctex"
+path.s3tc="res://.godot/imported/marie_Image_2.png-652f49375a53b7326288fbd6d4c57914.s3tc.ctex"
+path.etc2="res://.godot/imported/marie_Image_2.png-652f49375a53b7326288fbd6d4c57914.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "eacb5664054c526c5011db445b1ae1bd"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/characters/marie/marie_Image_2.png"
-dest_files=["res://.godot/imported/marie_Image_2.png-652f49375a53b7326288fbd6d4c57914.ctex"]
+dest_files=["res://.godot/imported/marie_Image_2.png-652f49375a53b7326288fbd6d4c57914.s3tc.ctex", "res://.godot/imported/marie_Image_2.png-652f49375a53b7326288fbd6d4c57914.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +42,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

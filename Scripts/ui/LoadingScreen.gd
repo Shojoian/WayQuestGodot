@@ -154,11 +154,11 @@ func _build() -> void:
 	_root.add_child(col)
 	_col = col
 
-	var logo := Label.new()
-	logo.text = "WAYQUEST"
-	logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	logo.add_theme_font_size_override("font_size", 44)
-	logo.add_theme_color_override("font_color", Color(0.0, 0.85, 1.0))
+	var logo := TextureRect.new()
+	logo.texture = load("res://assets/LOGO.png")
+	logo.custom_minimum_size = Vector2(0, 110)
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	col.add_child(logo)
 
 	_title = Label.new()
