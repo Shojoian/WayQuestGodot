@@ -17,8 +17,9 @@ void fragment() {
 	float bot_glow = clamp(1.0 - bot_dist / 0.5, 0.0, 1.0);
 	bot_glow = bot_glow * bot_glow;
 	
-	vec4 col = mix(bg_color, bg_color + slate_glow, top_glow);
-	col = mix(col, col + glow_color, bot_glow);
+	// Glow uniforms are additive tints; their alpha sets strength.
+	vec3 col = bg_color.rgb + slate_glow.rgb * slate_glow.a * top_glow;
+	col += glow_color.rgb * glow_color.a * bot_glow;
 	
-	COLOR = col;
+	COLOR = vec4(col, 1.0);
 }

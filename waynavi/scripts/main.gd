@@ -6,34 +6,48 @@ extends Control
 ## bottom sheet that shows where you are and the steps to a building. The
 ## position comes from GpsService (device fix, IP lookup or a demo spot).
 
-const PANEL_RADIUS := 20
-const SHEET_RADIUS := 22
-const MARGIN := 14
+const PANEL_RADIUS := 26
+const SHEET_RADIUS := 34
+const MARGIN := 18
 
 ## A fix this close to the campus outline still counts as "on campus".
 const GPS_ON_CAMPUS_M := 250.0
 ## Farthest walkway node accepted as the walking origin, in metres.
 const GPS_SNAP_REACH_M := 90.0
 
-## WayQuest glass palette (matches selectmodes.tscn / pause_menu.gd).
-const C_SHEET := Color(0.05, 0.1, 0.2, 0.88)
-const C_BG := Color(0.02, 0.05, 0.1, 1)
-const C_TEXT := Color(0.92, 0.95, 1.0)
-const C_MUTED := Color(0.6, 0.72, 0.88)
-const C_LINE := Color(0.3, 0.5, 0.8, 0.3)
-const C_PRIMARY := Color(0.2, 0.4, 0.8)
+## WayQuest slate + green palette (matches ui/wayquest_theme.tres).
+const C_SHEET := Color(0.09, 0.125, 0.2, 0.97)
+const C_BG := Color(0.059, 0.09, 0.165, 0.94)
+const C_TEXT := Color("f1f5f9")
+const C_MUTED := Color("94a3b8")
+const C_LINE := Color(0.2, 0.255, 0.333, 0.85)
+## Filled badges with white text; green-700 keeps that text readable.
+const C_PRIMARY := Color("15803d")
+## Green for text, dots and outlines on the dark panels.
+const C_ACCENT := Color("4ade80")
+const C_ACCENT_FILL := Color("22c55e")
 const C_AMBER := Color("f0a02a")
-const C_CHIP := Color(0.15, 0.25, 0.4, 0.7)
-const C_BTN_BORDER := Color(0.4, 0.7, 1, 0.4)
-const C_BTN_HOVER := Color(0.2, 0.4, 0.8, 0.85)
-const C_BTN_HOVER_BORDER := Color(0.6, 0.8, 1, 0.8)
-const C_BTN_PRESSED := Color(0.1, 0.2, 0.5, 0.9)
+const C_CHIP := Color("1e293b")
+const C_BTN_BORDER := Color("334155")
+const C_BTN_HOVER := Color("334155")
+const C_BTN_HOVER_BORDER := Color("64748b")
+const C_BTN_PRESSED := Color("0f172a")
+const JAKARTA := preload("res://FONTS/plus_jakarta_sans/PlusJakartaSans-Variable.ttf")
+const ICON_BACK := preload("res://assets/icons/arrow_back.svg")
+const ICON_SEARCH := preload("res://assets/icons/search.svg")
+const ICON_SAFETY := preload("res://assets/icons/shield.svg")
+const ICON_PIN := preload("res://assets/icons/map_pin.svg")
+const ICON_PLUS := preload("res://assets/icons/plus.svg")
+const ICON_MINUS := preload("res://assets/icons/minus.svg")
+const ICON_EXPAND := preload("res://assets/icons/expand.svg")
+const ICON_FOLLOW := preload("res://assets/icons/follow.svg")
+const ICON_MENU := preload("res://assets/icons/menu.svg")
+const ICON_SEND := preload("res://assets/icons/send.svg")
 ## Panels hug the left edge at this width when the screen is landscape.
 const LANDSCAPE_COL_W := 420.0
 
 const SELECT_MODES := "res://scenes/mainmenu.tscn"
-const TITLE_FONT := preload("res://FONTS/tt_bells_2/TT Bells Trial Black.otf")
-const C_GOOD := Color("2f8f5b")
+const C_GOOD := Color("4ade80")
 const C_EVAC_ON := Color("7cf0a6")
 const C_BAD := Color("c0392b")
 
@@ -84,6 +98,7 @@ var _gps_dot: Panel
 var _credit: Label
 
 var _bold: Font
+var _regular: Font
 var _start_node := ""
 var _dest: Dictionary = {}
 var _route_ids: Array = []
@@ -198,7 +213,8 @@ var _was_dr := false
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_bold = _make_bold_font()
+	_bold = _jakarta(700)
+	_regular = _jakarta(500)
 	data = CampusData.new()
 	if not data.load_all():
 		_build_placeholder()
@@ -311,7 +327,12 @@ func _apply_layout(is_portrait: bool) -> void:
 		_compass_wrap.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		_place_compass()
 	else:
-		# top right, above the zoom column
+		# top right, above the zoom column (which goes back to the middle)
+		_zoom_col.anchor_top = 0.5
+		_zoom_col.anchor_bottom = 0.5
+		_zoom_col.grow_vertical = Control.GROW_DIRECTION_BOTH
+		_zoom_col.offset_top = 0
+		_zoom_col.offset_bottom = 0
 		_compass_wrap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 		_compass_wrap.position = Vector2(size.x - _compass_wrap.size.x - MARGIN, MARGIN)
 
@@ -319,12 +340,16 @@ func _apply_layout(is_portrait: bool) -> void:
 ## Portrait: the dial sits just under the top card, so the calibration banner
 ## (which grows the card's stack) pushes it down instead of being covered.
 func _place_compass() -> void:
-	if not Global.is_portrait or _compass_wrap == null:
+	if not Global.is_portrait or _compass_wrap == null or _zoom_col == null:
 		return
-	var below := 131.0
-	if _calib_banner != null and _calib_banner.visible:
-		below = _top_stack.position.y + _top_stack.size.y + 8.0
+	var below := _top_stack.position.y + _top_stack.size.y + 12.0
 	_compass_wrap.position = Vector2(MARGIN, below)
+	# map tools hang from the top card on the right, level with the compass
+	_zoom_col.anchor_top = 0.0
+	_zoom_col.anchor_bottom = 0.0
+	_zoom_col.grow_vertical = Control.GROW_DIRECTION_END
+	_zoom_col.offset_top = below
+	_zoom_col.offset_bottom = below
 
 
 ## Height of the system bar at the bottom of a phone screen, in this
@@ -401,10 +426,12 @@ func _take_shot() -> void:
 	get_tree().quit()
 
 
-func _make_bold_font() -> Font:
-	var f := SystemFont.new()
-	f.font_names = PackedStringArray(["Segoe UI", "Inter", "Roboto", "Arial", "Noto Sans"])
-	f.font_weight = 700
+## Plus Jakarta Sans at one weight. Set per label, never as the scene theme: the
+## map draws its building names with the default font and must not change.
+func _jakarta(weight: int) -> Font:
+	var f := FontVariation.new()
+	f.base_font = JAKARTA
+	f.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): weight}
 	return f
 
 
@@ -503,11 +530,13 @@ func _panel_style(bg: Color, radius: int, shadow: bool) -> StyleBoxFlat:
 	s.content_margin_right = 16
 	s.content_margin_top = 14
 	s.content_margin_bottom = 14
-	s.set_border_width_all(1)
+	s.set_border_width_all(2)
 	s.border_color = C_LINE
+	s.corner_detail = 12
 	if shadow:
-		s.shadow_color = Color(0, 0, 0, 0.3)
-		s.shadow_size = 10
+		s.shadow_color = Color(0, 0, 0, 0.35)
+		s.shadow_size = 16
+		s.shadow_offset = Vector2(0, 4)
 	return s
 
 
@@ -530,83 +559,98 @@ func _build_ui() -> void:
 	add_child(_top_stack)
 
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", _panel_style(C_SHEET, PANEL_RADIUS, true))
+	var card_style := _panel_style(C_BG, PANEL_RADIUS + 4, true)
+	card_style.set_content_margin_all(16)
+	card.add_theme_stylebox_override("panel", card_style)
 	_top_stack.add_child(card)
 
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
+	box.add_theme_constant_override("separation", 16)
 	card.add_child(box)
 
 	var title_row := HBoxContainer.new()
-	title_row.add_theme_constant_override("separation", 8)
+	title_row.add_theme_constant_override("separation", 10)
 	box.add_child(title_row)
 
-	var back := _round_button("<", "Go back", _go_back)
-	back.custom_minimum_size = Vector2(36, 36)
-	back.add_theme_font_size_override("font_size", 16)
+	var back := _map_tool(ICON_BACK, "", "Go back", _go_back)
+	back.custom_minimum_size = Vector2(68, 68)
 	title_row.add_child(back)
 
-	var title := _label("WAYNAVI", 24, C_TEXT)
-	title.add_theme_font_override("font", TITLE_FONT)
-	title.add_theme_color_override("font_outline_color", Color(0.1, 0.4, 0.8, 0.5))
-	title.add_theme_constant_override("outline_size", 2)
+	# title + live dot, centred between the back button and the GPS pill
+	var lead := Control.new()
+	lead.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lead.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_row.add_child(lead)
+	var title := _label("WAYNAVI", 30, Color.WHITE)
+	title.add_theme_font_override("font", _jakarta(800))
 	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	title_row.add_child(title)
+	title_row.add_child(_dot(C_ACCENT, 14))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title_row.add_child(spacer)
 
 	# --- GPS status pill (tap it to centre the map on the fix)
 	_gps_pill = PanelContainer.new()
 	_gps_pill.mouse_filter = Control.MOUSE_FILTER_PASS
+	_gps_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_gps_pill.tooltip_text = "Finding you..."
 	_gps_pill.gui_input.connect(_on_gps_pill_input)
-	var pill_style := StyleBoxFlat.new()
-	pill_style.bg_color = C_CHIP
-	pill_style.set_corner_radius_all(10)
-	pill_style.content_margin_left = 8
-	pill_style.content_margin_right = 10
-	pill_style.content_margin_top = 4
-	pill_style.content_margin_bottom = 4
+	var pill_style := _panel_style(C_CHIP, 99, false)
+	pill_style.content_margin_left = 18
+	pill_style.content_margin_right = 20
+	pill_style.content_margin_top = 12
+	pill_style.content_margin_bottom = 12
 	_gps_pill.add_theme_stylebox_override("panel", pill_style)
 	title_row.add_child(_gps_pill)
 	var pill_row := HBoxContainer.new()
-	pill_row.add_theme_constant_override("separation", 5)
+	pill_row.add_theme_constant_override("separation", 10)
 	pill_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_gps_pill.add_child(pill_row)
 	_gps_dot = Panel.new()
-	_gps_dot.custom_minimum_size = Vector2(7, 7)
+	_gps_dot.custom_minimum_size = Vector2(12, 12)
 	_gps_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_gps_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pill_row.add_child(_gps_dot)
-	_gps_text = _label("Finding you...", 11, C_MUTED)
+	_gps_text = _label("Finding you...", 18, C_MUTED, true)
 	pill_row.add_child(_gps_text)
 	_update_gps_pill()
 
 	_search = LineEdit.new()
-	_search.placeholder_text = "Search a building, office or facility"
+	_search.placeholder_text = "Search building, room, or facility..."
 	_search.clear_button_enabled = true
-	_search.add_theme_font_size_override("font_size", 15)
+	_search.custom_minimum_size = Vector2(0, 72)
+	_search.add_theme_font_override("font", _regular)
+	_search.add_theme_font_size_override("font_size", 21)
 	_search.add_theme_color_override("font_color", C_TEXT)
-	_search.add_theme_color_override("font_placeholder_color", Color(0.6, 0.7, 0.85, 0.6))
-	var le_style := StyleBoxFlat.new()
-	le_style.bg_color = C_CHIP
-	le_style.set_border_width_all(1)
-	le_style.border_color = C_BTN_BORDER
-	le_style.set_corner_radius_all(12)
-	le_style.content_margin_left = 14
-	le_style.content_margin_right = 12
-	le_style.content_margin_top = 10
-	le_style.content_margin_bottom = 10
+	_search.add_theme_color_override("font_placeholder_color", C_MUTED)
+	_search.add_theme_color_override("caret_color", C_ACCENT)
+	_search.add_theme_color_override("clear_button_color", C_MUTED)
+	_search.add_theme_color_override("clear_button_color_pressed", C_ACCENT)
+	var le_style := _panel_style(C_CHIP, 22, false)
+	le_style.content_margin_left = 62  # room for the magnifier
+	le_style.content_margin_right = 18
+	le_style.content_margin_top = 12
+	le_style.content_margin_bottom = 12
 	_search.add_theme_stylebox_override("normal", le_style)
 	var le_focus := le_style.duplicate() as StyleBoxFlat
-	le_focus.bg_color = Color(0.1, 0.2, 0.4, 0.9)
-	le_focus.set_border_width_all(2)
-	le_focus.border_color = C_BTN_HOVER_BORDER
+	le_focus.border_color = C_ACCENT
 	_search.add_theme_stylebox_override("focus", le_focus)
 	_search.text_changed.connect(_on_search_changed)
 	_search.text_submitted.connect(_on_search_submitted)
 	box.add_child(_search)
+	var glass := TextureRect.new()
+	glass.texture = ICON_SEARCH
+	glass.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	glass.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	glass.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	glass.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+	glass.offset_left = 22
+	glass.offset_right = 48
+	glass.offset_top = -13
+	glass.offset_bottom = 13
+	_search.add_child(glass)
 
 	# --- search results
 	_results = PanelContainer.new()
@@ -646,52 +690,58 @@ func _build_ui() -> void:
 	_zoom_col.add_theme_constant_override("separation", 8)
 	_zoom_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_zoom_col.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-	_zoom_col.offset_left = -62
+	_zoom_col.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_zoom_col.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_zoom_col.offset_left = -MARGIN - 86
 	_zoom_col.offset_right = -MARGIN
-	_zoom_col.offset_top = -140
-	_zoom_col.offset_bottom = 140
+	_zoom_col.offset_top = 0
+	_zoom_col.offset_bottom = 0
 	add_child(_zoom_col)
 
 	# Shown only while a hand pan / zoom has paused the heading-up view; tapping
 	# it turns the map back to the walking direction and follows again.
-	_recenter_btn = _round_button("Follow", "Turn the map to face where you are going", func() -> void:
+	_recenter_btn = _map_tool(ICON_FOLLOW, "Follow", "Turn the map to face where you are going", func() -> void:
 		map.start_follow()
 		_sync_recenter())
-	_recenter_btn.add_theme_color_override("font_color", C_AMBER)
 	_recenter_btn.visible = false
 	_zoom_col.add_child(_recenter_btn)
 	# evacuation areas stay hidden until this is pressed
-	_evac_btn = _round_button("Safety", "Evacuation areas", _toggle_evac)
-	_evac_btn.add_theme_font_size_override("font_size", 13)
+	_evac_btn = _map_tool(ICON_SAFETY, "Safety", "Evacuation areas", _toggle_evac)
 	_zoom_col.add_child(_evac_btn)
-	var zme := _round_button("Find\nme", "Show where I am", _locate)
-	zme.add_theme_font_size_override("font_size", 13)
-	_zoom_col.add_child(zme)
-	_zoom_col.add_child(_round_button("+", "Zoom in", func(): map.zoom_by(1.35, map.size * 0.5)))
-	_zoom_col.add_child(_round_button("-", "Zoom out", func(): map.zoom_by(1.0 / 1.35, map.size * 0.5)))
+	_zoom_col.add_child(_map_tool(ICON_PIN, "Find Me", "Show where I am", _locate))
+	# zoom in / out share one tile, split by a thin gap
+	var zoom_pair := VBoxContainer.new()
+	zoom_pair.add_theme_constant_override("separation", 2)
+	zoom_pair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_zoom_col.add_child(zoom_pair)
+	var zin := _map_tool(ICON_PLUS, "", "Zoom in", func(): map.zoom_by(1.35, map.size * 0.5))
+	var zout := _map_tool(ICON_MINUS, "", "Zoom out", func(): map.zoom_by(1.0 / 1.35, map.size * 0.5))
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		var top := zin.get_theme_stylebox(state) as StyleBoxFlat
+		top.corner_radius_bottom_left = 0
+		top.corner_radius_bottom_right = 0
+		var bottom := zout.get_theme_stylebox(state) as StyleBoxFlat
+		bottom.corner_radius_top_left = 0
+		bottom.corner_radius_top_right = 0
+	zoom_pair.add_child(zin)
+	zoom_pair.add_child(zout)
 	# an overview: stop following (the "Follow" button resumes it), or the follow
 	# camera would drag the view straight back to the walker
-	var zfit := _round_button("Full\nmap", "Show the whole campus", func():
+	_zoom_col.add_child(_map_tool(ICON_EXPAND, "Overview", "Show the whole campus", func():
 		map.follow = false
 		map.pause_auto_rotate()
-		map.fit_campus(true))
-	zfit.add_theme_font_size_override("font_size", 13)
-	_zoom_col.add_child(zfit)
+		map.fit_campus(true)))
 
 	# --- compass, top left under the search card
 	_compass_wrap = PanelContainer.new()
 	_compass_wrap.name = "Compass"
-	var compass_style := _panel_style(C_SHEET, 18, true)
-	compass_style.content_margin_left = 9
-	compass_style.content_margin_right = 9
-	compass_style.content_margin_top = 9
-	compass_style.content_margin_bottom = 9
+	var compass_style := _panel_style(C_BG, PANEL_RADIUS, true)
+	compass_style.set_content_margin_all(12)
 	_compass_wrap.add_theme_stylebox_override("panel", compass_style)
 	_compass_wrap.mouse_filter = Control.MOUSE_FILTER_STOP
 	_compass_wrap.tooltip_text = "Compass - tap to show where you are"
 	_compass_wrap.gui_input.connect(_on_compass_input)
 	_compass_wrap.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	_compass_wrap.position = Vector2(MARGIN, 131)
 	add_child(_compass_wrap)
 
 	var compass_box := VBoxContainer.new()
@@ -700,20 +750,20 @@ func _build_ui() -> void:
 	_compass_wrap.add_child(compass_box)
 
 	_compass_dial = CompassScript.new()
-	_compass_dial.custom_minimum_size = Vector2(132, 132)
+	_compass_dial.custom_minimum_size = Vector2(116, 116)
 	_compass_dial.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_compass_dial.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_compass_dial.font = _bold
 	_compass_dial.pressed.connect(_locate)  # the dial swallows clicks, so wire it
 	compass_box.add_child(_compass_dial)
 
-	_compass_head = _label("--", 17, C_TEXT, true)
+	_compass_head = _label("--", 22, Color.WHITE, true)
 	_compass_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_compass_head.custom_minimum_size = Vector2(120, 0)
 	_compass_head.clip_text = true
 	compass_box.add_child(_compass_head)
 
-	_compass_cap = _label(" ", 11, C_MUTED)
+	_compass_cap = _label(" ", 16, C_MUTED)
 	_compass_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_compass_cap.custom_minimum_size = Vector2(120, 0)
 	_compass_cap.clip_text = true
@@ -741,7 +791,12 @@ func _build_ui() -> void:
 		and map != null and map.base_mode == CampusMapView.BaseMode.HYBRID
 
 	_sheet = PanelContainer.new()
-	_sheet.add_theme_stylebox_override("panel", _panel_style(C_SHEET, SHEET_RADIUS, true))
+	var sheet_style := _panel_style(C_SHEET, SHEET_RADIUS, true)
+	sheet_style.content_margin_left = 26
+	sheet_style.content_margin_right = 26
+	sheet_style.content_margin_top = 10
+	sheet_style.content_margin_bottom = 20
+	_sheet.add_theme_stylebox_override("panel", sheet_style)
 	_sheet_wrap.add_child(_sheet)
 	# The sheet rebuilds `_sheet_box` on every state change, so the credit lives
 	# in a header row beside it rather than inside it.
@@ -752,33 +807,25 @@ func _build_ui() -> void:
 	var handle := Button.new()
 	handle.flat = true
 	handle.focus_mode = Control.FOCUS_NONE
-	handle.custom_minimum_size = Vector2(0, 20)
+	handle.custom_minimum_size = Vector2(0, 28)
 	handle.tooltip_text = "Show more or less of the directions"
 	handle.pressed.connect(_toggle_sheet_min)
 	sheet_root.add_child(handle)
 	var bar := Panel.new()
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var bar_style := StyleBoxFlat.new()
-	bar_style.bg_color = Color(C_MUTED.r, C_MUTED.g, C_MUTED.b, 0.6)
-	bar_style.set_corner_radius_all(3)
+	bar_style.bg_color = Color("475569")
+	bar_style.set_corner_radius_all(4)
 	bar.add_theme_stylebox_override("panel", bar_style)
 	bar.set_anchors_preset(Control.PRESET_CENTER)
-	bar.offset_left = -22
-	bar.offset_right = 22
-	bar.offset_top = -2.5
-	bar.offset_bottom = 2.5
+	bar.offset_left = -34
+	bar.offset_right = 34
+	bar.offset_top = -3.5
+	bar.offset_bottom = 3.5
 	handle.add_child(bar)
-	# build watermark, faint in the handle row so it never covers anything
-	var ver := _label("V 0.5", 11, Color(C_MUTED.r, C_MUTED.g, C_MUTED.b, 0.45))
-	ver.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ver.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
-	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	ver.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	ver.offset_left = -60
-	handle.add_child(ver)
 	sheet_root.add_child(_credit)
 	_sheet_box = VBoxContainer.new()
-	_sheet_box.add_theme_constant_override("separation", 10)
+	_sheet_box.add_theme_constant_override("separation", 16)
 	sheet_root.add_child(_sheet_box)
 
 	# --- toast (floating pill above the sheet)
@@ -801,7 +848,7 @@ func _build_ui() -> void:
 	toast_wrap.modulate.a = 0.0
 	add_child(toast_wrap)
 
-	_toast = _label("", 13, Color.WHITE)
+	_toast = _label("", 18, Color.WHITE)
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	toast_wrap.add_child(_toast)
 
@@ -811,10 +858,44 @@ func _label(text: String, font_size: int, color: Color, bold: bool = false) -> L
 	l.text = text
 	l.add_theme_font_size_override("font_size", font_size)
 	l.add_theme_color_override("font_color", color)
-	if bold:
-		l.add_theme_font_override("font", _bold)
+	l.add_theme_font_override("font", _bold if bold else _regular)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
+
+
+## Small round status dot.
+func _dot(color: Color, diameter: int) -> Panel:
+	var dot := Panel.new()
+	dot.custom_minimum_size = Vector2(diameter, diameter)
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var s := StyleBoxFlat.new()
+	s.bg_color = color
+	s.set_corner_radius_all(diameter)
+	dot.add_theme_stylebox_override("panel", s)
+	return dot
+
+
+## Square map control: an icon with an optional caption under it.
+func _map_tool(icon: Texture2D, caption: String, tip: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.icon = icon
+	b.text = caption
+	b.tooltip_text = tip
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(86, 80 if caption != "" else 66)
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP if caption != "" else VERTICAL_ALIGNMENT_CENTER
+	b.add_theme_constant_override("icon_max_width", 30)
+	b.add_theme_constant_override("h_separation", 4)
+	b.add_theme_font_size_override("font_size", 16)
+	_apply_glass_button(b, 22, 0, false)
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		var s := b.get_theme_stylebox(state) as StyleBoxFlat
+		s.bg_color = Color(C_BG, 0.92) if state == "normal" else s.bg_color
+		s.set_content_margin_all(8)
+	b.pressed.connect(cb)
+	return b
 
 
 ## A label that wraps onto more lines instead of widening its container. In the
@@ -833,9 +914,9 @@ func _round_button(glyph: String, tip: String, cb: Callable) -> Button:
 	b.text = glyph
 	b.tooltip_text = tip
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(48, 48)
+	b.custom_minimum_size = Vector2(60, 60)
 	b.add_theme_font_size_override("font_size", 20)
-	_apply_glass_button(b, 12, 0, false)
+	_apply_glass_button(b, 18, 0, false)
 	b.pressed.connect(cb)
 	return b
 
@@ -844,39 +925,47 @@ func _button(text: String, primary: bool, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", 15)
-	_apply_glass_button(b, 8, 16, primary)
+	b.custom_minimum_size = Vector2(0, 56)
+	b.add_theme_font_size_override("font_size", 18)
+	_apply_glass_button(b, 18, 22, primary)
 	b.pressed.connect(cb)
 	return b
 
 
-## WayQuest button look (selectmodes.tscn Theme_modern). A primary button
-## starts in the brighter hover colours.
+## WayQuest button look: slate tile, or solid green with dark text for the
+## primary action. Every state gets its own box so callers can tweak one.
 func _apply_glass_button(b: Button, radius: int, pad_x: int, primary: bool) -> void:
-	b.add_theme_color_override("font_color", C_TEXT)
-	b.add_theme_color_override("font_hover_color", Color.WHITE)
-	b.add_theme_color_override("font_pressed_color", Color.WHITE)
+	var ink := Color("052e16") if primary else C_TEXT
+	for state in ["font_color", "font_hover_color", "font_pressed_color",
+			"font_hover_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(state, ink)
+	b.add_theme_color_override("font_disabled_color", Color(ink, 0.5))
+	b.add_theme_font_override("font", _bold)
 	var s := StyleBoxFlat.new()
-	s.bg_color = C_BTN_HOVER if primary else C_CHIP
+	s.bg_color = C_ACCENT_FILL if primary else C_CHIP
 	s.set_corner_radius_all(radius)
-	s.set_border_width_all(1)
-	s.border_color = C_BTN_HOVER_BORDER if primary else C_BTN_BORDER
+	s.corner_detail = 10
+	s.set_border_width_all(2)
+	s.border_color = C_ACCENT_FILL if primary else C_BTN_BORDER
 	s.content_margin_left = pad_x
 	s.content_margin_right = pad_x
-	s.content_margin_top = 8 if pad_x > 0 else -1
-	s.content_margin_bottom = 8 if pad_x > 0 else -1
+	s.content_margin_top = 10 if pad_x > 0 else -1
+	s.content_margin_bottom = 10 if pad_x > 0 else -1
 	var hover := s.duplicate() as StyleBoxFlat
-	hover.bg_color = C_BTN_HOVER
-	hover.set_border_width_all(2)
-	hover.border_color = C_BTN_HOVER_BORDER
-	hover.shadow_color = Color(0.2, 0.5, 1, 0.2)
-	hover.shadow_size = 5
+	hover.bg_color = C_ACCENT if primary else C_BTN_HOVER
+	hover.border_color = C_ACCENT if primary else C_BTN_HOVER_BORDER
 	var press := s.duplicate() as StyleBoxFlat
-	press.bg_color = C_BTN_PRESSED
-	press.set_border_width_all(0)
+	press.bg_color = Color("16a34a") if primary else C_BTN_PRESSED
+	press.border_color = C_ACCENT
+	var disabled := s.duplicate() as StyleBoxFlat
+	disabled.bg_color = Color(s.bg_color, 0.45)
+	disabled.border_color = Color(s.border_color, 0.45)
 	b.add_theme_stylebox_override("normal", s)
 	b.add_theme_stylebox_override("hover", hover)
 	b.add_theme_stylebox_override("pressed", press)
+	b.add_theme_stylebox_override("hover_pressed", press.duplicate())
+	b.add_theme_stylebox_override("disabled", disabled)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
 
 func _clear(node: Node) -> void:
@@ -908,45 +997,41 @@ func _on_search_submitted(text: String) -> void:
 func _result_row(office: Dictionary) -> Button:
 	var row := Button.new()
 	row.focus_mode = Control.FOCUS_NONE
-	row.custom_minimum_size = Vector2(0, 52)
+	row.custom_minimum_size = Vector2(0, 72)
 	var s := StyleBoxFlat.new()
 	s.bg_color = Color(0, 0, 0, 0)
-	s.set_corner_radius_all(10)
-	s.content_margin_left = 10
-	s.content_margin_right = 10
-	s.content_margin_top = 8
-	s.content_margin_bottom = 8
+	s.set_corner_radius_all(16)
+	s.content_margin_left = 14
+	s.content_margin_right = 14
+	s.content_margin_top = 10
+	s.content_margin_bottom = 10
 	row.add_theme_stylebox_override("normal", s)
 	var hover := s.duplicate() as StyleBoxFlat
-	hover.bg_color = Color(0.2, 0.4, 0.8, 0.35)
+	hover.bg_color = Color(C_ACCENT, 0.12)
 	row.add_theme_stylebox_override("hover", hover)
+	row.add_theme_stylebox_override("pressed", hover)
 	row.pressed.connect(_on_result_pressed.bind(office))
 
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 10)
+	hb.add_theme_constant_override("separation", 14)
 	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hb.offset_left = 14
+	hb.offset_right = -14
 	row.add_child(hb)
 
-	var dot := Panel.new()
-	dot.custom_minimum_size = Vector2(8, 8)
-	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var ds := StyleBoxFlat.new()
-	ds.bg_color = C_AMBER if str(office["node"]) == _dest.get("node", "") else Color("8f9bab")
-	ds.set_corner_radius_all(4)
-	dot.add_theme_stylebox_override("panel", ds)
-	hb.add_child(dot)
+	hb.add_child(_dot(C_AMBER if str(office["node"]) == _dest.get("node", "") else Color("64748b"), 10))
 
 	var info := VBoxContainer.new()
 	info.add_theme_constant_override("separation", 0)
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(info)
-	info.add_child(_label(str(office["name"]), 15, C_TEXT))
+	info.add_child(_label(str(office["name"]), 20, C_TEXT, true))
 	var d := _distance_from_start(str(office["node"]))
-	info.add_child(_label(d, 12, C_MUTED))
+	info.add_child(_label(d, 16, C_MUTED))
 
-	var arrow := _label(">", 18, C_MUTED)
+	var arrow := _label("›", 28, C_MUTED)
 	arrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hb.add_child(arrow)
 	return row
@@ -1524,48 +1609,77 @@ func _remaining_m() -> float:
 
 
 func _build_idle_sheet() -> void:
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 10)
-	_sheet_box.add_child(h)
-	h.add_child(_label("Where to?", 19, C_TEXT, true))
-	var hint := _wrap_label("tap a building or search", 12, C_MUTED)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	h.add_child(hint)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 14)
+	_sheet_box.add_child(head)
+	var titles := VBoxContainer.new()
+	titles.add_theme_constant_override("separation", 8)
+	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(titles)
+
+	var title_row := HBoxContainer.new()
+	title_row.add_theme_constant_override("separation", 12)
+	titles.add_child(title_row)
+	var title := _label("Where to?", 30, Color.WHITE)
+	title.add_theme_font_override("font", _jakarta(800))
+	title_row.add_child(title)
+	# only a real position is "live"; the demo spot is not
+	if _gps_ok and str(_gps_fix.get("source", "")) != GpsScript.SOURCE_DEMO:
+		var badge := PanelContainer.new()
+		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var bs := StyleBoxFlat.new()
+		bs.bg_color = Color("14532d", 0.4)
+		bs.border_color = Color(C_ACCENT, 0.4)
+		bs.set_border_width_all(2)
+		bs.set_corner_radius_all(6)
+		bs.content_margin_left = 10
+		bs.content_margin_right = 10
+		bs.content_margin_top = 4
+		bs.content_margin_bottom = 4
+		badge.add_theme_stylebox_override("panel", bs)
+		badge.add_child(_label("LIVE MAP", 16, C_ACCENT, true))
+		title_row.add_child(badge)
 
 	# where the app currently thinks you are
 	var loc := HBoxContainer.new()
-	loc.add_theme_constant_override("separation", 8)
-	_sheet_box.add_child(loc)
-	var dot := Panel.new()
-	dot.custom_minimum_size = Vector2(9, 9)
-	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var ds := StyleBoxFlat.new()
-	ds.bg_color = C_PRIMARY if _gps_ok else Color("c0c8d2")
-	ds.set_corner_radius_all(5)
-	dot.add_theme_stylebox_override("panel", ds)
-	loc.add_child(dot)
-	var info := VBoxContainer.new()
-	info.add_theme_constant_override("separation", 0)
-	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	loc.add_child(info)
-	info.add_child(_label("Your location", 14, C_TEXT, true))
-	info.add_child(_wrap_label(_gps_detail(), 11, C_MUTED))
-	var find := _button("Find me", false, _locate)
-	find.add_theme_font_size_override("font_size", 12)
-	find.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	loc.add_child(find)
+	loc.add_theme_constant_override("separation", 10)
+	titles.add_child(loc)
+	loc.add_child(_dot(C_ACCENT if _gps_ok else C_MUTED, 12))
+	var place := _location_name() if _gps_ok else "Finding your location..."
+	var place_label := _label(place, 19, C_TEXT, true)
+	place_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	loc.add_child(place_label)
+	if _gps_ok:
+		var rest := _gps_detail().trim_prefix(place).trim_prefix(" | ").replace(" | ", "  •  ")
+		loc.add_child(_wrap_label(rest, 17, C_MUTED))
 
-	var chips := HFlowContainer.new()
-	chips.add_theme_constant_override("h_separation", 8)
-	chips.add_theme_constant_override("v_separation", 8)
-	_sheet_box.add_child(chips)
+	# with nothing picked yet, the route starts from the search box
+	var find := _button("Find Route", false, func() -> void:
+		_search.grab_focus()
+		_toast_msg("Search or tap a building to get a route"))
+	find.icon = ICON_SEND
+	find.add_theme_constant_override("icon_max_width", 26)
+	find.add_theme_constant_override("h_separation", 10)
+	find.custom_minimum_size = Vector2(0, 68)
+	find.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		find.add_theme_color_override(state, C_ACCENT)
+	(find.get_theme_stylebox("normal") as StyleBoxFlat).border_color = Color(C_ACCENT, 0.45)
+	head.add_child(find)
+
+	# quick destinations, one swipeable row
+	var chip_scroll := ScrollContainer.new()
+	chip_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	chip_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	_sheet_box.add_child(chip_scroll)
+	var chips := HBoxContainer.new()
+	chips.add_theme_constant_override("separation", 12)
+	chip_scroll.add_child(chips)
 	var wanted := ["Main Entrance", "Canteen", "Science Building", "Social Hall", "Field", "Administration Office"]
 	var picked: Array = []
 	var seen := {}
 	for q in wanted:
-		if picked.size() >= 4:
+		if picked.size() >= 6:
 			break
 		for o in data.search(q, 3):
 			var id := str(o["id"])
@@ -1576,9 +1690,9 @@ func _build_idle_sheet() -> void:
 			seen[id] = true
 			picked.append(o)
 			break
-	if picked.size() < 4:
+	if picked.size() < 6:
 		for o in data.offices:
-			if picked.size() >= 4:
+			if picked.size() >= 6:
 				break
 			if seen.has(str(o["id"])):
 				continue
@@ -1587,13 +1701,49 @@ func _build_idle_sheet() -> void:
 	for o in picked:
 		var b := _button(str(o["name"]), false, _select_office.bind(o, true))
 		b.name = "chip"
-		# a very long name is shortened instead of widening the sheet
-		var natural_w := b.get_combined_minimum_size().x
-		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		b.clip_text = true
-		b.custom_minimum_size = Vector2(minf(natural_w, 260.0), 0)
+		b.custom_minimum_size.y = 64
+		b.add_theme_font_override("font", _jakarta(600))
+		b.add_theme_font_size_override("font_size", 19)
+		# a very long name is shortened instead of making one huge chip (the text
+		# width is unknown until the chip is in the tree, so go by length)
+		if str(o["name"]).length() > 22:
+			b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			b.clip_text = true
+			b.custom_minimum_size.x = 300.0
 		b.tooltip_text = str(o["name"])
 		chips.add_child(b)
+
+	# footer: back to the menus, and the build
+	var rule := ColorRect.new()
+	rule.color = C_CHIP
+	rule.custom_minimum_size = Vector2(0, 2)
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sheet_box.add_child(rule)
+	var foot := HBoxContainer.new()
+	_sheet_box.add_child(foot)
+	var menu := Button.new()
+	menu.flat = true
+	menu.focus_mode = Control.FOCUS_NONE
+	menu.text = "WayQuest Menu"
+	menu.icon = ICON_MENU
+	menu.custom_minimum_size = Vector2(0, 56)
+	menu.add_theme_constant_override("icon_max_width", 28)
+	menu.add_theme_constant_override("h_separation", 12)
+	menu.add_theme_font_override("font", _regular)
+	menu.add_theme_font_size_override("font_size", 19)
+	for state in ["font_color", "font_focus_color"]:
+		menu.add_theme_color_override(state, C_MUTED)
+	for state in ["font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		menu.add_theme_color_override(state, C_TEXT)
+	menu.pressed.connect(_go_back)
+	foot.add_child(menu)
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	foot.add_child(gap)
+	var ver := _label("v0.5  •  Campus Beta", 16, Color("64748b"))
+	ver.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	foot.add_child(ver)
 
 
 func _build_route_sheet() -> void:
@@ -1615,17 +1765,17 @@ func _build_route_sheet() -> void:
 	titles.add_theme_constant_override("separation", 1)
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(titles)
-	titles.add_child(_wrap_label(name, 19, C_TEXT, true))
+	titles.add_child(_wrap_label(name, 24, C_TEXT, true))
 	var summary := CampusData.building_summary(_dest.get("info", {}))
 	if summary != "":
-		titles.add_child(_wrap_label(summary, 12, C_MUTED))
+		titles.add_child(_wrap_label(summary, 16, C_MUTED))
 	if not _gps_ok:
-		titles.add_child(_wrap_label("Finding your location...", 13, C_MUTED))
+		titles.add_child(_wrap_label("Finding your location...", 17, C_MUTED))
 	elif not _on_campus:
 		titles.add_child(_wrap_label("%s from campus - no walking route" %
-			CampusData.format_distance(data.distance_to_campus_m(_gps_px)), 13, C_MUTED))
+			CampusData.format_distance(data.distance_to_campus_m(_gps_px)), 17, C_MUTED))
 	elif _arrived:
-		titles.add_child(_wrap_label("You have arrived", 13, C_GOOD))
+		titles.add_child(_wrap_label("You have arrived", 17, C_GOOD))
 	elif _route_total > 0.0:
 		var left := _remaining_m()
 		var summary_text := "%s walk | %s" % [
@@ -1634,9 +1784,9 @@ func _build_route_sheet() -> void:
 		if left < _route_total - 2.0:
 			summary_text = "%s left | %s" % [
 				CampusData.format_distance(left), CampusData.format_time(left)]
-		titles.add_child(_wrap_label(summary_text, 13, C_MUTED))
+		titles.add_child(_wrap_label(summary_text, 17, C_MUTED))
 	else:
-		titles.add_child(_wrap_label("No walking path from here", 13, C_MUTED))
+		titles.add_child(_wrap_label("No walking path from here", 17, C_MUTED))
 
 	# speaker (mute / unmute the voice) and minimize / maximize, beside the title
 	_voice_btn = _round_button("", "Turn off voice directions" if _voice.enabled
@@ -1649,13 +1799,13 @@ func _build_route_sheet() -> void:
 	_voice_btn.add_child(spk)
 	head.add_child(_voice_btn)
 	var size_btn := _button("Show steps" if _sheet_min else "Hide steps", false, _toggle_sheet_min)
-	size_btn.add_theme_font_size_override("font_size", 12)
+	size_btn.add_theme_font_size_override("font_size", 16)
 	size_btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	head.add_child(size_btn)
 	# minimized hides the Clear row, so navigation must still be endable here
 	if _sheet_min:
 		var end := _button("Stop", false, _clear_route)
-		end.add_theme_font_size_override("font_size", 12)
+		end.add_theme_font_size_override("font_size", 16)
 		end.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		head.add_child(end)
 
@@ -1699,18 +1849,18 @@ func _build_route_sheet() -> void:
 	from_row.add_theme_constant_override("separation", 6)
 	_sheet_body.add_child(from_row)
 	var from_text := "From your location" if _gps_ok else "From " + _node_name(_start_node)
-	var from_label := _wrap_label(from_text, 12, C_MUTED)
+	var from_label := _wrap_label(from_text, 16, C_MUTED)
 	from_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	from_row.add_child(from_label)
 	var here := _button("Find me", false, _locate)
-	here.add_theme_font_size_override("font_size", 12)
+	here.add_theme_font_size_override("font_size", 16)
 	here.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	from_row.add_child(here)
 
 	if _unmapped_leg > 0.01:
 		_sheet_body.add_child(_wrap_label(
 			"* The last %s to this entrance are not mapped as walkways." %
-			CampusData.format_distance(_unmapped_leg), 11, C_AMBER))
+			CampusData.format_distance(_unmapped_leg), 15, C_AMBER))
 
 	if _arrived:
 		_sheet_body.add_child(_arrival_card())
@@ -1757,9 +1907,9 @@ func _arrival_card() -> Control:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 2)
 	box.add_child(v)
-	v.add_child(_label("You have arrived", 17, C_TEXT, true))
+	v.add_child(_label("You have arrived", 22, C_TEXT, true))
 	v.add_child(_wrap_label("%s is right here." % str(_dest.get("name", "Your destination")),
-		12, C_MUTED))
+		16, C_MUTED))
 	return box
 
 
@@ -1786,16 +1936,16 @@ func _floors_block(info: Dictionary) -> Control:
 		if names.is_empty():
 			continue
 		if not any:
-			box.add_child(_label("Floors & rooms", 13, C_TEXT, true))
+			box.add_child(_label("Floors & rooms", 18, C_TEXT, true))
 			any = true
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 8)
 		box.add_child(line)
-		var tag := _label("Floor %d" % floor_no, 11, C_AMBER, true)
-		tag.custom_minimum_size = Vector2(52, 0)
+		var tag := _label("Floor %d" % floor_no, 15, C_AMBER, true)
+		tag.custom_minimum_size = Vector2(70, 0)
 		tag.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		line.add_child(tag)
-		line.add_child(_wrap_label(", ".join(names), 12, C_MUTED))
+		line.add_child(_wrap_label(", ".join(names), 16, C_MUTED))
 	return box if any else null
 
 
@@ -1804,15 +1954,15 @@ func _step_row(step: Dictionary, index: int) -> Control:
 	row.add_theme_constant_override("separation", 10)
 	# a minimum, not a fixed height: a step that wraps to two lines grows the
 	# row instead of spilling into the next one
-	row.custom_minimum_size = Vector2(0, 46)
+	row.custom_minimum_size = Vector2(0, 60)
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	var badge := Panel.new()
-	badge.custom_minimum_size = Vector2(22, 22)
+	badge.custom_minimum_size = Vector2(32, 32)
 	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE  # let a drag scroll the list
 	var bs := StyleBoxFlat.new()
-	bs.set_corner_radius_all(11)
+	bs.set_corner_radius_all(16)
 	var kind := str(step["kind"])
 	var current := index == _step_index and not _arrived
 	var done := index < _step_index
@@ -1829,7 +1979,7 @@ func _step_row(step: Dictionary, index: int) -> Control:
 	badge.add_theme_stylebox_override("panel", bs)
 	row.add_child(badge)
 
-	var glyph := _label(str(index + 1), 11, Color.WHITE if kind != "walk" else C_MUTED)
+	var glyph := _label(str(index + 1), 15, Color.WHITE if kind != "walk" else C_MUTED)
 	glyph.add_theme_font_override("font", _bold)
 	glyph.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1847,14 +1997,14 @@ func _step_row(step: Dictionary, index: int) -> Control:
 	elif current and kind == "walk":
 		ink = C_TEXT
 	texts.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	texts.add_child(_wrap_label(str(step["text"]), 17 if current else 15, ink, current))
+	texts.add_child(_wrap_label(str(step["text"]), 21 if current else 19, ink, current))
 	var d := float(step["dist"])
 	# the step being walked counts down to its corner, so a long straight leg
 	# does not look like a direction that never changes
 	if current and index + 1 < _steps.size():
 		d = maxf(float(_steps[index + 1]["at_m"]) - _route_arc_m, 0.0)
 	if d > 0.0:
-		texts.add_child(_label(CampusData.format_distance(d), 12, C_MUTED))
+		texts.add_child(_label(CampusData.format_distance(d), 16, C_MUTED))
 	return row
 
 
@@ -2674,6 +2824,8 @@ func _sync_compass_visibility() -> void:
 	if _compass_wrap == null:
 		return
 	_compass_wrap.visible = _results == null or not _results.visible
+	# the tools would sit on top of the result list
+	_zoom_col.visible = _compass_wrap.visible
 
 
 func _toast_msg(text: String) -> void:

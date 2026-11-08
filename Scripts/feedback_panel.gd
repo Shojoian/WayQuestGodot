@@ -77,45 +77,45 @@ func _set_rating(r: int) -> void:
 func _ready() -> void:
 	visible = false
 	set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	custom_minimum_size = Vector2(420, 0)
+	custom_minimum_size = Vector2(540, 0)
 	grow_horizontal = Control.GROW_DIRECTION_BOTH
 	grow_vertical = Control.GROW_DIRECTION_BOTH
 
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.04, 0.08, 0.15, 0.97)
-	sb.border_color = Color(0.3, 0.6, 1, 0.8)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(10)
-	sb.set_content_margin_all(16)
-	add_theme_stylebox_override("panel", sb)
+	# added straight under a CanvasLayer, so the theme must be set here
+	theme = preload("res://ui/wayquest_theme.tres")
+	theme_type_variation = &"Card"
 
 	_http = HTTPRequest.new()
 	add_child(_http)
 	_http.request_completed.connect(_on_done)
 
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
+	v.add_theme_constant_override("separation", 14)
 	add_child(v)
 
 	var title := Label.new()
-	title.text = "💬 Feedback & Suggestions"
-	title.add_theme_font_size_override("font_size", 20)
+	title.text = "Feedback & Suggestions"
+	title.theme_type_variation = &"HeadingSM"
 	v.add_child(title)
 
 	_category = OptionButton.new()
+	_category.custom_minimum_size.y = 64
 	for c in CATEGORIES:
 		_category.add_item(c)
 	v.add_child(_category)
 
 	var stars := HBoxContainer.new()
 	var rate_lbl := Label.new()
-	rate_lbl.text = "Rating:"
+	rate_lbl.text = "Rating"
+	rate_lbl.theme_type_variation = &"BodyMuted"
 	stars.add_child(rate_lbl)
 	for i in 5:
 		var b := Button.new()
 		b.flat = true
-		b.add_theme_font_size_override("font_size", 24)
-		b.add_theme_color_override("font_color", Color(1, 0.8, 0.2))
+		b.custom_minimum_size = Vector2(56, 56)
+		b.add_theme_font_size_override("font_size", 32)
+		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+			b.add_theme_color_override(state, Color("fbbf24"))
 		b.pressed.connect(_set_rating.bind(i + 1))
 		stars.add_child(b)
 		_star_btns.append(b)
@@ -123,21 +123,40 @@ func _ready() -> void:
 
 	_message = TextEdit.new()
 	_message.placeholder_text = "Tell us what to improve, or report a wrong route/location..."
-	_message.custom_minimum_size = Vector2(0, 120)
+	_message.custom_minimum_size = Vector2(0, 180)
 	_message.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	var field := StyleBoxFlat.new()
+	field.bg_color = Color("1e293b")
+	field.border_color = Color("334155")
+	field.set_border_width_all(2)
+	field.set_corner_radius_all(22)
+	field.set_content_margin_all(16)
+	_message.add_theme_stylebox_override("normal", field)
+	var field_focus := field.duplicate() as StyleBoxFlat
+	field_focus.border_color = Color("4ade80")
+	_message.add_theme_stylebox_override("focus", field_focus)
+	_message.add_theme_color_override("caret_color", Color("4ade80"))
+	_message.add_theme_color_override("font_placeholder_color", Color("94a3b8"))
 	v.add_child(_message)
 
 	_status = Label.new()
+	_status.theme_type_variation = &"Caption"
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(_status)
 
 	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_END
+	row.add_theme_constant_override("separation", 12)
 	var cancel := Button.new()
 	cancel.text = "Cancel"
+	cancel.theme_type_variation = &"GhostButton"
+	cancel.custom_minimum_size = Vector2(0, 68)
+	cancel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cancel.pressed.connect(close)
 	row.add_child(cancel)
 	_submit = Button.new()
+	_submit.theme_type_variation = &"PrimaryButton"
+	_submit.custom_minimum_size = Vector2(0, 68)
+	_submit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_submit.text = "Send"
 	_submit.pressed.connect(_submit_pressed)
 	row.add_child(_submit)

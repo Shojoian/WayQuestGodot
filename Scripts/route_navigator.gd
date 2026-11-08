@@ -199,7 +199,7 @@ func _name(nid: int) -> String:
 func _refresh() -> void:
 	visible = true
 	_style.border_color = route_color()
-	_style.bg_color = Color(0.04, 0.1, 0.18, 0.92)
+	_style.bg_color = Color(0.059, 0.09, 0.165, 0.95)
 	_title.text = "🧭 To: " + _name(destination_id)
 	_step.text = _step_text()
 	route_changed.emit()
@@ -211,15 +211,20 @@ func _ready() -> void:
 	visible = false
 	anchor_left = 0.5
 	anchor_right = 0.5
-	offset_left = -170
-	offset_right = 170
-	offset_top = 64
+	offset_left = -290
+	offset_right = 290
+	# docked above the bottom bar so it never covers the minimap
+	anchor_top = 1.0
+	anchor_bottom = 1.0
+	offset_top = -136
+	offset_bottom = -136
+	grow_vertical = Control.GROW_DIRECTION_BEGIN
 	grow_horizontal = Control.GROW_DIRECTION_BOTH
 
 	_style = StyleBoxFlat.new()
 	_style.set_border_width_all(2)
-	_style.set_corner_radius_all(8)
-	_style.set_content_margin_all(10)
+	_style.set_corner_radius_all(26)
+	_style.set_content_margin_all(18)
 	add_theme_stylebox_override("panel", _style)
 
 	var vbox := VBoxContainer.new()
@@ -229,7 +234,7 @@ func _ready() -> void:
 	vbox.add_child(header)
 	_title = Label.new()
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_title.add_theme_font_size_override("font_size", 16)
+	_title.add_theme_font_size_override("font_size", 20)
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	header.add_child(_title)
 
@@ -252,15 +257,16 @@ func _ready() -> void:
 
 	_step = Label.new()
 	_step.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_step.add_theme_font_size_override("font_size", 20)
-	_step.add_theme_color_override("font_color", Color(1, 0.95, 0.6))
+	_step.add_theme_font_size_override("font_size", 24)
+	_step.add_theme_color_override("font_color", Color("f1f5f9"))
 	vbox.add_child(_step)
 
 func _make_btn(text: String, tip: String) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.tooltip_text = tip
-	b.custom_minimum_size = Vector2(36, 32)
+	b.custom_minimum_size = Vector2(56, 56)
+	b.add_theme_font_size_override("font_size", 16)
 	b.pressed.connect(func():
 		var g = get_node_or_null("/root/Global")
 		if g and g.has_method("play_click"):

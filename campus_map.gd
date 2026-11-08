@@ -126,6 +126,10 @@ func _db_to_norm(p: Vector2) -> Vector2:
 	var py := 42.0 + (mx * -0.454656 + my * 0.802252)
 	return Vector2(px / 1024.0, py / 1024.0)
 
+## Where a node's map_x / map_y (DB coordinates) lands inside this control.
+func db_to_local(map_x: float, map_y: float) -> Vector2:
+	return _px(_db_to_norm(Vector2(map_x, map_y)))
+
 func _offset() -> Vector2:
 	return (size - _img_size * _scale()) * 0.5
 

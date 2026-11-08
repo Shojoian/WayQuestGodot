@@ -4,6 +4,9 @@ extends Node3D
 ## WayFinder
 ## Core navigation and data management for the WayQuest VR Experience.
 
+## Shared slate + green look; also set on pop-ups added straight under UI.
+const UI_THEME := preload("res://ui/wayquest_theme.tres")
+
 # --- NODE REFERENCES ---
 @export_group("Required Nodes")
 @export var camera: Camera3D
@@ -306,10 +309,10 @@ func _bind_nodes():
 	
 	if not location_label: location_label = $UI/HUD/BottomBar/HBoxContainer/LocationLabel
 	if not loading_indicator: loading_indicator = $UI/HUD/BottomBar/HBoxContainer/LoadingIndicator
-	if not compass_label: compass_label = $UI/HUD/TopBar/HBoxContainer/CompassLabel
-	if not node_count_label: node_count_label = $UI/HUD/TopBar/HBoxContainer/NodeCountLabel
+	if not compass_label: compass_label = $UI/HUD/TopBar/HBoxContainer/TitleBox/Meta/CompassLabel
+	if not node_count_label: node_count_label = $UI/HUD/TopBar/HBoxContainer/TitleBox/Meta/NodeCountLabel
 	if not map_panel: map_panel = $UI/MapPanel
-	if not campus_map: campus_map = get_node_or_null("UI/MapPanel/VBoxContainer/CampusMap")
+	if not campus_map: campus_map = get_node_or_null("UI/MapPanel/VBoxContainer/MapInset/CampusMap")
 	if not map_nodes_parent: map_nodes_parent = $UI/MapPanel/VBoxContainer/MapScrollContainer/MapAspectRatio/MapTexture/MapNodes
 	if not current_location_pin: current_location_pin = $UI/MapPanel/VBoxContainer/MapScrollContainer/MapAspectRatio/MapTexture/CurrentPin
 	if not zoom_label: zoom_label = get_node_or_null("UI/HUD/ZoomControls/ZoomLabel")
@@ -348,34 +351,15 @@ func _bind_nodes():
 		if not btn:
 			btn = Button.new()
 			btn.name = btn_name
-			btn.text = "📅 Schedule"
+			btn.text = "Schedule"
+			btn.icon = preload("res://assets/icons/calendar.svg")
 			btn.tooltip_text = "View schedule for the current location"
-			
-			# Style the button to match the premium theme
-			var sb_normal = StyleBoxFlat.new()
-			sb_normal.bg_color = Color(0.08, 0.22, 0.42, 0.9)
-			sb_normal.border_width_left = 1
-			sb_normal.border_width_top = 1
-			sb_normal.border_width_right = 1
-			sb_normal.border_width_bottom = 1
-			sb_normal.border_color = Color(0.3, 0.6, 1, 0.7)
-			sb_normal.corner_radius_top_left = 6
-			sb_normal.corner_radius_top_right = 6
-			sb_normal.corner_radius_bottom_left = 6
-			sb_normal.corner_radius_bottom_right = 6
-			sb_normal.set_content_margin_all(6)
-			
-			var sb_hover = sb_normal.duplicate()
-			sb_hover.bg_color = Color(0.12, 0.32, 0.6, 1.0)
-			
-			btn.add_theme_stylebox_override("normal", sb_normal)
-			btn.add_theme_stylebox_override("hover", sb_hover)
-			btn.add_theme_stylebox_override("pressed", sb_normal)
-			
+			# glass button from ui/wayquest_theme.tres, set on UI/HUD
+			btn.custom_minimum_size.y = 64
+			btn.add_theme_font_size_override("font_size", 18)
+			btn.add_theme_constant_override("icon_max_width", 26)
+			btn.add_theme_constant_override("h_separation", 10)
 			bottom_hbox.add_child(btn)
-			# Move it to be just after LocationLabel
-			var loc_index = location_label.get_index()
-			bottom_hbox.move_child(btn, loc_index + 1)
 			
 		hud_schedule_btn = btn
 		if not hud_schedule_btn.pressed.is_connected(_on_hud_schedule_pressed):
@@ -492,7 +476,7 @@ func fetch_all_nodes():
 		image_cache = Global.image_cache
 		connection_cache = Global.connection_cache
 		
-		node_count_label.text = str(nodes_data.size()) + " Locations"
+		node_count_label.text = str(nodes_data.size()) + " places"
 		
 
 		
@@ -514,7 +498,7 @@ func _on_api_data_received(_result, response_code, _headers, body):
 				var nid = int(node["id"])
 				nodes_data[nid] = node
 				
-			node_count_label.text = str(nodes_data.size()) + " Locations"
+			node_count_label.text = str(nodes_data.size()) + " places"
 			
 
 			
@@ -524,7 +508,7 @@ func _on_api_data_received(_result, response_code, _headers, body):
 				var first_id = nodes_data.keys()[0]
 				load_location(first_id)
 	else:
-		loading_indicator.text = "⚠ Could not connect (%d)" % response_code
+		loading_indicator.text = "Could not connect (%d)" % response_code
 
 
 func _on_image_downloaded(_result, response_code, _headers, body):
@@ -543,9 +527,9 @@ func _on_image_downloaded(_result, response_code, _headers, body):
 
 			_apply_texture(tex)
 		else:
-			loading_indicator.text = "⚠ Could not open the photo"
+			loading_indicator.text = "Could not open the photo"
 	else:
-		loading_indicator.text = "⚠ Could not load the photo (%d)" % response_code
+		loading_indicator.text = "Could not load the photo (%d)" % response_code
 
 func _apply_texture(new_tex: Texture2D):
 	if transition_tween and transition_tween.is_valid():
@@ -933,17 +917,12 @@ func _update_search_results(query: String):
 		var btn = Button.new()
 		btn.text = data.get("display_name", "Unknown Place")
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.custom_minimum_size.y = 56 if is_portrait else 40
-		btn.add_theme_font_size_override("font_size", 16 if is_portrait else 13)
+		btn.custom_minimum_size.y = 72 if is_portrait else 56
+		btn.add_theme_font_size_override("font_size", 20 if is_portrait else 18)
+		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		btn.clip_text = true
 		btn.pressed.connect(_show_landmark_details.bind(nid))
 		btn.pressed.connect(Global.play_click)
-		
-		# Consistent styling
-		var sb = StyleBoxFlat.new()
-		sb.bg_color = Color(0.1, 0.15, 0.25, 0.6)
-		sb.set_content_margin_all(8)
-		btn.add_theme_stylebox_override("normal", sb)
-		
 		search_results_list.add_child(btn)
 
 func _show_landmark_details(nid: int):
@@ -957,7 +936,7 @@ func _show_landmark_details(nid: int):
 	if Global.is_preloaded and Global.schedule_cache.has(nid):
 		_display_schedule_data(Global.schedule_cache[nid])
 	else:
-		search_schedule_label.text = "📅 Loading schedule..."
+		search_schedule_label.text = "Loading schedule..."
 		if schedule_buttons_container:
 			for child in schedule_buttons_container.get_children():
 				child.queue_free()
@@ -967,7 +946,7 @@ func _show_landmark_details(nid: int):
 			schedule_loader.cancel_request()
 			schedule_loader.request(api_base_url + "get_schedule.php?node_id=" + str(nid))
 		else:
-			search_schedule_label.text = "📅 Schedule: No schedule available"
+			search_schedule_label.text = "No schedule available"
 
 func _on_schedule_loaded(_result, response_code, _headers, body):
 	if response_code == 200:
@@ -996,32 +975,16 @@ func _display_schedule_data(json: Array):
 			show_schedule_popup_on_load = false
 			_open_weekly_schedule_popup(landmark_name, json)
 			
-		search_schedule_label.text = "📅 Weekly Class Program Available:"
+		search_schedule_label.text = "A weekly class program is available."
 		
 		var open_btn = Button.new()
-		open_btn.text = "📅 View Weekly Class Program Table"
+		open_btn.text = "View Weekly Class Program"
 		open_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
-		open_btn.custom_minimum_size.y = 44
-		open_btn.add_theme_font_size_override("font_size", 13)
-		
-		var sb_normal = StyleBoxFlat.new()
-		sb_normal.bg_color = Color(0.08, 0.32, 0.18, 0.85)
-		sb_normal.border_width_left = 3
-		sb_normal.border_color = Color(0.3, 0.8, 0.4, 0.9)
-		sb_normal.set_content_margin_all(8)
-		sb_normal.corner_radius_top_left = 6
-		sb_normal.corner_radius_top_right = 6
-		sb_normal.corner_radius_bottom_left = 6
-		sb_normal.corner_radius_bottom_right = 6
-		
-		var sb_hover = sb_normal.duplicate()
-		sb_hover.bg_color = Color(0.12, 0.45, 0.25, 0.9)
-		sb_hover.border_color = Color(0.5, 1.0, 0.6, 1.0)
-		
-		open_btn.add_theme_stylebox_override("normal", sb_normal)
-		open_btn.add_theme_stylebox_override("hover", sb_hover)
-		open_btn.add_theme_stylebox_override("pressed", sb_normal)
-		
+		open_btn.custom_minimum_size.y = 64
+		open_btn.icon = preload("res://assets/icons/calendar.svg")
+		open_btn.add_theme_font_size_override("font_size", 18)
+		open_btn.add_theme_constant_override("icon_max_width", 24)
+
 		var current_json = json
 		open_btn.pressed.connect(func():
 			_open_weekly_schedule_popup(landmark_name, current_json)
@@ -1034,7 +997,7 @@ func _display_schedule_data(json: Array):
 		if show_schedule_popup_on_load:
 			show_schedule_popup_on_load = false
 			_show_no_schedule_alert(landmark_name)
-		search_schedule_label.text = "📅 No schedule available"
+		search_schedule_label.text = "No schedule available"
 
 func _on_search_view_3d_pressed():
 	if selected_search_id != -1:
@@ -1107,61 +1070,37 @@ func _show_no_schedule_alert(location_name: String):
 			active_schedule_popup = null
 	)
 	
+	# UI is a CanvasLayer, so the theme does not reach here unless set
 	var panel = PanelContainer.new()
-	panel.anchor_left = 0.5
-	panel.anchor_right = 0.5
-	panel.anchor_top = 0.5
-	panel.anchor_bottom = 0.5
-	panel.offset_left = -180
-	panel.offset_right = 180
-	panel.offset_top = -70
-	panel.offset_bottom = 70
-	
-	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.96, 0.97, 0.99, 0.95)
-	style.border_width_left = 2
-	style.border_width_top = 2
-	style.border_width_right = 2
-	style.border_width_bottom = 2
-	style.border_color = Color(1.0, 1.0, 1.0, 0.9)
-	style.corner_radius_top_left = 12
-	style.corner_radius_top_right = 12
-	style.corner_radius_bottom_left = 12
-	style.corner_radius_bottom_right = 12
-	panel.add_theme_stylebox_override("panel", style)
+	panel.theme = UI_THEME
+	panel.theme_type_variation = &"Card"
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	panel.custom_minimum_size.x = 480
 	overlay.add_child(panel)
-	
-	var margin = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 16)
-	margin.add_theme_constant_override("margin_right", 16)
-	margin.add_theme_constant_override("margin_top", 16)
-	margin.add_theme_constant_override("margin_bottom", 16)
-	panel.add_child(margin)
-	
+
 	var vbox = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
-	margin.add_child(vbox)
-	
+	vbox.add_theme_constant_override("separation", 14)
+	panel.add_child(vbox)
+
+	var title = Label.new()
+	title.text = "No Weekly Schedule"
+	title.theme_type_variation = &"HeadingSM"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(title)
+
 	var label = Label.new()
-	label.text = "📅 No Weekly Schedule\n\nThere is no class program scheduled for %s." % location_name
+	label.text = "There is no class program scheduled for %s." % location_name
+	label.theme_type_variation = &"BodyMuted"
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.add_theme_font_size_override("font_size", 13)
-	label.add_theme_color_override("font_color", Color(0.1, 0.12, 0.2))
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(label)
-	
+
 	var btn = Button.new()
 	btn.text = "OK"
-	btn.custom_minimum_size = Vector2(80, 32)
-	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	
-	var sb = StyleBoxFlat.new()
-	sb.bg_color = Color(0.08, 0.22, 0.42, 0.9)
-	sb.corner_radius_top_left = 4
-	sb.corner_radius_top_right = 4
-	sb.corner_radius_bottom_left = 4
-	sb.corner_radius_bottom_right = 4
-	btn.add_theme_stylebox_override("normal", sb)
+	btn.theme_type_variation = &"PrimaryButton"
+	btn.custom_minimum_size.y = 72
 	vbox.add_child(btn)
 	
 	btn.pressed.connect(func():
@@ -1532,7 +1471,7 @@ func load_location(node_id, click_pos: Vector3 = Vector3.ZERO):
 			image_loader.cancel_request()
 			image_loader.request(pano_base_url + data["photo_path"])
 	else:
-		loading_indicator.text = "⟳ Loading..."
+		loading_indicator.text = "Loading..."
 		loading_indicator.visible = true
 		image_loader.cancel_request()
 		image_loader.request(pano_base_url + data["photo_path"])
@@ -1646,16 +1585,11 @@ func _update_destination_pin() -> void:
 		destination_pin.visible = false
 		return
 	
-	var map_size: Vector2 = map_nodes_parent.size
-	if map_size.x <= 0 or map_size.y <= 0:
+	if not campus_map or campus_map.size.x <= 0 or campus_map.size.y <= 0:
 		destination_pin.visible = false
 		return
-	
-	var svg_size: Vector2 = mini_map.map_texture.get_size() if mini_map and mini_map.map_texture else Vector2(2000, 2000)
-	var nx := mx / svg_size.x
-	var ny := my / svg_size.y
-	var coord := Vector2(nx * map_size.x, ny * map_size.y)
-	
+	var coord: Vector2 = campus_map.db_to_local(mx, my)
+
 	destination_pin.visible = true
 	if destination_pin_label:
 		destination_pin_label.text = data.get("display_name", "Destination")
@@ -1831,7 +1765,7 @@ func _update_compass():
 	elif normal_angle > 202.5 and normal_angle <= 247.5: direction = "SW"
 	elif normal_angle > 247.5 and normal_angle <= 292.5: direction = "W"
 	elif normal_angle > 292.5 and normal_angle <= 337.5: direction = "NW"
-	compass_label.text = "⊕ " + direction + "  " + ("%.0f" % normal_angle) + "°"
+	compass_label.text = direction + " " + ("%.0f" % normal_angle) + "°"
 
 func check_for_hotspot_click(screen_pos):
 	# Ignore clicks while a smooth transition is already active
@@ -1990,18 +1924,17 @@ func _setup_navigation_ui() -> void:
 	if top and map_btn:
 		var feedback_btn: Button = map_btn.duplicate(0)
 		feedback_btn.name = "FeedbackButton"
-		feedback_btn.text = "💬 Feedback"
+		feedback_btn.text = "Feedback"
+		feedback_btn.icon = preload("res://assets/icons/chat.svg")
 		feedback_btn.tooltip_text = "Send feedback or suggestions"
 		feedback_btn.pressed.connect(feedback_panel.open)
 		top.add_child(feedback_btn)
-		var back_btn = top.get_node_or_null("BackButton")
-		if back_btn:
-			top.move_child(feedback_btn, back_btn.get_index())
 	
 	# Search details: "Take Me Here" next to "See This Place"
 	if search_view_3d_btn:
 		var nav_btn: Button = search_view_3d_btn.duplicate(0)
-		nav_btn.text = "🧭 Take Me Here"
+		nav_btn.theme_type_variation = &""  # secondary: the glass button
+		nav_btn.text = "Take Me Here"
 		nav_btn.pressed.connect(func():
 			if selected_search_id != -1:
 				close_search()
@@ -2044,7 +1977,17 @@ func _setup_navigation_ui() -> void:
 		destination_pin_label.add_theme_color_override("font_color", Color(1, 1, 1))
 		pin_hbox.add_child(destination_pin_label)
 		
-		map_nodes_parent.add_sibling(destination_pin)
+		# on the visible vector map, above the location dots
+		if campus_map:
+			campus_map.add_child(destination_pin)
+		else:
+			map_nodes_parent.add_sibling(destination_pin)
+		destination_pin.z_index = 5
+		# dots and pin are placed in map pixels, so redo them when the map resizes
+		if campus_map:
+			campus_map.resized.connect(func():
+				if map_open:
+					_spawn_map_nodes())
 
 func _set_hud_visible(v: bool) -> void:
 	for node_path in ["UI/HUD/TopBar", "UI/HUD/BottomBar", "UI/HUD/MiniMap", "UI/HUD/ZoomControls"]:
@@ -2083,21 +2026,7 @@ func _show_quest_dialog() -> void:
 	quest_dialog = PanelContainer.new()
 	quest_dialog.name = "QuestDialog"
 	
-	# Panel style
-	var panel_style = StyleBoxFlat.new()
-	panel_style.bg_color = Color(0.06, 0.06, 0.14, 0.97)
-	panel_style.border_width_left = 2
-	panel_style.border_width_right = 2
-	panel_style.border_width_top = 2
-	panel_style.border_width_bottom = 2
-	panel_style.border_color = Color(1.0, 0.82, 0.0, 0.9)
-	panel_style.corner_radius_top_left = 16
-	panel_style.corner_radius_top_right = 16
-	panel_style.corner_radius_bottom_left = 16
-	panel_style.corner_radius_bottom_right = 16
-	panel_style.shadow_color = Color(0, 0, 0, 0.5)
-	panel_style.shadow_size = 12
-	quest_dialog.add_theme_stylebox_override("panel", panel_style)
+	quest_dialog.theme_type_variation = &"Card"
 	
 	# Center the dialog
 	quest_dialog.anchor_left = 0.5
@@ -2116,19 +2045,17 @@ func _show_quest_dialog() -> void:
 	
 	# Title
 	var title = Label.new()
-	title.text = "🎮  Choose Your Quest"
+	title.text = "Choose Your Quest"
+	title.theme_type_variation = &"HeadingMD"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 26 if not is_portrait else 32)
-	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.1))
 	vbox.add_child(title)
-	
+
 	# Subtitle
 	var loc_name = current_quest_node_data.get("display_name", "this location")
 	var subtitle = Label.new()
-	subtitle.text = "📍 " + loc_name
+	subtitle.text = loc_name
+	subtitle.theme_type_variation = &"EmeraldText"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle.add_theme_font_size_override("font_size", 14 if not is_portrait else 18)
-	subtitle.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 	vbox.add_child(subtitle)
 	
 	# Separator
@@ -2150,26 +2077,13 @@ func _show_quest_dialog() -> void:
 		var best = Global.get_best_time_str(q["type"])
 		qbtn.text = q["icon"] + "  " + q["label"] + "   ⏱ " + best
 		qbtn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		qbtn.add_theme_font_size_override("font_size", 18 if not is_portrait else 22)
-		qbtn.custom_minimum_size.y = 60 if not is_portrait else 80
-		
-		var qstyle = StyleBoxFlat.new()
-		qstyle.bg_color = Color(0.1, 0.15, 0.3, 0.9)
-		qstyle.corner_radius_top_left = 10
-		qstyle.corner_radius_top_right = 10
-		qstyle.corner_radius_bottom_left = 10
-		qstyle.corner_radius_bottom_right = 10
-		qstyle.set_content_margin_all(12)
-		var qstyle_hover = qstyle.duplicate()
-		qstyle_hover.bg_color = Color(0.2, 0.35, 0.7, 0.95)
-		qbtn.add_theme_stylebox_override("normal", qstyle)
-		qbtn.add_theme_stylebox_override("hover", qstyle_hover)
-		qbtn.add_theme_stylebox_override("pressed", qstyle)
-		
+		qbtn.add_theme_font_size_override("font_size", 20 if not is_portrait else 22)
+		qbtn.custom_minimum_size.y = 72 if not is_portrait else 84
+
 		var qdesc = Label.new()
 		qdesc.text = q["desc"]
-		qdesc.add_theme_font_size_override("font_size", 12 if not is_portrait else 15)
-		qdesc.add_theme_color_override("font_color", Color(0.6, 0.65, 0.75))
+		qdesc.theme_type_variation = &"Caption"
+		qdesc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		qdesc.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		
 		qbox.add_child(qbtn)
@@ -2186,16 +2100,9 @@ func _show_quest_dialog() -> void:
 	
 	# Close button
 	var close_btn = Button.new()
-	close_btn.text = "✕  Cancel"
-	close_btn.add_theme_font_size_override("font_size", 14 if not is_portrait else 18)
-	close_btn.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
-	var close_style = StyleBoxFlat.new()
-	close_style.bg_color = Color(0.15, 0.1, 0.1, 0.7)
-	close_style.corner_radius_top_left = 8
-	close_style.corner_radius_top_right = 8
-	close_style.corner_radius_bottom_left = 8
-	close_style.corner_radius_bottom_right = 8
-	close_btn.add_theme_stylebox_override("normal", close_style)
+	close_btn.text = "Cancel"
+	close_btn.theme_type_variation = &"GhostButton"
+	close_btn.custom_minimum_size.y = 64
 	close_btn.pressed.connect(func():
 		Global.play_click()
 		overlay.queue_free()
@@ -2246,7 +2153,7 @@ func _update_layout(is_portrait_in: bool) -> void:
 	self.is_portrait = is_portrait_in
 	var top_bar = get_node_or_null("UI/HUD/TopBar")
 	var bottom_bar = get_node_or_null("UI/HUD/BottomBar")
-	var title_label = get_node_or_null("UI/HUD/TopBar/HBoxContainer/TitleLabel")
+	var title_label = get_node_or_null("UI/HUD/TopBar/HBoxContainer/TitleBox/TitleLabel")
 	var mini_map_node = get_node_or_null("UI/HUD/MiniMap")
 	
 	print("[DEBUG Layout] _update_layout called. is_portrait: ", is_portrait_in)
@@ -2262,35 +2169,34 @@ func _update_layout(is_portrait_in: bool) -> void:
 	
 	if is_portrait:
 		# --- PORTRAIT (MOBILE) ---
-		if top_bar: top_bar.custom_minimum_size.y = 100
-		if bottom_bar: bottom_bar.custom_minimum_size.y = 130
-		
-		if title_label: title_label.visible = false
+		# bars size to their content (icon tiles), so no fixed heights here
+		if top_bar: top_bar.custom_minimum_size.y = 0
+		if bottom_bar: bottom_bar.custom_minimum_size.y = 0
 
-		
-		# MiniMap: top-left in portrait
+		if title_label: title_label.visible = true
+
+
+		# MiniMap: top-left in portrait, under the floating top bar
 		if mini_map_node:
 			mini_map_node.anchor_left   = 0.0
 			mini_map_node.anchor_right  = 0.0
 			mini_map_node.anchor_top    = 0.0
 			mini_map_node.anchor_bottom = 0.0
-			mini_map_node.offset_left   = 10
-			mini_map_node.offset_top    = 110
-			mini_map_node.offset_right  = 170
-			mini_map_node.offset_bottom = 270
-		
-		# Buttons: Large touch targets
-		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/BackButton", "UI/HUD/TopBar/HBoxContainer/FeedbackButton"]:
+			mini_map_node.offset_left   = 24
+			mini_map_node.offset_top    = 150
+			mini_map_node.offset_right  = 184
+			mini_map_node.offset_bottom = 310
+
+		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/FeedbackButton"]:
 			var btn = get_node_or_null(btn_path)
 			if btn:
-				btn.custom_minimum_size = Vector2(120, 68)
-				btn.add_theme_font_size_override("font_size", 18)
-		
+				btn.custom_minimum_size = Vector2(84, 80)
+
 		# Zoom Buttons: Hidden on mobile
 		if zoom_controls: zoom_controls.visible = false
-		
+
 		if location_label:
-			location_label.add_theme_font_size_override("font_size", 26)
+			location_label.add_theme_font_size_override("font_size", 24)
 		
 		target_fov = 85.0
 		# Only adjust left/right anchors — do NOT set anchor_top/bottom on panels
@@ -2303,28 +2209,27 @@ func _update_layout(is_portrait_in: bool) -> void:
 			search_panel.anchor_right = 0.97
 	else:
 		# --- LANDSCAPE (DESKTOP / LANDSCAPE MOBILE) ---
-		if top_bar: top_bar.custom_minimum_size.y = 64
-		if bottom_bar: bottom_bar.custom_minimum_size.y = 80
-		
+		if top_bar: top_bar.custom_minimum_size.y = 0
+		if bottom_bar: bottom_bar.custom_minimum_size.y = 0
+
 		if title_label: title_label.visible = true
 
-		
-		# MiniMap: top-left, standard
+
+		# MiniMap: top-left, under the floating top bar
 		if mini_map_node:
 			mini_map_node.anchor_left   = 0.0
 			mini_map_node.anchor_right  = 0.0
 			mini_map_node.anchor_top    = 0.0
 			mini_map_node.anchor_bottom = 0.0
-			mini_map_node.offset_left   = 20
-			mini_map_node.offset_top    = 70
-			mini_map_node.offset_right  = 220
-			mini_map_node.offset_bottom = 270
-		
-		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/BackButton", "UI/HUD/TopBar/HBoxContainer/FeedbackButton"]:
+			mini_map_node.offset_left   = 28
+			mini_map_node.offset_top    = 150
+			mini_map_node.offset_right  = 228
+			mini_map_node.offset_bottom = 350
+
+		for btn_path in ["UI/HUD/TopBar/HBoxContainer/MapButton", "UI/HUD/TopBar/HBoxContainer/SearchButton", "UI/HUD/TopBar/HBoxContainer/FeedbackButton"]:
 			var btn = get_node_or_null(btn_path)
 			if btn:
-				btn.custom_minimum_size = Vector2(100, 44)
-				btn.add_theme_font_size_override("font_size", 13)
+				btn.custom_minimum_size = Vector2(96, 80)
 		
 		if location_label:
 			location_label.add_theme_font_size_override("font_size", 20)
@@ -2345,68 +2250,52 @@ func _update_layout(is_portrait_in: bool) -> void:
 # ------------------------------------------------------------------------------
 
 
+## Location dots go on the visible vector map (CampusMap). They used to go on
+## the old picture map under MapScrollContainer, which is hidden, so no dots showed.
 func _spawn_map_nodes():
-	if not map_nodes_parent: return
-	
-	# Wait for UI layout to finish
+	if not campus_map: return
+
+	# Wait for UI layout to finish so the map has its final size
 	await get_tree().process_frame
-	
-	# Sync Aspect Ratio
-	var map_texture_node = get_node_or_null("%MapTexture")
-	var map_aspect_ratio = get_node_or_null("%MapAspectRatio")
-	if map_texture_node and map_texture_node.texture and map_aspect_ratio:
-		var tex_size = map_texture_node.texture.get_size()
-		map_aspect_ratio.ratio = tex_size.x / tex_size.y
-	
-	for child in map_nodes_parent.get_children():
-		child.queue_free()
+
+	for dot in map_node_buttons.values():
+		dot.queue_free()
 	map_node_buttons.clear()
-	
-	# Ensure size is updated after ratio change
-	await get_tree().process_frame
-	
-	var map_size = map_nodes_parent.size
-	var svg_size = Vector2(2000, 2000)
-	if mini_map and mini_map.map_texture:
-		svg_size = mini_map.map_texture.get_size()
-		
+
+	const DOT := 24.0  # a fingertip can hit it; the visible disc is smaller
 	for nid in nodes_data:
 		var data = nodes_data[nid]
 		var mx = float(data.get("map_x", 0))
 		var my = float(data.get("map_y", 0))
-		
-		if mx != 0 or my != 0:
-			var nx = mx / svg_size.x
-			var ny = my / svg_size.y
-			
-			var dot = Button.new()
-			dot.custom_minimum_size = Vector2(14, 14)
-			
-			# High-visibility style
-			var style = StyleBoxFlat.new()
-			style.bg_color = Color(0.0, 0.7, 1.0, 0.9)
-			style.corner_radius_top_left = 7
-			style.corner_radius_top_right = 7
-			style.corner_radius_bottom_left = 7
-			style.corner_radius_bottom_right = 7
-			style.border_width_left = 1
-			style.border_width_top = 1
-			style.border_width_right = 1
-			style.border_width_bottom = 1
-			style.border_color = Color(1, 1, 1, 1)
-			
-			dot.add_theme_stylebox_override("normal", style)
-			dot.add_theme_stylebox_override("hover", style.duplicate())
-			dot.get_theme_stylebox("hover").bg_color = Color(1, 1, 1, 1)
-			dot.add_theme_stylebox_override("pressed", style)
-			
-			map_nodes_parent.add_child(dot)
-			dot.position = Vector2(nx * map_size.x - 7, ny * map_size.y - 7)
-			dot.tooltip_text = data["display_name"]
-			
-			map_node_buttons[nid] = dot
-			dot.pressed.connect(_on_map_node_pressed.bind(nid))
-	
+		# no dot where you stand: the map draws the player arrow there
+		if (mx == 0 and my == 0) or nid == current_node_id:
+			continue
+
+		var style = StyleBoxFlat.new()
+		style.bg_color = Color(0.15, 0.45, 1.0, 1.0)  # campus_map.gd DOT
+		style.set_corner_radius_all(int(DOT))
+		style.set_border_width_all(3)
+		style.border_color = Color.WHITE
+		style.shadow_color = Color(0.04, 0.1, 0.24, 0.35)
+		style.shadow_size = 3
+		var hover = style.duplicate()
+		hover.bg_color = Color("22c55e")
+
+		var dot = Button.new()
+		dot.focus_mode = Control.FOCUS_NONE
+		dot.custom_minimum_size = Vector2(DOT, DOT)
+		dot.size = Vector2(DOT, DOT)
+		dot.add_theme_stylebox_override("normal", style)
+		dot.add_theme_stylebox_override("hover", hover)
+		dot.add_theme_stylebox_override("pressed", hover)
+		dot.add_theme_stylebox_override("hover_pressed", hover)
+		dot.tooltip_text = data["display_name"]
+		dot.position = campus_map.db_to_local(mx, my) - Vector2(DOT, DOT) * 0.5
+		campus_map.add_child(dot)
+
+		map_node_buttons[nid] = dot
+		dot.pressed.connect(_on_map_node_pressed.bind(nid))
+
 	_draw_route_on_maps()
 
 func _on_map_node_pressed(node_id: int):

@@ -2,7 +2,7 @@ extends Control
 ## A compact compass card for the map corner.
 ##
 ## The dial turns with `heading_deg`, so the direction being shown sits under the
-## fixed white bar at the top; the red wedge marks north, and an optional amber
+## fixed light bar at the top; the red wedge marks north, and an optional green
 ## needle points at `bearing_deg` (the destination). The letters stay upright
 ## while they travel around the ring, the way a phone compass draws them - see the
 ## iPhone compass screenshots this was modelled on.
@@ -17,9 +17,9 @@ var bearing_deg := NAN
 var font: Font
 
 const LETTERS := ["N", "E", "S", "W"]
-const C_INK := Color("17202b")
-const C_NORTH := Color("c0392b")
-const C_NEEDLE := Color("f0a02a")
+const C_INK := Color("cbd5e1")
+const C_NORTH := Color("ef4444")
+const C_NEEDLE := Color("4ade80")
 ## Ticks every 10 degrees: denser than that turns to mush at 110 px.
 const TICK_STEP := 10.0
 
@@ -52,7 +52,7 @@ func _draw() -> void:
 	var face := font if font != null else get_theme_default_font()
 
 	# face and rim
-	draw_circle(c, r, Color(0.949, 0.957, 0.973, 0.85))
+	draw_circle(c, r, Color(0.118, 0.161, 0.231, 0.9))
 	draw_arc(c, r, 0.0, TAU, 96, Color(C_INK, 0.14), 1.2, true)
 
 	# ticks: long on the cardinals, medium every 45 degrees, short elsewhere
