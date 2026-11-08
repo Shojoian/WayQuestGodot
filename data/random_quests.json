@@ -633,7 +633,8 @@
                          "success":  "Thermal paste re-applied and cooler reseated. Temperatures dropped to a steady 42°C.",
                          "points":  14,
                          "quiz_id":  900324,
-                         "db_id":  903024
+                         "db_id":  903024,
+                         "grade_as":  "rq-13-a"
                      },
                      {
                          "id":  "rq-14-b",
@@ -658,7 +659,8 @@
                          "success":  "RAM modules reseated in dual-channel configuration. Memory bandwidth doubled!",
                          "points":  12,
                          "quiz_id":  900325,
-                         "db_id":  903025
+                         "db_id":  903025,
+                         "grade_as":  "rq-14-a"
                      },
                      {
                          "id":  "rq-21-b",
@@ -683,7 +685,8 @@
                          "success":  "Patch cable secured. Router response time \u003c1ms, internet connection restored.",
                          "points":  12,
                          "quiz_id":  900326,
-                         "db_id":  903026
+                         "db_id":  903026,
+                         "grade_as":  "rq-21-a"
                      },
                      {
                          "id":  "rq-31-b",
@@ -708,7 +711,8 @@
                          "success":  "Looping cable removed and Spanning Tree Protocol verified. Traffic flowing smoothly.",
                          "points":  15,
                          "quiz_id":  900327,
-                         "db_id":  903027
+                         "db_id":  903027,
+                         "grade_as":  "rq-31-a"
                      },
                      {
                          "id":  "rq-41-b",
@@ -733,7 +737,8 @@
                          "success":  "Grounded with ESD wrist strap. Components safe from static breakdown.",
                          "points":  11,
                          "quiz_id":  900328,
-                         "db_id":  903028
+                         "db_id":  903028,
+                         "grade_as":  "rq-41-a"
                      },
                      {
                          "id":  "rq-43-b",
@@ -758,7 +763,8 @@
                          "success":  "8-pin PCIe power cable locked in. GPU fans spin up and display signal acquired!",
                          "points":  13,
                          "quiz_id":  900329,
-                         "db_id":  903029
+                         "db_id":  903029,
+                         "grade_as":  "rq-43-a"
                      }
                  ]
 }

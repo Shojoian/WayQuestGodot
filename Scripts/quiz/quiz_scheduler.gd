@@ -165,6 +165,7 @@ func _save_deck(deck: Dictionary) -> void:
 # ── Overlay ─────────────────────────────────────────────────────────────────
 
 func _begin_overlay(questions: Array) -> void:
+	questions = _with_server_twins(questions)
 	_active = true
 	_prev_paused = get_tree().paused
 	_prev_mouse_mode = Input.mouse_mode
@@ -209,6 +210,29 @@ func _release_game_inputs() -> void:
 	for action in _GAME_ACTIONS:
 		if InputMap.has_action(action):
 			Input.action_release(action)
+
+
+## A question the server does not have yet can name one of the same COC that it does have
+## ("grade_as" in quiz_questions.json). The quiz then sends that question's ids, with its right
+## letter for a right answer and a wrong letter otherwise, so the new question counts on the
+## account without changing the backend.
+func _with_server_twins(questions: Array) -> Array:
+	if not questions.any(func(q): return String((q as Dictionary).get("grade_as", "")) != ""):
+		return questions
+	var by_id := _questions_by_id()
+	var out: Array = []
+	for q in questions:
+		var twin := String((q as Dictionary).get("grade_as", ""))
+		if twin == "" or not by_id.has(twin):
+			out.append(q)
+			continue
+		var t: Dictionary = by_id[twin]
+		var c: Dictionary = (q as Dictionary).duplicate()
+		c["srv_quiz_id"] = int(t.get("quiz_id", 0))
+		c["srv_db_id"] = int(t.get("db_id", 0))
+		c["srv_answer"] = int(t.get("answer", 0))
+		out.append(c)
+	return out
 
 
 func _questions_by_id() -> Dictionary:

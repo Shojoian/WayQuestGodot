@@ -91,12 +91,18 @@ func _prepare(entry: Dictionary) -> Dictionary:
 	order.shuffle()
 	var choices: Array = []
 	var letters: Array = []
+	# A question graded through a stand-in the server already has (QuizScheduler, "grade_as"):
+	# the right choice sends the stand-in's right letter, every other choice a wrong one.
+	var srv_answer := int(entry.get("srv_answer", -1))
 	for oi in order:
 		choices.append(raw[oi])
-		letters.append("ABCD"[int(oi)])
+		if srv_answer < 0:
+			letters.append("ABCD"[int(oi)])
+		else:
+			letters.append("ABCD"[srv_answer if int(oi) == int(entry.get("answer", 0)) else (srv_answer + 1) % 4])
 	return {
-		"db_id": int(entry.get("db_id", 0)),
-		"quiz_id": int(entry.get("quiz_id", 0)),
+		"db_id": int(entry.get("srv_db_id", entry.get("db_id", 0))),
+		"quiz_id": int(entry.get("srv_quiz_id", entry.get("quiz_id", 0))),
 		"letters": letters,
 		"id": String(entry.get("id", "")),
 		"category": String(entry.get("category", "")),

@@ -1401,7 +1401,9 @@ func exit_tutorial() -> void:
 	
 	if Global.is_logged_in():
 		Global.logged_in_xp += 50
-		_log_activity_to_server("PC Assembly Tutorial", 300.0)
+		# exp_log.php only accepts its own list of activity names ("PC Assembly Tutorial" was rejected
+		# with "Invalid quest type"), so the tutorial is logged as PC Assembly.
+		_log_activity_to_server("PC Assembly", 300.0)
 	
 	var canvas = CanvasLayer.new()
 	canvas.name = "TutorialExitPopupLayer"

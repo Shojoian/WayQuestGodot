@@ -468,13 +468,37 @@ func _anchor_node(target: String) -> Node3D:
 	return n
 
 
+## Where the fault marker stands for `anchor`: its origin, unless its model sits far from that origin.
+## TABLE_2.glb is like that (origin about 50 units outside the room while the table stands next to
+## the cleaning tools), so the marker goes on top of the visible model instead.
+func _anchor_point(anchor: Node3D) -> Vector3:
+	if anchor == null:
+		return Vector3.ZERO
+	var origin := anchor.global_position
+	var box := AABB()
+	var found := false
+	for m in [anchor] + anchor.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var b: AABB = mi.global_transform * mi.get_aabb()
+		box = box.merge(b) if found else b
+		found = true
+	if not found:
+		return origin
+	var c := box.get_center()
+	if Vector2(c.x - origin.x, c.z - origin.z).length() < 8.0:
+		return origin
+	return Vector3(c.x, box.end.y, c.z)
+
+
 func _build_fault() -> void:
 	var anchor := _anchor_node(String(problem.get("target", "pc")))
 	_beacon = Node3D.new()
 	_beacon.name = "RandomQuestFault"
 	_beacon.process_mode = Node.PROCESS_MODE_ALWAYS
 	host.add_child(_beacon)
-	var base := anchor.global_position if anchor else Vector3.ZERO
+	var base := _anchor_point(anchor)
 	_beacon.global_position = base + Vector3(0, 1.6, 0)
 	_beacon.set_meta("base", _beacon.global_position)
 	_fx_nodes = {}
@@ -858,8 +882,9 @@ func _complete_job() -> void:
 	_close_dialog(false)
 	_success_burst()
 	# Only a right first diagnosis earns points. The server grades the letter sent below (the first
-	# pick) and pays its fixed XP, so this matches what the profile will show.
-	var pts: int = int(problem.get("points", 10)) if _wrongs == 0 else 0
+	# pick) and pays the graded job's fixed XP, so this matches what the profile will show.
+	var graded := _server_job(problem)
+	var pts: int = int(graded.get("points", 10)) if _wrongs == 0 else 0
 	points_total += pts
 	_last_points = pts
 	jobs_done += 1
@@ -875,12 +900,12 @@ func _complete_job() -> void:
 		"total": 1,
 		"time_seconds": (Time.get_ticks_msec() - _job_started_ms) / 1000.0,
 		"finished_at": int(Time.get_unix_time_from_system()),
-		"quiz_id": int(problem.get("quiz_id", 0)),
+		"quiz_id": int(graded.get("quiz_id", 0)),
 		"user_id": Global.logged_in_user_id,
 		"answers": [{
 			"id": String(problem["id"]),
-			"db_id": int(problem.get("db_id", 0)),
-			"letter": "ABCD"[_first_pick if _first_pick >= 0 else int(problem["answer"])],
+			"db_id": int(graded.get("db_id", 0)),
+			"letter": _server_letter(graded),
 			"coc": String(problem["coc"]),
 			"category": "Random Quest",
 			"correct": _wrongs == 0,
@@ -916,6 +941,27 @@ func _complete_job() -> void:
 	_refresh_card()
 	job_finished.emit(result)
 	get_tree().create_timer(3.0).timeout.connect(_finish_job)
+
+
+## The job the server grades for `p`: itself, or the job named by its "grade_as". A job the server
+## does not have yet names one of the same COC that it does have, so the job still counts on the
+## account without changing the backend (the server's log then shows that job's title).
+func _server_job(p: Dictionary) -> Dictionary:
+	var twin := String(p.get("grade_as", ""))
+	if twin != "":
+		for q in _problems:
+			if String(q["id"]) == twin:
+				return q
+	return p
+
+
+## The letter sent to the server: the player's first pick for the job itself; for a stand-in job,
+## its right letter when the first pick was right and a wrong one when it was not.
+func _server_letter(graded: Dictionary) -> String:
+	var right := int(graded["answer"])
+	if String(graded["id"]) == String(problem["id"]):
+		return "ABCD"[_first_pick if _first_pick >= 0 else right]
+	return "ABCD"[right if _wrongs == 0 else (right + 1) % 4]
 
 
 func _finish_job() -> void:
