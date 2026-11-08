@@ -132,6 +132,8 @@ func _build() -> void:
 	grid.add_theme_constant_override("v_separation", 6)
 	v.add_child(grid)
 	for st in STATIONS:
+		if st[2] == "Cleaning_Spray" and not Global.is_random_quest:
+			continue      # the tools are in the parts cabinet here
 		var b := Button.new()
 		b.text = "%s  %s" % [st[0], st[1]]
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -150,6 +152,16 @@ func _build() -> void:
 		if host.has_method("_free_redust"):
 			host.call("_free_redust"))
 	v.add_child(dust)
+	if not Global.is_random_quest:
+		var reset := Button.new()
+		reset.name = "ResetPcs"
+		reset.text = "🔧  Reset PCs (parts back in, cables out, power off)"
+		reset.focus_mode = Control.FOCUS_NONE
+		UITheme.button(reset, &"secondary", 13)
+		reset.pressed.connect(func():
+			if host.get("_free_inventory"):
+				host._free_inventory.reset_pcs())
+		v.add_child(reset)
 	var restart := Button.new()
 	restart.text = "↺  Restart Free Build"
 	restart.focus_mode = Control.FOCUS_NONE
@@ -196,6 +208,8 @@ func _controls_text() -> String:
 	var touch: bool = Global.is_mobile or bool(host.get("force_touch_controls"))
 	if touch:
 		return "[b]Left stick[/b] move   [b]Drag right side[/b] look\n[b]Interact[/b] button: sit, pick up, press\n[b]Use[/b] button: clean with the tool in your hand\nSit at the chair to build the PC; drag parts from the list."
+	if not Global.is_random_quest:
+		return "[b]WASD[/b] move  [b]Mouse[/b] look  [b]Space[/b] jump  [b]Shift[/b] sprint\n[b]E[/b] interact (open the cabinet, sit, press buttons)\n[b]I[/b] inventory   [b]Q[/b] put the item away\n[b]F[/b] or [b]left click[/b] use the tool\n[b]T[/b] this Workshop   [b]Tab[/b] show / hide the cursor"
 	return "[b]WASD[/b] move  [b]Mouse[/b] look  [b]Space[/b] jump  [b]Shift[/b] sprint\n[b]E[/b] interact (sit, pick up, press buttons)\n[b]1-4[/b] choose a cleaning tool, [b]Q[/b] put it away\n[b]F[/b] or [b]left click[/b] use the tool\n[b]T[/b] this Workshop   [b]P[/b] parts drawer   [b]Tab[/b] show / hide the cursor\nSit at the chair to build the PC; pick parts from the list."
 
 

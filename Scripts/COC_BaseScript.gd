@@ -498,11 +498,19 @@ func _ready() -> void:
 	_apply_coc4_props()
 	if _is_coc_mission():
 		get_tree().node_added.connect(_on_coc_node_added)
+		var hand_holds: Node = load("res://Scripts/tools/HandHoldsRunner.gd").new()
+		add_child(hand_holds)
+		hand_holds.setup(self)
 
-	# COC 1-4 missions have no instructor and no classmates in the lab (_is_coc_mission). Free Build
+	# COC 1-4 missions and Free Build have no instructor and no classmates in the lab. Random Quests
 	# keeps its classmates working at the lab PCs (typing, wiping the case, inspecting parts).
 	var qid: int = Global.active_simulator_quest
-	if DisplayServer.get_name() != "headless" and is_free_build:
+	# parts_cabinet is placed in this shared scene for plain Free Build only
+	if not is_free_build or Global.is_random_quest:
+		var free_cabinet := find_child("parts_cabinet", true, false)
+		if free_cabinet:
+			free_cabinet.queue_free()
+	if DisplayServer.get_name() != "headless" and is_free_build and Global.is_random_quest:
 		AmbientStudent.spawn_group(self, 3, true)
 	# Every COC opens with a short briefing: what the mission is about and what you will do.
 	if not is_free_build and qid >= 11 and qid <= 49:
@@ -998,7 +1006,9 @@ func _remove_inventory_ui() -> void:
 
 func toggle_server_inventory() -> void:
 	# Inventory is completely disabled/removed in COC_Base, but Free Build uses it
-	if is_free_build:
+	if _free_inventory:
+		_free_inventory.toggle()
+	elif is_free_build:
 		super.toggle_server_inventory()
 	return
 
@@ -4549,6 +4559,39 @@ func _setup_free_build_environment() -> void:
 	_setup_coc4_4_dust_emitter()
 	_update_cleaning_hotbar_ui()
 	_create_free_build_workshop()
+	_create_free_build_pcs()
+
+var _free_inventory: Node = null
+
+## Free Build: the cable's type decides the link (FreePcs). Everywhere else this is the base code.
+func _interact_lan_port(pc_index: int, target_side: String) -> bool:
+	if _free_inventory and _coc3_stage.lan_before(pc_index, target_side):
+		return true
+	var plugged := super._interact_lan_port(pc_index, target_side)
+	if _free_inventory:
+		_coc3_stage.lan_after(pc_index)
+	return plugged
+
+
+func _is_pc1_network_connected() -> bool:
+	if _free_inventory:
+		return _coc3_stage.link_ok(1)
+	return super._is_pc1_network_connected()
+
+
+## PC_Main, PC 1 and PC 2 with their apps. Random Quests keeps the room as it was.
+func _create_free_build_pcs() -> void:
+	if Global.is_random_quest or _coc3_stage:
+		return
+	_coc4_pc = _add_coc2_module("res://Scripts/coc4/Coc4Pc.gd", "Coc4Pc")
+	_coc3_pc = _coc4_pc
+	_coc3_stage = _add_coc2_module("res://Scripts/free_build/FreePcs.gd", "FreePcs")
+	_free_inventory = load("res://Scripts/free_build/FreeInventory.gd").new()
+	add_child(_free_inventory)
+	_free_inventory.setup(self)
+	var activities := FreeActivities.new()
+	add_child(activities)
+	activities.setup(self)
 
 ## Adds the Workshop button/panel (travel, quick actions, controls help) to the HUD.
 func _create_free_build_workshop() -> void:
@@ -4559,7 +4602,8 @@ func _create_free_build_workshop() -> void:
 	ws.name = "FreeBuildWorkshop"
 	ui_node.add_child(ws)
 	ws.setup(self)
-	if not ui_node.has_node("FreeBuildPartsDrawer"):
+	# Plain Free Build uses parts_cabinet and the inventory (FreeInventory); Random Quests keeps the drawer
+	if Global.is_random_quest and not ui_node.has_node("FreeBuildPartsDrawer"):
 		var drawer := FreeBuildPartsDrawer.new()
 		drawer.name = "FreeBuildPartsDrawer"
 		ui_node.add_child(drawer)
@@ -4596,7 +4640,7 @@ func _free_redust() -> void:
 	if dirt_root:
 		for n in dirt_root.find_children("*", "MeshInstance3D", true, false):
 			(n as MeshInstance3D).visible = true
-	_show_free_toast("🧽 The PC is dusty again. Pick up a tool from the desk to clean it.", 3.0)
+	_show_free_toast("🧽 The PC is dusty again. Take a tool from the parts cabinet to clean it." if _free_inventory else "🧽 The PC is dusty again. Pick up a tool from the desk to clean it.", 3.0)
 
 ## Context prompt for Free Build (pick-up hint); clears itself when no longer relevant.
 func _free_build_prompt_update() -> void:
@@ -4781,8 +4825,8 @@ func _pickup_cleaning_tool(tool_name: String) -> void:
 	elif friendly_name == "Brush": glb_path = "res://assets/CLEANING TOOLS/Brush.glb"
 	elif friendly_name == "Cleaning Spray": glb_path = "res://assets/CLEANING TOOLS/Cleaning_Spray.glb"
 	elif friendly_name == "Microfiber Cloth": glb_path = "res://assets/CLEANING TOOLS/Microfiber_Cloth.glb"
-	if is_coc4_4 and _coc4_prep:
-		var new_path: String = _coc4_prep.held_tool_path(friendly_name)
+	if (is_coc4_4 and _coc4_prep) or _free_inventory:
+		var new_path: String = (_coc3_stage if _free_inventory else _coc4_prep).held_tool_path(friendly_name)
 		if new_path != "":
 			glb_path = new_path
 
@@ -4904,7 +4948,7 @@ func _pickup_cleaning_tool(tool_name: String) -> void:
 		if _viewmodel_node.get_parent() != player_camera and arms_vm and friendly_name != "Side Panel":
 			# In the fist: the hand sizes, turns and places the tool from its own mesh bounds.
 			loaded_model.transform = Transform3D.IDENTITY
-			var hold_key: String = "COC4_Brush" if is_coc4_4 and "Brush" in tool_name else tool_name
+			var hold_key: String = "COC4_Brush" if (is_coc4_4 or _free_inventory) and "Brush" in tool_name else tool_name
 			var info := arms_vm.hold_item(_viewmodel_node, hold_key)
 			if not info.is_empty():
 				_tool_in_hand = true
@@ -4933,7 +4977,7 @@ func _update_tool_wobble(delta: float) -> void:
 	if _cleaning_anim_timer > 0.0:
 		var act := _active_cleaning_tool.to_lower()
 		if act.contains("cloth") or act.contains("microfiber"):
-			kind = &"wipe_flat" if is_coc4_4 else &"wipe"
+			kind = &"wipe_flat" if is_coc4_4 or _free_inventory else &"wipe"
 		elif act.contains("brush"):
 			kind = &"brush"
 		elif act.contains("air"):
@@ -4943,6 +4987,8 @@ func _update_tool_wobble(delta: float) -> void:
 	arms.set_work(kind)
 	if is_coc4_4 and _coc4_prep:
 		_coc4_prep.aim_tool(arms, kind)      # the tool points at the crosshair
+	elif _free_inventory:
+		_coc3_stage.aim_tool(arms, kind)     # the same hold as COC 4.4
 
 
 const HOTBAR_TOOLS := ["Brush", "Cleaning Spray", "Microfiber Cloth", "Air Sprayer"]
@@ -7806,6 +7852,8 @@ func _try_remove_component(part_name: String) -> void:
 	var sm = get_state_manager()
 	if not sm: return
 
+	if not sm.is_part_installed(part_name):
+		return      # already out: it must not count twice
 	var fname = _part_friendly_names.get(part_name, part_name)
 	var required_removals: Array = _removal_dependencies.get(part_name, [])
 	
@@ -8229,6 +8277,11 @@ func _pickup_usb_pc() -> void:
 ## Free Build: parts come out of the drawer one at a time. Finish with the part in hand (install it or
 ## put it back) before taking the next one.
 func _spawn_single_draggable(data: PCComponentData) -> void:
+	# COC 1.1: a removed part stays out until every part is out (Reassembly Phase)
+	if is_coc1_1 and _coc1_1_phase < 3:
+		selected_part_name = ""
+		_show_free_toast("Finish the disassembly first. Parts go back in the Reassembly Phase.", 3.0)
+		return
 	# COC 1.1: the cooler wants thermal paste on the CPU first (Coc11Prep)
 	if is_coc1_1 and _coc1_1_prep and not _coc1_1_prep.can_pick_part(data.part_name):
 		selected_part_name = ""
@@ -8909,6 +8962,10 @@ func _handle_server_room_click() -> bool:
 func _interact_main_pc_monitor() -> void:
 	if is_free_build:
 		if _free_blocked("monitor"):
+			return
+		# The USB in the PC still starts the OS install; otherwise PC_Main opens its desktop
+		if _coc3_stage and Global.is_pc_power_on and usb_quest_state != USBQuestState.INSERTED:
+			_coc3_stage.open_main()
 			return
 		super._interact_main_pc_monitor()
 		return

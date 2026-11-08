@@ -61,7 +61,7 @@ func show_part_in_hand(part: String, source: Node3D) -> void:
 		var copy := MeshInstance3D.new()
 		copy.mesh = mi.mesh
 		for i in mi.mesh.get_surface_count():
-			copy.set_surface_override_material(i, mi.get_active_material(i))
+			copy.set_surface_override_material(i, _real_material(mi, i))
 		copy.transform = inv * mi.global_transform
 		_hand_part.add_child(copy)
 	add_child(_hand_part)
@@ -84,6 +84,14 @@ func show_part_in_hand(part: String, source: Node3D) -> void:
 			_hand_part.transform.origin += _hand_part.transform.basis * (axis * along * 0.3)
 			arms.fit_grip(_hand_part)
 			arms.hold_raise = HAND_RAISE * vs           # lift the fist into view, clear of the HUD
+
+
+## Free Build: the place in the PC shows a blue hologram over the part; the hand holds the real model.
+func _real_material(mi: MeshInstance3D, surface: int) -> Material:
+	if _host.get("_free_inventory") == null:
+		return mi.get_active_material(surface)
+	var own := mi.get_surface_override_material(surface)
+	return own if own else mi.mesh.surface_get_material(surface)
 
 
 ## The part's longest side in hand space, from its size in the world (same factor for every part).

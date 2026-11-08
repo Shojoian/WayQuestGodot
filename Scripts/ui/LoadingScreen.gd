@@ -60,6 +60,9 @@ func _ready() -> void:
 func go(path: String) -> void:
 	if _loading:
 		return
+	if Global.practice_mode and path.contains("panoselectmodes"):
+		FreeActivities.back_to_free_build(get_tree())
+		return
 	var tree := get_tree()
 	if DisplayServer.get_name() == "headless" or not _is_play_transition(path):
 		tree.change_scene_to_file(path)

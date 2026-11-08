@@ -278,7 +278,12 @@ func _panel_out() -> Vector3:
 
 func _panel_hands(low: float) -> Transform3D:
 	var cam := (host.player_camera as Camera3D).global_transform
-	return cam * Transform3D(_panel_face, _panel_spot() + Vector3.DOWN * low)
+	# The side panel's placement saved with the HandPlacement tool (CasePanel), on top of this hold
+	var hold := HandHolds.entry("CasePanel")
+	var e: Vector3 = hold["rot"]
+	var turn := Basis.from_euler(Vector3(deg_to_rad(e.x), deg_to_rad(e.y), deg_to_rad(e.z)))
+	var face: Basis = Basis.from_scale(Vector3.ONE * float(hold["size"])) * turn * _panel_face
+	return cam * Transform3D(face, _panel_spot() + Vector3.DOWN * low + (hold["pos"] as Vector3))
 
 
 func _move_panel_carried(delta: float) -> void:
@@ -435,6 +440,17 @@ func _move_panel(delta: float) -> void:
 			remove_left_hand()
 		_panel_done.call()
 		_panel_done = Callable()
+
+
+## Keeps a model that lies flat standing in the hand, its face to the player, whichever way the fist turns.
+func stand_in_hand(node: Node3D, grip: Vector3, middle: Vector3, offset: Vector3) -> void:
+	node.transform = node.get_meta("hand_base", node.transform)     # its size before a saved placement
+	var socket := (node.get_parent() as Node3D).global_transform.basis
+	var view: Basis = (host.player_camera as Camera3D).global_transform.basis
+	var upright := Basis(Vector3.RIGHT, Vector3.BACK, Vector3.DOWN)     # the model lies with its face up
+	var scale_now := node.transform.basis.get_scale()
+	var stood := (socket.inverse() * view * upright).orthonormalized() * Basis.from_scale(scale_now)
+	node.transform = Transform3D(stood, grip + socket.inverse() * view * offset - stood * middle)
 
 
 ## A big part: held in front, with the left hand on it too.

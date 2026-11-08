@@ -218,6 +218,8 @@ func room_action(id: String) -> void:
 	if id == "clip":
 		_open_clip()
 	elif id == "cloth":
+		if has_cloth:
+			return
 		hand(&"Pickup")
 		has_cloth = true
 		_held = part_model(MODELS + "Microfiber_Cloth.glb", "COC49_Cloth")
@@ -336,6 +338,8 @@ func _hold_same_size(node: Node3D) -> void:
 
 
 func _pick_up(id: String) -> void:
+	if not left.has(id) or _held_id != "":
+		return      # a second press before the targets changed
 	hand(&"Pickup")
 	_held_id = id
 	_held = left[id]
@@ -345,6 +349,8 @@ func _pick_up(id: String) -> void:
 
 
 func _put(where: String) -> void:
+	if _held_id == "":
+		return
 	var spec := _spec(_held_id)
 	if spec["goes"] != where:
 		say(String(spec["why"]), true)
@@ -366,6 +372,8 @@ func _put(where: String) -> void:
 
 
 func _tool(file: String) -> void:
+	if not tools.has(file):
+		return
 	hand(&"Pickup")
 	var node := tools[file] as Node3D
 	if file == "Microfiber_Cloth.glb":

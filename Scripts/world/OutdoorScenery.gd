@@ -357,6 +357,8 @@ func _bench(pos: Vector3, yaw: float) -> void:
 # ── Walking people ──────────────────────────────────────────────────────────
 
 func _spawn_walkers(count: int) -> void:
+	if Global.is_free_build and not Global.is_random_quest:
+		return      # plain Free Build has no people, in the lab or outside it
 	var r := _walkway_rect()
 	for i in count:
 		var w := OutdoorWalker.new()

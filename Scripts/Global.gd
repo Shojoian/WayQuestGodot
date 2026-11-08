@@ -253,6 +253,8 @@ var is_borderless: bool = false
 var is_simulator_mode: bool = false
 ## Free Build sandbox (COC_Base scene with every module available, no quest gating).
 var is_free_build: bool = false
+var practice_mode: bool = false      # a mission called from the Free Build Activity List
+var practice_returning: bool = false # back from an activity: the Free Build inventory stays as it was
 ## Random Quest mode: Free Build room, but with randomly generated jobs from Sophie, John and Marie.
 var is_random_quest: bool = false
 
@@ -313,6 +315,8 @@ func get_quest_progress(quest_id: int) -> float:
 signal mission_completed(quest_id: int)
 
 func update_quest_progress(quest_id: int, pct: float) -> void:
+	if practice_mode:
+		return      # a Free Build activity counts for nothing
 	pct = clampf(pct, 0.0, 100.0)
 	var current = get_quest_progress(quest_id)
 	if pct > current:

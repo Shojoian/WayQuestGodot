@@ -339,6 +339,8 @@ func _test_usb() -> void:
 			plug.disabled = true
 			state.text = "detecting..."
 			await get_tree().create_timer(0.5).timeout
+			if not is_instance_valid(state):
+				return      # the window was closed meanwhile
 			state.text = "✓ USB drive (E:) found"
 			state.add_theme_color_override("font_color", UITheme.GOOD)
 			GameAudio.play("tick", -8.0)

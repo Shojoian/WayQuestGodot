@@ -386,16 +386,9 @@ func step(delta: float) -> void:
 	_stand_meter()
 
 
-## The meter stands in the hand with its face to the player, whichever way the fist turns.
 func _stand_meter() -> void:
-	if _meter_held == null:
-		return
-	var socket := (_meter_held.get_parent() as Node3D).global_transform.basis
-	var view: Basis = (host.player_camera as Camera3D).global_transform.basis
-	var upright := Basis(Vector3.RIGHT, Vector3.BACK, Vector3.DOWN)     # the model lies with its face up
-	var scale_now := _meter_held.transform.basis.get_scale()
-	var stood := (socket.inverse() * view * upright).orthonormalized() * Basis.from_scale(scale_now)
-	_meter_held.transform = Transform3D(stood, _meter_grip + socket.inverse() * view * METER_IN_HAND - stood * METER_MIDDLE)
+	if _meter_held:
+		stand_in_hand(_meter_held, _meter_grip, METER_MIDDLE, METER_IN_HAND)
 
 
 func _put_meter_back() -> void:
