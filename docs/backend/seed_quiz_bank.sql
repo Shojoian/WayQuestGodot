@@ -128,7 +128,13 @@ INSERT INTO quizzes (quiz_id, teacher_id, subject_id, title, description, target
 (900320,28,NULL,'[Bank] Job: No network at all','Random Quest job from the game.','all',1),
 (900321,28,NULL,'[Bank] Job: Router frozen','Random Quest job from the game.','all',1),
 (900322,28,NULL,'[Bank] Job: System broke after an install','Random Quest job from the game.','all',1),
-(900323,28,NULL,'[Bank] Job: Windows will not start at all','Random Quest job from the game.','all',1)
+(900323,28,NULL,'[Bank] Job: Windows will not start at all','Random Quest job from the game.','all',1),
+(900324,28,NULL,'[Bank] Job: CPU throttling under load','Random Quest job from the game.','all',1),
+(900325,28,NULL,'[Bank] Job: Dual-channel RAM not activating','Random Quest job from the game.','all',1),
+(900326,28,NULL,'[Bank] Job: No internet: Default Gateway Unreachable','Random Quest job from the game.','all',1),
+(900327,28,NULL,'[Bank] Job: Switch network loop (Broadcast Storm)','Random Quest job from the game.','all',1),
+(900328,28,NULL,'[Bank] Job: Electrostatic safety precautions','Random Quest job from the game.','all',1),
+(900329,28,NULL,'[Bank] Job: No display signal after GPU upgrade','Random Quest job from the game.','all',1)
 ON DUPLICATE KEY UPDATE title=VALUES(title), description=VALUES(description), is_active=1;
 
 INSERT INTO quiz_questions (question_id, quiz_id, question_text, choice_a, choice_b, choice_c, choice_d, correct_choice, question_type, xp_reward, associated_quest, difficulty_level) VALUES
@@ -255,6 +261,12 @@ INSERT INTO quiz_questions (question_id, quiz_id, question_text, choice_a, choic
 (903020,900320,'What is a good first check when a PC has no network?','Reinstall Windows','Check the cable and the link lights','Buy a new PC','Change the keyboard layout','B','multiple_choice',12,'COC 4.5','medium'),
 (903021,900321,'What does power cycling a router mean?','Turn it off, wait, then turn it on again','Throw it away','Paint it','Move it to another desk','A','multiple_choice',12,'COC 4.5','medium'),
 (903022,900322,'What does System Restore do?','Returns system files and settings to an earlier point','Deletes all personal files','Replaces the motherboard','Speeds up the internet','A','multiple_choice',13,'COC 4.6','medium'),
-(903023,900323,'What is recovery media?','A bootable USB or disc used to repair or reinstall the system','A music CD','A cleaning cloth','A network cable tester','A','multiple_choice',13,'COC 4.6','medium')
+(903023,900323,'What is recovery media?','A bootable USB or disc used to repair or reinstall the system','A music CD','A cleaning cloth','A network cable tester','A','multiple_choice',13,'COC 4.6','medium'),
+(903024,900324,'What is the most common cause of high CPU temperature after reassembling a cooler?','Dried out thermal paste or poor heatsink mounting pressure','Ethernet cable plugged into the wrong router port','Operating system background wallpaper too high resolution','Hard drive running out of free storage capacity','A','multiple_choice',14,'COC 1.3','medium'),
+(903025,900325,'How should dual RAM sticks be placed on a 4-slot motherboard for dual-channel?','In matching alternate slots (e.g. slots 2 and 4, or A2 and B2)','In slots 1 and 2 side-by-side directly next to each other','One in the case and one on the desk','Plugging only one stick into the PCIe GPU slot','A','multiple_choice',12,'COC 1.4','medium'),
+(903026,900326,'Which diagnostic command tests connectivity to the local Default Gateway?','ping <Default_Gateway_IP>','format C: /q','mkdir C:\\Internet','shutdown /s /t 0','A','multiple_choice',12,'COC 2.1','medium'),
+(903027,900327,'What causes a broadcast storm on a network switch without STP enabled?','A looping cable connected between two ports on the same switch','A mouse with low battery on the technician''s desk','A monitor running at 144Hz refresh rate','The computer case having its side panel removed','A','multiple_choice',15,'COC 3.1','medium'),
+(903028,900328,'What is the most effective tool to ground a technician and prevent electrostatic discharge?','An anti-static wrist strap clipped to bare unpainted metal','Wearing wool socks on a carpeted floor','Holding a plastic comb while working','Covering components with bubble wrap','A','multiple_choice',11,'COC 4.1','medium'),
+(903029,900329,'What is the most commonly forgotten connection when installing a high-power GPU?','The dedicated 6-pin or 8-pin PCIe auxiliary power cable from the PSU','The audio 3.5mm microphone jack','The mouse USB dongle','The case exhaust fan sticker','A','multiple_choice',13,'COC 4.3','medium')
 ON DUPLICATE KEY UPDATE question_text=VALUES(question_text), choice_a=VALUES(choice_a), choice_b=VALUES(choice_b),
   choice_c=VALUES(choice_c), choice_d=VALUES(choice_d), correct_choice=VALUES(correct_choice), xp_reward=VALUES(xp_reward);

@@ -33,14 +33,21 @@ The questions have to exist in the database so the server can grade them:
 mysql -h <host> -u <user> -p WayQuest < docs/backend/seed_quiz_bank.sql
 ```
 
-It adds the 100 bank questions as one-question quizzes (`quiz_id` 900400 to 900499, titles start with `[Bank]`), 24 one-question job quizzes
-(900300 to 900323) and their 124 questions (ids 904000+ and 903000+). It is safe to run again. The ids start at 900000 so they never collide with, or overwrite, quizzes that teachers create on the website (teacher-made quizzes keep working exactly as before; the game lists them in the class quiz screen and submits them through `quiz_submit.php`). If you imported an earlier version of this file (ids 100-125 and 300-323), those old `[Bank]` rows are unused now. It uses teacher
+It adds the 100 bank questions as one-question quizzes (`quiz_id` 900400 to 900499, titles start with `[Bank]`), 30 one-question job quizzes
+(900300 to 900329) and their 130 questions (ids 904000+ and 903000+). It is safe to run again. The ids start at 900000 so they never collide with, or overwrite, quizzes that teachers create on the website (teacher-made quizzes keep working exactly as before; the game lists them in the class quiz screen and submits them through `quiz_submit.php`). If you imported an earlier version of this file (ids 100-125 and 300-323), those old `[Bank]` rows are unused now. It uses teacher
 `28` (`Teacher Test`) as the owner; change `TEACHER_ID` in `tools/gen_quiz_seed.py` and regenerate if
 needed. The game hides `[Bank]` quizzes from the class quiz list. If your teacher web page lists every
 quiz, filter titles that start with `[Bank]` there too.
 
-After editing `data/quiz_questions.json` or `data/random_quests.json`, run `python tools/gen_quiz_seed.py`
-and import the new SQL.
+After editing `data/quiz_questions.json` or `data/random_quests.json` (add new entries at the END of
+the file), regenerate the SQL and import it. No Python needed, the Godot exe does it:
+
+```
+Godot.exe --headless --path . --script res://tools/gen_quiz_seed.gd --log-file gen_seed.log
+```
+
+`gen_seed.log` says `WROTE ...` on success. If it lists `FIX` lines instead, copy those `quiz_id` /
+`db_id` values into the new entries and run it again. (`tools/gen_quiz_seed.py` does the same with Python.)
 
 ### Adding questions or jobs without touching the server
 The server only grades questions it has rows for. A new question or job can skip the import: give it
