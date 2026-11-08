@@ -370,7 +370,8 @@ func idle_text() -> String:
 	var base_prompt := host.get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if host.is_coc4_4 and ppe and ppe.clipped and host._coc4_4_tasks_status[2]:
 		return "Next: unclip the ESD strap."
-	if base_prompt and base_prompt.text.begins_with("Press [E]"):
+	# (On phones the same prompt reads "Tap the Interact button ...", see InputPrompts.)
+	if base_prompt and (base_prompt.text.begins_with("Press [E]") or base_prompt.text.begins_with("Tap the Interact button")):
 		return base_prompt.text          # aiming at the next thing: the mission's own E prompt shows
 	if host.is_coc4_6:
 		return "" if ready_to_work else "Next: read the Contingency Plan on the blinking clipboard."

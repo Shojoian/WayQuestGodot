@@ -431,7 +431,10 @@ func _ready() -> void:
 	
 	# Detect mobile — use OS feature tags only (reliable, set by Godot export template)
 	is_mobile = OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("mobile")
-	
+	if is_mobile:
+		# Rewrites "Press [E]" / "click" / "[ESC]" style instructions into touch wording everywhere.
+		add_child(preload("res://Scripts/ui/TouchTextRewriter.gd").new())
+
 	# Default to landscape on mobile
 	set_landscape()
 	

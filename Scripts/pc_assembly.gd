@@ -1628,9 +1628,10 @@ void fragment() {
 		c_vbox.add_child(preview_lbl)
 
 		card.gui_input.connect(func(event):
+			# A tap also arrives as a left click (emulate_mouse_from_touch), so the click alone covers
+			# both; reacting to the touch as well picked the cable type twice.
 			var is_click = (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed)
-			var is_touch = (event is InputEventScreenTouch and event.pressed)
-			if is_click or is_touch:
+			if is_click:
 				Global.play_click()
 				_on_cable_type_selected(is_straight)
 		)
@@ -2127,6 +2128,12 @@ func _input(event: InputEvent) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 
+	# Pinch to zoom on touch screens (same limits as the scroll wheel below)
+	if is_assembly_mode and event is InputEventMagnifyGesture:
+		target_fov = clamp(target_fov / maxf(event.factor, 0.01), MIN_FOV, MAX_FOV)
+		var vp = get_viewport()
+		if vp: vp.set_input_as_handled()
+		return
 	# Scroll wheel zoom (only allowed when seated and assembling the PC)
 	if is_assembly_mode and event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:

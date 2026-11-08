@@ -113,7 +113,11 @@ func _show(title: String) -> void:
 	_tip.text = ""
 	_tip.visible = Global.show_loading_tips
 	if Global.show_loading_tips:
-		_tip.text = "TIP   " + String(TIPS[randi() % TIPS.size()])
+		var pool: Array = TIPS
+		if Global.is_mobile:
+			# Tips about keys and the mouse mean nothing on a phone.
+			pool = TIPS.filter(func(t): return not (t.contains("Press E") or t.contains("key") or t.contains("mouse") or t.contains("(Shift)")))
+		_tip.text = "TIP   " + String(pool[randi() % pool.size()])
 	_bar.value = 0.0
 	_root.modulate.a = 0.0
 	_root.visible = true

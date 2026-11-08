@@ -45,6 +45,10 @@ var _rng := RandomNumberGenerator.new()
 var _next_job_in: float = 0.0
 var _job_started_ms: int = 0
 var _wrongs: int = 0
+## The choices are shown in a new random order each job: button i shows choices[_choice_order[i]].
+var _choice_order: Array[int] = []
+## The first choice the player picked (index into problem["choices"]). Only this one is graded.
+var _first_pick: int = -1
 var _last_points: int = 0
 var _fix_progress: float = 0.0
 var _holding: bool = false
@@ -168,6 +172,11 @@ func start_job(problem_id: String = "") -> bool:
 	if _recent.size() > 8:
 		_recent.pop_front()
 	_wrongs = 0
+	_first_pick = -1
+	_choice_order = []
+	for i in (chosen.get("choices", []) as Array).size():
+		_choice_order.append(i)
+	_choice_order.shuffle()
 	_fix_progress = 0.0
 	_job_started_ms = Time.get_ticks_msec()
 	var giver_key: String = String(chosen.get("giver", "sophie"))
@@ -737,7 +746,8 @@ func _open_dialog() -> void:
 	var g: Dictionary = GIVERS[String(problem["_giver"])]
 	_dlg_title.text = "⚠  %s   ·   %s" % [problem["title"], problem["coc"]]
 	_dlg_text.text = "%s asks: %s" % [g["name"], problem["question"]]
-	_dlg_feedback.text = ""
+	_dlg_feedback.text = "Your first answer decides the points." if _first_pick < 0 else ""
+	_dlg_feedback.add_theme_color_override("font_color", Color(0.75, 0.85, 0.95, 0.8))
 	_dlg_repair.visible = false
 	_dlg_choices.visible = true
 	_dlg_close.visible = true
@@ -748,7 +758,8 @@ func _open_dialog() -> void:
 			b.visible = true
 			b.disabled = false
 			b.modulate = Color.WHITE
-			b.text = "%s   %s" % ["ABCD"[i], String(choices[i])]
+			var src: int = _choice_order[i] if i < _choice_order.size() else i
+			b.text = "%s   %s" % ["ABCD"[i], String(choices[src])]
 		else:
 			b.visible = false
 	_refresh_card()
@@ -778,7 +789,10 @@ func _on_choice(index: int) -> void:
 	if state != State.DIAGNOSE:
 		return
 	Global.play_click()
-	var right := index == int(problem["answer"])
+	var picked: int = _choice_order[index] if index < _choice_order.size() else index
+	if _first_pick < 0:
+		_first_pick = picked
+	var right := picked == int(problem["answer"])
 	var b: Button = _choice_buttons[index]
 	if right:
 		for c in _choice_buttons:
@@ -792,7 +806,7 @@ func _on_choice(index: int) -> void:
 		_wrongs += 1
 		b.disabled = true
 		b.modulate = Color(1.0, 0.45, 0.45)
-		_dlg_feedback.text = "✘  Not quite.  Hint: %s" % problem.get("hint", "")
+		_dlg_feedback.text = "✘  Not quite, so this job earns no points. You can still fix it.  Hint: %s" % problem.get("hint", "")
 		_dlg_feedback.add_theme_color_override("font_color", Color(1.0, 0.6, 0.5))
 		GameAudio.play("error", -8.0)
 		GameAudio.vibrate(60)
@@ -843,8 +857,9 @@ func _complete_job() -> void:
 	_clear_path()
 	_close_dialog(false)
 	_success_burst()
-	var base_pts: int = int(problem.get("points", 10))
-	var pts := base_pts          # the server grades the job and pays its fixed XP
+	# Only a right first diagnosis earns points. The server grades the letter sent below (the first
+	# pick) and pays its fixed XP, so this matches what the profile will show.
+	var pts: int = int(problem.get("points", 10)) if _wrongs == 0 else 0
 	points_total += pts
 	_last_points = pts
 	jobs_done += 1
@@ -865,7 +880,7 @@ func _complete_job() -> void:
 		"answers": [{
 			"id": String(problem["id"]),
 			"db_id": int(problem.get("db_id", 0)),
-			"letter": "ABCD"[int(problem["answer"])],
+			"letter": "ABCD"[_first_pick if _first_pick >= 0 else int(problem["answer"])],
 			"coc": String(problem["coc"]),
 			"category": "Random Quest",
 			"correct": _wrongs == 0,
@@ -875,7 +890,8 @@ func _complete_job() -> void:
 		QuizHistory.record(result)
 		QuizSyncManager.submit(result)
 	var secs := (Time.get_ticks_msec() - _job_started_ms) / 1000.0
-	_show_toast("✅  +%d points   ·   %d s%s%s" % [pts, int(secs), ("   ·   🔥 streak x%d" % _streak) if _streak >= 2 else "", "" if Global.is_logged_in() else "\n(log in to save points)"], 4.0)
+	var pts_text := ("+%d points" % pts) if pts > 0 else "Fixed, but no points (first diagnosis was wrong)"
+	_show_toast("✅  %s   ·   %d s%s%s" % [pts_text, int(secs), ("   ·   🔥 streak x%d" % _streak) if _streak >= 2 else "", "\n(log in to save points)" if pts > 0 and not Global.is_logged_in() else ""], 4.0)
 	if _speech and _giver_human:                       # the giver says thank you
 		var g: Dictionary = GIVERS.get(String(problem.get("_giver", "")), {})
 		_speech_name.text = "%s  ·  %s" % [g.get("name", ""), g.get("role", "")]
@@ -1119,7 +1135,7 @@ func _build_dialog() -> void:
 	_dlg_hold.button_down.connect(_on_hold_down)
 	_dlg_hold.button_up.connect(_on_hold_up)
 	_dlg_repair.add_child(_dlg_hold)
-	_dlg_repair.add_child(UITheme.label("Keep holding the button (or the Interact key) until the bar is full.", 11, UITheme.MUTED))
+	_dlg_repair.add_child(UITheme.label("Keep holding the button until the bar is full." if _touch else "Keep holding the button (or the Interact key) until the bar is full.", 11, UITheme.MUTED))
 	_dlg_close = Button.new()
 	_dlg_close.text = "Not now"
 	_dlg_close.focus_mode = Control.FOCUS_NONE
@@ -1166,7 +1182,7 @@ func _refresh_card() -> void:
 			if _next_btn: _next_btn.visible = false
 		State.DONE:
 			_card_title.text = "✅  Job done!"
-			_card_line.text = "+%d points earned" % _last_points
+			_card_line.text = ("+%d points earned" % _last_points) if _last_points > 0 else "No points: the first diagnosis was wrong"
 			_skip_btn.visible = false
 			if _next_btn: _next_btn.visible = dedicated
 	if state != State.FAULT:

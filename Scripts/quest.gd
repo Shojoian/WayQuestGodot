@@ -973,9 +973,9 @@ func _input(event: InputEvent) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if is_assembly_mode and Global.active_simulator_quest == 1:
+		# A tap also arrives as a left click (emulate_mouse_from_touch): the click alone covers both.
 		var is_click = (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed)
-		var is_touch = (event is InputEventScreenTouch and event.pressed)
-		if is_click or is_touch:
+		if is_click:
 			if pointed_ram_name != "":
 				get_viewport().set_input_as_handled()
 				_select_part_for_diagnosis(pointed_ram_name)

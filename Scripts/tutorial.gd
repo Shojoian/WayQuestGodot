@@ -1,6 +1,8 @@
 # Scripts/tutorial.gd
 extends "res://Scripts/pc_assembly.gd"
 
+const InputPrompts := preload("res://Scripts/ui/InputPrompts.gd")
+
 # Backup data dictionaries
 var backup_global: Dictionary = {}
 var backup_asm_mgr: Dictionary = {}
@@ -10,6 +12,36 @@ var _teacher_ui: CanvasLayer = null
 var is_dialogue_active: bool = false
 var _skip_assembly_btn: Button = null
 var is_sitting_animation_completed: bool = false
+
+## The whole parts lecture at Chair 3, from the intro to the outro.
+const LECTURE_STEPS := [
+	Step.EXPLAIN_INTRO,
+	Step.EXPLAIN_MOTHERBOARD,
+	Step.EXPLAIN_MOTHERBOARD_CPU,
+	Step.EXPLAIN_MOTHERBOARD_RAM,
+	Step.EXPLAIN_MOTHERBOARD_VGA,
+	Step.EXPLAIN_MOTHERBOARD_USB,
+	Step.EXPLAIN_MOTHERBOARD_LAN,
+	Step.EXPLAIN_MOTHERBOARD_SATA,
+	Step.EXPLAIN_MOTHERBOARD_24PIN,
+	Step.EXPLAIN_CPU,
+	Step.EXPLAIN_COOLER,
+	Step.EXPLAIN_RAM,
+	Step.EXPLAIN_PSU,
+	Step.EXPLAIN_SSD,
+	Step.EXPLAIN_HDD,
+	Step.EXPLAIN_PANEL,
+	Step.EXPLAIN_UPS,
+	Step.EXPLAIN_OUTRO,
+]
+## Lecture steps that show a part the player can drag to rotate: a click only advances the dialogue
+## when it lands on the dialogue box, and the camera keeps the part in view. (The motherboard
+## close-ups frame themselves and do not allow dragging, so they are not in this list.)
+const SHOWCASE_STEPS := [
+	Step.EXPLAIN_MOTHERBOARD, Step.EXPLAIN_CPU, Step.EXPLAIN_COOLER,
+	Step.EXPLAIN_RAM, Step.EXPLAIN_PSU, Step.EXPLAIN_SSD,
+	Step.EXPLAIN_HDD, Step.EXPLAIN_PANEL,
+]
 var is_animating_transition: bool = false
 
 enum Step {
@@ -296,7 +328,7 @@ func _input(event: InputEvent) -> void:
 					floating_part.rotate(cam_right, event.relative.y * rot_speed)
 
 	# If player is in assembly or crimping mode, pressing E stands up immediately, no questions asked
-	if (InputMap.has_action("interact") and event.is_action_pressed("interact")) or (event is InputEventKey and event.pressed and event.keycode == KEY_E):
+	if _is_interact_press(event):
 		if is_assembly_mode:
 			exit_assembly_mode()
 			var vp = get_viewport()
@@ -339,25 +371,23 @@ func _input(event: InputEvent) -> void:
 				super(event)
 				return
 				
-		var is_explain_step = current_step in [
-			Step.EXPLAIN_MOTHERBOARD, Step.EXPLAIN_CPU, Step.EXPLAIN_COOLER,
-			Step.EXPLAIN_RAM, Step.EXPLAIN_PSU, Step.EXPLAIN_SSD,
-			Step.EXPLAIN_HDD, Step.EXPLAIN_PANEL
-		]
-		
+		# Tab skips the rest of the lecture on any lecture step, not only the ones showing a part
+		if _can_skip_lecture() and event is InputEventKey and event.pressed and event.keycode == KEY_TAB:
+			_skip_to_assembly()
+			var vp = get_viewport()
+			if vp: vp.set_input_as_handled()
+			return
+
+		var is_explain_step = current_step in SHOWCASE_STEPS
+
 		if is_explain_step:
-			if is_chairs3_mode and (event is InputEventKey and event.pressed and event.keycode == KEY_TAB):
-				_skip_to_assembly()
-				var vp = get_viewport()
-				if vp: vp.set_input_as_handled()
-				return
 			if is_animating_transition:
 				var vp = get_viewport()
 				if vp: vp.set_input_as_handled()
 				return
 				
 			var should_advance = false
-			if event.is_action_pressed("ui_accept") or (event is InputEventKey and event.pressed and event.keycode == KEY_E):
+			if event.is_action_pressed("ui_accept") or _is_interact_press(event):
 				should_advance = true
 			elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 				if _teacher_ui and _teacher_ui.has_node("Control/DialogueBox"):
@@ -376,10 +406,10 @@ func _input(event: InputEvent) -> void:
 		if event.is_action_pressed("ui_accept") or \
 		   (event is InputEventScreenTouch and event.pressed) or \
 		   (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) or \
-		   (event is InputEventKey and event.pressed and event.keycode == KEY_E):
+		   _is_interact_press(event):
 			
 			# If they press E near Chair 3, Assembly Chair, RJ45 desk, or looking at interactive server room target:
-			if event is InputEventKey and event.pressed and event.keycode == KEY_E:
+			if _is_interact_press(event):
 				if hovered_server_button != "":
 					if _handle_server_room_click():
 						var vp = get_viewport()
@@ -439,13 +469,13 @@ func _physics_process(delta: float) -> void:
 	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if status_label:
 		if is_near_chairs3 and current_step == Step.WALK_TO_CHAIR3:
-			status_label.text = "Press [E] to Sit Down and view PC Parts Info"
+			status_label.text = InputPrompts.adapt("Press [E] to Sit Down and view PC Parts Info")
 			status_label.modulate = Color(0.0, 0.9, 1.0)
 		elif is_near_teacher and current_step == Step.INTRO_APPROACH_TEACHER:
-			status_label.text = "Press E to Talk to Ms. Sophie"
+			status_label.text = InputPrompts.adapt("Press E to Talk to Ms. Sophie")
 			status_label.modulate = Color(1.0, 0.8, 0.2)
 		elif current_step == Step.INTRO_APPROACH_TEACHER:
-			status_label.text = "Walk to Ms. Sophie and press E to talk."
+			status_label.text = InputPrompts.adapt("Walk to Ms. Sophie and press E to talk.")
 			status_label.modulate = Color.WHITE
 
 func _process(delta: float) -> void:
@@ -455,11 +485,7 @@ func _process(delta: float) -> void:
 		return
 	
 	# Automatic camera focus during explanation steps
-	var is_explain_step = current_step in [
-		Step.EXPLAIN_MOTHERBOARD, Step.EXPLAIN_CPU, Step.EXPLAIN_COOLER,
-		Step.EXPLAIN_RAM, Step.EXPLAIN_PSU, Step.EXPLAIN_SSD,
-		Step.EXPLAIN_HDD, Step.EXPLAIN_PANEL
-	]
+	var is_explain_step = current_step in SHOWCASE_STEPS
 	if is_chairs3_mode and is_explain_step:
 		_look_at_active_component(delta)
 		
@@ -476,14 +502,14 @@ func _process(delta: float) -> void:
 			status_panel.offset_bottom = -50
 			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 			if status_label:
-				status_label.text = "Drag to rotate, press Space to proceed, or click Skip to Assembly."
+				status_label.text = InputPrompts.adapt("Drag to rotate, press Space to proceed, or click Skip to Assembly.")
 				status_label.modulate = Color(0.0, 0.9, 1.0)
 		else:
 			# Reset status panel position
 			status_panel.offset_top = -110
 			status_panel.offset_bottom = -50
 	if _skip_assembly_btn:
-		_skip_assembly_btn.visible = is_chairs3_mode and is_explain_step
+		_skip_assembly_btn.visible = _can_skip_lecture()
 
 	# Animate the guide path dots
 	_animate_path(delta)
@@ -1151,27 +1177,7 @@ func _check_passive_step_triggers() -> void:
 		return
 
 	# Handle accidental standup during PC component explanation
-	var active_explain_steps = [
-		Step.EXPLAIN_INTRO,
-		Step.EXPLAIN_MOTHERBOARD,
-		Step.EXPLAIN_MOTHERBOARD_CPU,
-		Step.EXPLAIN_MOTHERBOARD_RAM,
-		Step.EXPLAIN_MOTHERBOARD_VGA,
-		Step.EXPLAIN_MOTHERBOARD_USB,
-		Step.EXPLAIN_MOTHERBOARD_LAN,
-		Step.EXPLAIN_MOTHERBOARD_SATA,
-		Step.EXPLAIN_MOTHERBOARD_24PIN,
-		Step.EXPLAIN_CPU,
-		Step.EXPLAIN_COOLER,
-		Step.EXPLAIN_RAM,
-		Step.EXPLAIN_PSU,
-		Step.EXPLAIN_SSD,
-		Step.EXPLAIN_HDD,
-		Step.EXPLAIN_PANEL,
-		Step.EXPLAIN_UPS,
-		Step.EXPLAIN_OUTRO
-	]
-	if current_step in active_explain_steps and not is_chairs3_mode:
+	if current_step in LECTURE_STEPS and not is_chairs3_mode:
 		saved_explain_step = current_step
 		_cleanup_floating_part()
 		_start_step(Step.WALK_TO_CHAIR3)
@@ -1361,6 +1367,12 @@ func _on_return_button_pressed() -> void:
 
 
 
+## "Skip to Assembly" is offered while seated at Chair 3 on every lecture step except the outro,
+## which already leads to the assembly chair (and plays Sophie's stand-up on the way).
+func _can_skip_lecture() -> bool:
+	return is_chairs3_mode and current_step in LECTURE_STEPS and current_step != Step.EXPLAIN_OUTRO
+
+
 func _skip_to_assembly() -> void:
 	if not is_chairs3_mode or is_animating_transition:
 		return
@@ -1503,8 +1515,17 @@ func exit_tutorial() -> void:
 func _set_status_label(text: String) -> void:
 	var label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if label:
-		label.text = text
+		label.text = InputPrompts.adapt(text)
 		label.modulate = Color.WHITE
+
+## The Interact input from any device: the E key, or the "interact" action (on phones that is the
+## on-screen Interact button, which sends the action, not a key press).
+func _is_interact_press(event: InputEvent) -> bool:
+	if event.is_echo():
+		return false
+	if InputMap.has_action("interact") and event.is_action_pressed("interact"):
+		return true
+	return event is InputEventKey and event.pressed and event.keycode == KEY_E
 
 func _handle_interact() -> void:
 	if is_near_chairs3:

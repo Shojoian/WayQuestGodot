@@ -4514,7 +4514,8 @@ func _interact_power_cable() -> void:
 				plug2.visible = true
 
 	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
-	if status_label and status_label.text == "Press [E] to Unplug Power Cable":
+	# (On phones the same prompt reads "Tap the Interact button to ...", see InputPrompts.)
+	if status_label and status_label.text in ["Press [E] to Unplug Power Cable", "Tap the Interact button to Unplug Power Cable"]:
 		status_label.text = ""
 
 	# If COC 1.1 is active, mark power cable unplugged

@@ -5,6 +5,8 @@ signal dialogue_advanced
 ## Emitted when the UI is dismissed with show_ui(false) after having been shown.
 signal dialogue_finished
 
+const InputPrompts := preload("res://Scripts/ui/InputPrompts.gd")
+
 @onready var sprite: TextureRect = $Control/TeacherSprite
 @onready var dialogue_box: PanelContainer = $Control/DialogueBox
 @onready var name_label: Label = $Control/DialogueBox/Margin/VBox/NameLabel
@@ -28,6 +30,9 @@ var is_typing: bool = false
 var typewriter_tween: Tween = null
 var is_ui_visible: bool = false
 var can_advance_manually: bool = true
+## One click or tap reaches the game twice, as a mouse click and as a touch (the project emulates
+## each from the other), so advance() acts at most once per frame.
+var _last_advance_frame: int = -1
 
 func _ready() -> void:
 	# Hide on start
@@ -78,7 +83,7 @@ func display_message(text: String, pose_name: String = "default") -> void:
 	set_pose(pose_name)
 	
 	current_text = text
-	text_label.text = text
+	text_label.text = InputPrompts.adapt(text)    # "tap" instead of "press E" / "click" on phones
 	text_label.visible_ratio = 0.0
 	next_indicator.visible = false
 	is_typing = true
@@ -121,6 +126,10 @@ func set_pose(pose_name: String) -> void:
 		tween.tween_property(sprite, "modulate:a", 1.0, 0.2).set_trans(Tween.TRANS_SINE)
 
 func advance() -> void:
+	var frame := Engine.get_process_frames()
+	if frame == _last_advance_frame:
+		return
+	_last_advance_frame = frame
 	if is_typing:
 		# Instantly show all text
 		if typewriter_tween:
