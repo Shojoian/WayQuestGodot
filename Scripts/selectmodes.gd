@@ -527,10 +527,17 @@ func _quest_done(q_id: int) -> bool:
 	return Global.get_quest_progress(q_id) >= 100.0
 
 
+## Accounts (server user ids) that see every mission unlocked, for pilot testing. Only the mission
+## locks change for them; progress, quizzes and points work as for any student.
+const ALL_MISSIONS_UNLOCKED_FOR := [27]     # 27 = "test" (Grade 11 ICT)
+
+
 ## Missions unlock in order: each one needs the one before it in the list. Teachers and admins
-## can open any mission, and so can anyone testing from the Godot editor (never an exported game).
+## can open any mission, and so can the test accounts above and anyone testing from the Godot
+## editor (never an exported game).
 func _locked_by(index: int) -> String:
-	if Global.is_teacher() or Global.is_admin() or OS.has_feature("editor"):
+	if Global.is_teacher() or Global.is_admin() or OS.has_feature("editor") \
+			or Global.logged_in_user_id in ALL_MISSIONS_UNLOCKED_FOR:
 		return ""
 	if index <= 0:
 		return ""
