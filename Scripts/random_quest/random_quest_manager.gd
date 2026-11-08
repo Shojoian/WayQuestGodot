@@ -80,6 +80,10 @@ var _card_line: Label
 var _card_stats: Label
 var _inspect_btn: Button
 var _skip_btn: Button
+var _next_btn: Button
+var _path_dots: Array[MeshInstance3D] = []
+var _path_active: bool = false
+var _path_flow_offset: float = 0.0
 var _speech: PanelContainer
 var _speech_name: Label
 var _speech_text: Label
@@ -112,8 +116,12 @@ func setup(host_node: Node3D, is_dedicated: bool) -> void:
 
 
 func _exit_tree() -> void:
+	TTSManager.stop()
+	_clear_path()
 	if _brief_frozen:
 		get_tree().paused = _brief_was_paused
+	elif get_tree().paused and state in [State.DIAGNOSE, State.REPAIR]:
+		get_tree().paused = _was_paused
 	# The dialog is detached from the scene while closed, so it would otherwise leak on a scene change.
 	if _dialog and is_instance_valid(_dialog) and _dialog.get_parent() == null:
 		_dialog.free()
@@ -183,6 +191,7 @@ func _process(delta: float) -> void:
 	_time += delta
 	_reopen_cooldown = maxf(0.0, _reopen_cooldown - delta)
 	_animate_beacon(delta)
+	_animate_path(delta)
 	match state:
 		State.IDLE:
 			# The next giver comes in only once the last one has walked out (two givers at once, one
@@ -370,6 +379,8 @@ func _enter_briefing() -> void:
 	_speech_ok.grab_focus.call_deferred()
 	_look_at_giver()
 	_freeze_for_briefing()
+	var giver_key := String(problem.get("_giver", "sophie"))
+	TTSManager.speak(String(problem.get("intro", "")), giver_key)
 	_refresh_card()
 
 
@@ -417,20 +428,31 @@ func _unfreeze_after_briefing() -> void:
 
 func _on_speech_ok() -> void:
 	Global.play_click()
+	TTSManager.stop()
 	_speech.visible = false
 	_unfreeze_after_briefing()
 	if state != State.BRIEFING:
 		return
 	state = State.FAULT
-	_auto_armed = true
 	_build_fault()
+	var d := _beacon_distance()
+	_auto_armed = (d > AUTO_INSPECT_RANGE)
+	if _beacon:
+		_draw_path_to(_beacon.global_position)
 	if _giver_human:
 		_giver_human.anim_player.play(&"point")
 	_refresh_card()
 
 
 func _anchor_node(target: String) -> Node3D:
-	var node_name := {"pc": "AssemblyArea", "ups": "UPS_Main", "switch": "SERVER_SWITCH", "desk": "Cleaning_Spray"}.get(target, "AssemblyArea") as String
+	if target == "desk":
+		var desk := host.find_child("TABLE_2", true, false) as Node3D
+		if desk != null:
+			return desk
+		var spray := host.find_child("Cleaning_Spray", true, false) as Node3D
+		if spray != null:
+			return spray
+	var node_name := {"pc": "AssemblyArea", "ups": "UPS_Main", "switch": "SERVER_SWITCH"}.get(target, "AssemblyArea") as String
 	var n := host.find_child(node_name, true, false) as Node3D
 	if n == null:
 		n = host.find_child("AssemblyArea", true, false) as Node3D
@@ -662,6 +684,7 @@ func _clear_tool_prop() -> void:
 
 
 func _clear_fault() -> void:
+	_clear_path()
 	_clear_tool_prop()
 	if _beacon and is_instance_valid(_beacon):
 		_beacon.queue_free()
@@ -718,15 +741,21 @@ func _open_dialog() -> void:
 	_dlg_repair.visible = false
 	_dlg_choices.visible = true
 	_dlg_close.visible = true
+	var choices: Array = problem.get("choices", []) as Array
 	for i in _choice_buttons.size():
 		var b: Button = _choice_buttons[i]
-		b.disabled = false
-		b.modulate = Color.WHITE
-		b.text = "%s   %s" % ["ABCD"[i], String((problem["choices"] as Array)[i])]
+		if i < choices.size():
+			b.visible = true
+			b.disabled = false
+			b.modulate = Color.WHITE
+			b.text = "%s   %s" % ["ABCD"[i], String(choices[i])]
+		else:
+			b.visible = false
 	_refresh_card()
 
 
 func _close_dialog(back_to_fault: bool) -> void:
+	TTSManager.stop()
 	if _dialog:
 		_dialog.visible = false
 		if _dialog.get_parent():
@@ -740,6 +769,8 @@ func _close_dialog(back_to_fault: bool) -> void:
 		state = State.FAULT
 		_auto_armed = false
 		_clear_tool_prop()
+		if _beacon:
+			_draw_path_to(_beacon.global_position)
 	_refresh_card()
 
 
@@ -765,11 +796,10 @@ func _on_choice(index: int) -> void:
 		_dlg_feedback.add_theme_color_override("font_color", Color(1.0, 0.6, 0.5))
 		GameAudio.play("error", -8.0)
 		GameAudio.vibrate(60)
-		var x0 := b.position.x
 		var tw := create_tween()
-		for k in 4:
-			tw.tween_property(b, "position:x", x0 + (6.0 if k % 2 == 0 else -6.0), 0.04)
-		tw.tween_property(b, "position:x", x0, 0.04)
+		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		tw.tween_property(b, "modulate", Color(1.0, 0.2, 0.2), 0.08)
+		tw.tween_property(b, "modulate", Color(1.0, 0.45, 0.45), 0.12)
 		if _giver_human:
 			_giver_human.anim_player.play(&"worry")
 
@@ -810,6 +840,7 @@ func _on_hold_up() -> void:
 func _complete_job() -> void:
 	state = State.DONE
 	_holding = false
+	_clear_path()
 	_close_dialog(false)
 	_success_burst()
 	var base_pts: int = int(problem.get("points", 10))
@@ -848,9 +879,12 @@ func _complete_job() -> void:
 	if _speech and _giver_human:                       # the giver says thank you
 		var g: Dictionary = GIVERS.get(String(problem.get("_giver", "")), {})
 		_speech_name.text = "%s  ·  %s" % [g.get("name", ""), g.get("role", "")]
-		_speech_text.text = "Thank you! %s" % problem.get("success", "")
+		var success_text := String(problem.get("success", ""))
+		_speech_text.text = "Thank you! %s" % success_text
 		_speech_ok.visible = false
 		_speech.visible = true
+		var giver_key := String(problem.get("_giver", "sophie"))
+		TTSManager.speak("Thank you! " + success_text, giver_key)
 		get_tree().create_timer(3.6).timeout.connect(func():
 			if is_instance_valid(_speech) and state != State.BRIEFING:
 				_speech.visible = false
@@ -871,9 +905,10 @@ func _complete_job() -> void:
 func _finish_job() -> void:
 	if state != State.DONE:
 		return
+	_clear_path()
 	_leaving = true
 	state = State.IDLE
-	_next_job_in = 3.0 if dedicated else _rng.randf_range(240.0, 480.0)
+	_next_job_in = 1.5 if dedicated else _rng.randf_range(240.0, 480.0)
 	problem = {}
 	_refresh_card()
 
@@ -883,6 +918,8 @@ func skip_job() -> void:
 	if state in [State.IDLE, State.DONE]:
 		return
 	Global.play_click()
+	TTSManager.stop()
+	_clear_path()
 	if _dialog and _dialog.visible:
 		_close_dialog(false)
 	_speech.visible = false
@@ -891,7 +928,7 @@ func skip_job() -> void:
 	_leaving = true
 	state = State.IDLE
 	_streak = 0
-	_next_job_in = 3.0 if dedicated else _rng.randf_range(120.0, 300.0)
+	_next_job_in = 1.5 if dedicated else _rng.randf_range(120.0, 300.0)
 	problem = {}
 	_refresh_card()
 
@@ -955,6 +992,16 @@ func _build_hud() -> void:
 	_skip_btn.custom_minimum_size.y = 52 if _touch else 0
 	_skip_btn.pressed.connect(skip_job)
 	row.add_child(_skip_btn)
+	_next_btn = Button.new()
+	_next_btn.text = "Next Job  ▶"
+	_next_btn.focus_mode = Control.FOCUS_NONE
+	UITheme.button(_next_btn, &"primary", int(12 * big))
+	_next_btn.custom_minimum_size.y = 52 if _touch else 0
+	_next_btn.visible = false
+	_next_btn.pressed.connect(func():
+		Global.play_click()
+		start_job())
+	row.add_child(_next_btn)
 
 	var bottom_wrap := VBoxContainer.new()
 	bottom_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1101,22 +1148,27 @@ func _refresh_card() -> void:
 			_card_title.text = "🔧  Random Quests"
 			_card_line.text = "Waiting for the next job…"
 			_skip_btn.visible = false
+			if _next_btn: _next_btn.visible = dedicated
 		State.ARRIVING:
 			var g: Dictionary = GIVERS[String(problem["_giver"])]
 			_card_title.text = "🔧  %s" % problem["title"]
 			_card_line.text = "%s is coming to see you…" % g["name"]
 			_skip_btn.visible = true
+			if _next_btn: _next_btn.visible = false
 		State.BRIEFING:
 			_card_title.text = "🔧  %s" % problem["title"]
 			_card_line.text = "Listen to the problem."
 			_skip_btn.visible = true
+			if _next_btn: _next_btn.visible = false
 		State.FAULT, State.DIAGNOSE, State.REPAIR:
 			_card_title.text = "🔧  %s   (%s)" % [problem["title"], problem["coc"]]
 			_skip_btn.visible = true
+			if _next_btn: _next_btn.visible = false
 		State.DONE:
 			_card_title.text = "✅  Job done!"
 			_card_line.text = "+%d points earned" % _last_points
 			_skip_btn.visible = false
+			if _next_btn: _next_btn.visible = dedicated
 	if state != State.FAULT:
 		_inspect_btn.visible = false
 
@@ -1131,3 +1183,87 @@ func _show_toast(msg: String, seconds: float) -> void:
 	tw.tween_interval(seconds)
 	tw.tween_property(_toast, "modulate:a", 0.0, 0.5)
 	tw.tween_callback(func(): _toast.visible = false)
+
+
+func _draw_path_to(target: Vector3) -> void:
+	_clear_path()
+	_path_active = true
+	_path_flow_offset = 0.0
+	var pl := _player()
+	if pl == null or host == null:
+		return
+	var start := pl.global_position
+	start.y = FLOOR_Y + 0.05
+	var end := target
+	end.y = start.y
+	var dir := end - start
+	var dist := dir.length()
+	if dist < 1.0:
+		return
+	var dir_norm := dir.normalized()
+	var step_dist := 0.8
+	var num_dots := clampi(int(dist / step_dist), 0, 40)
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.06
+	sphere.height = 0.12
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(1.0, 0.75, 0.2, 0.85)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sphere.material = mat
+	for i in num_dots:
+		var mi := MeshInstance3D.new()
+		mi.mesh = sphere
+		mi.process_mode = Node.PROCESS_MODE_ALWAYS
+		host.add_child(mi)
+		mi.global_position = start + dir_norm * (i * step_dist)
+		_path_dots.append(mi)
+
+
+func _clear_path() -> void:
+	_path_active = false
+	for d in _path_dots:
+		if is_instance_valid(d):
+			d.queue_free()
+	_path_dots.clear()
+
+
+func _animate_path(delta: float) -> void:
+	if not _path_active or _path_dots.is_empty():
+		return
+	_path_flow_offset += delta * 1.6
+	if _path_flow_offset >= 0.8:
+		_path_flow_offset = 0.0
+	var pl := _player()
+	if pl == null or _beacon == null or not is_instance_valid(_beacon):
+		_clear_path()
+		return
+	var start := pl.global_position
+	start.y = FLOOR_Y + 0.05
+	var end := _beacon.global_position
+	end.y = start.y
+	var dir := end - start
+	var dist := dir.length()
+	if dist < 2.2:
+		for d in _path_dots:
+			if is_instance_valid(d):
+				d.visible = false
+		return
+	for d in _path_dots:
+		if is_instance_valid(d):
+			d.visible = true
+	var dir_norm := dir.normalized()
+	var step_dist := 0.8
+	for i in _path_dots.size():
+		var d := _path_dots[i]
+		if not is_instance_valid(d):
+			continue
+		var cur := (float(i) * step_dist) + _path_flow_offset
+		var fade := 1.0
+		if cur < 1.0:
+			fade = cur
+		elif cur > dist - 1.0:
+			fade = dist - cur
+		fade = clampf(fade, 0.0, 1.0)
+		d.transparency = 1.0 - (0.85 * fade)
+		d.global_position = start + dir_norm * cur

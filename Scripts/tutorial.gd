@@ -8,6 +8,7 @@ var backup_asm_mgr: Dictionary = {}
 # Teacher UI Reference
 var _teacher_ui: CanvasLayer = null
 var is_dialogue_active: bool = false
+var _skip_assembly_btn: Button = null
 var is_sitting_animation_completed: bool = false
 var is_animating_transition: bool = false
 
@@ -140,6 +141,27 @@ func _ready() -> void:
 	if inv_btn:
 		inv_btn.visible = false
 	
+	# Skip to Assembly button for component lectures
+	var ui_root = get_node_or_null("UI")
+	if ui_root:
+		_skip_assembly_btn = Button.new()
+		_skip_assembly_btn.name = "SkipToAssemblyBtn"
+		_skip_assembly_btn.text = "Skip to Assembly ⏭"
+		_skip_assembly_btn.anchor_left = 1.0
+		_skip_assembly_btn.anchor_right = 1.0
+		_skip_assembly_btn.offset_left = -210
+		_skip_assembly_btn.offset_right = -20
+		_skip_assembly_btn.offset_top = 20
+		_skip_assembly_btn.offset_bottom = 64
+		_skip_assembly_btn.focus_mode = Control.FOCUS_NONE
+		UITheme.button(_skip_assembly_btn, &"secondary", 14)
+		_skip_assembly_btn.visible = false
+		_skip_assembly_btn.pressed.connect(func():
+			Global.play_click()
+			_skip_to_assembly()
+		)
+		ui_root.add_child(_skip_assembly_btn)
+
 	# 4. Instantiate the Teacher UI overlay
 	var ui_scene = load("res://scenes/tutorial_teacher_ui.tscn")
 	if ui_scene:
@@ -305,6 +327,11 @@ func _input(event: InputEvent) -> void:
 			return
 
 	if is_dialogue_active:
+		if event.is_action_pressed("ui_cancel"):
+			open_pause_menu()
+			var vp = get_viewport()
+			if vp: vp.set_input_as_handled()
+			return
 		# When the cable selection menu is showing, let mouse/touch events pass through
 		# to the cable selection card UI instead of consuming them for dialogue advancement
 		if current_step == Step.CRIMPING_CHOOSE_TYPE:
@@ -319,6 +346,11 @@ func _input(event: InputEvent) -> void:
 		]
 		
 		if is_explain_step:
+			if is_chairs3_mode and (event is InputEventKey and event.pressed and event.keycode == KEY_TAB):
+				_skip_to_assembly()
+				var vp = get_viewport()
+				if vp: vp.set_input_as_handled()
+				return
 			if is_animating_transition:
 				var vp = get_viewport()
 				if vp: vp.set_input_as_handled()
@@ -444,13 +476,15 @@ func _process(delta: float) -> void:
 			status_panel.offset_bottom = -50
 			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 			if status_label:
-				status_label.text = "Click and drag to rotate the component or press Space to proceed"
+				status_label.text = "Drag to rotate, press Space to proceed, or click Skip to Assembly."
 				status_label.modulate = Color(0.0, 0.9, 1.0)
 		else:
 			# Reset status panel position
 			status_panel.offset_top = -110
 			status_panel.offset_bottom = -50
-		
+	if _skip_assembly_btn:
+		_skip_assembly_btn.visible = is_chairs3_mode and is_explain_step
+
 	# Animate the guide path dots
 	_animate_path(delta)
 	
@@ -694,7 +728,7 @@ func _start_step(step: Step) -> void:
 			)
 		Step.EXPLAIN_OUTRO:
 			_teacher_ui.display_message(
-				"Now that I have explained all the computer components, let's head over to the PC assembly chair ([color=cyan]hay cher[/color]) and assemble our PC!",
+				"Now that I have explained all the computer components, let's head over to the PC assembly chair ([color=cyan]Assembly Chair[/color]) and assemble our PC!",
 				"happy"
 			)
 		Step.INTRO_WALK_CRIMP:
@@ -903,7 +937,7 @@ func _start_step(step: Step) -> void:
 			
 		Step.CONNECT_ETHERNET_PC:
 			_teacher_ui.display_message(
-				"Great job! The Ethernet cable connection between PC and Router is complete. Next, **Open the UPS.**",
+				"Great job! The Ethernet cable connection between PC and Router is complete. Next, let's pick up the bootable [color=cyan]USB Drive[/color] from the desk to prepare for operating system installation.",
 				"happy"
 			)
 			_set_status_label("Objective: Press Space or click to continue.")
@@ -967,12 +1001,12 @@ func _start_step(step: Step) -> void:
 			
 		Step.OS_COMPLETED:
 			_teacher_ui.display_message(
-				"You're done",
+				"Outstanding work, trainee! You have successfully installed and booted into WayOS! You have mastered all core fundamentals of PC hardware, cabling, and operating system setup.",
 				"good_job"
 			)
 		Step.OUTRO_CONGRATS:
 			_teacher_ui.display_message(
-				"I suggest playing some games now: WayQuest or Free Build.",
+				"You are now ready to tackle real-world IT challenges! Feel free to practice in Free Build mode or test your technical skills in the WayQuest simulator quests. Best of luck!",
 				"happy"
 			)
 
@@ -1325,109 +1359,143 @@ func _on_return_button_pressed() -> void:
 	else:
 		exit_tutorial()
 
+
+
+func _skip_to_assembly() -> void:
+	if not is_chairs3_mode or is_animating_transition:
+		return
+	_cleanup_floating_part()
+	_update_table_nodes_visibility_and_glow(Step.INTRO_APPROACH_TEACHER)
+	if _skip_assembly_btn:
+		_skip_assembly_btn.visible = false
+	exit_chairs3_mode()
+	_start_step(Step.WALK_TO_ASSEMBLY)
+
+
 func exit_tutorial() -> void:
 	if active_crimping_game and active_crimping_game.has_signal("phase_changed") and active_crimping_game.phase_changed.is_connected(_on_crimping_phase_changed):
 		active_crimping_game.phase_changed.disconnect(_on_crimping_phase_changed)
-	# Prevent duplicate popup creation
 	if has_node("TutorialExitPopupLayer"):
 		return
 		
-	# Hide dialogue UI
 	if _teacher_ui:
 		_teacher_ui.show_ui(false)
+	if _skip_assembly_btn:
+		_skip_assembly_btn.visible = false
 		
-	# Release mouse captures and make visible
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	GameAudio.play("success", -3.0)
+	GameAudio.vibrate(100)
 	
-	# Block interactions by creating a full-screen CanvasLayer
+	if Global.is_logged_in():
+		Global.logged_in_xp += 50
+		_log_activity_to_server("PC Assembly Tutorial", 300.0)
+	
 	var canvas = CanvasLayer.new()
 	canvas.name = "TutorialExitPopupLayer"
+	canvas.layer = 100
 	add_child(canvas)
 	
-	# Dim overlay
 	var overlay = ColorRect.new()
 	overlay.color = Color(0, 0, 0, 0.75)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	canvas.add_child(overlay)
 	
-	# Centered panel
 	var panel = PanelContainer.new()
 	panel.anchor_left = 0.5
 	panel.anchor_right = 0.5
 	panel.anchor_top = 0.5
 	panel.anchor_bottom = 0.5
-	panel.offset_left = -200
-	panel.offset_right = 200
-	panel.offset_top = -120
-	panel.offset_bottom = 120
-	
-	var style = StyleBoxFlat.new()
-	style.bg_color = Color(0.06, 0.08, 0.15, 0.95)
-	style.border_width_left = 2
-	style.border_width_right = 2
-	style.border_width_top = 2
-	style.border_width_bottom = 2
-	style.border_color = Color(0.0, 0.85, 1.0, 0.9) # Neon Cyan
-	style.corner_radius_top_left = 16
-	style.corner_radius_top_right = 16
-	style.corner_radius_bottom_left = 16
-	style.corner_radius_bottom_right = 16
-	style.shadow_color = Color(0, 0, 0, 0.6)
-	style.shadow_size = 12
-	panel.add_theme_stylebox_override("panel", style)
+	panel.offset_left = -260
+	panel.offset_right = 260
+	panel.offset_top = -210
+	panel.offset_bottom = 210
+	panel.add_theme_stylebox_override("panel", UITheme.panel(16, Color(0.05, 0.08, 0.18, 0.96), Color(0.0, 0.85, 1.0, 0.8), 16))
 	canvas.add_child(panel)
 	
 	var vbox = VBoxContainer.new()
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox.add_theme_constant_override("separation", 20)
+	vbox.add_theme_constant_override("separation", 12)
 	panel.add_child(vbox)
 	
-	# Message
+	var icon = Label.new()
+	icon.text = "🎓"
+	icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	icon.add_theme_font_size_override("font_size", 38)
+	vbox.add_child(icon)
+	
 	var label = Label.new()
-	label.text = "Tutorial is done"
+	label.text = "Tutorial Completed!"
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.add_theme_font_size_override("font_size", 28)
+	label.add_theme_font_size_override("font_size", 24)
 	label.add_theme_color_override("font_color", Color(0.0, 0.9, 1.0))
 	vbox.add_child(label)
 	
-	# Button
-	var btn = Button.new()
-	btn.text = "Back to Menu"
-	btn.custom_minimum_size = Vector2(180, 48)
-	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var sub = Label.new()
+	sub.text = "Certified in IT Hardware, Cabling & System Setup"
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_font_size_override("font_size", 12)
+	sub.add_theme_color_override("font_color", Color(0.7, 0.85, 0.95))
+	vbox.add_child(sub)
 	
-	var btn_normal = StyleBoxFlat.new()
-	btn_normal.bg_color = Color(0.1, 0.15, 0.25, 0.9)
-	btn_normal.border_width_left = 2
-	btn_normal.border_width_right = 2
-	btn_normal.border_width_top = 2
-	btn_normal.border_width_bottom = 2
-	btn_normal.border_color = Color(0.0, 0.8, 0.9, 0.7)
-	btn_normal.corner_radius_top_left = 8
-	btn_normal.corner_radius_top_right = 8
-	btn_normal.corner_radius_bottom_left = 8
-	btn_normal.corner_radius_bottom_right = 8
+	var summary_box = VBoxContainer.new()
+	summary_box.add_theme_constant_override("separation", 5)
+	vbox.add_child(summary_box)
 	
-	var btn_hover = btn_normal.duplicate()
-	btn_hover.bg_color = Color(0.15, 0.25, 0.4, 1.0)
-	btn_hover.border_color = Color(0.0, 0.9, 1.0, 1.0)
+	var items = [
+		"✔  RJ45 Ethernet Cabling (T-568A / T-568B)",
+		"✔  PC Hardware Assembly (9 Core Components)",
+		"✔  UPS Power, Network Wiring & Boot Device",
+		"✔  BIOS Configuration & WayOS 1.0 Installation"
+	]
+	for item_text in items:
+		var item_lbl = Label.new()
+		item_lbl.text = item_text
+		item_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		item_lbl.add_theme_font_size_override("font_size", 12)
+		item_lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.6))
+		summary_box.add_child(item_lbl)
+		
+	var xp_label = Label.new()
+	xp_label.text = "⭐ +50 EXP EARNED ⭐"
+	xp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	xp_label.add_theme_font_size_override("font_size", 14)
+	xp_label.add_theme_color_override("font_color", Color(1.0, 0.8, 0.2))
+	vbox.add_child(xp_label)
 	
-	btn.add_theme_stylebox_override("normal", btn_normal)
-	btn.add_theme_stylebox_override("hover", btn_hover)
-	btn.add_theme_stylebox_override("pressed", btn_normal)
+	var btn_row = HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 10)
+	vbox.add_child(btn_row)
 	
-	btn.pressed.connect(func():
+	var btn_menu = Button.new()
+	btn_menu.text = "Back to Menu"
+	btn_menu.custom_minimum_size = Vector2(150, 42)
+	UITheme.button(btn_menu, &"primary", 13)
+	btn_menu.pressed.connect(func():
 		Global.play_click()
 		_restore_player_state()
 		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		LoadingScreen.go("res://scenes/panoselectmodes.tscn")
 	)
+	btn_row.add_child(btn_menu)
 	
-	vbox.add_child(btn)
+	var btn_free = Button.new()
+	btn_free.text = "Free Build"
+	btn_free.custom_minimum_size = Vector2(150, 42)
+	UITheme.button(btn_free, &"secondary", 13)
+	btn_free.pressed.connect(func():
+		Global.play_click()
+		_restore_player_state()
+		Global.reset_mode_states()
+		Global.is_free_build = true
+		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+		LoadingScreen.go("res://scenes/COC_1/COC_Base.tscn")
+	)
+	btn_row.add_child(btn_free)
 	
-	# Animate panel scale in
 	panel.scale = Vector2(0.8, 0.8)
-	panel.pivot_offset = Vector2(200, 120)
+	panel.pivot_offset = Vector2(260, 210)
 	var tween = create_tween()
 	tween.tween_property(panel, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
@@ -1687,6 +1755,8 @@ func enter_chairs3_mode() -> void:
 func exit_chairs3_mode() -> void:
 	super()
 	is_sitting_animation_completed = false
+	if _skip_assembly_btn:
+		_skip_assembly_btn.visible = false
 	_update_table_nodes_visibility_and_glow(Step.INTRO_APPROACH_TEACHER)
 
 func _ensure_crimping_game_instantiated() -> void:
@@ -1964,9 +2034,7 @@ func _animate_path(delta: float) -> void:
 				fade = (dist - current_dist)
 			fade = clamp(fade, 0.0, 1.0)
 			
-			var mat = dot.mesh.material as StandardMaterial3D
-			if mat:
-				mat.albedo_color.a = 0.8 * fade
+			dot.transparency = 1.0 - (0.85 * fade)
 				
 			dot.global_position = start + dir_norm * current_dist
 

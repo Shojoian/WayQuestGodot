@@ -704,10 +704,14 @@ func _run_test_sequence():
 		all_correct = true
 	else:
 		if Global.is_tutorial_mode:
-			# In tutorial mode, the expected target is strictly T568B on both sides
-			expected_a = t568b
-			expected_b = t568b
-			cable_type_name = "Straight Through (T568B)"
+			if Global.selected_cable_type == "crossover":
+				expected_a = t568a
+				expected_b = t568b
+				cable_type_name = "Crossover Cable"
+			else:
+				expected_a = t568b
+				expected_b = t568b
+				cable_type_name = "Straight Through (T568B)"
 		else:
 			# If match_count < 8, iterate through the 4 valid schemas and pick the one with the highest count of total pin matches.
 			var best_schema = schemas[0]

@@ -167,8 +167,8 @@ func _initials(full_name: String) -> String:
 
 
 func _class_text() -> String:
-	var g := Global.logged_in_grade_level
-	var sec := Global.logged_in_section
+	var g: String = Global.logged_in_grade_level
+	var sec: String = Global.logged_in_section
 	if g != "" and sec != "":
 		return "%s  ·  %s" % [g, sec]
 	if g != "" or sec != "":

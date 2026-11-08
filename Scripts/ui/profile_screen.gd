@@ -212,8 +212,8 @@ func _fill_overview(page: VBoxContainer) -> void:
 	info.add_child(name_lbl)
 	info.add_child(UITheme.label(_role_line(), 13, UITheme.MUTED))
 
-	var xp := Global.logged_in_xp
-	var level := xp / TIER_XP + 1
+	var xp: int = Global.logged_in_xp
+	var level: int = xp / TIER_XP + 1
 	var lvl_row := HBoxContainer.new()
 	lvl_row.add_theme_constant_override("separation", 8)
 	info.add_child(lvl_row)

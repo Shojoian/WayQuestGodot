@@ -35,6 +35,11 @@ func _ready() -> void:
 	$Control.visible = false
 	next_indicator.visible = false
 	
+	dialogue_box.mouse_filter = Control.MOUSE_FILTER_PASS
+	dialogue_box.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			advance()
+	)
 	# Start pulsing the next indicator
 	_pulse_next_indicator()
 
