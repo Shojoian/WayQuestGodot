@@ -22,6 +22,10 @@ boot_splash/bg_color=Color(0.012, 0.025, 0.065, 1)
 boot_splash/image="res://assets/LOGO.png"
 config/icon="res://icon.svg"
 
+[audio]
+
+general/text_to_speech=true
+
 [autoload]
 
 Global="*uid://chcpcswdkga07"
@@ -39,19 +43,15 @@ window/stretch/aspect="expand"
 window/handheld/orientation=1
 window/vsync/vsync_mode=0
 
-[audio]
-
-general/text_to_speech=true
-
 [editor_plugins]
 
 enabled=PackedStringArray("res://addons/godot_ai_bridge/plugin.cfg", "res://addons/wayfinder_sensors/plugin.cfg")
 
 [input_devices]
 
-pointing/emulate_touch_from_mouse=true
 sensors/enable_accelerometer=true
 sensors/enable_magnetometer=true
+pointing/emulate_touch_from_mouse=true
 
 [rendering]
 

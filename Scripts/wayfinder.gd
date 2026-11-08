@@ -38,7 +38,7 @@ extends Node3D
 @export var search_results_count_label: Label
 
 # Transition scene paths
-const SELECT_MODES = "res://scenes/panoselectmodes.tscn"
+const SELECT_MODES = "res://scenes/mainmenu.tscn"
 
 # --- SETTINGS ---
 @export_group("Settings")
@@ -189,7 +189,7 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	# Restore landscape when this scene is removed (navigating to any other scene)
 	if what == NOTIFICATION_PREDELETE:
-		Global.set_landscape()
+		Global.set_portrait()
 
 func _process(delta: float) -> void:
 	# Room view: clamp to 180° horizontal before interpolation

@@ -10,7 +10,7 @@ signal xp_updated(new_xp: int)
 # to preserve the full 3D look/tilt
 var saved_camera_basis: Basis = Basis.IDENTITY
 var first_load: bool = true
-var is_portrait: bool = false
+var is_portrait: bool = true
 var is_mobile: bool = false
 var is_network_wired: bool = false
 var is_rj45_crimped: bool = false
@@ -341,8 +341,8 @@ func _ready() -> void:
 	# Detect mobile — use OS feature tags only (reliable, set by Godot export template)
 	is_mobile = OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("mobile")
 	
-	# Default to landscape on mobile
-	set_landscape()
+	# Default to portrait on mobile
+	set_portrait()
 	
 	# Orientation detection — deferred so viewport is fully sized first
 	get_viewport().size_changed.connect(check_orientation)
@@ -386,35 +386,28 @@ func clear_pano_spheres() -> void:
 
 func check_orientation() -> void:
 	var win := get_window()
-	var new_portrait = win.size.x < win.size.y
-	# Swap the 1152x648 base in portrait, else a phone scales it below 1x and the UI looks tiny.
-	var base := Vector2i(648, 1152) if new_portrait else Vector2i(1152, 648)
+	var base := Vector2i(648, 1152)
 	if win.content_scale_size != base:
 		win.content_scale_size = base
-	is_portrait = new_portrait
-	orientation_changed.emit(is_portrait)
+	is_portrait = true
+	orientation_changed.emit(true)
 
 # --- ORIENTATION HELPERS ---
 
-## Forces portrait mode on mobile. No-op on desktop.
+## Forces portrait mode on mobile.
 func set_portrait() -> void:
 	if OS.has_feature("android") or OS.has_feature("ios"):
 		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_PORTRAIT)
 	is_portrait = true
 	orientation_changed.emit(true)
 
-## Restores landscape mode on mobile. No-op on desktop.
+## Restores portrait mode (locked to full portrait).
 func set_landscape() -> void:
-	if OS.has_feature("android") or OS.has_feature("ios"):
-		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_LANDSCAPE)
-	# Let check_orientation update is_portrait after the screen rotates
-	call_deferred("check_orientation")
+	set_portrait()
 
-## Allows the screen to follow device rotation (Sensor mode).
+## Allows the screen to follow device rotation (locked to portrait).
 func set_sensor() -> void:
-	if OS.has_feature("android") or OS.has_feature("ios"):
-		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR)
-	call_deferred("check_orientation")
+	set_portrait()
 
 func play_click() -> void:
 	if click_player:

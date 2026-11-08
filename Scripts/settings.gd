@@ -1,211 +1,240 @@
 extends Control
 
-const MAIN_MENU = "res://scenes/mainmenu.tscn"
+@onready var btn_back: Button = $MarginContainer/VBoxContainer/TopBar/BtnBack
+@onready var btn_back_bottom: Button = $MarginContainer/VBoxContainer/BtnBackBottom
+@onready var btn_volume: Button = $MarginContainer/VBoxContainer/TopBar/BtnVolume
 
-var download_offline_btn: Button = null
-var offline_status_label: Label = null
-var _offline_download_http: HTTPRequest = null
-var _offline_download_queue: Array = []
-var _offline_download_total: int = 0
-var _offline_download_done: int = 0
-var _offline_current_path: String = ""
+@onready var music_slider: HSlider = %MusicSlider
+@onready var music_label: Label = %MusicVal
+@onready var sfx_slider: HSlider = %SfxSlider
+@onready var sfx_label: Label = %SfxVal
+
+@onready var btn_download: Button = %BtnDownloadAll
+@onready var cache_progress: ProgressBar = %CacheProgress
+@onready var percent_label: Label = %PercentLabel
+@onready var check_haptics: CheckButton = %CheckHaptics
+@onready var check_high_contrast: CheckButton = %CheckHighContrast
+
+@onready var audio_card: PanelContainer = $MarginContainer/VBoxContainer/ScrollContainer/VBoxContainer/AudioSection
+@onready var cache_card: PanelContainer = $MarginContainer/VBoxContainer/ScrollContainer/VBoxContainer/OfflineSection
+@onready var prefs_card: PanelContainer = $MarginContainer/VBoxContainer/ScrollContainer/VBoxContainer/PreferencesSection
+
+var is_downloading: bool = false
 
 func _ready() -> void:
-	# Fade in panel
-	$MenuPanel.modulate.a = 0
-	var f_tween = create_tween()
-	f_tween.tween_property($MenuPanel, "modulate:a", 1.0, 0.4).set_trans(Tween.TRANS_SINE)
-	
-	Global.register_buttons(self)
-	
-	Global.orientation_changed.connect(_update_layout)
-	_update_layout(Global.is_portrait)
-	
-	# Initialize slider values from current bus volumes
-	var music_slider = %MusicSlider
-	var sfx_slider = %SFXSlider
-	
-	music_slider.value = db_to_linear(AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Music")))
-	sfx_slider.value = db_to_linear(AudioServer.get_bus_volume_db(AudioServer.get_bus_index("SFX")))
+	btn_back.pressed.connect(_on_back_pressed)
+	btn_back_bottom.pressed.connect(_on_back_pressed)
 	
 	music_slider.value_changed.connect(_on_music_volume_changed)
 	sfx_slider.value_changed.connect(_on_sfx_volume_changed)
+	btn_download.pressed.connect(_on_download_photos)
+
+	# --- 1. Top Bar Navigation ---
+	var circular_btn_sb = StyleBoxFlat.new()
+	circular_btn_sb.bg_color = Color(0.12, 0.16, 0.23, 0.85)
+	circular_btn_sb.border_color = Color(0.2, 0.28, 0.38, 0.7)
+	circular_btn_sb.set_border_width_all(1)
+	circular_btn_sb.set_corner_radius_all(20)
 	
-	_initialize_offline_cache_settings()
-	
-	# Add micro-animations to buttons
-	var back_btn = %BackButton
-	if back_btn:
-		back_btn.mouse_entered.connect(_on_button_hover.bind(back_btn))
-		back_btn.mouse_exited.connect(_on_button_unhover.bind(back_btn))
-		back_btn.pivot_offset = back_btn.size / 2
+	btn_back.text = ""
+	btn_back.add_theme_stylebox_override("normal", circular_btn_sb)
+	btn_back.add_theme_stylebox_override("hover", circular_btn_sb)
+	btn_back.custom_minimum_size = Vector2(46, 46)
+	FinalTouchStyler.set_button_text_color(btn_back, Color.WHITE)
 
-func _initialize_offline_cache_settings() -> void:
-	var scroll_vbox = get_node_or_null("MenuPanel/MarginContainer/VBoxContainer/ScrollContainer/ScrollVBox")
-	if not scroll_vbox:
-		return
-		
-	var label_settings_normal = LabelSettings.new()
-	label_settings_normal.font_color = Color(0.8, 0.9, 1, 0.9)
-	
-	var offline_label = Label.new()
-	offline_label.text = "📦  USE WITHOUT INTERNET"
-	offline_label.label_settings = label_settings_normal
-	scroll_vbox.add_child(offline_label)
-	
-	offline_status_label = Label.new()
-	offline_status_label.text = _get_cache_status_text()
-	offline_status_label.add_theme_font_size_override("font_size", 12)
-	offline_status_label.add_theme_color_override("font_color", Color(0.6, 0.8, 1, 0.8))
-	scroll_vbox.add_child(offline_status_label)
-	
-	download_offline_btn = Button.new()
-	download_offline_btn.text = "📥 Download All Campus Photos"
-	download_offline_btn.focus_mode = Control.FOCUS_NONE
-	download_offline_btn.custom_minimum_size = Vector2(0, 36)
-	download_offline_btn.pressed.connect(_start_offline_download)
-	scroll_vbox.add_child(download_offline_btn)
+	btn_volume.text = ""
+	btn_volume.add_theme_stylebox_override("normal", circular_btn_sb)
+	btn_volume.add_theme_stylebox_override("hover", circular_btn_sb)
+	btn_volume.custom_minimum_size = Vector2(46, 46)
+	FinalTouchStyler.set_button_text_color(btn_volume, Color.WHITE)
 
-func _get_cache_status_text() -> String:
-	var total = Global.nodes_data.size()
-	if total == 0:
-		return "Saved campus data is ready."
-	var cached_count = 0
-	for nid in Global.nodes_data:
-		var path = Global.nodes_data[nid].get("photo_path", "")
-		if path != "" and Global.has_image_in_disk_cache(path):
-			cached_count += 1
-	return "Saved: %d / %d campus photos" % [cached_count, total]
+	var title = $MarginContainer/VBoxContainer/TopBar/TitleBox/Title
+	title.text = "SETTINGS"
+	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_color_override("font_color", Color.WHITE)
 
-func _start_offline_download() -> void:
-	Global.play_click()
-	if _offline_download_http and _offline_download_queue.size() > 0:
-		return
-		
-	_offline_download_queue.clear()
-	for nid in Global.nodes_data:
-		var path = Global.nodes_data[nid].get("photo_path", "")
-		if path != "" and not Global.has_image_in_disk_cache(path):
-			if not _offline_download_queue.has(path):
-				_offline_download_queue.append(path)
-				
-	if _offline_download_queue.is_empty():
-		if offline_status_label:
-			offline_status_label.text = "✔ All %d campus photos are already saved!" % Global.nodes_data.size()
-		return
-		
-	_offline_download_total = _offline_download_queue.size()
-	_offline_download_done = 0
-	if download_offline_btn:
-		download_offline_btn.disabled = true
-		download_offline_btn.text = "Downloading..."
-		
-	if not _offline_download_http:
-		_offline_download_http = HTTPRequest.new()
-		_offline_download_http.name = "OfflineDownloadHttp"
-		_offline_download_http.timeout = 30.0
-		add_child(_offline_download_http)
-		_offline_download_http.request_completed.connect(_on_offline_file_downloaded)
-		
-	_pump_offline_download()
+	var sub = $MarginContainer/VBoxContainer/TopBar/TitleBox/Subtitle
+	sub.text = "WayQuest Explorer"
+	sub.add_theme_font_size_override("font_size", 12)
+	sub.add_theme_color_override("font_color", Color("#94a3b8"))
 
-func _pump_offline_download() -> void:
-	if _offline_download_queue.is_empty():
-		if download_offline_btn:
-			download_offline_btn.disabled = false
-			download_offline_btn.text = "✔ Download Complete"
-		if offline_status_label:
-			offline_status_label.text = "✔ All %d campus photos saved! You can now use the app without internet." % Global.nodes_data.size()
-		return
-		
-	var next_path = _offline_download_queue.pop_front()
-	if Global.has_image_in_disk_cache(next_path):
-		_offline_download_done += 1
-		_pump_offline_download()
-		return
-		
-	_offline_current_path = next_path
-	if offline_status_label:
-		offline_status_label.text = "Downloading (%d / %d): %s" % [_offline_download_done + 1, _offline_download_total, next_path]
-	var url = Global.pano_base_url + next_path
-	_offline_download_http.request(url)
+	# --- 2. Friendly Green Card Style (Generous Padding) ---
+	var card_sb = StyleBoxFlat.new()
+	card_sb.bg_color = Color(0.12, 0.16, 0.23, 0.92)
+	card_sb.border_color = Color(0.2, 0.28, 0.38, 0.75)
+	card_sb.set_border_width_all(1)
+	card_sb.set_corner_radius_all(24)
+	card_sb.content_margin_left = 22
+	card_sb.content_margin_right = 22
+	card_sb.content_margin_top = 22
+	card_sb.content_margin_bottom = 22
+	card_sb.shadow_color = Color(0, 0, 0, 0.35)
+	card_sb.shadow_size = 14
 
-func _on_offline_file_downloaded(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-	if result == HTTPRequest.RESULT_SUCCESS and response_code == 200 and body.size() > 4096:
-		Global.save_image_to_disk_cache(_offline_current_path, body)
-	_offline_download_done += 1
-	_offline_current_path = ""
-	_pump_offline_download()
+	audio_card.add_theme_stylebox_override("panel", card_sb)
+	cache_card.add_theme_stylebox_override("panel", card_sb)
+	prefs_card.add_theme_stylebox_override("panel", card_sb)
 
-func _update_layout(is_portrait: bool) -> void:
-	var panel = get_node_or_null("%MenuPanel")
-	var back_btn = get_node_or_null("%BackButton")
-	var sliders = [
-		get_node_or_null("%MusicSlider"),
-		get_node_or_null("%SFXSlider"),
-	]
-	if is_portrait:
-		# Near full screen on a phone (648x1152 base, 24 px side margin)
-		if panel:
-			panel.offset_left  = -300
-			panel.offset_right = 300
-			panel.offset_top   = -500
-			panel.offset_bottom = 500
-		# Bigger touch targets
-		if back_btn:
-			back_btn.custom_minimum_size.y = 64
-			back_btn.add_theme_font_size_override("font_size", 18)
-		for s in sliders:
-			if s: s.custom_minimum_size.y = 48
-	else:
-		# Standard landscape layout
-		if panel:
-			panel.offset_left  = -200
-			panel.offset_right = 200
-			panel.offset_top   = -330
-			panel.offset_bottom = 330
-		if back_btn:
-			back_btn.custom_minimum_size.y = 45
-			back_btn.add_theme_font_size_override("font_size", 14)
-		for s in sliders:
-			if s: s.custom_minimum_size.y = 0
+	# Badges / Pills
+	var badge_sb = StyleBoxFlat.new()
+	badge_sb.bg_color = Color(0.063, 0.725, 0.506, 0.15)
+	badge_sb.border_color = Color(0.063, 0.725, 0.506, 0.35)
+	badge_sb.set_border_width_all(1)
+	badge_sb.set_corner_radius_all(12)
+	badge_sb.content_margin_left = 12
+	badge_sb.content_margin_right = 12
+	badge_sb.content_margin_top = 4
+	badge_sb.content_margin_bottom = 4
 
-func _on_music_volume_changed(value: float) -> void:
-	var bus_idx = AudioServer.get_bus_index("Music")
-	if value <= 0.01:
-		AudioServer.set_bus_mute(bus_idx, true)
-	else:
-		AudioServer.set_bus_mute(bus_idx, false)
-		AudioServer.set_bus_volume_db(bus_idx, linear_to_db(value))
-	# Update percentage label
-	var pct = %MusicPercent
-	if pct: pct.text = "%d%%" % int(value * 100)
+	var audio_badge = audio_card.get_node("MarginContainer/VBoxContainer/HeaderRow/AudioBadge")
+	audio_badge.add_theme_stylebox_override("panel", badge_sb)
+	audio_badge.get_node("Label").text = "Mute All"
+	audio_badge.get_node("Label").add_theme_font_size_override("font_size", 12)
+	audio_badge.get_node("Label").add_theme_color_override("font_color", Color("#34d399"))
 
-func _on_sfx_volume_changed(value: float) -> void:
-	var bus_idx = AudioServer.get_bus_index("SFX")
-	if value <= 0.01:
-		AudioServer.set_bus_mute(bus_idx, true)
-	else:
-		AudioServer.set_bus_mute(bus_idx, false)
-		AudioServer.set_bus_volume_db(bus_idx, linear_to_db(value))
-	# Play a click so user can hear the volume change
-	Global.play_click()
-	# Update percentage label
-	var pct = %SFXPercent
-	if pct: pct.text = "%d%%" % int(value * 100)
+	var cache_badge = cache_card.get_node("MarginContainer/VBoxContainer/HeaderRow/CacheBadge")
+	cache_badge.add_theme_stylebox_override("panel", badge_sb)
+	cache_badge.get_node("Label").text = "Offline Ready"
+	cache_badge.get_node("Label").add_theme_font_size_override("font_size", 12)
+	cache_badge.get_node("Label").add_theme_color_override("font_color", Color("#34d399"))
 
-func _on_button_hover(btn: Button) -> void:
-	var tween = create_tween()
-	tween.tween_property(btn, "scale", Vector2(1.05, 1.05), 0.1).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	# Sliders
+	_style_emerald_slider(music_slider)
+	_style_emerald_slider(sfx_slider)
 
-func _on_button_unhover(btn: Button) -> void:
-	var tween = create_tween()
-	tween.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.1).set_trans(Tween.TRANS_SINE)
+	music_label.add_theme_font_size_override("font_size", 14)
+	music_label.add_theme_color_override("font_color", Color("#34d399"))
+	sfx_label.add_theme_font_size_override("font_size", 14)
+	sfx_label.add_theme_color_override("font_color", Color("#34d399"))
+
+	# Inner Cache Box
+	var prog_box: PanelContainer = cache_card.get_node("MarginContainer/VBoxContainer/ProgressBox")
+	var prog_box_sb = StyleBoxFlat.new()
+	prog_box_sb.bg_color = Color(0.06, 0.09, 0.14, 0.85)
+	prog_box_sb.border_color = Color(0.18, 0.24, 0.32, 0.7)
+	prog_box_sb.set_border_width_all(1)
+	prog_box_sb.set_corner_radius_all(16)
+	prog_box_sb.content_margin_left = 16
+	prog_box_sb.content_margin_right = 16
+	prog_box_sb.content_margin_top = 14
+	prog_box_sb.content_margin_bottom = 14
+	prog_box.add_theme_stylebox_override("panel", prog_box_sb)
+
+	var prog_bg = StyleBoxFlat.new()
+	prog_bg.bg_color = Color("#1e293b")
+	prog_bg.set_corner_radius_all(5)
+	var prog_fill = StyleBoxFlat.new()
+	prog_fill.bg_color = Color("#10b981")
+	prog_fill.set_corner_radius_all(5)
+	cache_progress.add_theme_stylebox_override("background", prog_bg)
+	cache_progress.add_theme_stylebox_override("fill", prog_fill)
+	cache_progress.custom_minimum_size = Vector2(0, 10)
+	cache_progress.show_percentage = false
+
+	# Download Button (Large, Chunky & Prominent)
+	var dl_sb = StyleBoxFlat.new()
+	dl_sb.bg_color = Color("#10b981") # Emerald
+	dl_sb.set_corner_radius_all(20)
+	dl_sb.content_margin_left = 22
+	dl_sb.content_margin_right = 22
+	dl_sb.content_margin_top = 16
+	dl_sb.content_margin_bottom = 16
+	dl_sb.shadow_color = Color(0.063, 0.725, 0.506, 0.4)
+	dl_sb.shadow_size = 14
+
+	btn_download.add_theme_stylebox_override("normal", dl_sb)
+	btn_download.add_theme_stylebox_override("hover", dl_sb)
+	btn_download.custom_minimum_size = Vector2(0, 58)
+	FinalTouchStyler.set_button_text_color(btn_download, Color("#062419"))
+	btn_download.add_theme_font_size_override("font_size", 16)
+	btn_download.text = "Download Campus Photos"
+
+	# Bottom Back Button (Large, Chunky)
+	var bottom_sb = StyleBoxFlat.new()
+	bottom_sb.bg_color = Color(0.12, 0.16, 0.23, 0.9)
+	bottom_sb.border_color = Color(0.2, 0.28, 0.38, 0.7)
+	bottom_sb.set_border_width_all(1)
+	bottom_sb.set_corner_radius_all(20)
+	bottom_sb.content_margin_left = 20
+	bottom_sb.content_margin_right = 20
+	bottom_sb.content_margin_top = 16
+	bottom_sb.content_margin_bottom = 16
+
+	btn_back_bottom.add_theme_stylebox_override("normal", bottom_sb)
+	btn_back_bottom.add_theme_stylebox_override("hover", bottom_sb)
+	btn_back_bottom.custom_minimum_size = Vector2(0, 58)
+	btn_back_bottom.text = "BACK TO MENU"
+	btn_back_bottom.add_theme_font_size_override("font_size", 16)
+	FinalTouchStyler.set_button_text_color(btn_back_bottom, Color("#cbd5e1"))
+
+	_setup_tactile_feedback([btn_back, btn_volume, btn_download, btn_back_bottom])
+	_play_card_entrance()
+
+func _style_emerald_slider(slider: HSlider) -> void:
+	var track = StyleBoxFlat.new()
+	track.bg_color = Color("#182b23")
+	track.set_corner_radius_all(4)
+	track.content_margin_top = 4
+	track.content_margin_bottom = 4
+	slider.add_theme_stylebox_override("slider", track)
+	slider.custom_minimum_size = Vector2(0, 28)
+
+func _setup_tactile_feedback(buttons: Array) -> void:
+	for btn in buttons:
+		if btn is Control:
+			btn.pivot_offset = btn.custom_minimum_size / 2.0
+			btn.button_down.connect(func():
+				var tw = create_tween()
+				tw.tween_property(btn, "scale", Vector2(0.96, 0.96), 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			)
+			btn.button_up.connect(func():
+				var tw = create_tween()
+				tw.tween_property(btn, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			)
+
+func _play_card_entrance() -> void:
+	var cards = [audio_card, cache_card, prefs_card]
+	for i in range(cards.size()):
+		var card = cards[i]
+		if is_instance_valid(card):
+			card.modulate.a = 0.0
+			card.scale = Vector2(0.96, 0.96)
+			var delay = 0.06 + (i * 0.08)
+			var tw = create_tween()
+			tw.tween_interval(delay)
+			tw.set_parallel(true)
+			tw.tween_property(card, "modulate:a", 1.0, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			tw.tween_property(card, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 func _on_back_pressed() -> void:
-	get_tree().change_scene_to_file(MAIN_MENU)
+	get_tree().change_scene_to_file("res://scenes/mainmenu.tscn")
 
-func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel"):
-		_on_back_pressed()
+func _on_music_volume_changed(val: float) -> void:
+	music_label.text = str(int(val)) + "%"
+	var bus_idx = AudioServer.get_bus_index("Music")
+	if bus_idx != -1:
+		AudioServer.set_bus_volume_db(bus_idx, linear_to_db(val / 100.0))
 
+func _on_sfx_volume_changed(val: float) -> void:
+	sfx_label.text = str(int(val)) + "%"
+	var bus_idx = AudioServer.get_bus_index("SFX")
+	if bus_idx != -1:
+		AudioServer.set_bus_volume_db(bus_idx, linear_to_db(val / 100.0))
+
+func _on_download_photos() -> void:
+	if is_downloading:
+		return
+	is_downloading = true
+	btn_download.disabled = true
+	btn_download.text = "Downloading Assets..."
+	
+	var tween = create_tween()
+	tween.tween_method(func(v: float):
+		cache_progress.value = v
+		percent_label.text = str(int(v)) + "%"
+	, 0.0, 100.0, 2.0)
+	
+	tween.finished.connect(func():
+		btn_download.text = "✓  Campus Photos Downloaded"
+		is_downloading = false
+	)

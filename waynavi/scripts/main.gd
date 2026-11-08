@@ -31,7 +31,7 @@ const C_BTN_PRESSED := Color(0.1, 0.2, 0.5, 0.9)
 ## Panels hug the left edge at this width when the screen is landscape.
 const LANDSCAPE_COL_W := 420.0
 
-const SELECT_MODES := "res://scenes/panoselectmodes.tscn"
+const SELECT_MODES := "res://scenes/mainmenu.tscn"
 const TITLE_FONT := preload("res://FONTS/tt_bells_2/TT Bells Trial Black.otf")
 const C_GOOD := Color("2f8f5b")
 const C_EVAC_ON := Color("7cf0a6")
@@ -289,7 +289,7 @@ func _notification(what: int) -> void:
 func _go_back() -> void:
 	# The menus are landscape; hand the screen back to them.
 	if Global.is_mobile:
-		Global.set_landscape()
+		Global.set_portrait()
 	get_tree().change_scene_to_file(SELECT_MODES)
 
 
