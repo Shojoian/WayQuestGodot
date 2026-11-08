@@ -64,7 +64,8 @@ func _process(delta: float) -> void:
 		_begin_overlay(questions)
 
 
-## A mission was finished: the next cards of the player's deck become their quiz.
+## A mission was finished for the first time: the next cards of the player's deck become their quiz.
+## Retrying a mission the player already got a quiz for gives no new quiz.
 func _on_mission_completed(quest_id: int) -> void:
 	if not enabled or Global.is_tutorial_mode:
 		return
@@ -73,10 +74,32 @@ func _on_mission_completed(quest_id: int) -> void:
 	if quest_id < 11 or quest_id > 49 or quest_id % 10 == 0:
 		return                              # COC missions only
 	var deck := _load_deck()
+	var quizzed := _quizzed_missions(deck, quest_id)
+	if quizzed.has(str(quest_id)):
+		_save_deck(deck)                    # keeps a list seeded just now
+		return                              # a retry: this mission already gave its quiz
 	if not (deck.get("pending", []) as Array).is_empty():
+		_save_deck(deck)
 		return                              # one quiz at a time: the waiting one is shown first
+	quizzed.append(str(quest_id))
 	deck["pending"] = _draw(deck, questions_per_quiz)
 	_save_deck(deck)
+
+
+## The missions (as strings) that already gave this player their quiz, stored in the player's deck.
+## A deck from before this list existed starts with the missions this device had already finished
+## before now, so a retry right after the update does not bring one more quiz.
+func _quizzed_missions(deck: Dictionary, quest_id: int) -> Array:
+	if not deck.has("quizzed_missions"):
+		var seeded: Array = []
+		for k in Global.quest_progress:
+			var id := int(k)
+			if id == quest_id and not Global.mission_finished_before:
+				continue                        # finished for the first time just now
+			if float(Global.quest_progress[k]) >= 100.0 and not seeded.has(str(id)):
+				seeded.append(str(id))
+		deck["quizzed_missions"] = seeded
+	return deck["quizzed_missions"]
 
 
 ## Starts a quiz of fresh deck cards right now (handy for testing). Does nothing if one is open.

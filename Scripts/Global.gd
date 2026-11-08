@@ -313,6 +313,8 @@ func get_quest_progress(quest_id: int) -> float:
 
 ## Fired every time a mission (COC quest or story quest) is finished, also on replays.
 signal mission_completed(quest_id: int)
+## True while mission_completed fires for a mission this device had already finished before.
+var mission_finished_before: bool = false
 
 func update_quest_progress(quest_id: int, pct: float) -> void:
 	if practice_mode:
@@ -323,7 +325,9 @@ func update_quest_progress(quest_id: int, pct: float) -> void:
 		quest_progress[quest_id] = pct
 		_save_quest_progress()
 	if pct >= 100.0:
+		mission_finished_before = current >= 100.0
 		mission_completed.emit(quest_id)
+		mission_finished_before = false
 
 func _save_quest_progress() -> void:
 	var f = FileAccess.open("user://quest_progress.dat", FileAccess.WRITE)
