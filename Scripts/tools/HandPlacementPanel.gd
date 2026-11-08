@@ -59,7 +59,7 @@ func _build() -> void:
 	var buttons := HBoxContainer.new()
 	v.add_child(buttons)
 	_button(buttons, "Save", "SaveHolds", save, &"primary")
-	_button(buttons, "Reset item", "ResetItem", reset, &"secondary")
+	_button(buttons, "Reset to saved", "ResetItem", reset, &"secondary")
 	_status = UITheme.label("Pick an item.", 12, UITheme.MUTED)
 	_status.name = "Status"
 	v.add_child(_status)
@@ -205,10 +205,17 @@ func save() -> void:
 	_status.text = "Saved. Free Build and the COCs use it now." if failed == OK else "Could not save (error %d)." % failed
 
 
-## Back to the normal hold. Save to keep that.
+## Back to the last saved placement of this item (the file, else the one in HandHolds.PLACED),
+## or to the normal hold when it was never saved. Unsaved slider changes are dropped.
 func reset() -> void:
 	if _id == "":
 		return
-	HandHolds.data().items[_id] = {"pos": Vector3.ZERO, "rot": Vector3.ZERO, "size": 1.0, "hand": Vector3.ZERO}
+	var saved := {"pos": Vector3.ZERO, "rot": Vector3.ZERO, "size": 1.0, "hand": Vector3.ZERO}
+	var on_disk: HandHolds = ResourceLoader.load(HandHolds.PATH, "", ResourceLoader.CACHE_MODE_IGNORE) as HandHolds if ResourceLoader.exists(HandHolds.PATH) else null
+	if on_disk and on_disk.items.has(_id):
+		saved = (on_disk.items[_id] as Dictionary).duplicate()
+	elif HandHolds.PLACED.has(_id):
+		saved = (HandHolds.PLACED[_id] as Dictionary).duplicate()
+	HandHolds.data().items[_id] = saved
 	_fill()
-	_status.text = "Reset. Not saved yet."
+	_status.text = "Back to the saved placement."
