@@ -202,10 +202,7 @@ func _add_benchmark_button() -> void:
 	bench.text = "Run Benchmark"
 	bench.custom_minimum_size.y = 44
 	UITheme.button(bench, &"secondary", 14)
-	bench.pressed.connect(func():
-		Global.play_click()
-		Global.save_settings()
-		Global._start_benchmark())
+	bench.pressed.connect(_ask_benchmark)
 	_right.add_child(bench)
 
 
@@ -385,6 +382,10 @@ func _update_graphics_label(level: int) -> void:
 			1: pct.text = "MEDIUM"
 			2: pct.text = "HIGH"
 			3: pct.text = "ULTRA"
+		# Phones: the level is a phone profile (MobileTuner), shown with its 3D resolution
+		var tuner = get_node_or_null("/root/LoadingScreen/MobileTuner")
+		if tuner:
+			pct.text += "  ·  3D %d%%" % int(float(tuner.LEVELS[clampi(level, 0, 3)]["scale"]) * 100.0)
 
 func _on_sensitivity_changed(value: float) -> void:
 	Global.mouse_sensitivity = value
@@ -411,3 +412,48 @@ func _on_speech_volume_changed(value: float) -> void:
 	# Play TTS volume preview with the friendly, natural female teacher voice
 	TTSManager.stop()
 	TTSManager.speak("Voice volume " + str(int(value * 100)) + " percent.", "sophie")
+
+
+## Which benchmark: the setting in use, or every graphics level from Low to Ultra.
+func _ask_benchmark() -> void:
+	Global.play_click()
+	var layer := CanvasLayer.new()
+	layer.name = "BenchmarkChoice"
+	layer.layer = 1500
+	add_child(layer)
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.6)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(shade)
+	var box := PanelContainer.new()
+	box.add_theme_stylebox_override("panel", UITheme.panel(14))
+	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	shade.add_child(box)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	v.custom_minimum_size.x = 440
+	box.add_child(v)
+	v.add_child(UITheme.label("Run Benchmark", 18, UITheme.ACCENT))
+	for spec in [["BenchCurrent", "Current setting  (about 3 min)", "current", &"primary"], ["BenchAll", "All graphics, Low to Ultra  (about 4 min)", "all", &"secondary"]]:
+		var b := Button.new()
+		b.name = spec[0]
+		b.text = spec[1]
+		b.custom_minimum_size.y = 48
+		UITheme.button(b, spec[3], 14)
+		var m: String = spec[2]
+		b.pressed.connect(func():
+			Global.play_click()
+			Global.save_settings()
+			layer.queue_free()
+			Global._start_benchmark(m))
+		v.add_child(b)
+	var cancel := Button.new()
+	cancel.name = "BenchCancel"
+	cancel.text = "Cancel"
+	UITheme.button(cancel, &"ghost", 13)
+	cancel.pressed.connect(func():
+		Global.play_click()
+		layer.queue_free())
+	v.add_child(cancel)

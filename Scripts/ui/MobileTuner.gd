@@ -7,11 +7,55 @@ extends Node
 
 const PRESETS := {
 	# 3D resolution, frame cap, mesh detail drop (pixels), lighter effects
-	"low": {"scale": 0.6, "fps": 30, "lod": 8.0, "light": true},
-	"mid": {"scale": 0.75, "fps": 60, "lod": 4.0, "light": false},
-	"high": {"scale": 0.9, "fps": 60, "lod": 2.0, "light": false},
+	# min: how far the frame-rate watch may lower the 3D resolution (mid and high keep their look)
+	"low": {"scale": 0.6, "fps": 30, "lod": 8.0, "light": true, "min": 0.5},
+	"mid": {"scale": 0.75, "fps": 60, "lod": 4.0, "light": false, "min": 0.65},
+	"high": {"scale": 0.9, "fps": 60, "lod": 2.0, "light": false, "min": 0.75},
 }
 const MIN_SCALE := 0.5
+
+## Settings > Graphics on a phone. Each level is what the phone draws at it; the frame-rate watch may
+## lower the 3D resolution down to "min" when the phone cannot keep up, never below.
+##   shading: vertex = light worked out per triangle corner, no normal map or specular (Low)
+##            simple = per pixel without normal maps (Medium);  full = the materials as made
+const LEVELS := [
+	# Sized from the benchmark on a Snapdragon 695 (2400x1080): about 9 ms a frame that does not
+	# shrink, then ~10 ms per million 3D pixels with vertex shading and ~16 ms with full shading.
+	{"name": "Low", "scale": 0.5, "min": 0.45, "shading": "vertex", "glow": false, "adjust": false, "fxaa": false},     # ~65 fps
+	{"name": "Medium", "scale": 0.55, "min": 0.48, "shading": "vertex", "glow": false, "adjust": true, "fxaa": false},  # ~60 fps
+	{"name": "High", "scale": 0.5, "min": 0.45, "shading": "full", "glow": false, "adjust": true, "fxaa": false},       # ~52-55 fps
+	{"name": "Ultra", "scale": 0.55, "min": 0.48, "shading": "full", "glow": true, "adjust": true, "fxaa": false},      # ~43 fps
+]
+var _level := -1
+
+
+func level() -> Dictionary:
+	return LEVELS[clampi(int(Global.graphics_quality), 0, 3)]
+
+
+## A low-end phone (by RAM and cores) keeps its own ceiling on top of the level.
+func _ceiling() -> float:
+	return 0.6 if tier == "low" else 1.0
+
+
+## The level changed (Settings, or the first frame): resolution, effects and the materials of the
+## scene that is open follow it straight away.
+func _apply_level() -> void:
+	_level = clampi(int(Global.graphics_quality), 0, 3)
+	var l := level()
+	_top_scale = minf(float(l["scale"]), _ceiling())
+	scale = _top_scale
+	_slow = 0
+	_fast = 0
+	_calm_environment()
+	var scene := get_tree().current_scene
+	if scene:
+		for mi in scene.find_children("*", "MeshInstance3D", true, false):
+			_shade(mi as MeshInstance3D)
+
+
+func _min_scale() -> float:
+	return minf(float(level()["min"]), _top_scale)
 const CHECK_EVERY := 2.0
 
 var tier := "mid"
@@ -21,6 +65,136 @@ var _slow := 0
 var _fast := 0
 var _clock := 0.0
 var _settle := 0.0
+var _envs: Array = []
+var _env_clock := 0.0
+var keep_glow := false          # the benchmark turns these back on to measure what they cost
+var keep_room_lights := false
+
+
+# ------------------------------------------------------------------------------
+# Per-pixel work: the benchmark on a Snapdragon 695 showed the GPU bound by pixels (3D off: 120 fps;
+# 3D at 50% / 65% / 100% resolution: 30 / 21 / 12 fps), not by triangles or scripts.
+# ------------------------------------------------------------------------------
+
+## Glow (several full-screen blur passes a frame) and fog off. RoomUpgrade turns glow on after the
+## scene loads, so this is checked again twice a second.
+func _calm_environment() -> void:
+	_envs = _envs.filter(func(e): return is_instance_valid(e))
+	for we in _envs:
+		var env: Environment = (we as WorldEnvironment).environment
+		if env == null:
+			continue
+		var glow: bool = keep_glow or bool(level()["glow"])
+		if env.glow_enabled != glow:
+			env.glow_enabled = glow
+		if env.fog_enabled:
+			env.fog_enabled = false
+		if env.volumetric_fog_enabled:
+			env.volumetric_fog_enabled = false
+		if not bool(level()["adjust"]) and env.adjustment_enabled:
+			env.adjustment_enabled = false      # Low: no colour correction pass either
+			env.set_meta("tuner_adjust_off", true)
+		elif bool(level()["adjust"]) and env.has_meta("tuner_adjust_off"):
+			env.adjustment_enabled = true      # back on at a higher level
+			env.remove_meta("tuner_adjust_off")
+
+
+## The four ceiling lights of the classroom (RoomUpgrade) each reached the whole room (19 m), so every
+## pixel was lit five times. Shorter reach, a little brighter: about two lights a pixel.
+func _room_light(l: OmniLight3D) -> void:
+	if keep_room_lights:
+		return
+	l.omni_range = 10.0
+	l.light_energy = 0.9
+
+
+## The shading the current level asks for ("full" while the benchmark measures full shading).
+func _shading() -> String:
+	return "full" if keep_full_shading else String(level()["shading"])
+
+
+var keep_full_shading := false      # the benchmark turns full shading back on to measure it
+var _light_copies := {}             # original material: its light copy (shared, so one copy each)
+
+
+## Low: lighting worked out at the corners of each triangle instead of at every pixel, with no normal
+## map and no specular highlight. The pixel work is what limits the phone (benchmark), and this is
+## the biggest cut of it. Unshaded and see-through materials are left as they are.
+func _shade(mi: MeshInstance3D) -> void:
+	if mi == null or mi.mesh == null:
+		return
+	var mode := _shading()
+	# The materials as the scene made them are kept on the node, so a higher level can put them back
+	if not mi.has_meta("tuner_orig"):
+		if mode == "full":
+			return
+		var orig := []
+		for i in mi.mesh.get_surface_count():
+			orig.append(mi.get_active_material(i))
+		mi.set_meta("tuner_orig", orig)
+		mi.set_meta("tuner_orig_override", mi.material_override)
+	var originals: Array = mi.get_meta("tuner_orig")
+	var over = mi.get_meta("tuner_orig_override")
+	if over is BaseMaterial3D:
+		var o := _light_copy(over as BaseMaterial3D, mode)
+		mi.material_override = o if o else over
+		return
+	for i in mini(originals.size(), mi.mesh.get_surface_count()):
+		var m := originals[i] as BaseMaterial3D
+		var c := _light_copy(m, mode)
+		mi.set_surface_override_material(i, c if c else originals[i])
+
+
+func _light_copy(m: BaseMaterial3D, mode: String) -> BaseMaterial3D:
+	if mode == "full" or m == null or m.shading_mode != BaseMaterial3D.SHADING_MODE_PER_PIXEL or m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+		return null
+	var key := [m, mode]
+	if _light_copies.has(key):
+		return _light_copies[key]
+	var c := m.duplicate() as BaseMaterial3D
+	c.normal_enabled = false
+	_light_copies[key] = c
+	if mode == "simple":
+		return c
+	c.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+	c.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	c.rim_enabled = false
+	c.clearcoat_enabled = false
+	c.anisotropy_enabled = false
+	c.ao_enabled = false
+	c.heightmap_enabled = false
+	c.refraction_enabled = false
+	c.subsurf_scatter_enabled = false
+	return c
+
+
+## Only the classroom model and its chairs: other transparent materials may be faded by the game.
+func _in_classroom(n: Node) -> bool:
+	var p := n.get_parent()
+	for i in 10:
+		if p == null:
+			return false
+		var nm := String(p.name)
+		if nm == "schoolroom1_nochairs" or nm == "hay cher":
+			return true
+		p = p.get_parent()
+	return false
+
+
+## Classroom materials marked transparent though fully solid (alpha 1, no texture): drawn as solid,
+## which looks the same and saves blending and overdraw.
+func _opaque_if_solid(mi: MeshInstance3D) -> void:
+	if mi.mesh == null or not _in_classroom(mi):
+		return
+	for i in mi.mesh.get_surface_count():
+		var m := mi.get_active_material(i) as BaseMaterial3D
+		if m == null or m.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
+			continue
+		if m.albedo_color.a < 0.99 or m.albedo_texture != null:
+			continue      # really see-through, or the texture may have holes
+		var solid := m.duplicate() as BaseMaterial3D
+		solid.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+		mi.set_surface_override_material(i, solid)
 
 
 static func should_run() -> bool:
@@ -67,7 +241,7 @@ func _apply_preset() -> void:
 
 
 func _set_scale(s: float) -> void:
-	scale = clampf(s, MIN_SCALE, 1.0)
+	scale = clampf(s, _min_scale(), 1.0)
 	get_tree().root.scaling_3d_scale = scale
 
 
@@ -79,6 +253,12 @@ func _on_node_added(node: Node) -> void:
 		(node as Node3D).visible = false
 	elif node is MeshInstance3D:
 		_far_cut(node as MeshInstance3D)
+		_opaque_if_solid(node as MeshInstance3D)
+		_shade(node as MeshInstance3D)
+	elif node is OmniLight3D and node.get_parent() and String(node.get_parent().name) == "RoomUpgrade":
+		_room_light(node as OmniLight3D)
+	elif node is WorldEnvironment:
+		_envs.append(node)
 	if not PRESETS[tier]["light"]:
 		return
 	_light_effects(node)
@@ -111,10 +291,25 @@ const FAR_SMALL := 0.35       # metres, longest side
 const FAR_SMALL_RANGE := 12.0
 const FAR_MID := 0.8
 const FAR_MID_RANGE := 18.0
+const OUTDOOR_RANGE := 60.0     # metres from the player; Free Build without the outdoor scenery was 2.2 ms faster
+
+
+func _in_outdoor(n: Node) -> bool:
+	var p := n.get_parent()
+	for i in 8:
+		if p == null:
+			return false
+		if String(p.name) == "OutdoorScenery":
+			return true
+		p = p.get_parent()
+	return false
 
 
 func _far_cut(mi: MeshInstance3D) -> void:
 	if mi.visibility_range_end > 0.0 or mi.mesh == null or not mi.is_inside_tree():
+		return
+	if _in_outdoor(mi):
+		mi.visibility_range_end = OUTDOOR_RANGE      # the scenery outside the windows: the far part is not drawn
 		return
 	var cam := mi.get_viewport().get_camera_3d() if mi.get_viewport() else null
 	if cam and cam.is_ancestor_of(mi):
@@ -175,19 +370,24 @@ func scene_loading() -> void:
 
 
 func _process(delta: float) -> void:
+	_env_clock -= delta
+	if _env_clock <= 0.0:
+		_env_clock = 0.5
+		_calm_environment()
 	# Global.apply_graphics_settings (Settings > Graphics, High by default) sets MSAA 4x and full
 	# resolution, which a phone cannot carry: on a phone the tuner keeps these. A lower choice in
 	# Settings still lowers the 3D resolution.
+	if _level != clampi(int(Global.graphics_quality), 0, 3):
+		_apply_level()      # Settings > Graphics changed
 	var view := get_tree().root
 	var want := scale
-	if int(Global.graphics_quality) == 0:
-		want = minf(want, 0.5)
 	if not is_equal_approx(view.scaling_3d_scale, want):
 		view.scaling_3d_scale = want
 	if view.msaa_3d != Viewport.MSAA_DISABLED:
 		view.msaa_3d = Viewport.MSAA_DISABLED      # on the Adreno 619 (SD695) MSAA made memory climb ~20 MB/s
-	if view.screen_space_aa != Viewport.SCREEN_SPACE_AA_DISABLED:
-		view.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	var aa := Viewport.SCREEN_SPACE_AA_FXAA if bool(level()["fxaa"]) else Viewport.SCREEN_SPACE_AA_DISABLED
+	if view.screen_space_aa != aa:
+		view.screen_space_aa = aa
 	if view.use_debanding:
 		view.use_debanding = false
 	if _settle > 0.0:
@@ -204,7 +404,7 @@ func _process(delta: float) -> void:
 	if fps < target * 0.75:
 		_slow += 1
 		_fast = 0
-		if _slow >= 2 and scale > MIN_SCALE + 0.01:
+		if _slow >= 2 and scale > _min_scale() + 0.01:
 			_slow = 0
 			_set_scale(scale - 0.1)
 			print("[MobileTuner] slow (%d fps): 3D scale %.2f" % [fps, scale])

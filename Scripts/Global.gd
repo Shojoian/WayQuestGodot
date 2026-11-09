@@ -362,6 +362,7 @@ func save_settings() -> void:
 			"sfx_volume":        sfx_volume,
 			"is_fullscreen":     is_fullscreen,
 			"is_borderless":     is_borderless,
+			"mobile_low_v1":     true,
 		}
 		f.store_string(JSON.stringify(d))
 
@@ -373,6 +374,8 @@ func load_settings() -> void:
 	if not parsed is Dictionary: return
 
 	graphics_quality  = int(parsed.get("graphics_quality",  graphics_quality))
+	if is_mobile and not parsed.has("mobile_low_v1"):
+		graphics_quality = 0      # saved before phones defaulted to Low: Low once, then the player's choice
 	mouse_sensitivity = float(parsed.get("mouse_sensitivity", mouse_sensitivity))
 	dominant_hand     = "left" if str(parsed.get("dominant_hand", dominant_hand)) == "left" else "right"
 	view_bobbing      = bool(parsed.get("view_bobbing",       view_bobbing))
@@ -438,6 +441,8 @@ func _ready() -> void:
 	# Detect mobile — use OS feature tags only (reliable, set by Godot export template)
 	is_mobile = OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("mobile")
 	if is_mobile:
+		graphics_quality = 0      # phones start on Low (Settings can raise it)
+	if is_mobile:
 		# Rewrites "Press [E]" / "click" / "[ESC]" style instructions into touch wording everywhere.
 		add_child(preload("res://Scripts/ui/TouchTextRewriter.gd").new())
 
@@ -452,7 +457,7 @@ func _ready() -> void:
 	call_deferred("_load_best_times")
 	call_deferred("_load_quest_progress")
 	# adb ... --esa command_line_params "--benchmark": the benchmark instead of the game
-	if "--benchmark" in OS.get_cmdline_args() or "--benchmark" in OS.get_cmdline_user_args():
+	if "--benchmark" in OS.get_cmdline_args() or "--benchmark" in OS.get_cmdline_user_args() or "--benchmark-all" in OS.get_cmdline_user_args():
 		call_deferred("_start_benchmark")
 	call_deferred("_load_auth")
 	
@@ -836,10 +841,11 @@ func _process(_delta: float) -> void:
 			valid_entries.append(entry)
 	active_pano_spheres = valid_entries
 
-func _start_benchmark() -> void:
+func _start_benchmark(mode: String = "current") -> void:
 	benchmark_mode = true
 	var bench: Node = load("res://Scripts/tools/MobileBenchmark.gd").new()
 	bench.name = "MobileBenchmark"
+	bench.set("mode", "all" if mode == "all" or "--benchmark-all" in OS.get_cmdline_user_args() else "current")
 	get_tree().root.add_child(bench)
 
 

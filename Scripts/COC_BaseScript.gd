@@ -337,6 +337,19 @@ var _air_sprayer_dirt_nodes: Array[Area3D] = []
 var _brush_dirt_nodes: Array[Area3D] = []
 var _cleaning_spray_dirt_nodes: Array[Area3D] = []
 var _all_dirt_area_nodes: Array[Area3D] = []
+var _dirt_root_cache: Node = null
+
+## The Dirt_PC_Case node. Phones: found once, since several checks ask for it every frame and searching
+## the whole scene each time took about two thirds of this script's frame time (benchmark, Snapdragon
+## 695). PCs search every time, as before.
+func _dirt_root() -> Node:
+	if not Global.is_mobile:
+		return find_child("Dirt_PC_Case", true, false)
+	if _dirt_root_cache == null or not is_instance_valid(_dirt_root_cache) or not _dirt_root_cache.is_inside_tree():
+		_dirt_root_cache = find_child("Dirt_PC_Case", true, false)
+	return _dirt_root_cache
+
+
 var _dirt_node_progress: Dictionary = {
 	"PSU_Side1_Dirt": 0.0,
 	"PSU_Side2_Dirt": 0.0,
@@ -4191,7 +4204,7 @@ func _process_power_cable_raycast() -> void:
 					var act_tool_lower = _active_cleaning_tool.to_lower()
 					var is_using_spray = (act_tool_lower.contains("spray") or act_tool_lower.contains("cleaning_spray")) and not act_tool_lower.contains("air")
 					if _is_aiming_at_dirt_target and _dirt_node_progress.get(_hovered_dirt_area_name, 0.0) >= 100.0 and not is_using_spray and not is_coc4_4:
-						var dirt_root = find_child("Dirt_PC_Case", true, false)
+						var dirt_root = _dirt_root()
 						if dirt_root and player_camera:
 							var ray_dir = player_camera.project_ray_normal(center_pos)
 							var ray_from = from
@@ -4248,7 +4261,7 @@ func _process_power_cable_raycast() -> void:
 
 	# Robust proximity/aim ray fallback for COC 4.4 Task 3 (5S Cleaning) to prevent missing/occlusion
 	if (is_coc4_4 or is_free_build) and _coc4_4_tasks_status[1] and not _coc4_4_tasks_status[2] and not _is_aiming_at_dirt_target and _hovered_cleaning_tool == "" and player_camera:
-		var dirt_root = find_child("Dirt_PC_Case", true, false)
+		var dirt_root = _dirt_root()
 		if dirt_root:
 			var ray_dir = player_camera.project_ray_normal(center_pos)
 			var ray_from = from
@@ -4637,7 +4650,7 @@ func _free_redust() -> void:
 	for k in _dirt_node_progress.keys():
 		_dirt_node_progress[k] = 0.0
 	_coc4_4_cleaning_completed = false
-	var dirt_root = find_child("Dirt_PC_Case", true, false)
+	var dirt_root = _dirt_root()
 	if dirt_root:
 		for n in dirt_root.find_children("*", "MeshInstance3D", true, false):
 			(n as MeshInstance3D).visible = true
@@ -5425,7 +5438,7 @@ func _process_5s_cleaning_lmb_input(delta: float) -> void:
 			var tool_name = _active_cleaning_tool.to_lower()
 
 			var target_node: Node = null
-			var dirt_root_node = find_child("Dirt_PC_Case", true, false)
+			var dirt_root_node = _dirt_root()
 			if dirt_root_node:
 				target_node = dirt_root_node.get_node_or_null(target_area)
 			if not target_node:
@@ -5612,7 +5625,7 @@ func _give_default_materials() -> void:
 	var dust := StandardMaterial3D.new()
 	dust.albedo_color = Color(0.6, 0.55, 0.5, 0.3)
 	dust.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	var dirt_root := find_child("Dirt_PC_Case", true, false)
+	var dirt_root := _dirt_root()
 	if dirt_root:
 		for m in dirt_root.find_children("*", "MeshInstance3D", true, false):
 			var mi := m as MeshInstance3D
@@ -5638,7 +5651,7 @@ func _give_default_materials() -> void:
 
 
 func _configure_dirt_pc_case_isolation() -> void:
-	var dirt_pc_case = find_child("Dirt_PC_Case", true, false)
+	var dirt_pc_case = _dirt_root()
 	if not dirt_pc_case: return
 
 	var dirt_on := is_coc4_4 or is_free_build
@@ -5664,7 +5677,7 @@ func _configure_dirt_pc_case_isolation() -> void:
 			(node as CollisionPolygon3D).disabled = not dirt_on
 
 func _setup_dirt_pc_case_meshes_and_materials() -> void:
-	var dirt_root = find_child("Dirt_PC_Case", true, false)
+	var dirt_root = _dirt_root()
 	if not dirt_root: return
 
 	_air_sprayer_dirt_nodes.clear()
@@ -5765,7 +5778,7 @@ func _setup_dirt_pc_case_meshes_and_materials() -> void:
 				_dust_particles_instance.visible = false
 func _update_3d_dirt_visuals() -> void:
 	# Update 8 scene Area3D dirt nodes under Dirt_PC_Case
-	var dirt_root = find_child("Dirt_PC_Case", true, false)
+	var dirt_root = _dirt_root()
 	if dirt_root:
 		for child in dirt_root.get_children():
 			if child is Area3D:

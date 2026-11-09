@@ -2651,7 +2651,9 @@ func _process(delta: float) -> void:
 
 	_update_power_button_hover()
 	_update_usb_crosshair_hover()
-	_update_server_room_hover()
+	# Phones: what the crosshair is on is checked every other frame (it walks every room target); PCs every frame
+	if not Global.is_mobile or Engine.get_process_frames() % 2 == 0:
+		_update_server_room_hover()
 	_update_server_light_blinking(delta)
 	_update_active_intermediate_lan_cable()
 	_update_arms_visibility()
@@ -3351,6 +3353,29 @@ func _create_glowing_indicator_mesh(color: Color) -> MeshInstance3D:
 	mesh_inst.material_override = mat
 	return mesh_inst
 
+var _hover_found := {}          # id: node found by the scene-wide search (or null)
+var _hover_found_time := 0
+
+
+## Phones: the scene-wide search for a hover target, remembered for half a second: done for every target on
+## every frame, it was most of this function's time (benchmark on a Snapdragon 695). A node that is
+## added later is still found within half a second.
+func _hover_search(id: String) -> Node:
+	if not Global.is_mobile:
+		return _find_node_recursive(self, id)      # PCs: as before
+	var now := Time.get_ticks_msec()
+	if now - _hover_found_time > 500:
+		_hover_found.clear()
+		_hover_found_time = now
+	if _hover_found.has(id):
+		var n = _hover_found[id]
+		if n == null or is_instance_valid(n):
+			return n
+	var found := _find_node_recursive(self, id)
+	_hover_found[id] = found
+	return found
+
+
 func _update_server_room_hover() -> void:
 	if not player_camera:
 		return
@@ -3409,7 +3434,7 @@ func _update_server_room_hover() -> void:
 			node = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main_PC_Socket")
 			if not node: node = get_node_or_null("Router/RJ45_TO_PC_Main_PC_Socket")
 		if not node:
-			node = _find_node_recursive(self, c["id"])
+			node = _hover_search(c["id"])
 		if c["id"] == "MAIN_PC_MONITOR":
 			continue          # handled below with the screen hitbox
 		if node and player_body:
@@ -4141,14 +4166,31 @@ func _toggle_server_switch() -> void:
 	if has_method("_check_coc3_1_task1_completion"):
 		call("_check_coc3_1_task1_completion")
 
+var _switch_light: Node = null
+var _switch_light_time := 0
+var _switch_light_color := Color(-1, -1, -1)
+
+
 func _update_server_light_blinking(delta: float) -> void:
-	var switch_parent = get_node_or_null("SERVER_SWITCH")
-	if not switch_parent:
-		switch_parent = _find_node_recursive(self, "SERVER_SWITCH")
-	if not switch_parent:
-		return
-		
-	var light_node = _find_node_recursive(switch_parent, "SERVER_LIGHT")
+	# Phones: found once and kept while it exists, looked for again at most twice a second when missing,
+	# and the light only gets a new material when its colour changes. PCs: as before, every frame.
+	if not Global.is_mobile:
+		_switch_light = null
+		_switch_light_time = 0
+		_switch_light_color = Color(-1, -1, -1)
+	if _switch_light == null or not is_instance_valid(_switch_light):
+		_switch_light = null
+		var now := Time.get_ticks_msec()
+		if Global.is_mobile and now - _switch_light_time < 500:
+			return
+		_switch_light_time = now
+		var switch_parent = get_node_or_null("SERVER_SWITCH")
+		if not switch_parent:
+			switch_parent = _find_node_recursive(self, "SERVER_SWITCH")
+		if not switch_parent:
+			return
+		_switch_light = _find_node_recursive(switch_parent, "SERVER_LIGHT")
+	var light_node = _switch_light
 	if not light_node:
 		return
 		
@@ -4159,8 +4201,11 @@ func _update_server_light_blinking(delta: float) -> void:
 			_server_light_state = not _server_light_state
 			_set_pc_indicator_color(light_node, Color(0.0, 1.0, 0.0) if _server_light_state else Color(0.0, 0.2, 0.0))
 			light_node.visible = true
+			_switch_light_color = Color(-1, -1, -1)
 	else:
-		_set_pc_indicator_color(light_node, Color(1.0, 0.8, 0.0))
+		if not Global.is_mobile or _switch_light_color != Color(1.0, 0.8, 0.0):
+			_set_pc_indicator_color(light_node, Color(1.0, 0.8, 0.0))
+			_switch_light_color = Color(1.0, 0.8, 0.0)
 		light_node.visible = true
 
 func _toggle_ups(ups_name: String, ups_index: int) -> void:
@@ -7943,6 +7988,10 @@ func _render_new_scope_wizard_step(container: VBoxContainer, state: Dictionary, 
 func _set_pc_indicator_color(indicator_node: Node, color: Color) -> void:
 	var mesh_inst = indicator_node.get_node_or_null("IndicatorMesh") as MeshInstance3D
 	if mesh_inst:
+		# Phones: the same colour again keeps its material (callers set it every frame)
+		var had = mesh_inst.material_override as StandardMaterial3D
+		if Global.is_mobile and had and had.albedo_color == color and had.emission == color:
+			return
 		var mat = StandardMaterial3D.new()
 		mat.albedo_color = color
 		mat.emission_enabled = true
