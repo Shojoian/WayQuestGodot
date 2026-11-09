@@ -255,6 +255,8 @@ var is_simulator_mode: bool = false
 var is_free_build: bool = false
 var practice_mode: bool = false      # a mission called from the Free Build Activity List
 var practice_returning: bool = false # back from an activity: the Free Build inventory stays as it was
+var benchmark_mode: bool = false    # Scripts/tools/MobileBenchmark.gd is running: no other scene change
+var practice_guide: bool = true      # the activity shows its Task Progress panel (chosen in the Activity List)
 ## Random Quest mode: Free Build room, but with randomly generated jobs from Sophie, John and Marie.
 var is_random_quest: bool = false
 
@@ -449,6 +451,9 @@ func _ready() -> void:
 	call_deferred("apply_graphics_settings", graphics_quality)
 	call_deferred("_load_best_times")
 	call_deferred("_load_quest_progress")
+	# adb ... --esa command_line_params "--benchmark": the benchmark instead of the game
+	if "--benchmark" in OS.get_cmdline_args() or "--benchmark" in OS.get_cmdline_user_args():
+		call_deferred("_start_benchmark")
 	call_deferred("_load_auth")
 	
 	# Create persistent scene transition overlay CanvasLayer
@@ -809,11 +814,13 @@ func setup_mobile_panorama(parent: Node, texture_path: String, radius: float = 1
 	var target_parent = parent.get_tree().current_scene if parent.is_inside_tree() and parent.get_tree() else parent
 	if not target_parent:
 		target_parent = parent
-	target_parent.add_child(sphere)
-	
+	# The scene is still setting up its children when the camera asks (its _ready): add it next frame.
+	# top_level keeps it out of any parent transform, so its position is the camera position.
+	sphere.top_level = true
 	sphere.scale = Vector3.ONE
-	sphere.global_position = camera.global_position
+	sphere.position = camera.global_position
 	sphere.rotation = rotation_vec
+	target_parent.add_child.call_deferred(sphere)
 	
 	active_pano_spheres.append({"sphere": sphere, "camera": camera})
 	return sphere
@@ -824,11 +831,20 @@ func _process(_delta: float) -> void:
 		var sphere = entry.get("sphere")
 		var camera = entry.get("camera")
 		if is_instance_valid(sphere) and is_instance_valid(camera):
-			sphere.global_position = camera.global_position
+			if sphere.is_inside_tree() and camera.is_inside_tree():
+				sphere.global_position = camera.global_position
 			valid_entries.append(entry)
 	active_pano_spheres = valid_entries
 
+func _start_benchmark() -> void:
+	benchmark_mode = true
+	var bench: Node = load("res://Scripts/tools/MobileBenchmark.gd").new()
+	bench.name = "MobileBenchmark"
+	get_tree().root.add_child(bench)
+
+
 func change_scene_smooth(target_path: String, fade_out_time: float = 0.4, fade_in_time: float = 0.4) -> void:
+	if benchmark_mode: return      # the splash screen must not take over from the benchmark
 	if not fade_overlay: return
 	fade_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	var tween = create_tween()

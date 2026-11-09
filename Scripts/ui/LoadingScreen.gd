@@ -45,6 +45,7 @@ var _title: Label
 var _target := ""
 var _loading := false
 var _shown := false
+var _tuner: Node = null       # phones only: graphics set for the device (MobileTuner)
 
 
 func _ready() -> void:
@@ -52,13 +53,17 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build()
 	_root.visible = false
+	var tuner_script := load("res://Scripts/ui/MobileTuner.gd")
+	if tuner_script.should_run():
+		_tuner = tuner_script.new()
+		add_child(_tuner)
 
 
 ## Change to `path`. Same result as get_tree().change_scene_to_file(path), with a loading screen
 ## when a play scene is involved. (The scene is loaded on the main thread: threaded loading of the
 ## big first-person scenes can fail to resolve their script classes.)
 func go(path: String) -> void:
-	if _loading:
+	if _loading or Global.benchmark_mode:
 		return
 	if Global.practice_mode and path.contains("panoselectmodes"):
 		FreeActivities.back_to_free_build(get_tree())
@@ -69,7 +74,9 @@ func go(path: String) -> void:
 		return
 	_target = path
 	_loading = true
-	_show("Loading…")
+	_show("Optimizing for your device…" if _tuner else "Loading…")
+	if _tuner:
+		_tuner.scene_loading()
 	var scene := tree.current_scene
 	if scene:
 		scene.process_mode = Node.PROCESS_MODE_DISABLED     # no input reaches the old scene meanwhile
@@ -81,12 +88,40 @@ func go(path: String) -> void:
 	_bar.value = 100.0
 	await tree.process_frame           # let the full bar be drawn before the load blocks the thread
 	await tree.process_frame
-	tree.change_scene_to_file(path)
+	var packed: PackedScene = null
+	if _tuner:
+		packed = await _load_in_background(path)
+	if packed:
+		tree.change_scene_to_packed(packed)
+	else:
+		tree.change_scene_to_file(path)
 	_loading = false
 	await tree.process_frame
 	await tree.process_frame
 	await tree.process_frame
 	_hide(false)
+
+
+## Phones: the scene loads on a worker thread while this screen keeps drawing, so a slow phone does
+## not freeze (Android closes apps that stop answering). null on any failure: the caller then loads
+## it the usual way.
+func _load_in_background(path: String) -> PackedScene:
+	if ResourceLoader.load_threaded_request(path, "PackedScene", false) != OK:
+		return null
+	var tree := get_tree()
+	var progress := []
+	var waited := 0.0
+	while true:
+		var status := ResourceLoader.load_threaded_get_status(path, progress)
+		if status == ResourceLoader.THREAD_LOAD_LOADED:
+			break
+		if status != ResourceLoader.THREAD_LOAD_IN_PROGRESS or waited > 180.0:
+			return null
+		if not progress.is_empty():
+			_bar.value = 85.0 + 15.0 * float(progress[0])
+		await tree.process_frame
+		waited += tree.root.get_process_delta_time()
+	return ResourceLoader.load_threaded_get(path) as PackedScene
 
 
 func _is_play_transition(path: String) -> bool:

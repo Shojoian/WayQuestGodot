@@ -185,6 +185,28 @@ func _build_controls_section() -> void:
 		if on:
 			GameAudio.vibrate(80)))
 	_right.add_child(_check("Loading screen tips", Global.show_loading_tips, func(on): Global.show_loading_tips = on))
+	if Global.is_mobile:
+		_add_benchmark_button()
+
+
+## Phones only: Settings > Benchmark plays the scenes by itself and measures them (MobileBenchmark).
+func _add_benchmark_button() -> void:
+	_right.add_child(HSeparator.new())
+	_right.add_child(_label("📊  BENCHMARK"))
+	var note := _label("Plays the game scenes by itself for about 2 minutes and measures how smooth they run on this device. Nothing is saved to your progress.")
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.add_theme_font_size_override("font_size", 12)
+	_right.add_child(note)
+	var bench := Button.new()
+	bench.name = "BenchmarkButton"
+	bench.text = "Run Benchmark"
+	bench.custom_minimum_size.y = 44
+	UITheme.button(bench, &"secondary", 14)
+	bench.pressed.connect(func():
+		Global.play_click()
+		Global.save_settings()
+		Global._start_benchmark())
+	_right.add_child(bench)
 
 
 func _build_audio_toggles() -> void:

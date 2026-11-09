@@ -198,6 +198,29 @@ func open_main() -> void:
 	open_pc(1)
 
 
+var _booted := {0: false, 1: false, 2: false}    # PC_Main, PC 1, PC 2: booted since last power on
+
+
+## Each PC boots the first time its screen opens after it was turned on, as in the COCs.
+func open_pc(pc: int) -> void:
+	var which := 0 if pc == 1 and _main_open else pc
+	var first: bool = not _booted[which] and not monitor_open()
+	booted = true      # the COC 4 job boot (PC_Main only, once) is replaced by this one
+	super.open_pc(pc)
+	if first and pc_root(pc):
+		_booted[which] = true
+		_boot_screens(pc_root(pc), [], func(): pass)
+
+
+## A PC that is off boots again next time.
+func _forget_boots() -> void:
+	if not Global.is_pc_power_on:
+		_booted[0] = false
+	for pc in [1, 2]:
+		if not host._get_pc_power(pc):
+			_booted[pc] = false
+
+
 func _set_lab_pc(pc: int, on: bool) -> void:
 	host._set_pc_power(pc, on)
 	var body := host.find_child("pc_%d" % pc, true, false) as Node
@@ -238,9 +261,17 @@ func _main_apps(root: Control) -> Array:
 		["🛡", "System Protection", func(): h._open_coc4_1_sysdm_window(root)],
 		["📝", "Registry Editor", func(): h._open_coc4_1_regedit_uac(root)],
 		["🗂", "Windows Administrative Tools", func(): pc._open_admin_tools(root)],
+		["🧰", "Device Manager", func(): pc.settings().open_device_manager(root)],
+		["🔄", "Windows Update", func(): pc.settings()._open_waysupdate(root)],
+		["🛡", "Windows Security", func(): h._open_coc4_3_windows_security_window(root)],
+		["💾", "Backup and Restore", func(): h._open_coc4_2_sdclt_window(root)],
+		["💻", "This PC", func(): h._open_this_pc_window(root)],
+		["⬇", "Downloads", func(): h._open_downloads_browser_window(root)],
 		["🌐", "Network Connections", func(): pc.open_adapter_window(root, ADAPTER)],
+		["📶", "Wi-Fi Settings", func(): h._open_coc2_3_network_connections_window(root)],
 		["⬛", "Command Prompt", func(): _open_cmd(0, root)],
 		["🌐", "WaysBrowser", func(): h._show_coc4_5_browser_window(root)],
+		["📡", "Router Admin (192.168.1.1)", func(): h._open_waysbrowser_gui(root)],
 		["▶", "Run", func(): h._open_coc4_1_run_dialog(root)],
 		["⏻", "Shut Down", func(): _shut_down(0)],
 	]
@@ -258,6 +289,9 @@ func _pc1_apps(root: Control) -> Array:
 	var h = host
 	return [
 		["🖳", "Server Manager", func(): h._open_pc1_server_manager_window()],
+		["➕", "Add Roles and Features", func(): h._open_pc1_add_roles_wizard()],
+		["👥", "Active Directory Users and Computers", func(): h._open_pc1_aduc_window()],
+		["🧾", "DHCP", func(): h._open_pc1_dhcp_window()],
 		["🌐", "Network Connections", func(): h._open_pc1_ncpa_window()],
 		["⬛", "Command Prompt", func(): _open_cmd(1, root)],
 		["▶", "Run", func(): h._open_coc4_1_run_dialog(root)],
@@ -271,6 +305,7 @@ func _pc2_apps(root: Control) -> Array:
 	return [
 		["⚙", "Settings", func(): pc.settings()._open_settings(root)],
 		["🖥", "System Properties", func(): h._open_pc2_sysdm_window()],
+		["🖥", "Control Panel", func(): h._open_coc4_2_control_panel_window(root)],
 		["🌐", "Network Connections", func(): h._open_pc2_ncpa_window()],
 		["⬛", "Command Prompt", func(): _open_cmd(2, root)],
 		["⏻", "Shut Down", func(): _shut_down(2)],
@@ -466,6 +501,12 @@ func step(delta: float) -> void:
 	_room_prompt()
 	_hold_each_frame()
 	_paste_step(delta)
+	_forget_boots()
+	for pc in [1, 2]:
+		var screen := pc_root(pc)
+		if screen:
+			_fit_start_menu(screen)
+			_welcome_name(screen, pc)
 	for pc in [1, 2]:
 		var root := pc_root(pc)
 		var checklist := root.get_node_or_null("ChecklistOverlayPanel") as Control if root else null
@@ -628,3 +669,43 @@ func set_paste(on: bool) -> void:
 		_paste_blob.rotation = Vector3(0, 0, PI * 0.5)
 	if _paste_blob:
 		_paste_blob.visible = on
+
+
+# ------------------------------------------------------------------------------
+# Free Build's long Start menus, and the account on each PC's welcome screen
+# ------------------------------------------------------------------------------
+
+## Free Build has every app, more than fit above the taskbar: the list scrolls.
+func _fit_start_menu(screen: Control) -> void:
+	var menu := screen.get_node_or_null("COC2_StartMenu") as PanelContainer
+	if menu == null or menu.is_queued_for_deletion() or menu.has_meta("fitted"):
+		return
+	menu.set_meta("fitted", true)
+	var list := menu.get_child(0) as VBoxContainer
+	if list == null:
+		return
+	var room := screen.size.y * 0.925 - 8.0
+	if list.get_combined_minimum_size().y <= room:
+		return
+	menu.remove_child(list)
+	var scroll := ScrollContainer.new()
+	scroll.name = "StartScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(300, room)
+	menu.add_child(scroll)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	menu.offset_top = -room
+	menu.reset_size()
+
+
+## The boot screens of COC 4 greet circuit\student1: here each PC greets its own account.
+func _welcome_name(screen: Control, pc: int) -> void:
+	var boot := screen.get_node_or_null("BootScreen")
+	var box := boot.get_node_or_null("WelcomeBox") if boot else null
+	if box == null or box.has_meta("named"):
+		return
+	box.set_meta("named", true)
+	var who := box.get_child(0) as Label
+	if who:
+		who.text = "student1" if pc == 2 else ("User" if _main_open else "Administrator")

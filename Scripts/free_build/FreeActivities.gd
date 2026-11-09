@@ -109,16 +109,60 @@ func _build_window() -> void:
 			b.clip_text = true
 			b.focus_mode = Control.FOCUS_NONE
 			UITheme.button(b, &"secondary", 12)
-			b.pressed.connect(start.bind(entry[0]))
+			b.pressed.connect(ask_guide.bind(entry[0], entry[1]))
 			column.add_child(b)
+	_fit_window()
+
+
+func _fit_window() -> void:
 	_window.reset_size()
 	var fit := minf(1.0, minf(_root.size.x * 0.96 / _window.size.x, _root.size.y * 0.94 / _window.size.y))
 	_window.scale = Vector2.ONE * fit
 	_window.position = (_root.size - _window.size * fit) * 0.5
 
 
+## Before an activity starts: with the guide (its Task Progress panel) or without.
+func ask_guide(quest: int, title: String) -> void:
+	Global.play_click()
+	for c in _window.get_children():
+		_window.remove_child(c)      # out now, so the window shrinks to the question
+		c.queue_free()
+	_window.scale = Vector2.ONE
+	_window.size = Vector2.ZERO
+	var v := VBoxContainer.new()
+	v.name = "GuideChoice"
+	v.add_theme_constant_override("separation", 10)
+	v.custom_minimum_size.x = 420
+	_window.add_child(v)
+	v.add_child(UITheme.label(title, 18, UITheme.ACCENT))
+	var ask := UITheme.label("Do you still need the guide? With the guide, the Task Progress panel shows every step of this activity.", 13, UITheme.TEXT)
+	ask.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ask.custom_minimum_size.x = 420
+	v.add_child(ask)
+	for spec in [["GuideOn", "✔  Yes, show the Task Progress", &"primary", true], ["GuideOff", "✕  No, I don't need the guide", &"secondary", false]]:
+		var b := Button.new()
+		b.name = spec[0]
+		b.text = spec[1]
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size.y = 48
+		UITheme.button(b, spec[2], 14)
+		b.pressed.connect(start.bind(quest, spec[3]))
+		v.add_child(b)
+	var back := Button.new()
+	back.name = "GuideBack"
+	back.text = "←  Back to the list"
+	back.focus_mode = Control.FOCUS_NONE
+	UITheme.button(back, &"ghost", 13)
+	back.pressed.connect(func():
+		Global.play_click()
+		_window.queue_free()
+		_build_window())
+	v.add_child(back)
+	_fit_window.call_deferred()
+
+
 ## The same start as the mission list in selectmodes, with practice on.
-func start(quest: int) -> void:
+func start(quest: int, guide: bool = true) -> void:
 	Global.play_click()
 	if _host._free_inventory:
 		_host._free_inventory.remember_pcs()      # before reset_mode_states turns the power off
@@ -129,6 +173,7 @@ func start(quest: int) -> void:
 	Global.show_quest_intro = true
 	Global.is_pc_quest_mode = true
 	Global.practice_mode = true
+	Global.practice_guide = guide
 	_add_exit_bar()
 	LoadingScreen.go("res://scenes/ServerScene.tscn" if quest in SERVER_ROOM else FREE_SCENE)
 
@@ -146,6 +191,7 @@ func _add_exit_bar() -> void:
 	UITheme.button(b, &"secondary", 13)
 	b.pressed.connect(back_to_free_build.bind(get_tree()))
 	layer_node.add_child(b)
+	layer_node.add_child(load("res://Scripts/free_build/PracticeGuide.gd").new())     # hides Task Progress when no guide
 	get_tree().root.add_child(layer_node)
 
 
@@ -157,6 +203,7 @@ static func back_to_free_build(tree: SceneTree) -> void:
 	tree.paused = false
 	Global.reset_mode_states()
 	Global.practice_mode = false
+	Global.practice_guide = true
 	Global.practice_returning = true
 	Global.is_simulator_mode = false
 	Global.is_tutorial_mode = false
