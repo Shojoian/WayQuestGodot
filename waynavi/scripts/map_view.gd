@@ -846,6 +846,16 @@ func _draw_markers(view_rect: Rect2) -> void:
 	var lbl_halo := Color(0, 0, 0, 0.62) if over_image else Color(1, 1, 1, 0.92)
 	var lbl_ink := Color(1, 1, 1) if over_image else C_TEXT
 	var lbl_ink_soft := Color(0.91, 0.95, 1.0) if over_image else Color("3b4653")
+	# Settings > High Contrast: solid halo, pure ink, thicker outline, bigger text and pins
+	var hc: bool = Global.high_contrast
+	var halo_w := 5 if hc else 3
+	var bump := 2 if hc else 0
+	var pin_ink := C_POI
+	if hc:
+		lbl_halo = Color.BLACK if over_image else Color.WHITE
+		lbl_ink = Color.WHITE if over_image else Color.BLACK
+		lbl_ink_soft = lbl_ink
+		pin_ink = C_TEXT
 
 	# POI pins - only for structures too small to hold a label of their own
 	if data != null:
@@ -857,11 +867,11 @@ func _draw_markers(view_rect: Rect2) -> void:
 				continue
 			var sp := map_to_screen(mp)
 			var is_sel := str(o["node"]) == dest_node or str(o["node"]) == start_node
-			var radius := 3.4 if zoom < 1.6 else 4.2
+			var radius := (3.4 if zoom < 1.6 else 4.2) * (1.4 if hc else 1.0)
 			if is_sel:
 				continue
 			draw_circle(sp, radius + 1.4, Color(1, 1, 1, 0.9))
-			draw_circle(sp, radius, C_POI)
+			draw_circle(sp, radius, pin_ink)
 
 	# pathway node ids are debug-only, together with the footprint id overlay
 	if show_ids and data != null and zoom >= 2.0:
@@ -884,22 +894,22 @@ func _draw_markers(view_rect: Rect2) -> void:
 				continue
 			var lsp := map_to_screen(lp)
 			var ltext := str(lm["name"])
-			var lw := font.get_string_size(ltext, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-			var lrect := Rect2(lsp + Vector2(7, -7), Vector2(lw + 4, 14))
+			var lw := font.get_string_size(ltext, HORIZONTAL_ALIGNMENT_LEFT, -1, 10 + bump).x
+			var lrect := Rect2(lsp + Vector2(7, -7 - bump), Vector2(lw + 4, 14 + bump))
 			var lblocked := false
 			for r in placed:
 				if r.intersects(lrect):
 					lblocked = true
 					break
-			draw_circle(lsp, 4.2, Color(1, 1, 1, 0.9))
-			draw_circle(lsp, 2.6, Color("6b7a86"))
+			draw_circle(lsp, 4.2 + bump, Color(1, 1, 1, 0.9))
+			draw_circle(lsp, 2.6 + bump, pin_ink if hc else Color("6b7a86"))
 			if lblocked:
 				continue
 			placed.append(lrect)
 			draw_string_outline(font, lsp + Vector2(7, 4), ltext, HORIZONTAL_ALIGNMENT_LEFT, -1,
-				10, 3, lbl_halo)
+				10 + bump, halo_w, lbl_halo)
 			draw_string(font, lsp + Vector2(7, 4), ltext, HORIZONTAL_ALIGNMENT_LEFT, -1,
-				10, lbl_ink_soft)
+				10 + bump, lbl_ink_soft)
 
 	# labels: big footprints when zoomed out, every POI once zoomed in. Ties are
 	# broken by footprint size so the landmarks survive the collision test first.
@@ -945,8 +955,8 @@ func _draw_markers(view_rect: Rect2) -> void:
 			# tiny structure: the dot pass already marked it, add the name beside
 			if zoom < 1.6:
 				continue
-			var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-			var trect := Rect2(sp2 + Vector2(6, -7), Vector2(tw + 4, 14))
+			var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 10 + bump).x
+			var trect := Rect2(sp2 + Vector2(6, -7 - bump), Vector2(tw + 4, 14 + bump))
 			var tblocked := false
 			for r in placed:
 				if r.intersects(trect):
@@ -956,11 +966,11 @@ func _draw_markers(view_rect: Rect2) -> void:
 				continue
 			placed.append(trect)
 			draw_string_outline(font, sp2 + Vector2(6, 4), label, HORIZONTAL_ALIGNMENT_LEFT, -1,
-				10, 3, lbl_halo)
+				10 + bump, halo_w, lbl_halo)
 			draw_string(font, sp2 + Vector2(6, 4), label, HORIZONTAL_ALIGNMENT_LEFT, -1,
-				10, lbl_ink_soft)
+				10 + bump, lbl_ink_soft)
 			continue
-		var fs := int(clampf(minf(scr_w, scr_h) * 0.32, 9.0, 13.0))
+		var fs := int(clampf(minf(scr_w, scr_h) * 0.32, 9.0, 13.0)) + bump
 		var lines := _wrap_text(label, font, fs, scr_w - 6.0, 2)
 		var lh := float(fs) + 2.0
 		var total_h := lh * float(lines.size())
@@ -981,7 +991,7 @@ func _draw_markers(view_rect: Rect2) -> void:
 		var y := sp2.y - total_h * 0.5 + float(fs)
 		for l in lines:
 			draw_string_outline(font, Vector2(sp2.x - w_max * 0.5, y), l,
-				HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 3, lbl_halo)
+				HORIZONTAL_ALIGNMENT_LEFT, -1, fs, halo_w, lbl_halo)
 			draw_string(font, Vector2(sp2.x - w_max * 0.5, y), l,
 				HORIZONTAL_ALIGNMENT_LEFT, -1, fs, lbl_ink if not is_id else Color("6b7783"))
 			y += lh

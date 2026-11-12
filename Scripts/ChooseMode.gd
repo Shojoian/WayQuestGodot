@@ -16,6 +16,11 @@ func _on_card_input(event: InputEvent, mode_type: String) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
 		_start_quest(mode_type)
 
+## Android Back (quit_on_go_back is off) does what the on-screen back does.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_go_back()
+
 func _go_back() -> void:
 	get_tree().change_scene_to_file("res://scenes/mainmenu.tscn")
 

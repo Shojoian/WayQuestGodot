@@ -193,6 +193,9 @@ func _notification(what: int) -> void:
 	# Restore landscape when this scene is removed (navigating to any other scene)
 	if what == NOTIFICATION_PREDELETE:
 		Global.set_portrait()
+	# Android Back (quit_on_go_back is off) does what the on-screen back does
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_go_back()
 
 func _process(delta: float) -> void:
 	# Room view: clamp to 180° horizontal before interpolation

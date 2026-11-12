@@ -5,6 +5,7 @@ extends RefCounted
 static func add_press_feedback(buttons: Array) -> void:
 	for btn: Button in buttons:
 		btn.button_down.connect(func():
+			Global.vibrate(15)
 			btn.pivot_offset = btn.size / 2.0
 			btn.create_tween().tween_property(btn, "scale", Vector2(0.97, 0.97), 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT))
 		btn.button_up.connect(func():

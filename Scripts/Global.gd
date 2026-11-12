@@ -220,6 +220,8 @@ var music_volume: float = 0.6   # Range: 0.0 (mute) - 1.0 (max)
 var sfx_volume: float = 0.8     # Range: 0.0 (mute) - 1.0 (max)
 var is_fullscreen: bool = false
 var is_borderless: bool = false
+var haptics_enabled: bool = true # Settings > Vibration Feedback
+var high_contrast: bool = false  # Settings > High Contrast Mode (WayNavi map labels and pins)
 
 # --- WAYSIMULATOR STATE VARIABLES ---
 var is_simulator_mode: bool = false
@@ -271,6 +273,8 @@ func save_settings() -> void:
 			"sfx_volume":        sfx_volume,
 			"is_fullscreen":     is_fullscreen,
 			"is_borderless":     is_borderless,
+			"haptics_enabled":   haptics_enabled,
+			"high_contrast":     high_contrast,
 		}
 		f.store_string(JSON.stringify(d))
 
@@ -288,6 +292,8 @@ func load_settings() -> void:
 	sfx_volume        = float(parsed.get("sfx_volume",        sfx_volume))
 	is_fullscreen     = bool(parsed.get("is_fullscreen",      is_fullscreen))
 	is_borderless     = bool(parsed.get("is_borderless",      is_borderless))
+	haptics_enabled   = bool(parsed.get("haptics_enabled",    haptics_enabled))
+	high_contrast     = bool(parsed.get("high_contrast",      high_contrast))
 
 	# Apply audio volumes immediately
 	_apply_saved_audio()
@@ -412,6 +418,11 @@ func set_sensor() -> void:
 func play_click() -> void:
 	if click_player:
 		click_player.play()
+
+## Phone buzz for taps and arrivals; silent when Vibration Feedback is off.
+func vibrate(ms: int) -> void:
+	if is_mobile and haptics_enabled:
+		Input.vibrate_handheld(ms)
 
 func start_music() -> void:
 	if bg_music_player and not bg_music_player.playing:

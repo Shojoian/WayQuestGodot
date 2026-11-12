@@ -2309,8 +2309,7 @@ func _set_arrived() -> void:
 			% str(_dest.get("name", "your destination")), "ArrivalPopup")
 	_voice.ring()
 	_voice.say("You have arrived at " + str(_dest.get("name", "your destination")), true)
-	if Global.is_mobile:
-		Input.vibrate_handheld(180)
+	Global.vibrate(180)
 
 
 ## A centred dialog over a dimmed map that stays until Close (arrival, the
