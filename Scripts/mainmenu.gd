@@ -232,6 +232,12 @@ func _on_exit_pressed() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
+		# Esc closes an open window first (Class quizzes, feedback); only on the bare menu it quits
+		for popup in ["QuizLayer", "FeedbackDialog"]:
+			if has_node(popup):
+				get_node(popup).queue_free()
+				get_viewport().set_input_as_handled()
+				return
 		_on_exit_pressed()
 
 ## The "?" button beside the profile: feedback & suggestions (used to live in Settings).
@@ -325,6 +331,7 @@ func _on_quiz_btn_pressed() -> void:
 		return
 	# Wrap in a CanvasLayer so it renders above the menu
 	var cl = CanvasLayer.new()
+	cl.name = "QuizLayer"
 	cl.layer = 10
 	add_child(cl)
 	var quiz_instance = quiz_scene.instantiate()

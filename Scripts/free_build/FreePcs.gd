@@ -89,7 +89,7 @@ func _middle_of(node: Node3D) -> Vector3:
 ## The hand reaches out, then the cabinet's window pops up.
 func _reach_for_cabinet() -> void:
 	_hand_time = 0.8
-	host._arm_action(&"Pickup")
+	host._arm_action(&"Open")
 	await get_tree().create_timer(0.35).timeout
 	host._free_inventory.open_cabinet()
 

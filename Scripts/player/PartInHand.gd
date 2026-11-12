@@ -64,6 +64,12 @@ func show_part_in_hand(part: String, source: Node3D) -> void:
 			copy.set_surface_override_material(i, _real_material(mi, i))
 		copy.transform = inv * mi.global_transform
 		_hand_part.add_child(copy)
+	if _real_model() and _host.has_method("_apply_textures"):
+		# Free Build / Random Quest: the model's own materials have no texture (pc_assembly puts the
+		# textures on the parts in the PC), so the part in the hand was plain white. Same textures here.
+		var screen = _host.get("screen_material")
+		_host._apply_textures(_hand_part)
+		_host.set("screen_material", screen)
 	add_child(_hand_part)
 	var vs: float = arms.view_scale if arms else 1.0
 	var length := _real_length(part, source) * vs
@@ -88,7 +94,7 @@ func show_part_in_hand(part: String, source: Node3D) -> void:
 
 ## Free Build: the place in the PC shows a blue hologram over the part; the hand holds the real model.
 func _real_material(mi: MeshInstance3D, surface: int) -> Material:
-	if _host.get("_free_inventory") == null:
+	if not _real_model():
 		return mi.get_active_material(surface)
 	var own := mi.get_surface_override_material(surface)
 	return own if own else mi.mesh.surface_get_material(surface)
@@ -210,3 +216,9 @@ func _exit_tree() -> void:
 	_end_two_hands()
 	if _hand_part and is_instance_valid(_hand_part):
 		_hand_part.queue_free()
+
+
+## Free Build and Random Quest: the place in the PC shows a blue hologram while the part is out, so
+## the hand takes the model's own materials (with their textures), not what the PC shows.
+func _real_model() -> bool:
+	return _host.get("_free_inventory") != null or Global.is_random_quest

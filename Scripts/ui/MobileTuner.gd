@@ -1,7 +1,8 @@
 # Scripts/ui/MobileTuner.gd
-# Phones only (the "mobile" feature): picks the graphics settings for the device during the first
-# loading screen, then keeps watching the frame rate and lowers the 3D resolution when the phone
-# struggles (and raises it again when there is room). Created by the LoadingScreen autoload; PCs never
+# Phones only (the "mobile" feature): draws each scene the way Settings > Graphics asks (3D
+# resolution, shading, edge smoothing and sharpening, the outside as pictures...). It does not change
+# the level by itself: Settings > Auto Optimize tests the phone once and picks it. Created by the
+# LoadingScreen autoload; PCs never
 # run it. For a desktop test, set the environment variable WAYQUEST_TUNE_TEST=low|mid|high.
 extends Node
 
@@ -10,8 +11,18 @@ const PRESETS := {
 	# min: how far the frame-rate watch may lower the 3D resolution (mid and high keep their look)
 	"low": {"scale": 0.6, "fps": 30, "lod": 8.0, "light": true, "min": 0.5},
 	"mid": {"scale": 0.75, "fps": 60, "lod": 4.0, "light": false, "min": 0.65},
-	"high": {"scale": 0.9, "fps": 60, "lod": 2.0, "light": false, "min": 0.75},
+	"high": {"scale": 0.9, "fps": 0, "lod": 2.0, "light": false, "min": 0.75},   # fps 0: the screen's own rate
 }
+## A strong phone runs as fast as its screen shows (90 or 120 Hz screens), never above it: frames a
+## screen cannot show only heat the phone and drain the battery.
+const MAX_SCREEN_FPS := 144
+
+
+func _frame_cap(p: Dictionary) -> int:
+	if int(p["fps"]) > 0:
+		return int(p["fps"])
+	var hz := roundi(DisplayServer.screen_get_refresh_rate())
+	return clampi(hz if hz > 0 else 60, 60, MAX_SCREEN_FPS)
 const MIN_SCALE := 0.5
 
 ## Settings > Graphics on a phone. Each level is what the phone draws at it; the frame-rate watch may
@@ -21,11 +32,16 @@ const MIN_SCALE := 0.5
 const LEVELS := [
 	# Sized from the benchmark on a Snapdragon 695 (2400x1080): about 9 ms a frame that does not
 	# shrink, then ~10 ms per million 3D pixels with vertex shading and ~16 ms with full shading.
-	{"name": "Low", "scale": 0.5, "min": 0.45, "shading": "vertex", "glow": false, "adjust": false, "fxaa": false},     # ~65 fps
-	{"name": "Medium", "scale": 0.55, "min": 0.48, "shading": "vertex", "glow": false, "adjust": true, "fxaa": false},  # ~60 fps
-	{"name": "High", "scale": 0.5, "min": 0.45, "shading": "full", "glow": false, "adjust": true, "fxaa": false},       # ~52-55 fps
-	{"name": "Ultra", "scale": 0.55, "min": 0.48, "shading": "full", "glow": true, "adjust": true, "fxaa": false},      # ~43 fps
+	# fxaa: our own edge smoothing (mobile_fxaa.gdshader), ~2 ms; the built-in one needs Forward+.
+	# sharpen: brings back the detail the smaller 3D picture loses when stretched (same pass, ~1 ms).
+	# still: the 3D resolution while the camera and the fingers rest (sharper edges when the player
+	# looks at a part); 0 = no change. Moving drops straight back to "scale".
+	{"name": "Low", "scale": 0.5, "min": 0.45, "shading": "vertex", "glow": false, "adjust": false, "fxaa": false, "sharpen": 0.9, "still": 0.0},     # ~65 fps
+	{"name": "Medium", "scale": 0.55, "min": 0.48, "shading": "vertex", "glow": false, "adjust": true, "fxaa": true, "sharpen": 0.9, "still": 0.65},  # ~55-60 fps
+	{"name": "High", "scale": 0.5, "min": 0.45, "shading": "full", "glow": false, "adjust": true, "fxaa": true, "sharpen": 0.8, "still": 0.75},       # ~48-52 fps
+	{"name": "Ultra", "scale": 0.55, "min": 0.48, "shading": "full", "glow": true, "adjust": true, "fxaa": true, "sharpen": 0.7, "still": 0.9},       # ~40 fps
 ]
+const STILL_AFTER := 0.35       # seconds of no camera move and no touch before "still" counts
 var _level := -1
 
 
@@ -69,6 +85,142 @@ var _envs: Array = []
 var _env_clock := 0.0
 var keep_glow := false          # the benchmark turns these back on to measure what they cost
 var keep_room_lights := false
+var keep_outdoor := false       # true: the 3D campus outside stays 3D (no MobileBackdrop pictures)
+var no_post := false            # the benchmark switches the smoothing and sharpening pass off to measure it
+var _fxaa_layer: CanvasLayer = null
+var _fxaa_mat: ShaderMaterial = null
+var _cam_xf := Transform3D()
+var _still := 0.0               # seconds the camera and the fingers have rested
+var _boosted := false
+
+
+## The edge smoothing: one full-screen rect on the lowest canvas layer, so it sees only the 3D picture.
+func _fxaa(on: bool) -> void:
+	if on and _fxaa_layer == null:
+		_fxaa_layer = CanvasLayer.new()
+		_fxaa_layer.name = "MobileFXAA"
+		_fxaa_layer.layer = -128
+		var r := ColorRect.new()
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_fxaa_mat = ShaderMaterial.new()
+		_fxaa_mat.shader = load("res://Scripts/ui/mobile_fxaa.gdshader")
+		r.material = _fxaa_mat
+		_fxaa_layer.add_child(r)
+		add_child(_fxaa_layer)
+	if _fxaa_layer and _fxaa_layer.visible != on:
+		_fxaa_layer.visible = on
+
+
+## Any finger on the screen counts as moving: dragging a part or turning the camera.
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch or event is InputEventScreenDrag or (event is InputEventMouseMotion and event.button_mask != 0):
+		_still = 0.0
+	# Long press = right click (the in-game computers' context menus: COC 3.3 "Users" folder...)
+	if event is InputEventScreenTouch:
+		var t := event as InputEventScreenTouch
+		if t.pressed and _lp_index == -1:
+			_lp_index = t.index
+			_lp_pos = t.position
+			_lp_time = 0.0
+			_lp_fired = false
+		elif not t.pressed and t.index == _lp_index:
+			_lp_index = -1
+	elif event is InputEventScreenDrag and (event as InputEventScreenDrag).index == _lp_index:
+		if (event as InputEventScreenDrag).position.distance_to(_lp_pos) > LONG_PRESS_SLOP:
+			_lp_index = -1          # a drag (scrolling, looking around), not a long press
+
+
+const LONG_PRESS_SEC := 0.55
+const LONG_PRESS_SLOP := 18.0
+var _lp_index := -1
+var _lp_pos := Vector2.ZERO
+var _lp_time := 0.0
+var _lp_fired := false
+
+
+## The topmost interface element under a screen point that takes clicks (a phone has no hover to ask).
+## Runs once per long press only.
+func _control_at(p: Vector2) -> Control:
+	var best: Control = null
+	var best_layer := -100000
+	var order := 0
+	var best_order := -1
+	for n in get_tree().root.find_children("*", "Control", true, false):
+		order += 1
+		var c := n as Control
+		if c.mouse_filter != Control.MOUSE_FILTER_STOP or not c.is_visible_in_tree() or not c.get_global_rect().has_point(p):
+			continue
+		var layer := 0
+		var a: Node = c.get_parent()
+		while a:
+			if a is CanvasLayer:
+				layer = (a as CanvasLayer).layer
+				break
+			a = a.get_parent()
+		if layer > best_layer or (layer == best_layer and order > best_order):
+			best = c
+			best_layer = layer
+			best_order = order
+	return best
+
+
+## Only interface that reads its own clicks (the context-menu targets connect gui_input); never the
+## HUD over the 3D room, where a held finger may be dragging a part.
+func _listens_to_clicks(c: Control) -> bool:
+	var n: Node = c
+	for i in 3:
+		if n == null or not (n is Control):
+			return false
+		if not n.get_signal_connection_list("gui_input").is_empty():
+			return true
+		n = n.get_parent()
+	return false
+
+
+## A finger held still on a piece of interface: the right click a mouse would give. Only over a Control
+## (never the 3D room), and not on one that has its own long press.
+func _long_press(delta: float) -> void:
+	if _lp_index == -1 or _lp_fired:
+		return
+	_lp_time += delta
+	if _lp_time < LONG_PRESS_SEC:
+		return
+	_lp_fired = true
+	var over := _control_at(_lp_pos)
+	if over == null or over.has_meta("has_long_press") or not _listens_to_clicks(over):
+		return
+	# Let go of the left press the tap started (released away from everything, so nothing is clicked)
+	var up := InputEventMouseButton.new()
+	up.button_index = MOUSE_BUTTON_LEFT
+	up.pressed = false
+	up.position = Vector2(-10000, -10000)
+	up.global_position = up.position
+	get_viewport().push_input(up, true)       # _lp_pos is already in the game's coordinates
+	for down in [true, false]:
+		var rc := InputEventMouseButton.new()
+		rc.button_index = MOUSE_BUTTON_RIGHT
+		rc.pressed = down
+		rc.button_mask = MOUSE_BUTTON_MASK_RIGHT if down else 0
+		rc.position = _lp_pos
+		rc.global_position = _lp_pos
+		get_viewport().push_input(rc, true)
+
+
+## The camera has not moved and no finger has touched for a moment: the player is looking at something.
+func _rest_time(delta: float) -> float:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		_still = 0.0
+		return 0.0
+	var xf := cam.global_transform
+	if not xf.is_equal_approx(_cam_xf) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		# a held finger (touch arrives as the left button too) even when a game script took the event
+		_cam_xf = xf
+		_still = 0.0
+	else:
+		_still += delta
+	return _still
 
 
 # ------------------------------------------------------------------------------
@@ -124,25 +276,82 @@ func _shade(mi: MeshInstance3D) -> void:
 	if mi == null or mi.mesh == null:
 		return
 	var mode := _shading()
-	# The materials as the scene made them are kept on the node, so a higher level can put them back
-	if not mi.has_meta("tuner_orig"):
-		if mode == "full":
-			return
-		var orig := []
-		for i in mi.mesh.get_surface_count():
-			orig.append(mi.get_active_material(i))
-		mi.set_meta("tuner_orig", orig)
-		mi.set_meta("tuner_orig_override", mi.material_override)
-	var originals: Array = mi.get_meta("tuner_orig")
-	var over = mi.get_meta("tuner_orig_override")
-	if over is BaseMaterial3D:
-		var o := _light_copy(over as BaseMaterial3D, mode)
-		mi.material_override = o if o else over
+	if _in_hand(mi):
+		# What the hand holds is right in front of the camera: light worked out only at the corners of
+		# its few big triangles washed a motherboard out to white. Held things keep their full look.
+		mode = "full"
+	# The real material is worked out from what the mesh has now, every time: the game changes
+	# materials after we shaded them (pc_assembly puts the parts' textures on a copy of our light
+	# material), and going back to the material we saw first would lose those textures (white parts).
+	var mo := mi.material_override
+	if mo is BaseMaterial3D:
+		var real_o := _real_material(mo)
+		var o := _light_copy(real_o as BaseMaterial3D, mode)
+		var want_o: Material = o if o else real_o
+		if want_o != mo:
+			mi.material_override = want_o
 		return
-	for i in mini(originals.size(), mi.mesh.get_surface_count()):
-		var m := originals[i] as BaseMaterial3D
-		var c := _light_copy(m, mode)
-		mi.set_surface_override_material(i, c if c else originals[i])
+	for i in mi.mesh.get_surface_count():
+		var am := mi.get_active_material(i)
+		if not (am is BaseMaterial3D):
+			continue
+		var real := _real_material(am)
+		var c := _light_copy(real as BaseMaterial3D, mode)
+		var want: Material = c if c else real
+		if want != am:
+			mi.set_surface_override_material(i, want)
+
+
+var _our_copies := {}               # every light copy we made: true
+var _restored := {}                 # game copy of a light copy: the same with full shading
+
+## The material as the game means it, without our light shading:
+##  - our own light copy -> the material it was made from
+##  - a copy the game made of our light copy (maybe with its own texture or colour) -> that copy with
+##    full shading again, keeping the game's changes
+##  - anything else is already real.
+func _real_material(m: Material) -> Material:
+	if m == null or not m.has_meta("tuner_src"):
+		return m
+	if _our_copies.has(m):
+		return m.get_meta("tuner_src")
+	if _restored.has(m):
+		return _restored[m]
+	var src := m.get_meta("tuner_src") as BaseMaterial3D
+	var r := (m as BaseMaterial3D).duplicate() as BaseMaterial3D
+	r.remove_meta("tuner_src")
+	if src:
+		r.shading_mode = src.shading_mode
+		r.specular_mode = src.specular_mode
+		r.rim_enabled = src.rim_enabled
+		r.clearcoat_enabled = src.clearcoat_enabled
+		r.anisotropy_enabled = src.anisotropy_enabled
+		r.ao_enabled = src.ao_enabled
+		r.heightmap_enabled = src.heightmap_enabled
+		r.refraction_enabled = src.refraction_enabled
+		r.subsurf_scatter_enabled = src.subsurf_scatter_enabled
+		if not r.normal_enabled and src.normal_enabled:
+			r.normal_enabled = true
+			if r.normal_texture == null:
+				r.normal_texture = src.normal_texture
+	_restored[m] = r
+	return r
+
+
+## Held in the hand or carried with the camera (the first-person arms, parts and tools in hand).
+func _in_hand(n: Node) -> bool:
+	var cam := n.get_viewport().get_camera_3d() if n.is_inside_tree() and n.get_viewport() else null
+	if cam and cam.is_ancestor_of(n):
+		return true
+	var p := n.get_parent()
+	for i in 12:
+		if p == null:
+			return false
+		var nm := String(p.name)
+		if nm == "Sway" or nm.contains("Arms") or nm.contains("Viewmodel") or nm.contains("HandSocket"):
+			return true
+		p = p.get_parent()
+	return false
 
 
 func _light_copy(m: BaseMaterial3D, mode: String) -> BaseMaterial3D:
@@ -154,6 +363,8 @@ func _light_copy(m: BaseMaterial3D, mode: String) -> BaseMaterial3D:
 	var c := m.duplicate() as BaseMaterial3D
 	c.normal_enabled = false
 	_light_copies[key] = c
+	_our_copies[c] = true
+	c.set_meta("tuner_src", m)          # kept when the game duplicates the material with the part
 	if mode == "simple":
 		return c
 	c.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
@@ -166,6 +377,9 @@ func _light_copy(m: BaseMaterial3D, mode: String) -> BaseMaterial3D:
 	c.refraction_enabled = false
 	c.subsurf_scatter_enabled = false
 	return c
+
+
+var _solid_copies := {}             # classroom material: its solid copy (_opaque_if_solid)
 
 
 ## Only the classroom model and its chairs: other transparent materials may be faded by the game.
@@ -192,8 +406,13 @@ func _opaque_if_solid(mi: MeshInstance3D) -> void:
 			continue
 		if m.albedo_color.a < 0.99 or m.albedo_texture != null:
 			continue      # really see-through, or the texture may have holes
-		var solid := m.duplicate() as BaseMaterial3D
-		solid.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+		# One solid copy per material, kept here: a copy owned only by the mesh was freed before the mesh
+		# when the scene closed, and the renderer logged "Parameter material is null" for each.
+		var solid: BaseMaterial3D = _solid_copies.get(m)
+		if solid == null:
+			solid = m.duplicate() as BaseMaterial3D
+			solid.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+			_solid_copies[m] = solid
 		mi.set_surface_override_material(i, solid)
 
 
@@ -231,7 +450,7 @@ func _apply_preset() -> void:
 	var p: Dictionary = PRESETS[tier]
 	_top_scale = p["scale"]
 	scale = _top_scale
-	Engine.max_fps = p["fps"]
+	Engine.max_fps = _frame_cap(p)
 	var view := get_tree().root
 	view.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	view.msaa_3d = Viewport.MSAA_DISABLED
@@ -249,6 +468,11 @@ func _set_scale(s: float) -> void:
 func _on_node_added(node: Node) -> void:
 	if node is Control:
 		_touch_scroll(node as Control)
+	elif node is OutdoorScenery and not keep_outdoor:
+		# The campus outside the windows becomes pictures once it is built (MobileBackdrop.gd)
+		var backdrop: Node = load("res://Scripts/ui/MobileBackdrop.gd").new()
+		add_child(backdrop)
+		backdrop.call("start", node)
 	elif node is Node3D and INSIDE_CLOSED_CASE.has(String(node.name)) and _in_lab_pc(node):
 		(node as Node3D).visible = false
 	elif node is MeshInstance3D:
@@ -370,6 +594,7 @@ func scene_loading() -> void:
 
 
 func _process(delta: float) -> void:
+	_long_press(delta)
 	_env_clock -= delta
 	if _env_clock <= 0.0:
 		_env_clock = 0.5
@@ -381,39 +606,33 @@ func _process(delta: float) -> void:
 		_apply_level()      # Settings > Graphics changed
 	var view := get_tree().root
 	var want := scale
+	# Resting camera: a sharper 3D picture (one jump up, one jump back, so the buffers are rebuilt twice
+	# and not every frame). Not during the benchmark, whose camera always rests.
+	var still := float(level()["still"])
+	var rest := _rest_time(delta)
+	_boosted = still > want and rest >= STILL_AFTER and not Global.benchmark_mode and not get_tree().paused
+	if _boosted:
+		want = still
 	if not is_equal_approx(view.scaling_3d_scale, want):
 		view.scaling_3d_scale = want
 	if view.msaa_3d != Viewport.MSAA_DISABLED:
 		view.msaa_3d = Viewport.MSAA_DISABLED      # on the Adreno 619 (SD695) MSAA made memory climb ~20 MB/s
-	var aa := Viewport.SCREEN_SPACE_AA_FXAA if bool(level()["fxaa"]) else Viewport.SCREEN_SPACE_AA_DISABLED
-	if view.screen_space_aa != aa:
-		view.screen_space_aa = aa
+	if view.screen_space_aa != Viewport.SCREEN_SPACE_AA_DISABLED:
+		view.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED     # Forward+ only; ours is mobile_fxaa
+	var fx := bool(level()["fxaa"])
+	var sharp := float(level()["sharpen"])
+	var smooth := (fx or sharp > 0.0) and not no_post and not view.disable_3d and get_viewport().get_camera_3d() != null
+	_fxaa(smooth)
+	if smooth:
+		_fxaa_mat.set_shader_parameter("step", clampf(1.0 / maxf(want, 0.1), 1.0, 2.0))
+		_fxaa_mat.set_shader_parameter("fxaa_on", fx)
+		_fxaa_mat.set_shader_parameter("sharpen", sharp)
 	if view.use_debanding:
 		view.use_debanding = false
-	if _settle > 0.0:
-		_settle -= delta
-		return
-	_clock += delta
-	if _clock < CHECK_EVERY:
-		return
-	_clock = 0.0
-	if get_tree().paused:
-		return
-	var target := float(Engine.max_fps) if Engine.max_fps > 0 else 60.0
-	var fps := Engine.get_frames_per_second()
-	if fps < target * 0.75:
-		_slow += 1
+	if _boosted:
+		_slow = 0       # the frame rate while resting is not the frame rate while playing
 		_fast = 0
-		if _slow >= 2 and scale > _min_scale() + 0.01:
-			_slow = 0
-			_set_scale(scale - 0.1)
-			print("[MobileTuner] slow (%d fps): 3D scale %.2f" % [fps, scale])
-	elif fps >= target * 0.95:
-		_fast += 1
-		_slow = 0
-		if _fast >= 8 and scale < _top_scale - 0.01:
-			_fast = 0
-			_set_scale(minf(_top_scale, scale + 0.05))
-	else:
-		_slow = 0
-		_fast = 0
+		_clock = 0.0
+		return
+	# No automatic drop of the 3D resolution while playing: the level from Settings > Graphics (or
+	# Settings > Auto Optimize) is what the phone draws, so the picture never turns blurry by itself.

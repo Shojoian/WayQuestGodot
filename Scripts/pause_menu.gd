@@ -30,7 +30,8 @@ func _ready() -> void:
 	previous_mouse_mode = Input.get_mouse_mode()
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	get_tree().paused = true
-	DisplayServer.tts_pause()
+	if TTSManager._native_tts_ready():
+		DisplayServer.tts_pause()      # phones have no system voice set up
 	Global.xp_updated.connect(_on_xp_updated)
 
 	
@@ -507,7 +508,8 @@ func resume_game() -> void:
 	Global.play_click()
 	get_tree().paused = false
 	Global.set_mouse_mode(previous_mouse_mode)
-	DisplayServer.tts_resume()
+	if TTSManager._native_tts_ready():
+		DisplayServer.tts_resume()
 	queue_free()
 
 ## The pause menu shows the same Settings screen as the main menu (scenes/settings.tscn).

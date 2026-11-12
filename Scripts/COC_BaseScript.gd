@@ -518,8 +518,8 @@ func _ready() -> void:
 	# COC 1-4 missions and Free Build have no instructor and no classmates in the lab. Random Quests
 	# keeps its classmates working at the lab PCs (typing, wiping the case, inspecting parts).
 	var qid: int = Global.active_simulator_quest
-	# parts_cabinet is placed in this shared scene for plain Free Build only
-	if not is_free_build or Global.is_random_quest:
+	# parts_cabinet is placed in this shared scene for Free Build and Random Quests only
+	if not is_free_build:
 		var free_cabinet := find_child("parts_cabinet", true, false)
 		if free_cabinet:
 			free_cabinet.queue_free()
@@ -3901,6 +3901,7 @@ func _process_power_cable_raycast() -> void:
 				status_bar.visible = true
 				status_bar.modulate = Color(0.3, 0.9, 1.0)
 			if is_interact_pressed:
+				_arm_action(&"Pull")
 				_coc1_1_power_unplugged = true
 				_setup_box_clipping_shader("power")
 
@@ -3946,6 +3947,7 @@ func _process_power_cable_raycast() -> void:
 					status_bar.visible = true
 					status_bar.modulate = Color(0.3, 0.9, 1.0)
 				if is_interact_pressed:
+					_arm_action(&"Pull")
 					_coc1_1_vga_disconnected = true
 					_setup_box_clipping_shader("vga")
 
@@ -4485,7 +4487,7 @@ func _process_power_cable_raycast() -> void:
 	is_looking_at_power_cable = false
 
 func _interact_power_cable() -> void:
-	_arm_action(&"Plug")
+	_arm_action(&"Pull")       # the cable comes out of the PC
 	print("[DEBUG] Power Cable unplugged/interacted!")
 	_power_cable_interacted = true
 	is_looking_at_power_cable = false
@@ -7325,6 +7327,7 @@ func _handle_interact() -> void:
 			return
 		# VGA Cable Unplug
 		if _coc1_1_targeted_cable_type == "vga":
+			_arm_action(&"Pull")
 			_coc1_1_vga_disconnected = true
 			_setup_box_clipping_shader("all")
 
@@ -7359,6 +7362,7 @@ func _handle_interact() -> void:
 
 		# Power Cable Unplug
 		if _coc1_1_targeted_cable_type == "power" or _coc1_1_targeted_cable_type == "clip":
+			_arm_action(&"Pull")
 			_coc1_1_power_unplugged = true
 			_coc1_1_clips_disconnected = true
 			_setup_box_clipping_shader("all")
@@ -7439,7 +7443,7 @@ func _input(event: InputEvent) -> void:
 				return
 	elif is_coc2_1 and not is_crimping_mode and _coc2_1_rj45_cooldown <= 0.0:
 		if _is_near_coc2_1_chair or (is_near_rj45 and is_looking_at_rj45):
-			if (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_E) or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not _is_mobile()):
+			if (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_E) or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not _is_mobile()) or (_is_mobile() and event.is_action_pressed("interact") and not event.is_echo()):
 				enter_crimping_mode()
 				var vp = get_viewport()
 				if vp: vp.set_input_as_handled()
@@ -7452,7 +7456,7 @@ func _input(event: InputEvent) -> void:
 		var fo = get_viewport().gui_get_focus_owner()
 		var is_typing = fo and (fo is LineEdit or fo is TextEdit)
 		if not is_typing:
-			if (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_E) or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not _is_mobile() and not (_monitor_overlay and is_instance_valid(_monitor_overlay))):
+			if (_is_mobile() and event.is_action_pressed("interact") and not event.is_echo()) or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_E) or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not _is_mobile() and not (_monitor_overlay and is_instance_valid(_monitor_overlay))):
 				_handle_interact()
 				var vp = get_viewport()
 				if vp: vp.set_input_as_handled()
@@ -7700,14 +7704,17 @@ func _update_arms_visibility() -> void:
 	if _coc1_1_arm_tracking and installed.size() != _coc1_1_arm_parts.size() and _coc1_1_phase in [2, 3, 4]:
 		if installed.size() < _coc1_1_arm_parts.size():
 			if arms:
-				arms.play_action(&"Pickup")
+				arms.play_action(&"Pull")          # a part taken out of the PC
 		else:
-			if arms:
-				arms.play_action(&"Insert")
+			var fitted := ""
 			for p in installed:
 				if not (p in _coc1_1_arm_parts):
+					fitted = String(p)
 					_coc1_1_flash_part = p
 					_coc1_1_flash_timer = 0.45
+			if arms:
+				# Small parts are pushed into their slot; big ones are set down into place.
+				arms.play_action(&"Insert" if fitted.begins_with("RAM") or fitted in ["CPU", "SSD"] else &"Place")
 		_coc1_1_arm_timer = 1.4
 	_coc1_1_arm_parts = installed
 	_coc1_1_arm_tracking = true
@@ -7759,6 +7766,14 @@ func _coc1_1_next_reassembly_part() -> String:
 		if not sm.is_part_installed(p) and _coc1_1_missing_dep(p) == "":
 			return p
 	return ""
+
+## Phones: COC 1.1 reassembly with the thermal paste in hand shows Interact (hold it to apply), the
+## E key on a PC.
+func _mobile_seated_action() -> String:
+	if is_coc1_1 and _coc1_1_phase == 3 and _coc1_1_prep and String(_coc1_1_prep.get("held_tool")) == "paste":
+		return "Hold: Apply Paste"
+	return ""
+
 
 func _try_reassemble_coc1_1() -> void:
 	if not is_coc1_1 or _coc1_1_phase != 3:
@@ -12326,6 +12341,21 @@ func _start_flashing_progress_flow() -> void:
 # ------------------------------------------------------------------------------
 # COC 1.2 QUEST COMPLETION BANNER
 # ------------------------------------------------------------------------------
+## Where a mission's completion window goes: on the monitor while it is open, else over the room
+## (a mission can finish after the monitor was closed, which left the window with nowhere to go).
+func _completion_parent() -> Node:
+	if _monitor_overlay and is_instance_valid(_monitor_overlay):
+		return _monitor_overlay
+	var layer := get_node_or_null("CompletionLayer") as CanvasLayer
+	if layer == null:
+		layer = CanvasLayer.new()
+		layer.name = "CompletionLayer"
+		layer.layer = 50
+		layer.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(layer)
+	return layer
+
+
 func _show_quest_1_2_completion_popup() -> void:
 	if _quest_completed_window and is_instance_valid(_quest_completed_window):
 		return
@@ -12365,7 +12395,7 @@ func _show_quest_1_2_completion_popup() -> void:
 	ws.shadow_color = Color(0, 0, 0, 0.6)
 	ws.shadow_size = 12
 	_quest_completed_window.add_theme_stylebox_override("panel", ws)
-	_monitor_overlay.add_child(_quest_completed_window)
+	_completion_parent().add_child(_quest_completed_window)
 
 	var margin = MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 16)
@@ -13355,7 +13385,7 @@ func _show_quest_1_3_completion_popup() -> void:
 	ws.shadow_color = Color(0, 0, 0, 0.6)
 	ws.shadow_size = 12
 	_quest_completed_window.add_theme_stylebox_override("panel", ws)
-	_monitor_overlay.add_child(_quest_completed_window)
+	_completion_parent().add_child(_quest_completed_window)
 
 	var margin = MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 16)
@@ -14564,10 +14594,7 @@ func _show_quest_1_4_completion_popup() -> void:
 	ws.shadow_size = 12
 	_quest_completed_window.add_theme_stylebox_override("panel", ws)
 
-	if _monitor_overlay and is_instance_valid(_monitor_overlay):
-		_monitor_overlay.add_child(_quest_completed_window)
-	else:
-		add_child(_quest_completed_window)
+	_completion_parent().add_child(_quest_completed_window)
 
 	var margin = MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 16)
@@ -15928,10 +15955,7 @@ func _show_coc1_5_quest_completed_window() -> void:
 	ws.shadow_size = 12
 	_quest_completed_window.add_theme_stylebox_override("panel", ws)
 
-	if _monitor_overlay and is_instance_valid(_monitor_overlay):
-		_monitor_overlay.add_child(_quest_completed_window)
-	else:
-		add_child(_quest_completed_window)
+	_completion_parent().add_child(_quest_completed_window)
 
 	var margin = MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 16)

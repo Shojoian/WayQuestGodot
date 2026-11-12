@@ -38,8 +38,36 @@ const ICON_FILL := 0.55
 var sprint_on: bool = false
 
 
+## The buttons on the right: a see-through white disc behind the black icons (the old dark disc hid
+## them). The disc's colour and see-through amount go on self_modulate, so the icon stays solid black.
+const BTN_WHITE := Color(1, 1, 1, 0.5)
+const BTN_TINT := {"StandUpBtn": Color(1, 0.55, 0.55, 0.65), "PlacePartBtn": Color(0.55, 1, 0.65, 0.65)}
+
+
+func _light_buttons() -> void:
+	var size := 128
+	if interact_btn.texture_normal:
+		size = int(interact_btn.texture_normal.get_size().x)
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var c := (size - 1) * 0.5
+	var r := size * 0.5 - 1.0
+	for y in size:
+		for x in size:
+			var d := Vector2(x - c, y - c).length()
+			var a := clampf(r - d + 0.5, 0.0, 1.0)          # smooth outer edge
+			var ring := d > r - size * 0.04                   # a thin grey rim, so it shows on white walls too
+			var v := 0.72 if ring else 1.0
+			img.set_pixel(x, y, Color(v, v, v, a))
+	var disc := ImageTexture.create_from_image(img)
+	for btn in _all_buttons():
+		btn.texture_normal = disc
+		btn.modulate = Color.WHITE
+		btn.self_modulate = BTN_TINT.get(String(btn.name), BTN_WHITE)
+
+
 func _ready() -> void:
 	look_pad.blocker = is_over_button
+	_light_buttons()
 	for btn in _all_buttons():
 		_fit_icon(btn)
 		btn.pressed.connect(_on_btn_feedback.bind(btn, true))
@@ -152,4 +180,4 @@ func _on_btn_feedback(btn: TouchScreenButton, down: bool) -> void:
 
 func _refresh_sprint_visual() -> void:
 	if sprint_btn:
-		sprint_btn.modulate = Color(0.2, 0.9, 1.0) if sprint_on else Color(1, 1, 1, 0.75)
+		sprint_btn.self_modulate = Color(0.2, 0.9, 1.0, 0.8) if sprint_on else BTN_WHITE

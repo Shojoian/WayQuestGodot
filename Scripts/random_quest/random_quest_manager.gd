@@ -275,15 +275,26 @@ func _spawn_giver(key: String) -> void:
 	var door_in := Vector3(AmbientStudent.DOOR_X - 1.5, FLOOR_Y, AmbientStudent.DOOR_Z)
 	var aisle := Vector3(AmbientStudent.AISLE_X, FLOOR_Y, AmbientStudent.DOOR_Z)
 	_giver_spawn = Vector3(AmbientStudent.DOOR_X + 3.0, FLOOR_Y, AmbientStudent.DOOR_Z)
+	var entrance := _entrance()
+	var extra: Array[Vector3] = []
+	if entrance != Vector3.INF:
+		# Entrance_to_Random_Quest in COC_Base: the giver appears there and leaves there
+		_giver_spawn = entrance
+		extra = _entrance_route(entrance)
+		door_in = extra[0]
 	# Down the aisle to the player's row; when the player stands in the aisle, stop a few steps short.
 	var row_z := origin.z
 	if absf(origin.x - AmbientStudent.AISLE_X) < TALK_DISTANCE:
 		row_z = origin.z - signf(origin.z - AmbientStudent.DOOR_Z) * TALK_DISTANCE
 	_giver_stand = Vector3(AmbientStudent.AISLE_X, FLOOR_Y, row_z)
 	_giver_route = [door_in, aisle]
+	if not extra.is_empty():
+		_giver_route = extra
+		_giver_route.append(aisle)
 	_leave_route = []
 	_giver.global_position = _giver_spawn
-	_giver.rotation.y = atan2(-1.0, 0.0)        # facing the room (-x)
+	var first := door_in - _giver_spawn
+	_giver.rotation.y = atan2(-first.x, -first.z) if Vector2(first.x, first.z).length() > 0.1 else atan2(1.0, 0.0)   # facing the way in
 	_giver_human.anim_player.speed_scale = GIVER_SPEED / (_giver_human.body_height * 1.06)
 	_giver_human.anim_player.play(&"walk")
 	_leaving = false
@@ -353,9 +364,19 @@ func _walk_giver_away(delta: float) -> void:
 		_giver_human.look_target = null
 		_giver_human.anim_player.speed_scale = GIVER_SPEED / (_giver_human.body_height * 1.06)
 		_giver_human.anim_player.play(&"walk")
+	# The body turned to the player while talking (look_target turns the humanoid inside _giver):
+	# straighten it, so the giver walks out facing the way they go and not backwards.
+	_giver_human.rotation.y = lerp_angle(_giver_human.rotation.y, 0.0, clampf(delta * 8.0, 0.0, 1.0))
 	if _leave_route.is_empty():          # back out the way they came: aisle, door, outside
-		_leave_route = [Vector3(AmbientStudent.AISLE_X, FLOOR_Y, AmbientStudent.DOOR_Z),
-				Vector3(AmbientStudent.DOOR_X - 1.5, FLOOR_Y, AmbientStudent.DOOR_Z), _giver_spawn]
+		_leave_route = [Vector3(AmbientStudent.AISLE_X, FLOOR_Y, AmbientStudent.DOOR_Z)]
+		var entrance := _entrance()
+		if entrance != Vector3.INF:
+			var back := _entrance_route(entrance)
+			back.reverse()
+			_leave_route.append_array(back)
+		else:
+			_leave_route.append(Vector3(AmbientStudent.DOOR_X - 1.5, FLOOR_Y, AmbientStudent.DOOR_Z))
+		_leave_route.append(_giver_spawn)
 	var to := _leave_route[0] - _giver.global_position
 	to.y = 0.0
 	if to.length() < 0.6 and _leave_route.size() > 1:
@@ -370,6 +391,23 @@ func _walk_giver_away(delta: float) -> void:
 	var dir := to.normalized()
 	_giver.global_position += dir * GIVER_SPEED * delta
 	_giver.rotation.y = lerp_angle(_giver.rotation.y, atan2(-dir.x, -dir.z), clampf(delta * 6.0, 0.0, 1.0))
+
+
+## Where givers come in and go out: the Entrance_to_Random_Quest node in COC_Base, on the floor.
+## Vector3.INF when the scene has none (then the classroom door is used).
+func _entrance() -> Vector3:
+	var e := host.find_child("Entrance_to_Random_Quest", true, false) as Node3D if host else null
+	if e == null:
+		return Vector3.INF
+	return Vector3(e.global_position.x, FLOOR_Y, e.global_position.z)
+
+
+## From the entrance to the cross aisle at the old door: a step into the room, then along the wall
+## clear of the parts cabinet, so the giver never walks through the benches or the cabinet.
+func _entrance_route(entrance: Vector3) -> Array[Vector3]:
+	var inside_x := entrance.x - ENTRANCE_STEP_IN
+	return [Vector3(inside_x, FLOOR_Y, entrance.z), Vector3(inside_x, FLOOR_Y, AmbientStudent.DOOR_Z)]
+const ENTRANCE_STEP_IN := 3.5      # metres into the room; the parts cabinet reaches 2.5 m from the wall
 
 
 func _face_player() -> void:
@@ -1018,6 +1056,10 @@ func _build_hud() -> void:
 	_card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_card.custom_minimum_size = Vector2(340, 0)
 	_card.visible = false
+	if _touch:
+		# Phones: the room is frozen while the giver talks; without this the card's Skip job button
+		# (a phone has no X key) could not be tapped until the briefing was over.
+		_card.process_mode = Node.PROCESS_MODE_ALWAYS
 	top_wrap.add_child(_card)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 3)

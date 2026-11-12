@@ -343,7 +343,7 @@ var _take_seconds := 0.0
 ## No turning as it comes off: straight out from the case, fading, then up from below into the hands.
 func take_panel(seconds: float) -> void:
 	if _panel_copy(2.0):
-		hand(&"Pickup")
+		hand(&"Open")         # the side panel comes off the case
 		_own_panel_materials()
 		_panel_goal = 2.0
 		_take_seconds = seconds
@@ -375,7 +375,7 @@ func place_panel(done: Callable) -> void:
 	if _carried == null and not _panel_copy(1.5):
 		done.call()
 		return
-	hand(&"Insert")
+	hand(&"Place")
 	_panel_done = done
 	_panel_t = maxf(_panel_t, 1.0)
 	_place_t = 0.0

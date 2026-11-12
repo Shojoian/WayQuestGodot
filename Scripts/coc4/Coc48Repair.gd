@@ -174,6 +174,8 @@ func _ups_pos() -> Vector3:
 ## One step at a time: nothing is offered out of order, and an open PC cannot be closed mid-repair.
 func extra_targets() -> Array:
 	var out: Array = []
+	if clip == null:
+		return out      # the room is still being set up (_build runs a moment after the scene opens)
 	if not ticket_read:
 		return [["ticket", clip.global_position + Vector3(0, 0.2, 0), 1.2, "Read the job ticket"]]
 	if not (ppe.gloves and ppe.mask):
@@ -269,7 +271,7 @@ func room_action(id: String) -> void:
 			main_ups(false)
 			_job_progress()
 		"unplug":
-			hand(&"Plug")
+			hand(&"Pull")
 			unplugged = true
 			power_cable(false)
 			_job_progress()
@@ -330,7 +332,7 @@ func _leave_hands(part: Node3D) -> void:
 
 ## The part comes up from where it is into the hands; a big one between both hands.
 func _lift_part(from: Vector3, node_name: String) -> void:
-	hand(&"Pickup")
+	hand(&"Pull")       # out of the PC
 	var part := centred_part(PARTS + FAULTS[fault]["file"], node_name, 0.4)
 	part.global_position = from
 	_held = part
@@ -350,7 +352,7 @@ func _lift_part(from: Vector3, node_name: String) -> void:
 
 ## Into the bin: an arc from the hands, then it drops in.
 func _throw_part() -> void:
-	hand(&"Use")
+	hand(&"Throw")
 	var part := _held
 	_held = null
 	_follow = null
@@ -367,7 +369,7 @@ func _throw_part() -> void:
 
 ## Both hands (one for RAM) set the part into the PC, then the real one shows.
 func _fit_part() -> void:
-	hand(&"Insert")
+	hand(&"Insert" if fault == "ram" else &"Place")
 	var part := _held
 	_held = null
 	_follow = null

@@ -247,9 +247,16 @@ func speak(text: String, voice_type: String = "sophie") -> void:
 		print("[TTSManager] Failed to initiate API request, falling back to native TTS.")
 		_fallback_native(clean_text, voice_type)
 
+## Phones: the system voice is only set up when audio/general/text_to_speech is on, which it is not;
+## calling it anyway only logs "Text to Speech not initialized". Desktop is unchanged.
+func _native_tts_ready() -> bool:
+	return not OS.has_feature("mobile") or bool(ProjectSettings.get_setting("audio/general/text_to_speech", false))
+
+
 func stop() -> void:
 	# Stop native TTS
-	DisplayServer.tts_stop()
+	if _native_tts_ready():
+		DisplayServer.tts_stop()
 	
 	# Stop custom player
 	if audio_player and audio_player.playing:
@@ -362,6 +369,8 @@ func _play_stream(stream: AudioStream, voice_type: String) -> void:
 	audio_player.play()
 
 func _fallback_native(text: String, voice_type: String) -> void:
+	if not _native_tts_ready():
+		return      # phones: no system voice set up (picking a voice would log the same error)
 	var voice_id = ""
 	var pitch = 1.0
 	var rate = 1.0
@@ -390,4 +399,5 @@ func _fallback_native(text: String, voice_type: String) -> void:
 		speech_vol = global.speech_volume
 		
 	var volume = int(speech_vol * 100.0)
-	DisplayServer.tts_speak(text, voice_id, volume, pitch, rate)
+	if _native_tts_ready():
+		DisplayServer.tts_speak(text, voice_id, volume, pitch, rate)

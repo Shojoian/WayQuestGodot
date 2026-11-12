@@ -98,10 +98,20 @@ func _begin_walk_in(index: int) -> void:
 	var seat := global_position
 	_path = [Vector3(DOOR_X - 1.5, seat.y, DOOR_Z), Vector3(AISLE_X, seat.y, DOOR_Z),
 			Vector3(AISLE_X, seat.y, seat.z), seat]
+	var start := Vector3(DOOR_X + 3.0, seat.y, DOOR_Z)
+	# Random Quests: in through Entrance_to_Random_Quest (COC_Base), like the quest givers: a step into
+	# the room, along the wall clear of the parts cabinet, then the same aisle as before.
+	var entrance := host.find_child("Entrance_to_Random_Quest", true, false) as Node3D if Global.is_random_quest else null
+	if entrance:
+		var e := entrance.global_position
+		var inside_x := e.x - RandomQuestManager.ENTRANCE_STEP_IN
+		start = Vector3(e.x, seat.y, e.z)
+		_path = [Vector3(inside_x, seat.y, e.z), Vector3(inside_x, seat.y, DOOR_Z), Vector3(AISLE_X, seat.y, DOOR_Z),
+				Vector3(AISLE_X, seat.y, seat.z), seat]
 	var chair := get_node_or_null("Chair")
 	if chair:
 		chair.reparent(host)             # the chair stays at the seat (before the student moves to the door)
-	global_position = Vector3(DOOR_X + 3.0, seat.y, DOOR_Z)
+	global_position = start
 	humanoid.position = Vector3.ZERO
 	_wait = index * 4.0 + randf_range(0.5, 2.0)
 	visible = false

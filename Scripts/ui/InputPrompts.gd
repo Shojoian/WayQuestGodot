@@ -59,6 +59,7 @@ static func _build_rules() -> void:
 	_both("right-click or click", "tap")
 	_both("double-click", "double-tap")
 	_both("left-click", "tap")
+	_both("left click", "tap")
 	_both("click\\b", "tap")
 	# Key hints on buttons and labels: "Exit Monitor [ESC]", "Inventory [I]", "Run... [Win + R]",
 	# "Stand Up (E)". On a phone the button itself is tapped.

@@ -537,7 +537,7 @@ const ALL_MISSIONS_UNLOCKED_FOR := [27]     # 27 = "test" (Grade 11 ICT)
 ## editor (never an exported game).
 func _locked_by(index: int) -> String:
 	if Global.is_teacher() or Global.is_admin() or OS.has_feature("editor") \
-			or Global.logged_in_user_id in ALL_MISSIONS_UNLOCKED_FOR:
+			or Global.logged_in_user_id in ALL_MISSIONS_UNLOCKED_FOR or Global.is_test_account():
 		return ""
 	if index <= 0:
 		return ""

@@ -2634,7 +2634,11 @@ func _process(delta: float) -> void:
 						interact_visible = true
 						interact_label   = "🔧 Remove " + get("pointed_ram_name")
 				else:
-					interact_visible = false
+					# A mission's own seated action that the PC does with E (thermal paste...)
+					var extra := _mobile_seated_action()
+					interact_visible = extra != ""
+					if extra != "":
+						interact_label = extra
 		elif is_crimping_mode:
 			interact_visible = false
 		else:
@@ -2687,7 +2691,10 @@ func _update_arms_visibility() -> void:
 		var arms_node := _arms_node as ViewmodelArms
 		if arms_node:
 			var kind := _arm_action_for_interact()
-			if kind != &"Use" or not _is_holding_anything_for_arms():
+			# A mission that already chose the motion for this press (Pull, Throw...) keeps it.
+			if arms_node.just_started_action():
+				pass
+			elif kind != &"Use" or not _is_holding_anything_for_arms():
 				arms_node.play_action(kind)
 				_arms_interact_timer = 2.2
 	elif Input.is_action_pressed("use_tool"):
@@ -2726,6 +2733,11 @@ func _put_dragged_part_in_hand(dragged: DraggableComponent) -> void:
 		if _held_part_view:
 			_held_part_view.show_part_in_hand("", null)
 		if _last_dragged_part != "":
+			var sm_placed = get_state_manager()
+			if sm_placed and sm_placed.is_part_installed(_last_dragged_part):
+				# The part went into the PC: the hand pushes small ones in and sets big ones down.
+				var small: bool = _last_dragged_part.begins_with("RAM") or _last_dragged_part in ["CPU", "SSD"]
+				_arm_action(&"Insert" if small else &"Place")
 			_after_part_placed(_last_dragged_part)
 			_last_dragged_part = ""
 		return
@@ -2766,10 +2778,19 @@ func _arm_action_for_interact() -> StringName:
 	if _is_holding_tool_item():
 		return &"Use"
 	var target := _interact_target_name()
+	for w in ["bin", "trash", "garbage", "waste", "basura"]:
+		if target.contains(w):
+			return &"Throw" if _is_holding_anything_for_arms() else &"Push"
+	for w in ["door", "drawer", "cabinet", "locker", "cover", "lid"]:
+		if target.contains(w):
+			return &"Open"
+	for w in ["screw", "knob"]:
+		if target.contains(w):
+			return &"Twist"
 	for w in ["button", "switch", "ups", "power", "monitor", "keyboard", "mouse", "router", "socket", "port", "key"]:
 		if target.contains(w):
 			return &"Push"
-	for w in ["usb", "cable", "brush", "spray", "cloth", "sprayer", "tool", "panel"]:
+	for w in ["usb", "cable", "brush", "spray", "cloth", "sprayer", "tool", "panel", "clipboard", "ticket", "paper", "page", "sheet", "card", "box"]:
 		if target.contains(w):
 			return &"Pickup"
 	return &"Use"
@@ -8481,6 +8502,12 @@ func set_mobile_show_dpad(v: bool) -> void:
 		_touch.show_button("jump", v)
 		_touch.show_button("use_tool", v)
 
+## Phones, seated at the workstation: a label for the Interact button when the mission has an action
+## there that the PC does with E (overridden by missions); "" keeps the button hidden.
+func _mobile_seated_action() -> String:
+	return ""
+
+
 func set_mobile_show_interact(v: bool, label: String = "") -> void:
 	if is_instance_valid(_touch):
 		_touch.show_button("interact", v)
@@ -10392,6 +10419,7 @@ func _open_pc2_run_dialog() -> void:
 
 # --- TOUCH LONG PRESS HELPER ---
 func _setup_touch_long_press(target_node: Control, callback: Callable) -> void:
+	target_node.set_meta("has_long_press", true)      # the phone-wide long press (MobileTuner) leaves it alone
 	var press_state = {"active": false}
 	target_node.gui_input.connect(func(event: InputEvent):
 		if event is InputEventScreenTouch:

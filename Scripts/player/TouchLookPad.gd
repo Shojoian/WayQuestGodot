@@ -26,6 +26,15 @@ var _accum: Vector2 = Vector2.ZERO
 var _strength: Vector2 = Vector2.ZERO
 
 
+## Settings > Sensitivity turns the touch look too: the default 0.003 keeps full_speed_px, a higher
+## value needs a shorter, slower swipe for the same turn.
+const DEFAULT_SENS := 0.003
+
+
+func _full_speed() -> float:
+	return full_speed_px * DEFAULT_SENS / clampf(float(Global.mouse_sensitivity), 0.0005, 0.05)
+
+
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -52,7 +61,7 @@ func _input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if _touch_index == -1 or delta <= 0.0:
 		return
-	var target := (_accum / delta) / full_speed_px
+	var target := (_accum / delta) / _full_speed()
 	if invert_y:
 		target.y = -target.y
 	_accum = Vector2.ZERO

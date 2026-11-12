@@ -51,6 +51,12 @@ var grip: float = 0.0
 var squeeze: float = 0.0
 ## 0..1: index finger out, other fingers curled (pressing a button).
 var point: float = 0.0
+## Where the glb arm is, set by the clips (Push, Throw...). _process puts the arm there every frame.
+var arm_pos := Vector3.ZERO
+var arm_rot := Vector3.ZERO
+## How much of the clips' movement is used: a small motion of the hand and wrist, not the whole arm.
+const HAND_ONLY_MOVE := 0.22
+const HAND_ONLY_TURN := 0.6
 ## Working motion while a tool is in use: &"brush", &"wipe", &"spray", &"blow" or &"" (none).
 var work_kind: StringName = &""
 ## Where the hand reaches while it works, added to the working motion (COC 4: up to the crosshair).
@@ -69,7 +75,7 @@ var _work_amount: float = 0.0
 var _work_phase: float = 0.0
 var _work_squeeze: float = 0.0
 ## One-shot interaction clips. Each also returns to the resting clip when it ends.
-const ACTION_CLIPS: Array[StringName] = [&"Use", &"Push", &"Insert", &"Plug", &"Pickup"]                 # extra short curl used by the Use clip
+const ACTION_CLIPS: Array[StringName] = [&"Use", &"Push", &"Insert", &"Plug", &"Pickup", &"Throw", &"Place", &"Twist", &"Pull", &"Open"]
 ## "right" or "left": the only hand that is drawn (set from Global.dominant_hand).
 var dominant_hand: String = "right"
 var _bob_time: float = 0.0
@@ -190,8 +196,14 @@ func _process(delta: float) -> void:
 	_sway_root.position = (bob + _sway_offset + _impulse + lowered + work_pos) * view_scale
 	_sway_root.rotation = work_rot
 	if _arm and _uses_glb():
-		_arm.position = _rest_pos(1.0).lerp(FLAT_POS * view_scale, _work_open)
-		_arm.rotation_degrees = _rest_rot(1.0).lerp(FLAT_ROT, _work_open)
+		# arm_pos / arm_rot are what the clips animate (the rest pose when no clip moves the arm)
+		# Only the hand moves: the clips' reach is kept small so the arm and sleeve stay where they rest.
+		var rest_p := _rest_pos(1.0)
+		var rest_r := _rest_rot(1.0)
+		var hand_p := rest_p + (arm_pos - rest_p) * HAND_ONLY_MOVE
+		var hand_r := rest_r + (arm_rot - rest_r) * HAND_ONLY_TURN
+		_arm.position = hand_p.lerp(FLAT_POS * view_scale, _work_open)
+		_arm.rotation_degrees = hand_r.lerp(FLAT_ROT, _work_open)
 	_pose_fingers()
 
 
@@ -392,6 +404,13 @@ func play_action(kind: StringName) -> void:
 		return       # already doing it (the generic key-press guess and the real event can both ask)
 	if anim_player.has_animation(clip):
 		anim_player.play(clip)
+		_action_ms = Time.get_ticks_msec()
+
+
+var _action_ms := -100000
+## True for a moment after a motion started: the generic guess for a key press leaves it alone.
+func just_started_action() -> bool:
+	return Time.get_ticks_msec() - _action_ms < 150
 
 
 func is_action_playing() -> bool:
@@ -509,6 +528,8 @@ func _make_arm_glb(arm_name: String, side: float) -> Node3D:
 	_model.add_child(arm)
 	arm.position = _rest_pos(side)
 	arm.rotation_degrees = _rest_rot(side)
+	arm_pos = _rest_pos(1.0)
+	arm_rot = _rest_rot(1.0)
 	# Mirroring the whole arm (negative X scale) gives the left hand; held items follow it.
 	arm.scale = Vector3(side, 1.0, 1.0)
 	scene.scale = Vector3.ONE * view_scale
@@ -667,8 +688,9 @@ func _add_action_clips(lib: AnimationLibrary, side: float) -> void:
 	var vs := view_scale
 	var rp := _rest_pos(side)
 	var rr := _rest_rot(side)
-	var gp := _grip_pos(side)
-	var gr := _grip_rot(side)
+	# The hand holds things where it rests (that look stays as it is): every motion starts and ends there.
+	var gp := rp
+	var gr := rr
 
 	# Push: lift the hand, point with the index finger, jab forward twice, lower again.
 	var push := _new_clip(1.0, false)
@@ -718,6 +740,68 @@ func _add_action_clips(lib: AnimationLibrary, side: float) -> void:
 	_key(pick, ":squeeze", [[0.0, 0.0], [0.8, 0.0]])
 	lib.add_animation("Pickup", pick)
 
+	# Throw (into a bin): the fist comes up over the bin, a flick down and forward, the fingers open
+	# to let go, and the hand goes back to rest.
+	var throw := _new_clip(0.9, false)
+	var t1 := gp + Vector3(-0.06 * side, 0.10, -0.06) * vs
+	var t1r := gr + Vector3(-18, -4 * side, 10 * side)
+	var t2 := gp + Vector3(-0.08 * side, -0.02, -0.20) * vs
+	var t2r := gr + Vector3(22, -6 * side, 14 * side)
+	_key(throw, ARM + ":position", [[0.0, gp], [0.22, t1], [0.4, t2], [0.52, t2], [0.9, rp]])
+	_key(throw, ARM + ":rotation_degrees", [[0.0, gr], [0.22, t1r], [0.4, t2r], [0.52, t2r], [0.9, rr]])
+	_key(throw, ":grip", [[0.0, 1.0], [0.36, 1.0], [0.46, 0.0], [0.9, 0.0]])
+	_key(throw, ":point", [[0.0, 0.0], [0.9, 0.0]])
+	_key(throw, ":squeeze", [[0.0, 0.0], [0.9, 0.0]])
+	lib.add_animation("Throw", throw)
+
+	# Place (set a thing down or into its place): the fist goes forward and down, opens, and comes back.
+	var place := _new_clip(1.0, false)
+	var pl1 := gp + Vector3(-0.08 * side, -0.05, -0.18) * vs
+	var pl1r := gr + Vector3(14, -6 * side, 10 * side)
+	_key(place, ARM + ":position", [[0.0, gp], [0.35, pl1], [0.6, pl1 + Vector3(0, -0.01, 0) * vs], [1.0, rp]])
+	_key(place, ARM + ":rotation_degrees", [[0.0, gr], [0.35, pl1r], [0.6, pl1r], [1.0, rr]])
+	_key(place, ":grip", [[0.0, 1.0], [0.4, 1.0], [0.58, 0.0], [1.0, 0.0]])
+	_key(place, ":point", [[0.0, 0.0], [1.0, 0.0]])
+	_key(place, ":squeeze", [[0.0, 0.0], [1.0, 0.0]])
+	lib.add_animation("Place", place)
+
+	# Twist (a screw or a knob): reach out, close on it and turn the wrist back and forth.
+	var twist := _new_clip(1.3, false)
+	var tw1 := rp + Vector3(-0.08 * side, 0.08, -0.15) * vs
+	var tw1r := rr + Vector3(-8, -6 * side, 20 * side)
+	var turn := Vector3(0, 0, 32 * side)
+	_key(twist, ARM + ":position", [[0.0, rp], [0.25, tw1], [1.05, tw1], [1.3, rp]])
+	_key(twist, ARM + ":rotation_degrees", [[0.0, rr], [0.25, tw1r], [0.45, tw1r + turn], [0.6, tw1r], [0.8, tw1r + turn], [0.95, tw1r], [1.3, rr]])
+	_key(twist, ":grip", [[0.0, 0.0], [0.25, 0.7], [1.05, 0.7], [1.3, 0.0]])
+	_key(twist, ":point", [[0.0, 0.0], [1.3, 0.0]])
+	_key(twist, ":squeeze", [[0.0, 0.0], [1.3, 0.0]])
+	lib.add_animation("Twist", twist)
+
+	# Pull (unplug a cable, take a part out): reach, close the fist, a firm tug back, let go.
+	var pull := _new_clip(1.0, false)
+	var pu1 := rp + Vector3(-0.08 * side, 0.04, -0.18) * vs
+	var pu1r := rr + Vector3(-6, -8 * side, 14 * side)
+	var pu2 := pu1 + Vector3(0, 0.01, 0.10) * vs
+	_key(pull, ARM + ":position", [[0.0, rp], [0.28, pu1], [0.4, pu1], [0.55, pu2], [0.7, pu2], [1.0, rp]])
+	_key(pull, ARM + ":rotation_degrees", [[0.0, rr], [0.28, pu1r], [0.55, pu1r + Vector3(-6, 0, 0)], [1.0, rr]])
+	_key(pull, ":grip", [[0.0, 0.0], [0.28, 0.0], [0.4, 1.0], [0.7, 1.0], [0.85, 0.0], [1.0, 0.0]])
+	_key(pull, ":point", [[0.0, 0.0], [1.0, 0.0]])
+	_key(pull, ":squeeze", [[0.0, 0.0], [1.0, 0.0]])
+	lib.add_animation("Pull", pull)
+
+	# Open (a door, a drawer, a case panel): reach to its edge, grab and swing it aside.
+	var open := _new_clip(1.1, false)
+	var o1 := rp + Vector3(-0.12 * side, 0.06, -0.17) * vs
+	var o1r := rr + Vector3(-6, -10 * side, 16 * side)
+	var o2 := o1 + Vector3(0.12 * side, 0.0, 0.06) * vs
+	var o2r := o1r + Vector3(0, 18 * side, 0)
+	_key(open, ARM + ":position", [[0.0, rp], [0.3, o1], [0.42, o1], [0.75, o2], [1.1, rp]])
+	_key(open, ARM + ":rotation_degrees", [[0.0, rr], [0.3, o1r], [0.42, o1r], [0.75, o2r], [1.1, rr]])
+	_key(open, ":grip", [[0.0, 0.0], [0.3, 0.0], [0.42, 0.8], [0.75, 0.8], [0.9, 0.0], [1.1, 0.0]])
+	_key(open, ":point", [[0.0, 0.0], [1.1, 0.0]])
+	_key(open, ":squeeze", [[0.0, 0.0], [1.1, 0.0]])
+	lib.add_animation("Open", open)
+
 
 func _build_animations() -> void:
 	anim_player = AnimationPlayer.new()
@@ -729,7 +813,7 @@ func _build_animations() -> void:
 
 
 func _build_animations_into(player: AnimationPlayer) -> void:
-	var side := _side()
+	var side := 1.0 if _uses_glb() else _side()      # the glb arm is placed for the right side (_process)
 	var lib := AnimationLibrary.new()
 	var rp := _rest_pos(side)
 	var rr := _rest_rot(side)
@@ -749,8 +833,10 @@ func _build_animations_into(player: AnimationPlayer) -> void:
 
 	# Grab: the hand comes towards the middle and the fingers close around the item.
 	var grab := _new_clip(0.3, false)
-	_key(grab, ARM + ":position", [[0.0, rp], [0.3, _grip_pos(side)]])
-	_key(grab, ARM + ":rotation_degrees", [[0.0, rr], [0.3, _grip_rot(side)]])
+	var grab_to := rp if _uses_glb() else _grip_pos(side)       # glb: held where it rests
+	var grab_rot := rr if _uses_glb() else _grip_rot(side)
+	_key(grab, ARM + ":position", [[0.0, rp], [0.3, grab_to]])
+	_key(grab, ARM + ":rotation_degrees", [[0.0, rr], [0.3, grab_rot]])
 	if _uses_glb():
 		_key(grab, ":grip", [[0.0, 0.0], [0.3, 1.0]])
 		_key(grab, ":squeeze", [[0.0, 0.0], [0.3, 0.0]])
@@ -778,7 +864,7 @@ func _build_animations_into(player: AnimationPlayer) -> void:
 	if _uses_glb():
 		_add_action_clips(lib, side)
 	else:
-		for k in [&"Push", &"Insert", &"Plug", &"Pickup"]:
+		for k in [&"Push", &"Insert", &"Plug", &"Pickup", &"Throw", &"Place", &"Twist", &"Pull", &"Open"]:
 			lib.add_animation(k, use.duplicate())
 
 	player.add_animation_library("", lib)
@@ -793,6 +879,13 @@ func _new_clip(length: float, looped: bool) -> Animation:
 
 func _key(anim: Animation, path: String, keys: Array) -> void:
 	var t := anim.add_track(Animation.TYPE_VALUE)
+	if _uses_glb():
+		# The glb arm is placed by _process from arm_pos / arm_rot (it also lays the hand flat for
+		# COC 4.9), so the clips move those instead of the node itself.
+		if path == ARM + ":position":
+			path = ":arm_pos"
+		elif path == ARM + ":rotation_degrees":
+			path = ":arm_rot"
 	anim.track_set_path(t, path)
 	anim.track_set_interpolation_type(t, Animation.INTERPOLATION_CUBIC if keys.size() > 2 else Animation.INTERPOLATION_LINEAR)
 	for k in keys:

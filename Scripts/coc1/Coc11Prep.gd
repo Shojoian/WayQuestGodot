@@ -50,7 +50,7 @@ const BIN_ORDER := ["recycle", "ewaste", "general"]   # left to right
 const BIN_NODES := {"recycle": "Office_Bin_1_Recycle", "ewaste": "Office_Bin_2_EWaste", "general": "Office_Bin_3_General"}
 
 const TOOLS := {
-	"paste": {"key": KEY_C, "name": "Thermal Paste", "icon": "🧴"},
+	"paste": {"key": KEY_C, "name": "Thermal Paste", "icon": ""},
 }
 
 const SPEC_TEXT := "[b]UNIT PC-01: SYSTEM REQUIREMENTS[/b]\n" \
@@ -460,7 +460,7 @@ func _place(target: String) -> void:
 	tw.tween_property(node, "global_position", drop + Vector3(0, 0.4, 0), 0.25).set_trans(Tween.TRANS_SINE)
 	tw.tween_property(node, "global_position", drop - Vector3(0, 0.3, 0), 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_callback(node.queue_free)
-	_host._arm_action(&"Use")
+	_host._arm_action(&"Place" if target == "toolbox" else &"Throw")
 	GameAudio.play("place", -6.0)
 	var where := "toolbox (Reuse)" if target == "toolbox" else "%s bin" % BIN_NAMES[target]
 	_say("✓ %s → %s" % [info["name"], where])
@@ -472,7 +472,7 @@ func _return_tools() -> void:
 	_set_held_tool("")
 	tools_returned = true
 	_toolbar.visible = false
-	_host._arm_action(&"Use")
+	_host._arm_action(&"Place")
 	var drop := load("res://Sounds/dropping_item.mp3") as AudioStream
 	if drop:
 		_sfx.stream = drop
@@ -998,7 +998,7 @@ func _build_ui() -> void:
 	_ui.add_child(_toolbar)
 	for t in TOOLS:
 		var b := Button.new()
-		b.text = "%s %s%s" % [TOOLS[t]["icon"], TOOLS[t]["name"], _key_suffix(t)]
+		b.text = ("%s %s%s" % [TOOLS[t]["icon"], TOOLS[t]["name"], _key_suffix(t)]).strip_edges()
 		b.custom_minimum_size = Vector2(0, UITheme.MIN_TOUCH)
 		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(_on_tool_pressed.bind(t))
@@ -1089,7 +1089,7 @@ func _key_suffix(tool: String) -> String:
 
 func _tool_hint(tool: String) -> String:
 	if _host._is_mobile():
-		return "tap %s %s" % [TOOLS[tool]["icon"], TOOLS[tool]["name"]]
+		return ("tap %s %s" % [TOOLS[tool]["icon"], TOOLS[tool]["name"]]).replace("  ", " ")
 	return "key %s" % OS.get_keycode_string(TOOLS[tool]["key"])
 
 

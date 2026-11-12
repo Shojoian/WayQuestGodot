@@ -870,6 +870,10 @@ func _input(event: InputEvent) -> void:
 		return
 
 	if waiting_to_approach_model:
+		if _mobile_interact(event) and is_near_quest_model:
+			get_viewport().set_input_as_handled()
+			_on_player_approached_model()
+			return
 		if event is InputEventKey and event.pressed:
 			if event.keycode == KEY_E and is_near_quest_model:
 				get_viewport().set_input_as_handled()
@@ -928,9 +932,13 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				_trigger_interact_selected_part()
 				return
+		if _mobile_interact(event) and selected_part_name != "":
+			get_viewport().set_input_as_handled()
+			_trigger_interact_selected_part()
+			return
 			
 	# Interact key (E) handler for physical boards
-	if event is InputEventKey and event.pressed and event.keycode == KEY_E:
+	if (event is InputEventKey and event.pressed and event.keycode == KEY_E) or _mobile_interact(event):
 		if is_near_slot_0 and _is_ram_in_slot("DEFECTIVE PARTS SLOT") and Global.active_simulator_quest != 1:
 			get_viewport().set_input_as_handled()
 			_return_ram_to_motherboard("RAM_000")
@@ -2762,3 +2770,9 @@ func _update_quest_blinking_highlights() -> void:
 			set_node_blink_glow(usb_node, false)
 		if usb_insert_node:
 			set_node_blink_glow(usb_insert_node, false)
+
+
+## Phones: the on-screen Interact button sends the "interact" action, not the E key these handlers
+## were written for.
+func _mobile_interact(event: InputEvent) -> bool:
+	return _is_mobile() and event.is_action_pressed("interact") and not event.is_echo()

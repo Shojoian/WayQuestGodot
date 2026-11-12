@@ -75,6 +75,8 @@ func _on_mission_completed(quest_id: int) -> void:
 		return                              # COC missions only
 	var deck := _load_deck()
 	var quizzed := _quizzed_missions(deck, quest_id)
+	if Global.is_test_account():
+		quizzed.erase(str(quest_id))        # test accounts get the quiz every time, like a new account
 	if quizzed.has(str(quest_id)):
 		_save_deck(deck)                    # keeps a list seeded just now
 		return                              # a retry: this mission already gave its quiz
@@ -82,8 +84,39 @@ func _on_mission_completed(quest_id: int) -> void:
 		_save_deck(deck)
 		return                              # one quiz at a time: the waiting one is shown first
 	quizzed.append(str(quest_id))
-	deck["pending"] = _draw(deck, questions_per_quiz)
+	deck["pending"] = _draw_for_mission(quest_id, questions_per_quiz)
 	_save_deck(deck)
+
+
+## The quiz after a mission asks about that mission: its own questions first (tagged "COC 1.1" in
+## the bank), then others of the same COC (1.x), then general ones, until there are `n`. Missions
+## without their own questions (1.6, 2.5, 3.6 to 3.9, 4.7 to 4.9) take their COC's and general ones.
+func _draw_for_mission(quest_id: int, n: int) -> Array:
+	var tag := "COC %d.%d" % [quest_id / 10, quest_id % 10]
+	var family := "COC %d." % (quest_id / 10)
+	var own: Array = []
+	var same_coc: Array = []
+	var general: Array = []
+	for q in _load_questions():
+		if not (q is Dictionary) or String(q.get("id", "")) == "":
+			continue
+		var coc := String(q.get("coc", ""))
+		if coc == tag:
+			own.append(String(q["id"]))
+		elif coc.begins_with(family):
+			same_coc.append(String(q["id"]))
+		elif coc == "General":
+			general.append(String(q["id"]))
+	own.shuffle()
+	same_coc.shuffle()
+	general.shuffle()
+	var out: Array = []
+	for group in [own, same_coc, general]:
+		for id in group:
+			if out.size() >= n:
+				return out
+			out.append(id)
+	return out
 
 
 ## The missions (as strings) that already gave this player their quiz, stored in the player's deck.

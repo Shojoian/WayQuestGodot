@@ -356,7 +356,7 @@ func _put(where: String) -> void:
 		say(String(spec["why"]), true)
 		return
 	say(String(spec["why"]))
-	hand(&"Use")
+	hand(&"Place" if where == "toolbox" else &"Throw")
 	var thrown := _held
 	var drop := bin_pos(where) if where != "toolbox" else toolbox_pos()
 	_held = null

@@ -1,6 +1,6 @@
 # Scripts/free_build/parts_drawer.gd
-# Free Build "Parts drawer": a tab on the left edge that slides a drawer of PC parts out over the HUD,
-# and a low-poly cabinet next to the workstation whose top drawer slides open in sync.
+# Random Quests "Parts drawer": a tab on the left edge that slides a drawer of PC parts out over the
+# HUD, and the parts_cabinet model in the room (the same one as Free Build).
 # Each part is a card (available / locked until its dependencies are installed / installed).
 # Tapping an available card puts the part in the player's hand; tapping an installed card selects it
 # so it can be removed again. Works only through the host's existing part methods.
@@ -14,8 +14,6 @@ var _list: VBoxContainer
 var _open: bool = false
 var _tween: Tween
 var _cabinet: Node3D
-var _cabinet_drawer: Node3D
-var _cabinet_tween: Tween
 var _refresh_timer: float = 0.0
 var _last_signature: String = ""
 
@@ -24,10 +22,34 @@ const TAB_W := 46.0
 const TOP := 74.0
 const FLOOR_Y := 2.67
 
-const TYPE_ICONS := {
-	"Motherboard": "🟩", "CPU": "🔲", "Cooler": "🌀", "RAM": "🟦", "PSU": "🔋",
-	"Storage": "💽", "CasePanel": "🧱", "GPU": "🎮",
+## The same pictures as Free Build's inventory (res://assets/Icons), by part.
+const ICONS := "res://assets/Icons/"
+const PART_ICONS := {
+	"Motherboard": "Motherboard_icon.png", "CPU": "Cpu_Icon.png", "CPUCooler": "Cpu_Fan_Icon.png",
+	"RAM_000": "Ram_Icon.png", "RAM_001": "Ram_Icon.png", "PSU": "Psu_Icon.png",
+	"SSD": "Ssd_Icon.png", "HDD": "Hdd_Icon.png", "CasePanel": "Side_Panel_Icon.png",
 }
+const TYPE_ICONS := {
+	"Motherboard": "Motherboard_icon.png", "CPU": "Cpu_Icon.png", "Cooler": "Cpu_Fan_Icon.png",
+	"RAM": "Ram_Icon.png", "PSU": "Psu_Icon.png", "Storage": "Ssd_Icon.png", "CasePanel": "Side_Panel_Icon.png",
+}
+const ICON_PX := 30
+const DRAWER_ICON := "Inventory_Icon2.png"      # the parts cabinet / drawer
+var _tab_pic: TextureRect
+
+
+func _picture(file: String) -> TextureRect:
+	var pic := TextureRect.new()
+	pic.texture = load(ICONS + file) as Texture2D
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return pic
+
+
+func _icon_for(data: PCComponentData) -> Texture2D:
+	var file: String = PART_ICONS.get(data.part_name, TYPE_ICONS.get(data.part_type, ""))
+	return load(ICONS + file) as Texture2D if file != "" else null
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -59,7 +81,13 @@ func _build() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	_drawer.add_child(v)
-	v.add_child(UITheme.label(("🗄  Parts drawer  %s" % FreeBuildWorkshop.key_hint(&"toggle_parts")).strip_edges(), 16, UITheme.ACCENT))
+	var title := HBoxContainer.new()
+	title.add_theme_constant_override("separation", 6)
+	v.add_child(title)
+	var title_pic := _picture(DRAWER_ICON)
+	title_pic.custom_minimum_size = Vector2(24, 24)
+	title.add_child(title_pic)
+	title.add_child(UITheme.label(("Parts drawer  %s" % FreeBuildWorkshop.key_hint(&"toggle_parts")).strip_edges(), 16, UITheme.ACCENT))
 	var hint := UITheme.label("The PC starts built. Tap a part: you sit down at the workstation, where the parts list is on the left. Pick an installed part and press E to take it out; pick it again to put it back in.", 11, UITheme.MUTED)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.custom_minimum_size.x = DRAWER_W - 30
@@ -74,8 +102,15 @@ func _build() -> void:
 	scroll.add_child(_list)
 
 	_tab = Button.new()
-	_tab.text = "🗄"
+	_tab.text = ""
 	_tab.focus_mode = Control.FOCUS_NONE
+	_tab_pic = _picture(DRAWER_ICON)
+	_tab_pic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_tab_pic.offset_left = 6
+	_tab_pic.offset_top = 6
+	_tab_pic.offset_right = -6
+	_tab_pic.offset_bottom = -6
+	_tab.add_child(_tab_pic)
 	UITheme.button(_tab, &"secondary", 18)
 	_tab.anchor_top = 0.0
 	_tab.anchor_bottom = 0.0
@@ -106,6 +141,7 @@ func _process(delta: float) -> void:
 
 func toggle() -> void:
 	Global.play_click()
+	_hand(&"Open")
 	set_open(not _open)
 
 
@@ -118,8 +154,8 @@ func set_open(value: bool) -> void:
 	_tween.tween_property(_drawer, "offset_right", DRAWER_W if _open else 0.0, 0.25)
 	_tween.tween_property(_tab, "offset_left", DRAWER_W + 6 if _open else 0.0, 0.25)
 	_tween.tween_property(_tab, "offset_right", DRAWER_W + 6 + TAB_W if _open else TAB_W, 0.25)
-	_tab.text = "✕" if _open else "🗄"
-	_slide_cabinet(_open)
+	_tab.text = "✕" if _open else ""
+	_tab_pic.visible = not _open
 	if _open:
 		_last_signature = ""
 		_refresh()
@@ -157,18 +193,21 @@ func _held() -> String:
 
 func _card(data: PCComponentData, is_in: bool, ready: bool) -> Button:
 	var name_txt: String = host.call("_get_display_name", data.part_name) if host.has_method("_get_display_name") else data.part_name
-	var icon: String = TYPE_ICONS.get(data.part_type, "📦")
 	var b := Button.new()
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.focus_mode = Control.FOCUS_NONE
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.clip_text = true
+	b.icon = _icon_for(data)
+	b.expand_icon = false
+	b.add_theme_constant_override("icon_max_width", ICON_PX)
+	b.add_theme_constant_override("h_separation", 8)
 	if is_in:
-		b.text = "%s  %s   ✓ installed" % [icon, name_txt]
+		b.text = "%s   ✓ installed" % name_txt
 		UITheme.button(b, &"secondary", 13)
 		b.modulate = Color(0.6, 1.0, 0.7)
 	elif not ready:
-		b.text = "%s  %s   🔒 locked" % [icon, name_txt]
+		b.text = "%s   🔒 locked" % name_txt
 		b.tooltip_text = "Install first: " + ", ".join(PackedStringArray(_missing(data)))
 		UITheme.button(b, &"secondary", 12)
 		b.disabled = true
@@ -178,11 +217,11 @@ func _card(data: PCComponentData, is_in: bool, ready: bool) -> Button:
 		UITheme.button(b, &"secondary", 12)
 		b.modulate = Color(1.0, 0.9, 0.5)
 	elif _held() != "":
-		b.text = "%s  %s   wait: part in hand" % [icon, name_txt]
+		b.text = "%s   wait: part in hand" % name_txt
 		UITheme.button(b, &"secondary", 12)
 		b.modulate = Color(0.75, 0.75, 0.8)
 	else:
-		b.text = "%s  %s" % [icon, name_txt]
+		b.text = name_txt
 		UITheme.button(b, &"primary", 14)
 	b.pressed.connect(_on_card.bind(data, is_in, ready))
 	return b
@@ -223,6 +262,7 @@ func _on_card(data: PCComponentData, is_in: bool, ready: bool) -> void:
 	var held := _held()
 	if held == data.part_name:
 		host.call("return_held_part")
+		_hand(&"Place")
 		_last_signature = ""
 		_toast("Put %s back in the drawer." % data.part_name)
 		return
@@ -231,6 +271,7 @@ func _on_card(data: PCComponentData, is_in: bool, ready: bool) -> void:
 		return
 	host.set("selected_part_name", data.part_name)
 	host.call("_spawn_single_draggable", data)
+	_hand(&"Pickup")
 	host.call("update_hud")
 	_last_signature = ""
 	set_open(false)
@@ -243,14 +284,36 @@ func _toast(msg: String) -> void:
 
 # --------------------------------------------------------------------------------------------------
 # 3D cabinet
-## Waits for the room's colliders, then finds a free spot against the wall behind the workstation
-## (clear of desks, chairs and the walking path) and builds the cabinet there.
+## Random Quests uses the same parts_cabinet model as Free Build: the one placed in COC_Base, or, if
+## the scene has none, a copy on a free spot against the wall behind the workstation.
 func _place_cabinet() -> void:
 	await get_tree().physics_frame
 	await get_tree().physics_frame
-	var area: Node3D = host.get_node_or_null("AssemblyArea") as Node3D
-	if area == null or not is_inside_tree():
+	if not is_inside_tree() or host == null:
 		return
+	_cabinet = host.find_child("parts_cabinet", true, false) as Node3D
+	if _cabinet == null:
+		var spot := _wall_spot()
+		if spot == Vector3.INF:
+			return
+		_cabinet = (load(CABINET_MODEL) as PackedScene).instantiate() as Node3D
+		host.add_child(_cabinet)
+		_cabinet.scale = Vector3.ONE * (CABINET_HEIGHT / 0.965)
+		_cabinet.global_position = spot
+		_cabinet.rotation_degrees = Vector3(0, -90, 0)
+	_cabinet.name = "PartsCabinet"      # the Workshop's travel button looks it up by this name
+	_cabinet.visible = true
+
+
+const CABINET_MODEL := "res://assets/Classroom/parts_cabinet.glb"
+const CABINET_HEIGHT := 4.15          # the size it has in COC_Base (model is 0.965 m tall)
+
+
+## A free stretch of the east wall near the workstation (clear of desks, chairs and the walking path).
+func _wall_spot() -> Vector3:
+	var area: Node3D = host.get_node_or_null("AssemblyArea") as Node3D
+	if area == null:
+		return Vector3.INF
 	var space := host.get_world_3d().direct_space_state
 	var origin := area.global_position
 	# East wall: find it with a ray, then look for a free stretch of it near the workstation.
@@ -277,66 +340,12 @@ func _place_cabinet() -> void:
 		z += 1.0
 	if best == Vector3.INF:
 		best = Vector3(wall_x - 1.35, FLOOR_Y, origin.z + 12.0)
-	_build_cabinet(best)
+	return best
 
 
-func _build_cabinet(spot: Vector3) -> void:
-	_cabinet = Node3D.new()
-	_cabinet.name = "PartsCabinet"
-	host.add_child(_cabinet)
-	var wood := _mat(Color(0.42, 0.28, 0.17))
-	var dark := _mat(Color(0.18, 0.18, 0.22))
-	var metal := _mat(Color(0.75, 0.78, 0.82))
-	_box(_cabinet, Vector3(1.5, 1.7, 0.8), Vector3(0, 0.85, 0), wood)               # carcass
-	_box(_cabinet, Vector3(1.38, 0.2, 0.04), Vector3(0, 1.45, 0.41), dark)         # drawer fronts (static ones)
-	_box(_cabinet, Vector3(1.38, 0.2, 0.04), Vector3(0, 0.45, 0.41), dark)
-	_box(_cabinet, Vector3(1.38, 0.2, 0.04), Vector3(0, 0.15, 0.41), dark)
-	for y in [1.45, 0.45, 0.15]:
-		_box(_cabinet, Vector3(0.3, 0.04, 0.05), Vector3(0, y, 0.45), metal)
-	# The sliding drawer (top-middle).
-	_cabinet_drawer = Node3D.new()
-	_cabinet_drawer.position = Vector3(0, 1.0, 0.0)
-	_cabinet.add_child(_cabinet_drawer)
-	_box(_cabinet_drawer, Vector3(1.38, 0.34, 0.04), Vector3(0, 0, 0.41), wood.duplicate())
-	_box(_cabinet_drawer, Vector3(1.3, 0.04, 0.7), Vector3(0, -0.15, 0.05), dark)
-	_box(_cabinet_drawer, Vector3(0.3, 0.04, 0.05), Vector3(0, 0.02, 0.45), metal)
-	var lb := Label3D.new()
-	lb.text = "PARTS"
-	lb.font_size = 48
-	lb.pixel_size = 0.004
-	lb.position = Vector3(0, 1.62, 0.43)
-	lb.modulate = Color(0.9, 0.95, 1.0)
-	lb.no_depth_test = false
-	lb.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
-	_cabinet.add_child(lb)
-	_cabinet.scale = Vector3.ONE * 3.0
-	# Against the east wall, drawers facing into the room (-X).
-	_cabinet.global_position = spot
-	_cabinet.rotation_degrees = Vector3(0, -90, 0)
 
 
-func _slide_cabinet(opened: bool) -> void:
-	if _cabinet_drawer == null:
-		return
-	if _cabinet_tween and _cabinet_tween.is_running():
-		_cabinet_tween.kill()
-	_cabinet_tween = create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_cabinet_tween.tween_property(_cabinet_drawer, "position:z", 0.55 if opened else 0.0, 0.35)
-
-
-func _mat(c: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.roughness = 0.8
-	return m
-
-
-func _box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	mi.mesh = bm
-	mi.material_override = mat
-	mi.position = pos
-	parent.add_child(mi)
-	return mi
+## The first-person hand moves with the drawer (opening it, taking a part, putting one back).
+func _hand(kind: StringName) -> void:
+	if host and host.has_method("_arm_action"):
+		host.call("_arm_action", kind)

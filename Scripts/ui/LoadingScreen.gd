@@ -74,9 +74,7 @@ func go(path: String) -> void:
 		return
 	_target = path
 	_loading = true
-	_show("Optimizing for your device…" if _tuner else "Loading…")
-	if _tuner:
-		_tuner.scene_loading()
+	_show("Loading…")      # phones: the graphics come from Settings (Auto Optimize there), not from each load
 	var scene := tree.current_scene
 	if scene:
 		scene.process_mode = Node.PROCESS_MODE_DISABLED     # no input reaches the old scene meanwhile

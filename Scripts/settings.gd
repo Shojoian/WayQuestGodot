@@ -53,6 +53,8 @@ func _ready() -> void:
 	# Initialize sensitivity slider
 	var sens_slider = %SensSlider
 	if sens_slider:
+		if Global.is_mobile:
+			sens_slider.max_value = 0.02      # phones: more room at the fast end for the touch look
 		sens_slider.value = Global.mouse_sensitivity
 		_update_sens_label(Global.mouse_sensitivity)
 		sens_slider.value_changed.connect(_on_sensitivity_changed)
@@ -191,6 +193,22 @@ func _build_controls_section() -> void:
 
 ## Phones only: Settings > Benchmark plays the scenes by itself and measures them (MobileBenchmark).
 func _add_benchmark_button() -> void:
+	_right.add_child(HSeparator.new())
+	_right.add_child(_label("⚡  AUTO OPTIMIZE"))
+	var opt_note := _label("Tests this phone once (about 1 minute) and sets Graphics to the highest level it runs smoothly. Nothing is saved to your progress.")
+	opt_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	opt_note.add_theme_font_size_override("font_size", 12)
+	_right.add_child(opt_note)
+	var opt := Button.new()
+	opt.name = "AutoOptimizeButton"
+	opt.text = "Auto Optimize"
+	opt.custom_minimum_size.y = 44
+	UITheme.button(opt, &"primary", 14)
+	opt.pressed.connect(func():
+		Global.play_click()
+		Global.save_settings()
+		Global._start_benchmark("optimize"))
+	_right.add_child(opt)
 	_right.add_child(HSeparator.new())
 	_right.add_child(_label("📊  BENCHMARK"))
 	var note := _label("Plays the game scenes by itself for about 2 minutes and measures how smooth they run on this device. Nothing is saved to your progress.")
@@ -401,8 +419,10 @@ func _update_sens_label(value: float) -> void:
 		lbl.text = "MED"
 	elif value <= 0.007:
 		lbl.text = "FAST"
+	elif value <= 0.01 or not Global.is_mobile:
+		lbl.text = "MAX" if not Global.is_mobile else "VERY FAST"
 	else:
-		lbl.text = "MAX"
+		lbl.text = "MAX" if value >= 0.019 else "ULTRA FAST"      # phones go up to 0.02
 
 func _on_speech_volume_changed(value: float) -> void:
 	Global.speech_volume = value
@@ -436,7 +456,7 @@ func _ask_benchmark() -> void:
 	v.custom_minimum_size.x = 440
 	box.add_child(v)
 	v.add_child(UITheme.label("Run Benchmark", 18, UITheme.ACCENT))
-	for spec in [["BenchCurrent", "Current setting  (about 3 min)", "current", &"primary"], ["BenchAll", "All graphics, Low to Ultra  (about 4 min)", "all", &"secondary"]]:
+	for spec in [["BenchCurrent", "Current setting, finds what slows it  (about 8 min)", "current", &"primary"], ["BenchAll", "All graphics, Low to Ultra  (about 7 min)", "all", &"secondary"]]:
 		var b := Button.new()
 		b.name = spec[0]
 		b.text = spec[1]

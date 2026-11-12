@@ -117,6 +117,13 @@ func is_senior_high() -> bool:
 func is_grade7() -> bool:
 	return logged_in_role == "grade7_student"
 
+## Pilot test accounts ("test", server id 27): every mission open, and a quiz after every finished
+## mission as on a new account. Progress, points and quiz results still save as for any student.
+const TEST_ACCOUNT_IDS := [27]
+func is_test_account() -> bool:
+	return logged_in_user_id in TEST_ACCOUNT_IDS or (logged_in_user_id > 0 and logged_in_full_name.strip_edges().to_lower() == "test")
+
+
 func is_teacher() -> bool:
 	return logged_in_role == "teacher"
 
@@ -845,7 +852,7 @@ func _start_benchmark(mode: String = "current") -> void:
 	benchmark_mode = true
 	var bench: Node = load("res://Scripts/tools/MobileBenchmark.gd").new()
 	bench.name = "MobileBenchmark"
-	bench.set("mode", "all" if mode == "all" or "--benchmark-all" in OS.get_cmdline_user_args() else "current")
+	bench.set("mode", mode if mode in ["all", "optimize"] else ("all" if "--benchmark-all" in OS.get_cmdline_user_args() else "current"))
 	get_tree().root.add_child(bench)
 
 
