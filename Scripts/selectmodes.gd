@@ -165,12 +165,6 @@ var _available_quests: Array = [
 		"categories": ["All Quests", "COC 1", "Mission"]
 	},
 	{
-		"id": 1,
-		"name": "Quest 1: Power Diagnostics",
-		"desc": "A classroom workstation is refusing to boot. Go to the classroom, open the case, diagnose and replace the faulty RAM.",
-		"categories": ["All Quests", "COC 1", "Mission"]
-	},
-	{
 		"id": 12,
 		"name": "COC 1.2 — Operating System Setup",
 		"desc": "Prepare a portable bootable USB drive from the WaysOS ISO image using Rufus, then add the Drivers_Apps installer pack.",
@@ -198,12 +192,6 @@ var _available_quests: Array = [
 		"id": 16,
 		"name": "COC 1.6 — System Testing & Turnover",
 		"desc": "Stress-test the CPU, memory, disk and GPU in WaysStress, test every device (USB, audio, monitor, keyboard and mouse, network), then fill in, sign and submit the job completion report.",
-		"categories": ["All Quests", "COC 1", "Mission"]
-	},
-	{
-		"id": 2,
-		"name": "Quest 2: BSOD Recovery",
-		"desc": "A workstation is stuck on the BSOD screen. Reinstall the OS using a bootable USB drive.",
 		"categories": ["All Quests", "COC 1", "Mission"]
 	},
 	{

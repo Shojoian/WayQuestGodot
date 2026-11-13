@@ -24,6 +24,8 @@ var _task_step_labels: Array[Label] = []
 var _coc1_1_phase: int = 0
 var _coc1_1_total_parts: int = 9
 var _coc1_1_prep: Node = null # Coc11Prep: workstation prep, thermal paste, 5S cleanup
+const COC11_BENCH := preload("res://Scripts/coc1/Coc11Bench.gd")
+var _coc1_1_bench: Node = null # Coc11Bench: take apart and rebuild standing, parts on TABLE_2
 var _disassembled_count: int = 0
 
 # COC 1.1 Cable Tracking Flags
@@ -366,6 +368,7 @@ var is_looking_at_power_cable: bool = false
 var _power_cable_interacted: bool = false
 
 func _ready() -> void:
+	COC11_BENCH.rename_table_parts(self)     # the TABLE_2 models of COC 1.1 get names of their own
 	is_free_build = Global.is_free_build
 	# Determine active quest
 	if Global.active_simulator_quest == 11:
@@ -423,13 +426,25 @@ func _ready() -> void:
 		var fsm = get_state_manager()
 		if fsm:
 			fsm.installed_parts.clear()
-			for p in ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD", "CasePanel"]:
-				fsm.register_installed_part(p)
+			# Free Build (not Random Quests) starts with the PC taken apart, side panel included: every
+			# part waits in the parts cabinet and is fitted standing (FreeBench).
+			if Global.is_random_quest:
+				for p in ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD", "CasePanel"]:
+					fsm.register_installed_part(p)
 
 	super._ready()
+	if is_free_build and not Global.is_random_quest:      # (FreeInventory puts back a saved PC after this)
+		var empty_sm = get_state_manager()
+		for p in ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD", "CasePanel"]:
+			var pn = parts_map.get(p)
+			if pn and empty_sm and not empty_sm.is_part_installed(p):
+				pn.visible = false
 
 	# Strictly isolate Dirt_PC_Case to COC 4.4 only! (Hide & disable for all other quests)
 	_configure_dirt_pc_case_isolation()
+	# The parts on TABLE_2 belong to COC 1.1 (Coc11Bench); every other mission keeps them hidden
+	if not is_coc1_1:
+		COC11_BENCH.hide_table_parts(self)
 	_give_default_materials()
 
 	_setup_power_cable_colliders()
@@ -1114,6 +1129,12 @@ func _setup_coc1_1_environment() -> void:
 	_coc1_1_prep.name = "Coc11Prep"
 	add_child(_coc1_1_prep)
 	_coc1_1_prep.setup(self)
+
+	# No chair, no parts list: parts come out into the hand and go on TABLE_2 (Coc11Bench.gd)
+	_coc1_1_bench = COC11_BENCH.new()
+	_coc1_1_bench.name = "Coc11Bench"
+	add_child(_coc1_1_bench)
+	_coc1_1_bench.setup(self)
 
 	# Initialize Task Progress tracker under Pause button for COC 1.1
 	_create_task_tracker_ui_coc1_1()
@@ -2487,8 +2508,8 @@ func _coc1_1_step_text(i: int) -> String:
 		0: return "Read the Spec Card & Safety Rules"
 		1: return "Gather Tools from the Toolbox"
 		2: return "Unplug Power Cable & Disconnect VGA Cable"
-		3: return "Sit on Assembly Chair at Workstation"
-		4: return "Disassemble PC Components (%d/9)" % (9 if _coc1_1_phase >= 3 else 9 - installed_count)
+		3: return ("Take Apart the PC (%d/9)" % (9 if _coc1_1_phase >= 3 else 9 - installed_count)) if _coc1_1_bench else "Sit on Assembly Chair at Workstation"
+		4: return ("Put Each Part on TABLE_2 (%d/9)" % _coc1_1_bench.placed_count()) if _coc1_1_bench else "Disassemble PC Components (%d/9)" % (9 if _coc1_1_phase >= 3 else 9 - installed_count)
 		5: return "Apply Thermal Paste before the CPU Cooler"
 		6: return "Reassemble PC Components (%d/9)" % (installed_count if _coc1_1_phase >= 3 else 0)
 		7: return "Reconnect VGA Cable & Plug In Power Cable"
@@ -2500,8 +2521,8 @@ func _coc1_1_step_done(i: int) -> bool:
 		0: return prep != null and prep.spec_read
 		1: return prep != null and prep.tools_gathered
 		2: return (_coc1_1_power_unplugged and _coc1_1_vga_disconnected) or _coc1_1_phase >= 1
-		3: return _coc1_1_phase >= 2
-		4: return _coc1_1_phase >= 3
+		3: return _coc1_1_phase >= 3 if _coc1_1_bench else _coc1_1_phase >= 2
+		4: return (_coc1_1_phase >= 3 and not _coc1_1_bench.holding()) if _coc1_1_bench else _coc1_1_phase >= 3
 		5: return prep != null and prep.paste_applied
 		6: return _coc1_1_phase >= 4
 		7: return _coc1_1_phase >= 5 or (_coc1_1_vga_reconnected and _coc1_1_power_reconnected)
@@ -2684,11 +2705,23 @@ func _update_task_tracker_coc1_2() -> void:
 # ------------------------------------------------------------------------------
 # INTERACTION & RAYCAST OVERRIDES
 # ------------------------------------------------------------------------------
+## COC 1.1 and Free Build are built standing (Coc11Bench / FreeBench): no "Sit down" prompt there.
+func can_sit_at_chair() -> bool:
+	if _free_bench or (is_coc1_1 and _coc1_1_bench):
+		return false
+	return super.can_sit_at_chair()
+
+
 func enter_assembly_mode() -> void:
 	if is_coc4_5 or is_coc4_6:
 		return
 	if _free_blocked("seat"):
 		return
+	if is_coc1_1 and _coc1_1_bench:
+		return      # COC 1.1 is done standing at the PC and TABLE_2 (Coc11Bench), not seated
+	if _free_bench:
+		_show_free_toast("No need to sit: take a part from the parts cabinet and fit it in the PC standing.", 3.0)
+		return      # Free Build is built standing too, parts from the cabinet (FreeBench)
 	if is_coc1_1 and _coc1_1_prep and not is_assembly_mode and not _coc1_1_prep.can_sit():
 		return
 	super.enter_assembly_mode()
@@ -3827,7 +3860,7 @@ func _process_power_cable_raycast() -> void:
 				return
 
 		# If seated in Disassembly (Phase 2) or Reassembly (Phase 3), let assembly mode handle raycasts!
-		if _coc1_1_phase in [2, 3] and is_assembly_mode:
+		if _coc1_1_phase in [2, 3] and (is_assembly_mode or _coc1_1_bench):     # Coc11Bench prompts standing
 			return
 
 		var hit_chair = false
@@ -4578,6 +4611,7 @@ func _setup_free_build_environment() -> void:
 	_create_free_build_pcs()
 
 var _free_inventory: Node = null
+var _free_bench: Node = null    # Free Build: parts from the cabinet into the hands, fitted standing (FreeBench.gd)
 
 ## Free Build: the cable's type decides the link (FreePcs). Everywhere else this is the base code.
 func _interact_lan_port(pc_index: int, target_side: String) -> bool:
@@ -4605,6 +4639,10 @@ func _create_free_build_pcs() -> void:
 	_free_inventory = load("res://Scripts/free_build/FreeInventory.gd").new()
 	add_child(_free_inventory)
 	_free_inventory.setup(self)
+	_free_bench = load("res://Scripts/free_build/FreeBench.gd").new()
+	_free_bench.name = "FreeBench"
+	add_child(_free_bench)
+	_free_bench.setup(self)
 	var activities := FreeActivities.new()
 	add_child(activities)
 	activities.setup(self)
@@ -4646,6 +4684,8 @@ func _free_check_cleaning_done() -> void:
 
 func _free_redust() -> void:
 	_free_cleaning_celebrating = false
+	_free_dust_on = true
+	_configure_dirt_pc_case_isolation()
 	if not is_inside_tree():
 		return
 	_setup_dirt_pc_case_meshes_and_materials()
@@ -4683,6 +4723,7 @@ func _free_busy_reason(starting: String) -> String:
 		["tool", _active_cleaning_tool != "", "holding the %s (press Q to put it away)" % _active_cleaning_tool],
 		["usb", usb_quest_state == USBQuestState.HAS_USB, "carrying the USB drive (insert it first)"],
 		["cable", _is_carrying_cable(), "carrying the network cable (plug it in first)"],
+		["part", _free_bench != null and _free_bench.holding(), "holding a PC part (install it or put it back in the parts cabinet)"],
 	]
 	for b in busy:
 		if b[1] and b[0] != starting:
@@ -5652,11 +5693,15 @@ func _give_default_materials() -> void:
 			mi.material_override = led
 
 
+var _free_dust_on := false     # Free Build: the dust is out (the Workshop made the PC dusty again)
+
 func _configure_dirt_pc_case_isolation() -> void:
 	var dirt_pc_case = _dirt_root()
 	if not dirt_pc_case: return
 
-	var dirt_on := is_coc4_4 or is_free_build
+	# Free Build starts with a new PC being put together: no dust until the Workshop asks for it
+	# ("Make the PC dusty again"). Random Quests keep their dusty PCs.
+	var dirt_on := is_coc4_4 or (is_free_build and (Global.is_random_quest or _free_dust_on))
 	dirt_pc_case.visible = dirt_on
 
 	var nodes_to_process: Array[Node] = [dirt_pc_case]
@@ -7319,11 +7364,21 @@ func _handle_interact() -> void:
 	# Job ticket, route board, repeater and the other room steps of COC 2 (Coc2Kit)
 	if _coc2_stage and _coc2_stage.try_interact():
 		return
+	# Free Build: a part in the hands, or a part of the main PC under the crosshair when FreePcs has no
+	# target of its own there (power buttons, screens, cabinet) (FreeBench)
+	if _free_bench and (_free_bench.holding() or (_free_bench.has_target() and String(_coc3_stage.looked) == "")) and _free_bench.try_interact():
+		return
 	if _coc3_stage and _coc3_stage.try_interact():
 		return
 	if is_coc1_1:
+		# A part in the hands goes to TABLE_2 or into the PC first (Coc11Bench)
+		if _coc1_1_bench and (_coc1_1_bench.holding() or _coc1_1_bench.has_target()) and _coc1_1_bench.try_interact():
+			return
 		# Spec card and toolbox (Coc11Prep)
 		if _coc1_1_prep and _coc1_1_prep.try_interact():
+			return
+		# Taking parts out, setting them on TABLE_2, picking them up and fitting them (Coc11Bench)
+		if _coc1_1_bench and _coc1_1_bench.try_interact():
 			return
 		# VGA Cable Unplug
 		if _coc1_1_targeted_cable_type == "vga":
@@ -7691,6 +7746,28 @@ func _update_arms_visibility() -> void:
 	if _coc4_prep and _coc4_prep.holding():
 		_set_arms_visible(true, "grab")     # the RJ45 in the fist, both gloved hands (Coc44Prep)
 		return
+	# Free Build standing (FreeBench): the part taken from the cabinet or out of the PC is in the hand(s)
+	if _free_bench and _arms_node and not is_assembly_mode and _free_bench.holding():
+		if _held_part_view == null:
+			_held_part_view = PartInHand.new()
+			_held_part_view.name = "HeldPartView"
+			add_child(_held_part_view)
+			_held_part_view.setup(self)
+		_held_part_view.show_part_in_hand(_free_bench.held_part(), _free_bench.held_source())
+		_held_part_view.update_two_hands()
+		_set_arms_visible(true, "grab")
+		return
+	# COC 1.1 standing (Coc11Bench): the part being carried to TABLE_2 or to the PC is in the hand(s);
+	# the thermal paste is held up while it is out.
+	if is_coc1_1 and _coc1_1_bench and _coc1_1_prep and _arms_node and not is_assembly_mode:
+		var carried: String = _coc1_1_bench.held_part()
+		_coc1_1_prep.show_part_in_hand(carried, _coc1_1_bench.held_source())
+		_coc1_1_prep.update_two_hands()
+		var paste: bool = String(_coc1_1_prep.held_tool) == "paste"
+		(_arms_node as ViewmodelArms).set_work(&"spray" if _coc1_1_prep._hold_kind == "paste" else &"")
+		if carried != "" or paste:
+			_set_arms_visible(true, "grab")
+			return
 	if not (is_coc1_1 and is_assembly_mode and _coc1_1_prep and _arms_node):
 		_coc1_1_arm_tracking = false
 		if is_coc1_1 and _coc1_1_prep:

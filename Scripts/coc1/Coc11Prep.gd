@@ -350,6 +350,10 @@ func _unhandled_input(event: InputEvent) -> void:
 func _on_tool_pressed(tool: String) -> void:
 	if not tools_gathered:
 		return
+	var bench = _host.get("_coc1_1_bench")
+	if bench and bench.holding():
+		_say("Your hands are full: put the part down on TABLE_2 or install it first.", true)
+		return
 	_set_held_tool("" if held_tool == tool else tool)
 
 

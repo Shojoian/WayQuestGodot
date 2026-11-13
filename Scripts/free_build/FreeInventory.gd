@@ -268,6 +268,20 @@ func _grid(columns: int) -> GridContainer:
 func _card(id: String, text: String, icon: String) -> Button:
 	var b := _tile("Take_" + id, text, icon, 104, 80)
 	var inside := _installed(id)
+	var bench = _host.get("_free_bench")
+	if PARTS.has(id) and bench:
+		# PC parts go straight into the hands and are fitted standing (FreeBench), not into the bag
+		if bench.held_part() == id:
+			_caption(b, "In your hands")
+			b.disabled = true
+			b.modulate = Color(0.55, 0.85, 1.0)
+		elif inside:
+			_caption(b, "In the PC")
+			b.disabled = true
+			b.modulate = Color(0.7, 0.95, 0.75)
+		else:
+			b.pressed.connect(_take_part.bind(id))
+		return b
 	if id in bag:
 		_caption(b, "In inventory")
 		b.disabled = true
@@ -376,6 +390,18 @@ func _installed(id: String) -> bool:
 	return PARTS.has(id) and sm != null and sm.is_part_installed(id)
 
 
+## A PC part from the cabinet: into the hands right away (FreeBench), the window closes.
+func _take_part(id: String) -> void:
+	Global.play_click()
+	var why: String = _host.get("_free_bench").take_from_cabinet(id)
+	if why != "":
+		_note = why
+		_redraw()
+		return
+	bag.erase(id)
+	close()
+
+
 func _take(id: String) -> void:
 	Global.play_click()
 	if bag.size() >= SLOTS:
@@ -457,6 +483,9 @@ func _use(id: String) -> void:
 	if id == equipped:
 		_unequip()
 		_redraw()
+		return
+	if PARTS.has(id) and _host.get("_free_bench"):
+		_take_part(id)                # a part left in the bag from before: into the hands
 		return
 	_unequip()
 	close()
@@ -635,6 +664,7 @@ func remember_pcs() -> void:
 		"pair": int(_host.get("active_cable_pair_index")),
 		"cable_type": String(_host.get("selected_lan_cable_type")),
 		"dirt": (_host.get("_dirt_node_progress") as Dictionary).duplicate(),
+		"dusty": bool(_host.get("_free_dust_on")),
 		"equipped": equipped,
 		"worn": worn.duplicate(),
 	}
@@ -659,11 +689,16 @@ func _restore_pcs() -> void:
 	var s := pc_state
 	var sm = _sm()
 	if sm:
-		for id in s.get("out", []):
-			sm.installed_parts.erase(id)
+		# The PC starts taken apart now: what was in it goes back in, what was out stays out
+		var out: Array = s.get("out", [])
+		for id in PARTS:
 			var node = _host.parts_map.get(id)
+			if id in out:
+				sm.installed_parts.erase(id)
+			elif not sm.is_part_installed(id):
+				sm.register_installed_part(id)
 			if node:
-				node.visible = false
+				node.visible = not (id in out)
 	_host.set("ups_main_power_on", s.get("ups", false))
 	if s.get("main", false):
 		Global.is_pc_power_on = true
@@ -691,7 +726,10 @@ func _restore_pcs() -> void:
 		if half[pc]["pc"]:
 			_host.set("connected_pc%d_side" % pc, true)
 			_host._set_node_hierarchy_visible("pc_%d/RJ45_TO_PC%d" % [pc, pc], true)
-	_restore_dirt(s.get("dirt", {}))
+	if s.get("dusty", false):
+		_host.set("_free_dust_on", true)        # the Workshop had made the PC dusty: the dust comes back
+		_host._configure_dirt_pc_case_isolation()
+		_restore_dirt(s.get("dirt", {}))
 	pc_state = {}
 	_remember_installed()
 	# What the player wore and held

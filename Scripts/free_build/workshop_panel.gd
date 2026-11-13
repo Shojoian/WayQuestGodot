@@ -206,10 +206,12 @@ func _open_label() -> String:
 
 func _controls_text() -> String:
 	var touch: bool = Global.is_mobile or bool(host.get("force_touch_controls"))
+	if touch and not Global.is_random_quest:
+		return "[b]Left stick[/b] move   [b]Drag right side[/b] look\n[b]Interact[/b] button: open the cabinet, take out or fit a part, press\n[b]Use[/b] button: clean with the tool in your hand\nTake a part from the parts cabinet, aim at its place in the PC and press Interact."
 	if touch:
 		return "[b]Left stick[/b] move   [b]Drag right side[/b] look\n[b]Interact[/b] button: sit, pick up, press\n[b]Use[/b] button: clean with the tool in your hand\nSit at the chair to build the PC; drag parts from the list."
 	if not Global.is_random_quest:
-		return "[b]WASD[/b] move  [b]Mouse[/b] look  [b]Space[/b] jump  [b]Shift[/b] sprint\n[b]E[/b] interact (open the cabinet, sit, press buttons)\n[b]I[/b] inventory   [b]Q[/b] put the item away\n[b]F[/b] or [b]left click[/b] use the tool\n[b]T[/b] this Workshop   [b]Tab[/b] show / hide the cursor"
+		return "[b]WASD[/b] move  [b]Mouse[/b] look  [b]Space[/b] jump  [b]Shift[/b] sprint\n[b]E[/b] interact (open the cabinet, take out or fit a part, press buttons)\n[b]I[/b] inventory   [b]Q[/b] put the item away\n[b]F[/b] or [b]left click[/b] use the tool\n[b]T[/b] this Workshop   [b]Tab[/b] show / hide the cursor\nTake a part from the parts cabinet, aim at its place in the PC and press E."
 	return "[b]WASD[/b] move  [b]Mouse[/b] look  [b]Space[/b] jump  [b]Shift[/b] sprint\n[b]E[/b] interact (sit, pick up, press buttons)\n[b]1-4[/b] choose a cleaning tool, [b]Q[/b] put it away\n[b]F[/b] or [b]left click[/b] use the tool\n[b]T[/b] this Workshop   [b]P[/b] parts drawer   [b]Tab[/b] show / hide the cursor\nSit at the chair to build the PC; pick parts from the list."
 
 
