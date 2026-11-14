@@ -847,7 +847,8 @@ func _draw_markers(view_rect: Rect2) -> void:
 	var lbl_ink := Color(1, 1, 1) if over_image else C_TEXT
 	var lbl_ink_soft := Color(0.91, 0.95, 1.0) if over_image else Color("3b4653")
 	# Settings > High Contrast: solid halo, pure ink, thicker outline, bigger text and pins
-	var hc: bool = Global.high_contrast
+	var g := get_node_or_null("/root/Global") # by path, so the headless tests (no autoloads) still compile this
+	var hc: bool = g != null and bool(g.high_contrast)
 	var halo_w := 5 if hc else 3
 	var bump := 2 if hc else 0
 	var pin_ink := C_POI

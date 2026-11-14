@@ -6,3 +6,5 @@
 /android/.build_version
 # godot-lib cache for android/build_plugin.ps1
 /build/
+# ElevenLabs API key, written by the ElevenLabs CLI
+.env.local

@@ -41,6 +41,7 @@ func _init() -> void:
 	_test_filters()
 	_test_magnet(data)
 	_test_follow_and_arrival()
+	_test_voice_clips()
 	_test_evac(data)
 	_test_location_toggle()
 
@@ -698,8 +699,44 @@ func _test_follow_and_arrival() -> void:
 		ring != null and absf(ring.get_length() - 1.6) < 0.05, "")
 
 
+# ----------------------------------------------------- recorded voice clips --
+func _test_voice_clips() -> void:
+	print("")
+	print("=== recorded voice clips ===")
+	var V: GDScript = load("res://waynavi/scripts/voice_guide.gd")
+	check("a step with its length is step + for + meters",
+		V.clip_names("Turn right, then walk north-east for 49 meters")
+			== PackedStringArray(["turn_right_then_walk_north_east", "for", "meters_049"]), "")
+	check("the 10 m warning is In + meters + step",
+		V.clip_names("In 10 meters, arrive at Social Hall")
+			== PackedStringArray(["in", "meters_010", "arrive_at_social_hall"]), "")
+	check("1 meter is singular and still meters_001",
+		V.clip_names("In 1 meter, keep going east")
+			== PackedStringArray(["in", "meters_001", "keep_going_east"]), "")
+	check("a fixed line is one clip",
+		V.clip_names("Finding a new way") == PackedStringArray(["finding_a_new_way"]), "")
+
+	# the file names in voice_lines.txt must be what the game looks up
+	var listed := {}
+	var mismatched: Array[String] = []
+	var f := FileAccess.open("res://waynavi/voice/voice_lines.txt", FileAccess.READ)
+	check("voice_lines.txt is in waynavi/voice", f != null, "")
+	if f == null:
+		return
+	while not f.eof_reached():
+		var cols := f.get_line().split("\t")
+		if cols.size() != 3:
+			continue
+		listed[cols[1]] = true
+		if cols[0] != "distance" and V.clip_slug(cols[2]) != cols[1]:
+			mismatched.append(cols[1])
+	check("every listed file name matches the game's naming", mismatched.is_empty(),
+		", ".join(mismatched))
+	check("the list has all 300 distances", listed.has("meters_001") and listed.has("meters_300"), "")
+
+
 # ------------------------------------------------------- evacuation areas --
-const EVAC_SAMPLE := """{"ok": true, "areas": [
+const EVAC_SAMPLE :="""{"ok": true, "areas": [
 	{"id": 1, "name": "Main Field Evacuation Area", "shape": "rect",
 	 "center": {"lat": 15.8965, "lng": 120.5844},
 	 "bounds": {"north": 15.8967, "south": 15.8963, "east": 120.5846, "west": 120.5842}},

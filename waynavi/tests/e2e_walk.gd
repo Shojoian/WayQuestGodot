@@ -83,7 +83,7 @@ func _run() -> void:
 	check("popup has a Close button", close != null, "")
 	var ring: AudioStreamPlayer = null
 	for c in nav._voice.get_children():
-		if c is AudioStreamPlayer:
+		if c is AudioStreamPlayer and c.bus == &"SFX": # the chime, not the recorded-voice player
 			ring = c
 	check("the ring sound played", ring != null and ring.stream != null, "")
 	if close != null:
