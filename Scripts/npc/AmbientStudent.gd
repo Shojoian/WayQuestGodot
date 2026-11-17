@@ -8,7 +8,7 @@ extends Node3D
 class_name AmbientStudent
 
 const HEIGHT := 6.2                 # world units (about 3.5 per metre)
-const TALK_RANGE := 9.0
+const TALK_RANGE := 7.0             # about 2 m: a classmate answers only when the player is next to them
 const CHAIR_MODEL := "res://assets/chair.glb"
 const CHAIR_SCALE := 3.0            # the same scale the room uses for the workstation chair
 const CHAIR_BACK_SHIFT := 0.35      # centred under the hips
@@ -201,7 +201,7 @@ func _build(index: int) -> void:
 	humanoid.position = Vector3(0, 0, 0.35)       # slightly forward of the chair back
 
 	_prompt = Label3D.new()
-	_prompt.text = "[E] Talk"
+	_prompt.text = preload("res://Scripts/ui/InputPrompts.gd").adapt("[E] Talk")     # phones: "Talk"
 	_prompt.font_size = 56
 	_prompt.pixel_size = 0.008
 	_prompt.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -314,6 +314,8 @@ func _process(delta: float) -> void:
 	_prompt.visible = looking
 	if _bubble_time > 0.0:
 		_bubble_time -= delta
+		if _player_distance() > TALK_RANGE * 2.0:
+			_bubble_time = 0.0                # the player walked away: the chat stops
 		if _bubble_time <= 0.0:
 			_bubble.visible = false
 			_chatting = false

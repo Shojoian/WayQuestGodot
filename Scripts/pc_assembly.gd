@@ -1309,8 +1309,9 @@ func update_hud() -> void:
 		elif Global.is_free_build:
 			# Free Build starts with the PC built: say how to take it apart instead of "all installed".
 			status_label.text = "Pick an installed part in the list, then press E to remove it."
-		else:
+		elif is_pc_assembly_scene:
 			status_label.text = "All parts installed successfully!"
+		# A COC mission whose PC is simply built (COC 1.2 onwards) keeps its own line in the dialog box.
 
 	_update_part_highlights()
 			

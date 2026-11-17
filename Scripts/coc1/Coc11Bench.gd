@@ -22,8 +22,8 @@ const TABLE_PARTS := {
 	"PROCESSOR": ["CPU"],
 	"MOTHERBOARD": ["Motherboard"],
 }
-const REACH_TABLE := 4.5        # metres from the camera to a table model to use the table
-const REACH_PC := 6.0           # metres from the camera to a PC part
+const REACH_TABLE := 7.0        # camera to a table model, in world units (3.5 a metre): about 2 m
+const REACH_PC := 7.0           # camera to a PC part (about 2 m)
 const SMALL_PARTS := ["RAM_000", "RAM_001", "CPU", "SSD"]
 
 var host: Node3D = null

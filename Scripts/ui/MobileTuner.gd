@@ -466,6 +466,10 @@ func _set_scale(s: float) -> void:
 
 ## Each new scene: lists scroll with a finger, and the heavy effects go on a low phone.
 func _on_node_added(node: Node) -> void:
+	if String(node.name).contains("TaskProgress") or String(node.name).contains("TaskTracker"):
+		_trackers.append(node)              # a panel, or the layer the mission puts its panel in
+	if node is TouchControls:
+		_touch_ui = node
 	if node is Control:
 		_touch_scroll(node as Control)
 	elif node is OutdoorScenery and not keep_outdoor:
@@ -599,6 +603,7 @@ func _process(delta: float) -> void:
 	if _env_clock <= 0.0:
 		_env_clock = 0.5
 		_calm_environment()
+		_fit_trackers()
 	# Global.apply_graphics_settings (Settings > Graphics, High by default) sets MSAA 4x and full
 	# resolution, which a phone cannot carry: on a phone the tuner keeps these. A lower choice in
 	# Settings still lowers the 3D resolution.
@@ -636,3 +641,44 @@ func _process(delta: float) -> void:
 		return
 	# No automatic drop of the 3D resolution while playing: the level from Settings > Graphics (or
 	# Settings > Auto Optimize) is what the phone draws, so the picture never turns blurry by itself.
+
+
+# ------------------------------------------------------------------------------
+# Task Progress panels and the touch buttons
+# ------------------------------------------------------------------------------
+
+var _trackers: Array = []           # Task Progress panels seen (any mission builds its own)
+var _touch_ui: Node = null          # the on-screen controls (TouchControls)
+
+## A long Task Progress list in the top-right corner ran down over the touch buttons on the right
+## (COC 4.8 / 4.9 have a dozen rows): it is scaled down from its top-right corner until it ends above them.
+func _fit_trackers() -> void:
+	_trackers = _trackers.filter(func(t): return is_instance_valid(t))
+	if _trackers.is_empty():
+		return
+	var top_of_buttons := INF
+	if _touch_ui and is_instance_valid(_touch_ui) and _touch_ui.get("visible") != false:
+		for b in (_touch_ui as Node).find_children("*", "TouchScreenButton", true, false):
+			var tb := b as TouchScreenButton
+			if tb.is_visible_in_tree():
+				top_of_buttons = minf(top_of_buttons, tb.get_global_transform_with_canvas().origin.y)
+	var view_h := get_viewport().get_visible_rect().size.y
+	var panels: Array = []
+	for t in _trackers:
+		var found: Array = [t] if t is Control else (t as Node).get_children().filter(func(k): return k is Control)
+		for k: Control in found:
+			if k.size.y > view_h * 0.9:      # a full-screen root: the panel is inside it
+				panels.append_array(k.get_children().filter(func(q): return q is Control and q.size.y < view_h * 0.9))
+			else:
+				panels.append(k)
+	for c: Control in panels:
+		if not c.is_visible_in_tree() or c.size.y < 10.0:
+			continue
+		var top := c.get_global_rect().position.y
+		var room := top_of_buttons - 12.0 - top
+		var s := 1.0
+		if room < c.size.y and c.get_global_rect().end.x > get_viewport().get_visible_rect().size.x * 0.6:
+			s = clampf(room / c.size.y, 0.55, 1.0)
+		if not is_equal_approx(c.scale.x, s):
+			c.pivot_offset = Vector2(c.size.x, 0.0)
+			c.scale = Vector2(s, s)

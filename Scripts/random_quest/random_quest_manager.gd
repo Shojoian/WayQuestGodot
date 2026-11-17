@@ -19,7 +19,7 @@ enum State { IDLE, ARRIVING, BRIEFING, FAULT, DIAGNOSE, REPAIR, DONE }
 
 const DATA_PATH := "res://data/random_quests.json"
 const FLOOR_Y := 2.665
-const INSPECT_RANGE := 13.0
+const INSPECT_RANGE := 9.0           # Interact opens the job from about 2.5 m (it was 3.7 m)
 const GIVER_SPEED := 6.5
 ## The diagnosis opens by itself when the player walks up to the fault marker.
 const AUTO_INSPECT_RANGE := 7.0

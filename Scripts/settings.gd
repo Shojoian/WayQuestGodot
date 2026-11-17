@@ -91,7 +91,11 @@ func _build_columns() -> void:
 	_grid.add_theme_constant_override("h_separation", 48)
 	_grid.add_theme_constant_override("v_separation", 16)
 	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll_vbox.add_child(_grid)
+	var room := MarginContainer.new()          # keeps the right column's values clear of the scroll bar
+	room.add_theme_constant_override("margin_right", 18)
+	room.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll_vbox.add_child(room)
+	room.add_child(_grid)
 	_left = _column()
 	_right = _column()
 	_grid.add_child(_left)

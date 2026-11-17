@@ -6,7 +6,7 @@
 extends Node
 
 const UI := preload("res://Scripts/coc1/Coc1Ui.gd")
-const REACH := 10.0
+const REACH := 7.0             # about 2 m from the eyes (3.5 units a metre): within arm's reach and a step
 
 var host: Node = null
 var looked := ""                 # id of the target under the crosshair
