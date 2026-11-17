@@ -366,10 +366,16 @@ var _dirt_node_progress: Dictionary = {
 # Power Cable Test Variables
 var is_looking_at_power_cable: bool = false
 var _power_cable_interacted: bool = false
+var _free_build_start_ms: int = 0
+var _free_build_logged: bool = false
 
 func _ready() -> void:
 	COC11_BENCH.rename_table_parts(self)     # the TABLE_2 models of COC 1.1 get names of their own
 	is_free_build = Global.is_free_build
+	Global.coc_mission_started_ms = Time.get_ticks_msec()
+	if is_free_build and not Global.is_random_quest:
+		_free_build_start_ms = Time.get_ticks_msec()
+		_free_build_logged = false
 	# Determine active quest
 	if Global.active_simulator_quest == 11:
 		is_coc1_1 = true
@@ -2734,6 +2740,14 @@ func enter_assembly_mode() -> void:
 		if status_label:
 			status_label.text = "Aim at a component with crosshair and press [E] to remove it."
 			status_label.modulate = Color(0.3, 0.9, 1.0)
+
+func _exit_tree() -> void:
+	if is_free_build and not Global.is_random_quest and not _free_build_logged and Global.is_logged_in() and _free_build_start_ms > 0:
+		_free_build_logged = true
+		var elapsed_s := (Time.get_ticks_msec() - _free_build_start_ms) / 1000.0
+		if elapsed_s >= 1.0:
+			QuizSyncManager.submit_activity("Free Build", elapsed_s)
+
 
 func _physics_process(delta: float) -> void:
 	if (is_coc2_1 and _is_coc2_1_completed) or (is_coc2_2 and _is_coc2_2_completed) or (is_coc2_3 and _is_coc2_3_completed) or (is_coc2_4 and _is_coc2_4_completed) or (is_coc3_1 and _is_coc3_1_completed) or (is_coc3_2 and _is_coc3_2_completed) or _coc3_done() or _coc4_done() or (is_coc4_4 and (_is_coc4_4_completed or _coc4_4_tasks_status[4])) or (is_coc4_5 and _is_coc4_5_completed) or (is_coc4_6 and (_is_coc4_6_completed or _coc4_6_tasks_status[4])):

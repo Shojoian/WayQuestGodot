@@ -47,6 +47,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS     # keeps working while the quiz pauses the game
 	_load_pending()
 	AuthManager.login_succeeded.connect(func(_u): flush_pending())
+	Global.mission_completed.connect(_on_coc_mission_completed)
 	# Re-send anything left over from an earlier session once the game is up.
 	get_tree().create_timer(3.0).timeout.connect(flush_pending)
 	# Keep trying in the background while anything is waiting (a lost connection comes back).
@@ -110,6 +111,19 @@ func submit_activity(quest_type: String, time_seconds: float) -> void:
 	})
 	_save_pending()
 	_pump()
+
+
+func _on_coc_mission_completed(quest_id: int) -> void:
+	if not AuthManager.is_logged_in() or Global.is_free_build or Global.practice_mode:
+		return
+	var is_coc := (quest_id >= 11 and quest_id <= 16) or (quest_id >= 21 and quest_id <= 25) or (quest_id >= 31 and quest_id <= 39) or (quest_id >= 41 and quest_id <= 49)
+	if not is_coc:
+		return
+	var elapsed_s := 0.0
+	if Global.coc_mission_started_ms > 0:
+		elapsed_s = maxf(1.0, (Time.get_ticks_msec() - Global.coc_mission_started_ms) / 1000.0)
+	var coc_label := "COC %d.%d" % [int(quest_id / 10), quest_id % 10]
+	submit_activity(coc_label, elapsed_s)
 
 
 ## Tries to send everything that is still queued.

@@ -324,6 +324,7 @@ func get_quest_progress(quest_id: int) -> float:
 signal mission_completed(quest_id: int)
 ## True while mission_completed fires for a mission this device had already finished before.
 var mission_finished_before: bool = false
+var coc_mission_started_ms: int = 0
 
 func update_quest_progress(quest_id: int, pct: float) -> void:
 	if practice_mode:
