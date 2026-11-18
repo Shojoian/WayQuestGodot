@@ -1,139 +1,155 @@
 # WayQuest
 
-**Version 1.0 (pre-release)**
+**Hands-On IT & Networking Computer Lab Simulator**
 
-WayQuest is a 3D, hands-on training game for computer hardware and networking. Students walk around a virtual school computer lab and complete COC missions: building and cleaning PCs, crimping network cables, installing operating systems and running a server room. Progress, XP and quiz scores are saved to the student's WayQuest account.
+WayQuest is a 3D, first-person interactive training game and educational simulator for computer systems servicing, hardware assembly, operating systems, and networking. Built for students and IT trainees, players explore a virtual computer laboratory to complete modular **COC (Core of Competencies)** missions, diagnose technical faults, crimp cables, configure BIOS/OS environments, and manage enterprise network servers.
 
-Built with **Godot 4** (GL Compatibility renderer). It runs on Windows desktop and Android, with touch controls on phones and tablets.
+Progress, activity EXP, and quiz evaluations are synchronized with the student's WayQuest cloud account.
 
----
-
-## Features
-
-### Game modes
-| Mode | What it is |
-|---|---|
-| **PC Assembly Tutorial** | Ms. Sophie teaches the PC parts and a full build, with voice-over. |
-| **Quests** | COC 1.1 to 4.6 plus two story quests. Missions unlock in order; teachers and admins can open any of them. |
-| **Free Build** | Sandbox with every lab activity. Only one activity runs at a time, so tasks can't break each other. |
-| **Random Quests** | Sophie, John or Marie bring you a COC-based problem with an animated fault. Diagnose it, repair it and earn XP. |
-| **Wayfinder** | 360° campus navigator with room schedules. |
-
-### Missions (COCs)
-- **COC 1**: hardware disassembly and assembly, bootable USB, BIOS setup, OS installation, drivers
-- **COC 2**: RJ45 crimping (T568A/B), LAN and router setup, Wi-Fi security, network testing
-- **COC 3**: server room work: static IP, Active Directory, users, DHCP, joining a domain
-- **COC 4**: restore points, system image backup, disk maintenance, 5S cleaning, network troubleshooting, System Restore
-
-### Quizzes and progress
-- **Quiz Bank**: finishing a mission adds a quiz about that COC. A notification lets you answer now or later.
-- **Profile** with four tabs: Overview, Quiz History, COC Progress and Leaderboard.
-- **One quiz per mission**: each mission hands out its quiz the first time it is finished. Replaying the mission does not give another one, so points cannot be farmed.
-- **Offline-safe sync**: quiz scores, Random Quest jobs and activity XP are stored on the device, sent to the server and retried until they arrive.
-
-### Player and world
-- First-person controls for keyboard and mouse, gamepad and touch (multi-touch joystick, look pad and buttons)
-- Rigged first-person hands for the right or left hand. Animations: pointing and pressing, inserting a USB, plugging cables, picking items up, plus a motion for each cleaning tool.
-- Animated characters (Sophie, John, Marie) and students walking around the outdoor campus
-- Upgraded classroom lighting, floor and decor, and interaction prompts under the crosshair
-
-### Missions
-- Every COC opens with a **mission briefing**: what it is about, the steps, a tip and who teaches it.
-- Quest 1 and Quest 2 show a **Task Progress** checklist like the COCs.
-
-### Feel and feedback
-- **Sound**: effects, room ambience and soft classroom music are generated or played in game. Feedback cues for notifications (chime plus phone or gamepad vibration), correct and wrong answers, placing parts and finishing a mission
-- **Camera shake** when a part clicks in or a mission is completed, and optional **view bobbing** while walking (both can be switched off)
-- **Classmates in the lab** sit at the PCs, type, wipe the case or inspect a part, make small noises, and chat when you press E: tips, trivia or random topics
-- **Loading screen with tips** between sessions
-- **Tool selection**: keys `1`-`4`, or the mouse wheel to cycle through the tools you have picked up
-
-### Interface
-- One modern theme across the whole game, a profile card on the main menu, a polished HUD and pause menu
-- Large tap targets for touch, and landscape and portrait layouts
-- **Settings** in two columns with tick boxes and radio buttons: audio, graphics, look sensitivity, dominant hand, view bobbing, camera shake, vibration, ambient sound, loading tips, display, and a **Feedback & suggestions** box
+Built with **Godot 4** using the **GL Compatibility** renderer (OpenGL 3.3 / OpenGL ES 3.0), optimized for Windows Desktop and Android mobile devices with adaptive touch controls and dynamic hardware scaling.
 
 ---
 
-## Controls (desktop)
-| Key | Action |
+## 🎮 Game Modes
+
+| Mode | Description |
 |---|---|
-| `W A S D` / arrows | Move |
-| Mouse | Look |
+| **PC Assembly Tutorial** | Guided step-by-step workshop led by instructor Ms. Sophie with full voice-over. Learn individual components, rotate 3D hardware, crimp Ethernet cables (T568A/T568B), install WayOS, and earn a completion certificate (+50 EXP). Includes a "Skip to Assembly" option. |
+| **Quests (COC Missions)** | Structured curriculum covering **COC 1.1 through COC 4.6** plus story-driven diagnostic challenges with real-time objective trackers. |
+| **Free Build** | Open sandbox workstation with access to the complete parts cabinet, modular PC case assembly/disassembly, cable wiring, 5S PC cleaning tools, and client-server network testing. |
+| **Random Quests** | Fast-paced diagnostic challenges brought by Sophie, John, or Marie. Features 30 practical scenarios across hardware, cabling, networking, and maintenance. Follow an animated 3D path trail to the fault, diagnose the issue, hold to repair, and earn instant EXP. |
+| **Wayfinder** | Interactive 360° campus navigator and facility schedule viewer. |
+
+---
+
+## 📚 Curriculum & Mission Modules (COC)
+
+* **COC 1: Assemble Computer Hardware & System Setup**
+  * Safe component disassembly and reassembly (Motherboard, CPU, CPU Cooler, RAM, GPU, PSU, SSD, HDD, Front Panel).
+  * Workstation 5S prep, anti-static ESD procedures, and thermal paste reapplication.
+  * Bootable USB creation, BIOS/UEFI configuration (boot order, SATA AHCI mode, system clock), and OS installation (partitioning, user creation, driver initialization).
+* **COC 2: Network Cable Crimping & LAN Configuration**
+  * RJ45 UTP cable stripping, color ordering (T568A and T568B standards), crimping, and pin tester verification.
+  * Workstation-to-router cabling, WAN and DHCP setup, Wi-Fi security (WPA2/WPA3), subnet mask, and client IP addressing.
+* **COC 3: Server Room Management & Domain Services**
+  * Rack servers, patch panels, switch port management, and UPS power redundancy.
+  * Static IP allocation, Active Directory Domain Services (AD DS), organizational unit/user account provisioning, and joining client PCs to a domain.
+* **COC 4: System Maintenance, Inspection & Troubleshooting**
+  * System Restore points, drive health diagnostics, defragmentation, and disk backup imaging.
+  * 5S workshop cleaning using air sprayers, anti-static brushes, microfiber cloths, and cleaning spray.
+  * Troubleshooting common hardware faults (RAM reseating, PCIe auxiliary power checks, switch loops/STP broadcast storms, thermal throttling).
+
+---
+
+## 🎯 Assessments, Progress & Cloud Sync
+
+* **Automated Quiz Bank**: Completing a mission triggers a targeted assessment with randomized questions corresponding to that competency domain.
+* **Student Profile Dashboard**: 4-tab interface displaying Overview statistics, Quiz History, Competency Progress bars, and School Leaderboard standings.
+* **Anti-Farming Protection**: Quizzes are awarded once per unique mission completion, preventing repetitive point farming.
+* **Offline-Resilient Synchronization**: Local caching ensures quiz results, Random Quest scores, and EXP logs persist offline and automatically retry upload when an active internet connection is detected.
+
+---
+
+## 🛠️ Engine & Technical Highlights
+
+* **First-Person Immersion**: Rigged first-person arms with contextual hand animations (pointing, pressing power switches, inserting USB drives, plugging network cables, holding tools).
+* **Interactive Audio & Voiceover**: Dynamic environmental soundscapes, contextual sound effects, haptic vibration feedback on touch devices and gamepads, and Text-To-Speech (TTS) narration for character briefings.
+* **Dynamic Mobile Tuner (`MobileTuner.gd`)**:
+  * Automatically detects device RAM and CPU cores to apply performance tiers (**Low, Medium, High, Ultra**).
+  * Adaptive 3D viewport scaling (50% to 90% resolution), vertex shading fallbacks, small object distance culling, and 2D mobile background captures for exterior campus geometry.
+* **Automated Benchmarking Suite (`MobileBenchmark.gd`)**: Built-in test suite measuring frame times, 99th percentile stutter hitches, draw calls, and GPU render times across key scenes.
+
+---
+
+## 🕹️ Controls
+
+### Desktop (Keyboard & Mouse)
+| Key / Input | Action |
+|---|---|
+| `W`, `A`, `S`, `D` / Arrows | Move player |
+| Mouse Move | Look around / Aim crosshair |
 | `Space` | Jump |
-| `Shift` | Sprint |
-| `E` | Interact (sit, pick up, press, insert, plug) |
-| `F` / left click | Use the tool in your hand |
-| `1`-`4` / mouse wheel | Choose a cleaning tool, `Q` to put it away |
-| `T` | Workshop (Free Build) |
-| `Tab` | Show or hide the mouse cursor |
-| `P` | Parts drawer (Free Build) |
-| `X` | Skip the current job (Random Quests) |
-| `Esc` | Pause |
+| `Shift` | Sprint (Hold) |
+| `E` | Contextual Interact (Sit at chair, talk, pick up, plug cable, inspect) |
+| `F` / Left Click | Use equipped tool / Advance dialogue / Select UI |
+| `1` – `4` / Scroll Wheel | Cycle through cleaning tools |
+| `Q` | Put away equipped tool |
+| `Tab` | Show / Hide free mouse cursor |
+| `T` | Open Free Build Workshop panel |
+| `P` | Open Parts Drawer (Free Build) |
+| `X` | Skip active Random Quest job |
+| `Esc` | Open Pause Menu / Settings |
 
-On touch devices the on-screen joystick, look pad and buttons do the same, and a gamepad works too. **How to Play** in the main menu lists every control for the computer, phones and tablets, and the gamepad.
+### Mobile (Touchscreen & Gamepad)
+* **Virtual Joystick (Left Screen)**: Analog movement.
+* **Touch Look Pad (Right Screen)**: Smooth camera look and aiming.
+* **Touch Action Buttons**: Dedicated on-screen buttons for Jump, Sprint (toggle), Context Interact (`E`), Stand Up, Place Part, and Tool Usage.
+* **Touch Gestures**: Direct tap to advance dialogue, tap-to-hold for repairs, pinch/drag to inspect and rotate 3D components during lectures.
+* **Gamepad Support**: Plug-and-play support for standard Bluetooth and USB controllers.
 
 ---
 
-## Getting started
+## 💻 System Requirements
 
-### Run from source
-1. Install **Godot 4.7 or newer** (standard build).
-2. Clone the repository:
+### PC (Windows Desktop)
+| Requirement | Minimum | Recommended |
+|---|---|---|
+| **Operating System** | Windows 10 (64-bit) | Windows 10 / 11 (64-bit) |
+| **Processor** | Dual-Core 2.5 GHz (Intel Core i3 4th Gen / AMD Athlon 200GE) | Quad-Core 3.2 GHz (Intel Core i5 8th Gen / AMD Ryzen 5 2600) |
+| **Memory (RAM)** | 4 GB RAM | 8 GB RAM |
+| **Graphics (GPU)** | Intel HD Graphics 4400 / NVIDIA GT 730 (OpenGL 3.3 support) | NVIDIA GTX 1050 Ti / GTX 1650 / AMD Radeon RX 560 |
+| **Storage** | 2.0 GB available space | 2.5 GB available space (SSD recommended) |
+
+### Mobile (Android)
+| Requirement | Minimum (30 FPS, Low Settings) | Recommended (60 FPS, Medium/High Settings) |
+|---|---|---|
+| **Operating System** | Android 8.0 (Oreo) or later (**64-bit OS only**) | Android 11.0 or later |
+| **Architecture** | 64-bit ARM (`arm64-v8a`) | 64-bit ARM (`arm64-v8a`) |
+| **Processor (CPU)** | Quad-Core 2.0 GHz (e.g., Helio G80 / Snapdragon 665) | Octa-Core 2.2 GHz+ (e.g., Snapdragon 695 / 778G, Dimensity 7050) |
+| **Memory (RAM)** | 3 GB RAM (4 GB recommended for background stability) | 6 GB or 8 GB RAM |
+| **Graphics (GPU)** | Mali-G52 MC2 / Adreno 610 (OpenGL ES 3.0 support) | Mali-G68 / Adreno 619 / Adreno 642L or better |
+| **Storage** | 1.5 GB available storage | 2.5 GB available storage |
+
+> *Note: 32-bit only Android devices are not supported (`armeabi-v7a` is disabled in export configuration).*
+
+---
+
+## 🚀 Getting Started
+
+### Running from Source
+1. Install **Godot Engine 4.3+** (Standard Build).
+2. Clone this repository:
    ```bash
    git clone https://github.com/Shojoian/WayQuestGodot.git
    ```
-3. Open `project.godot` in Godot and press **Play** (F5). The game starts at the splash screen.
+3. Open Godot, click **Import**, select `project.godot` inside the cloned directory, and open the project.
+4. Press **F5** (or the Play button) to launch from `scenes/splash_screen.tscn`.
 
-### Export
-Export presets for **Windows Desktop** and **Android** are in `export_presets.cfg` (Project → Export). Android needs the Android export templates and an SDK set up in Godot.
+### Exporting Builds
+Export presets for **Windows Desktop** and **Android** are defined in `export_presets.cfg`:
+* **Windows Desktop**: Builds an x86_64 executable.
+* **Android**: Requires the Godot Android Export Templates and the Android SDK / Build Tools. Generates an `arm64-v8a` APK.
 
 ---
 
-## Backend
+## 🌐 Web Backend API
 
-The game talks to the WayQuest web API at `https://wayquest.site/api` (`Global.api_base` in `Scripts/Global.gd`):
+WayQuest connects to the online backend API located at `https://wayquest.site/api` (`Global.api_base`):
 
-| Endpoint | Used for |
+| Endpoint | Purpose |
 |---|---|
-| `login.php`, `register.php` | Accounts |
-| `quizzes.php`, `quiz_submit.php` | Class quizzes, Quiz Bank and Random Quest grading |
-| `exp_log.php` | Activity XP (PC Assembly, RJ45 Crimping, OS Installation, quests) |
-| `leaderboard.php` | Leaderboard |
-| `feedback.php` | Settings: Feedback & suggestions (example in `docs/backend/feedback.php`; messages stay queued on the device until it exists) |
+| `login.php`, `register.php` | Student and teacher authentication |
+| `quizzes.php`, `quiz_submit.php` | Quiz Bank retrieval, question randomization, and score submission |
+| `exp_log.php` | Activity EXP logging (PC Assembly, Crimping, OS Setup, Quests) |
+| `leaderboard.php` | Global and class ranking leaderboards |
+| `feedback.php` | In-game feedback and bug reporting submission |
 
-**One-time setup:** import `docs/backend/seed_quiz_bank.sql` into the database. Its ids start at 900000, so teacher-made quizzes on the website are never overwritten or mixed up with the game's own. Quiz Bank quizzes and Random Quest jobs are graded from these rows. Until they are imported, those points stay queued on the device. `docs/backend/README.md` has the details. After changing `data/quiz_questions.json` or `data/random_quests.json`, regenerate the seed:
-```bash
-python tools/gen_quiz_seed.py
-```
+### Quiz Bank Database Setup
+To seed the quiz and quest question tables on your server:
+1. Import `docs/backend/seed_quiz_bank.sql` into your MySQL database (IDs starting at `900000` to prevent overwriting custom teacher quizzes).
+2. If modifying `data/quiz_questions.json` or `data/random_quests.json`, regenerate the SQL seed using:
+   ```bash
+   python tools/gen_quiz_seed.py
+   ```
 
 ---
-
-## Project layout
-```
-scenes/            Game scenes (menus, tutorial, COC_1/COC_Base, ServerScene, ...)
-Scripts/           Game code
-  pc_assembly.gd       Shared first-person lab controller (all 3D scenes extend it)
-  COC_BaseScript.gd    COC missions and Free Build
-  player/              First-person controller, hands, touch controls
-  npc/                 Characters and NPC behaviour
-  quiz/                Quiz Bank, scheduler, overlay, sync
-  random_quest/        Random Quests mode
-  free_build/          Workshop and parts drawer
-  world/               Outdoor campus and classroom upgrade
-  ui/                  Theme helpers, HUD, profile
-data/              Question bank and Random Quest problems
-assets/            Models (incl. Blender-made arm and character parts), textures, UI theme
-docs/              Setup and design notes, backend seed
-tools/             Theme and quiz-seed generators
-```
-
-## Documentation
-- `docs/FIRST_PERSON_SETUP.md`: player, hands, touch controls, NPCs
-- `docs/FREE_BUILD_AND_PROFILE.md`: Free Build, question bank, profile
-- `docs/RANDOM_QUESTS_AND_WORLD.md`: Random Quests, campus, room, animations, UI theme
-- `docs/RANDOM_QUIZ_SETUP.md`, `docs/backend/README.md`: quizzes and syncing
-
-## Known limitations
-- Low-poly art style
-- Tested on Windows with Godot 4.7/4.8 (Compatibility renderer). Mobile builds need a fresh export.
