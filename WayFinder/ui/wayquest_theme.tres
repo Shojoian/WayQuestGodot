@@ -1,9 +1,9 @@
-[gd_resource type="Theme" format=3]
+[gd_resource type="Theme" format=3 uid="uid://k4f364yu3csw"]
 
-[ext_resource type="FontFile" path="res://FONTS/plus_jakarta_sans/PlusJakartaSans-Variable.ttf" id="1_v0e4j"]
-[ext_resource type="Texture2D" path="res://assets/icons/toggle_on.svg" id="2_2fwfr"]
-[ext_resource type="Texture2D" path="res://assets/icons/toggle_off.svg" id="3_k4kwj"]
-[ext_resource type="Texture2D" path="res://assets/icons/slider_grabber.svg" id="4_gavuk"]
+[ext_resource type="FontFile" uid="uid://c5m20pa527nqw" path="res://FONTS/plus_jakarta_sans/PlusJakartaSans-Variable.ttf" id="1_v0e4j"]
+[ext_resource type="Texture2D" uid="uid://c2g3o7euvfv41" path="res://assets/icons/toggle_on.svg" id="2_2fwfr"]
+[ext_resource type="Texture2D" uid="uid://bo4qrs0l7y16a" path="res://assets/icons/toggle_off.svg" id="3_k4kwj"]
+[ext_resource type="Texture2D" uid="uid://u3jdhhixi6bk" path="res://assets/icons/slider_grabber.svg" id="4_gavuk"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_n1opx"]
 content_margin_left = 0.0

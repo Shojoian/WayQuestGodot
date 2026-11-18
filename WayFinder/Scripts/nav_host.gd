@@ -7,6 +7,7 @@ const WAYFINDER_SCENE := preload("res://scenes/wayfinder.tscn")
 const WAYNAVI_SCENE := preload("res://waynavi/scenes/waynavi.tscn")
 const MAIN_MENU_PATH := "res://scenes/mainmenu.tscn"
 const JAKARTA := preload("res://FONTS/plus_jakarta_sans/PlusJakartaSans-Variable.ttf")
+const Guide := preload("res://waynavi/scripts/route_guidance.gd")
 
 const C_PILL_BG := Color(0.059, 0.09, 0.165, 0.94)
 const C_PILL_BORDER := Color(0.2, 0.255, 0.333, 0.85)
@@ -31,6 +32,8 @@ var _pill_tween: Tween = null
 var _last_popup_sig: Array = []
 var _last_mini_sig: Array = []
 var _initial_gps_snapped: bool = false
+var _cached_route_key: Array = []
+var _cached_route_pts := PackedVector2Array()
 
 
 func _ready() -> void:
@@ -122,12 +125,13 @@ func _sync_popup_gps_map(recenter: bool = false) -> void:
 	var use_node := node_px != Vector2.INF
 	var pos_px := node_px if use_node else src.gps_px
 	var pos_valid := use_node or src.gps_valid
+	var active_pts := _get_360_route_pts(node_px, src) if (nav_active and use_node) else src.route_pts
 
 	var sig := [
 		pos_valid,
 		pos_px,
 		snappedf(look_deg, 1.0),
-		src.route_pts.size(),
+		active_pts.size(),
 		src.dest_node,
 		src.route_progress,
 		src.route_passed,
@@ -146,19 +150,19 @@ func _sync_popup_gps_map(recenter: bool = false) -> void:
 	popup_gps_map.gps_arrow = false
 	popup_gps_map.marker_bearing_deg = src.marker_bearing_deg
 	popup_gps_map.route_ids = src.route_ids
-	popup_gps_map.route_pts = src.route_pts
-	popup_gps_map.route_progress = src.route_progress
-	popup_gps_map.route_passed = src.route_passed
+	popup_gps_map.route_pts = active_pts
+	popup_gps_map.route_progress = 1.0 if (nav_active and use_node) else src.route_progress
+	popup_gps_map.route_passed = 0.0 if (nav_active and use_node) else src.route_passed
 	popup_gps_map.route_color = src.route_color
-	popup_gps_map.route_connector = src.route_connector
+	popup_gps_map.route_connector = false if (nav_active and use_node) else src.route_connector
 	popup_gps_map.route_unmapped_leg = src.route_unmapped_leg
 	popup_gps_map.start_node = src.start_node
 	popup_gps_map.dest_node = src.dest_node
 	popup_gps_map.dest_text = src.dest_text
 	popup_gps_map.evac_areas = src.evac_areas
 	if recenter:
-		if nav_active:
-			popup_gps_map.focus_points(src.route_pts, false, 64.0)
+		if nav_active and not active_pts.is_empty():
+			popup_gps_map.focus_points(active_pts, false, 64.0)
 		else:
 			var target_center := pos_px if pos_valid else src.center
 			popup_gps_map.set_view(target_center, maxf(src.zoom, 1.0), false)
@@ -445,12 +449,13 @@ func _sync_mini_gps_map(force: bool = false) -> void:
 	var use_node := node_px != Vector2.INF
 	var pos_px := node_px if use_node else src.gps_px
 	var pos_valid := use_node or src.gps_valid
+	var active_pts := _get_360_route_pts(node_px, src) if (nav_active and use_node) else src.route_pts
 
 	var sig := [
 		pos_valid,
 		pos_px,
 		snappedf(look_deg, 1.0),
-		src.route_pts.size(),
+		active_pts.size(),
 		src.dest_node,
 		src.route_progress,
 		src.route_passed,
@@ -470,11 +475,11 @@ func _sync_mini_gps_map(force: bool = false) -> void:
 	mini_gps_map.gps_arrow = false
 	mini_gps_map.marker_bearing_deg = src.marker_bearing_deg
 	mini_gps_map.route_ids = src.route_ids
-	mini_gps_map.route_pts = src.route_pts
-	mini_gps_map.route_progress = src.route_progress
-	mini_gps_map.route_passed = src.route_passed
+	mini_gps_map.route_pts = active_pts
+	mini_gps_map.route_progress = 1.0 if (nav_active and use_node) else src.route_progress
+	mini_gps_map.route_passed = 0.0 if (nav_active and use_node) else src.route_passed
 	mini_gps_map.route_color = src.route_color
-	mini_gps_map.route_connector = src.route_connector
+	mini_gps_map.route_connector = false if (nav_active and use_node) else src.route_connector
 	mini_gps_map.route_unmapped_leg = src.route_unmapped_leg
 	mini_gps_map.start_node = src.start_node
 	mini_gps_map.dest_node = src.dest_node
@@ -484,6 +489,40 @@ func _sync_mini_gps_map(force: bool = false) -> void:
 	var focus_pt := pos_px if pos_valid else src.center
 	mini_gps_map.set_view(focus_pt, 1.8, false)
 	mini_gps_map.queue_redraw()
+
+
+func _get_360_route_pts(node_px: Vector2, src: CampusMapView) -> PackedVector2Array:
+	if node_px == Vector2.INF or src == null or src.dest_node == "" or not is_instance_valid(waynavi) or not is_instance_valid(wayfinder):
+		return src.route_pts if src else PackedVector2Array()
+	var key := [wayfinder.current_node_id, src.dest_node]
+	if key == _cached_route_key and not _cached_route_pts.is_empty():
+		return _cached_route_pts
+
+	var campus_data: CampusData = waynavi.get("data") as CampusData
+	if campus_data == null:
+		return src.route_pts
+
+	var goal := src.dest_node
+	var route := campus_data.route_from(node_px, goal)
+	if route.is_empty() or (route.get("ids", []) as Array).is_empty():
+		var nearest_start := campus_data.nearest_node(node_px, 120.0)
+		var alt := campus_data.nearest_reachable(goal, nearest_start) if nearest_start != "" else ""
+		if alt != "" and alt != goal:
+			route = campus_data.route_from(node_px, alt)
+			goal = alt
+	if route.is_empty() or (route.get("ids", []) as Array).is_empty():
+		return src.route_pts
+
+	var pts := PackedVector2Array([route["start"]])
+	pts.append_array(campus_data.path_points(route["ids"]))
+	pts = Guide.dedupe(pts, 0.6)
+
+	var door_poly := PackedVector2Array()
+	if campus_data.nodes.has(goal):
+		door_poly = campus_data.footprint_at(campus_data.nodes[goal]["pos"] as Vector2)
+	_cached_route_key = key
+	_cached_route_pts = Guide.dedupe(campus_data.centre_route(pts, door_poly), 0.6)
+	return _cached_route_pts
 
 
 func _wayfinder_look_bearing_deg() -> float:
@@ -524,7 +563,17 @@ func _wayfinder_node_campus_px(nid: int) -> Vector2:
 	var b: Rect2 = campus_data.bounds
 	var u := (norm.x - 0.1826) / (0.8115 - 0.1826)
 	var v := (norm.y - 0.041) / (0.958 - 0.041)
-	return Vector2(b.position.x + u * b.size.x, b.position.y + v * b.size.y)
+	var raw_px := Vector2(b.position.x + u * b.size.x, b.position.y + v * b.size.y)
+
+	# Snap the 360° node dot onto the nearest walkway just like WayNavi's GPS dot.
+	var near := campus_data.walkways_near(raw_px, 25.0)
+	if not near.is_empty():
+		var best_w: Dictionary = near[0]
+		for w in near:
+			if float(w["d_m"]) < float(best_w["d_m"]):
+				best_w = w
+		return best_w["q"] as Vector2
+	return raw_px
 
 
 func _on_wayfinder_map_pressed() -> void:

@@ -557,80 +557,43 @@ func _apply_texture(new_tex: Texture2D):
 		return
 	
 	var snap_fov = target_fov
+	var mat_back = pano_sphere_back.get_active_material(0) if pano_sphere_back else null
+	var is_back := (current_nav_direction == -1)
+	var zoom_fov: float = min(snap_fov + 6.0, max_fov) if is_back else max(snap_fov - 8.0, min_fov)
+
+	if mat_back and pano_sphere_back:
+		mat_back.albedo_texture = new_tex
+		mat_back.albedo_color = Color(1, 1, 1, 1)
+		pano_sphere_back.visible = true
+
+	# Clear the previous node's hotspots immediately so they don't linger over the crossfade.
+	clear_hotspots()
+
+	# Keep camera.position at Vector3.ZERO so the orange hotspot buttons stay fixed.
+	camera.position = Vector3.ZERO
+	mat_front.albedo_color = Color(1, 1, 1, 1)
 	transition_tween = create_tween()
 
-	# =========================================================================
-	# 1. FORWARD MOVEMENT TRANSITION EFFECT (ARROWS REMAIN 100% FIXED IN PLACE)
-	# =========================================================================
-	if current_nav_direction == 1 and current_move_dir != Vector3.ZERO:
-		camera.position = Vector3.ZERO
-		var zoomed_in_fov = max(snap_fov - 8.0, min_fov)
-		
-		# Step 1: Smooth forward FOV surge towards the arrow (0.35s)
-		# Camera position stays at Vector3.ZERO so arrow stays completely fixed in place
-		transition_tween.tween_property(self, "target_fov", zoomed_in_fov, 0.35)\
+	# Phase 1: Zoom in, stay zoomed, and crossfade into the next node
+	transition_tween.set_parallel(true)
+	transition_tween.tween_property(self, "target_fov", zoom_fov, 0.40)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	if mat_back and pano_sphere_back:
+		transition_tween.tween_property(mat_front, "albedo_color:a", 0.0, 0.40)\
 			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-		
-		# Step 2: Swap texture at peak of surge and finalize navigation
-		transition_tween.chain().tween_callback(func():
-			mat_front.albedo_texture = new_tex
-			mat_front.albedo_color = Color(1, 1, 1, 1)
-			if pano_sphere_back: pano_sphere_back.visible = false
-			camera.position = Vector3.ZERO
-			_finalize_navigation(target_id)
-		)
-		
-		# Step 3: Smoothly ease FOV back to normal view (0.40s)
-		transition_tween.chain().tween_property(self, "target_fov", snap_fov, 0.40)\
-			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
-	# =========================================================================
-	# 2. BACKWARD MOVEMENT TRANSITION EFFECT (ARROWS REMAIN 100% FIXED IN PLACE)
-	# =========================================================================
-	elif current_nav_direction == -1 and current_move_dir != Vector3.ZERO:
+	# Phase 2: Next node starts zoomed in; swap textures & buttons, then zoom out to normal
+	transition_tween.chain().tween_callback(func():
+		mat_front.albedo_texture = new_tex
+		mat_front.albedo_color = Color(1, 1, 1, 1)
+		if pano_sphere_back:
+			pano_sphere_back.visible = false
 		camera.position = Vector3.ZERO
-		var pulled_fov = min(snap_fov + 6.0, max_fov)
-		
-		# Step 1: Smooth backward FOV pull (0.35s)
-		transition_tween.tween_property(self, "target_fov", pulled_fov, 0.35)\
-			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-		
-		# Step 2: Swap texture at peak of pull and finalize navigation
-		transition_tween.chain().tween_callback(func():
-			mat_front.albedo_texture = new_tex
-			mat_front.albedo_color = Color(1, 1, 1, 1)
-			if pano_sphere_back: pano_sphere_back.visible = false
-			camera.position = Vector3.ZERO
-			_finalize_navigation(target_id)
-		)
-		
-		# Step 3: Smoothly ease FOV back to normal view (0.40s)
-		transition_tween.chain().tween_property(self, "target_fov", snap_fov, 0.40)\
-			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		_finalize_navigation(target_id)
+	)
 
-	# =========================================================================
-	# 3. LEFT AND RIGHT MOVEMENTS (KEEP EXISTING TRANSITIONS AS THEY ARE)
-	# =========================================================================
-	else:
-		camera.position = Vector3.ZERO
-		var zoomed_in_fov = max(snap_fov - 6.0, min_fov)
-		
-		# Step 1: Smoothly push forward towards the arrow (0.12s)
-		transition_tween.tween_property(self, "target_fov", zoomed_in_fov, 0.12)\
-			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		
-		# Step 2: At peak of forward push, swap texture and finalize navigation
-		transition_tween.chain().tween_callback(func():
-			mat_front.albedo_texture = new_tex
-			mat_front.albedo_color = Color(1, 1, 1, 1)
-			if pano_sphere_back: pano_sphere_back.visible = false
-			camera.position = Vector3.ZERO
-			_finalize_navigation(target_id)
-		)
-		
-		# Step 3: Smoothly ease FOV back to normal view (0.16s)
-		transition_tween.chain().tween_property(self, "target_fov", snap_fov, 0.16)\
-			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	transition_tween.chain().tween_property(self, "target_fov", snap_fov, 0.45)\
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 func _finalize_navigation(node_id: int):
 	var data = nodes_data[node_id]
@@ -699,6 +662,8 @@ func _on_connections_received(_result, response_code, _headers, body):
 		print("Hotspots failed: ", response_code)
 
 func _align_to_forward_path(node_id: int, from_id: int) -> void:
+	if not (route_navigator and route_navigator.is_active()):
+		return
 	if not connection_cache.has(node_id):
 		return
 		
