@@ -1,4 +1,5 @@
 extends Control
+signal view_360_requested(dest: Dictionary)
 ## WayNavi - campus map navigation (ported from the standalone WayFinder app,
 ## restyled with WayQuest's dark glass look).
 ##
@@ -282,7 +283,7 @@ func _on_names_done(result: int, code: int, _headers: PackedStringArray,
 		return
 	f.store_string(text)
 	f.close()
-	if _dest.is_empty():
+	if _dest.is_empty() and get_tree().current_scene == self:
 		get_tree().reload_current_scene()
 	else:
 		_names_stale = true
@@ -298,7 +299,7 @@ func _unhandled_input(event: InputEvent) -> void:
 ## an input action (the project sets `quit_on_go_back = false`), so without this
 ## the button did nothing on the map screen.
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and get_tree().current_scene == self:
 		_go_back()
 
 
@@ -1713,7 +1714,7 @@ func _build_idle_sheet() -> void:
 		b.tooltip_text = str(o["name"])
 		chips.add_child(b)
 
-	# footer: back to the menus, and the build
+	# footer: build version
 	var rule := ColorRect.new()
 	rule.color = C_CHIP
 	rule.custom_minimum_size = Vector2(0, 2)
@@ -1721,22 +1722,6 @@ func _build_idle_sheet() -> void:
 	_sheet_box.add_child(rule)
 	var foot := HBoxContainer.new()
 	_sheet_box.add_child(foot)
-	var menu := Button.new()
-	menu.flat = true
-	menu.focus_mode = Control.FOCUS_NONE
-	menu.text = "WayFinder Menu"
-	menu.icon = ICON_MENU
-	menu.custom_minimum_size = Vector2(0, 56)
-	menu.add_theme_constant_override("icon_max_width", 28)
-	menu.add_theme_constant_override("h_separation", 12)
-	menu.add_theme_font_override("font", _regular)
-	menu.add_theme_font_size_override("font_size", 19)
-	for state in ["font_color", "font_focus_color"]:
-		menu.add_theme_color_override(state, C_MUTED)
-	for state in ["font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
-		menu.add_theme_color_override(state, C_TEXT)
-	menu.pressed.connect(_go_back)
-	foot.add_child(menu)
 	var gap := Control.new()
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1892,6 +1877,9 @@ func _build_route_sheet() -> void:
 		go.disabled = not _gps_ok
 		actions.add_child(go)
 		actions.add_child(_button("Stop", false, _clear_route))
+	if get_tree().current_scene != self:
+		actions.add_child(_button("360° View", false, func() -> void:
+			view_360_requested.emit(_dest)))
 
 
 ## The "you are here" confirmation that replaces the step list on arrival.

@@ -1,6 +1,7 @@
 extends Control
 
 # Using string paths resolved at runtime avoids compile-time circular dependency loops
+const WAYQUEST_NAV_SCENE_PATH = "res://scenes/wayquest_nav.tscn"
 const WAYFINDER_SCENE_PATH = "res://scenes/wayfinder.tscn"
 const WAYNAVI_SCENE_PATH = "res://waynavi/scenes/waynavi.tscn"
 const MAIN_MENU_PATH = "res://scenes/panomenu.tscn"
@@ -79,19 +80,21 @@ func _on_button_unhover(btn: Button) -> void:
 
 # --- WAYFINDER BUTTON ---
 func _on_wayfinder_pressed() -> void:
-	print("Transitioning to Wayfinder...")
+	print("Transitioning to Wayfinder (Unified Nav)...")
 	Global.stop_music()
-	get_tree().change_scene_to_file(WAYFINDER_SCENE_PATH)
+	Global.initial_nav_mode = "wayfinder"
+	get_tree().change_scene_to_file(WAYQUEST_NAV_SCENE_PATH)
 
 func _on_start_pressed() -> void:
 	_on_wayfinder_pressed()
 
 # --- WAYNAVI BUTTON ---
 func _on_waynavi_pressed() -> void:
-	print("Transitioning to WayNavi...")
+	print("Transitioning to WayNavi (Unified Nav)...")
 	Global.stop_music()
 	Global.clear_pano_spheres()
-	get_tree().change_scene_to_file(WAYNAVI_SCENE_PATH)
+	Global.initial_nav_mode = "waynavi"
+	get_tree().change_scene_to_file(WAYQUEST_NAV_SCENE_PATH)
 
 
 

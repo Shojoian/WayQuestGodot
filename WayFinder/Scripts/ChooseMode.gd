@@ -26,8 +26,6 @@ func _go_back() -> void:
 
 func _start_quest(mode_type: String) -> void:
 	Global.stop_music()
-	if mode_type == "wayfinder":
-		get_tree().change_scene_to_file("res://scenes/wayfinder.tscn")
-	else:
-		Global.clear_pano_spheres()
-		get_tree().change_scene_to_file("res://waynavi/scenes/waynavi.tscn")
+	Global.clear_pano_spheres()
+	Global.initial_nav_mode = "waynavi" if mode_type == "waynavi" else "wayfinder"
+	get_tree().change_scene_to_file("res://scenes/wayquest_nav.tscn")

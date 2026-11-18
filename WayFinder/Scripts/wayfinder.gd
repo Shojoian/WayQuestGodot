@@ -193,8 +193,8 @@ func _notification(what: int) -> void:
 	# Restore landscape when this scene is removed (navigating to any other scene)
 	if what == NOTIFICATION_PREDELETE:
 		Global.set_portrait()
-	# Android Back (quit_on_go_back is off) does what the on-screen back does
-	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
+	# Android Back (quit_on_go_back is off) does what the on-screen back does (when standalone)
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and get_tree().current_scene == self:
 		_go_back()
 
 func _process(delta: float) -> void:
@@ -365,6 +365,7 @@ func _bind_nodes():
 			bottom_hbox.add_child(btn)
 			
 		hud_schedule_btn = btn
+		hud_schedule_btn.visible = false
 		if not hud_schedule_btn.pressed.is_connected(_on_hud_schedule_pressed):
 			hud_schedule_btn.pressed.connect(_on_hud_schedule_pressed)
 			hud_schedule_btn.pressed.connect(Global.play_click)
@@ -647,7 +648,7 @@ func _finalize_navigation(node_id: int):
 	location_label.text = data["display_name"]
 	loading_indicator.visible = false
 	if hud_schedule_btn:
-		hud_schedule_btn.visible = (node_id != -1)
+		hud_schedule_btn.visible = (node_id != -1 and is_room_view)
 	
 	# Advance active route (before hotspots so the next-hop arrow is marked)
 	if route_navigator:

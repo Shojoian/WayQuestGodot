@@ -22,7 +22,8 @@ func _ready() -> void:
 
 func _on_start_pressed() -> void:
 	Global.stop_music()
-	get_tree().change_scene_to_file("res://scenes/wayfinder.tscn")
+	Global.initial_nav_mode = "wayfinder"
+	get_tree().change_scene_to_file("res://scenes/wayquest_nav.tscn")
 
 func _on_modes_pressed() -> void:
 	get_tree().change_scene_to_file("res://scenes/choosemode.tscn")
