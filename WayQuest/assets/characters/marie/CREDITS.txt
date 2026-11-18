@@ -1,0 +1,8 @@
+marie.glb - WayQuest character
+
+Based on "Girl Avatar - Ready Player Me" by Hellencam (Li cam)
+https://sketchfab.com/3d-models/girl-avatar-ready-player-me-087b7514d9d54bc689b2ca220f7e74f7
+Licensed under Creative Commons Attribution 4.0 (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+
+Changes: bone names cleaned, rescaled to 1.68 m, outfit re-coloured, hair replaced with a bob, glasses added.
+Rebuild script: tools/blender/characters/build_characters.py

@@ -1,0 +1,425 @@
+# WayNavi voice lines - every clip the spoken directions are built from.
+# Generate one audio file per line with your text-to-speech tool and put the
+# files in this folder (waynavi/voice/) as .mp3, .ogg or .wav:
+#   group <TAB> file name (add .mp3) <TAB> text to speak
+#
+# How WayNavi joins the clips into sentences (waynavi/scripts/main.gd):
+#   1. A new step starts:       [step]                      e.g. turn_right_then_walk_north_east
+#      if the step is 3 m+:     [step] [for] [meters_N]      "Turn right, then walk north-east for 49 meters"
+#   2. 10 m before the next:    [In] [meters_N] [step]       "In 10 meters, arrive at Social Hall"  (N is 3 to 10)
+#   3. Off the route:           [finding_a_new_way]
+#   4. At the destination:      [you_have_arrived_at_...]
+#   5. Safety > Find nearest:   [going_to_...]
+#
+# Place names come from waynavi/data plus the evacuation areas on wayquest.site
+# (2026-11-13). Add lines here when you add buildings or evacuation areas.
+# Distances run 1 to 300 m; the campus is 166 x 248 m.
+# WayNavi plays a sentence from these files only when all of its clips exist;
+# otherwise it uses the phone voice for that sentence.
+# Total: 406 clips.
+step	walk_north_along_the_path	Walk north along the path
+step	walk_north_east_along_the_path	Walk north-east along the path
+step	walk_east_along_the_path	Walk east along the path
+step	walk_south_east_along_the_path	Walk south-east along the path
+step	walk_south_along_the_path	Walk south along the path
+step	walk_south_west_along_the_path	Walk south-west along the path
+step	walk_west_along_the_path	Walk west along the path
+step	walk_north_west_along_the_path	Walk north-west along the path
+step	turn_left_then_walk_north	Turn left, then walk north
+step	turn_left_then_walk_north_east	Turn left, then walk north-east
+step	turn_left_then_walk_east	Turn left, then walk east
+step	turn_left_then_walk_south_east	Turn left, then walk south-east
+step	turn_left_then_walk_south	Turn left, then walk south
+step	turn_left_then_walk_south_west	Turn left, then walk south-west
+step	turn_left_then_walk_west	Turn left, then walk west
+step	turn_left_then_walk_north_west	Turn left, then walk north-west
+step	turn_right_then_walk_north	Turn right, then walk north
+step	turn_right_then_walk_north_east	Turn right, then walk north-east
+step	turn_right_then_walk_east	Turn right, then walk east
+step	turn_right_then_walk_south_east	Turn right, then walk south-east
+step	turn_right_then_walk_south	Turn right, then walk south
+step	turn_right_then_walk_south_west	Turn right, then walk south-west
+step	turn_right_then_walk_west	Turn right, then walk west
+step	turn_right_then_walk_north_west	Turn right, then walk north-west
+step	keep_going_north	Keep going north
+step	keep_going_north_east	Keep going north-east
+step	keep_going_east	Keep going east
+step	keep_going_south_east	Keep going south-east
+step	keep_going_south	Keep going south
+step	keep_going_south_west	Keep going south-west
+step	keep_going_west	Keep going west
+step	keep_going_north_west	Keep going north-west
+step	walk_to_the_nearest_path	Walk to the nearest path
+step	walk_to_the_entrance	Walk to the entrance
+step	arrive_at_abm_building	Arrive at ABM Building
+step	arrive_at_admin_office	Arrive at Admin Office
+step	arrive_at_alumni_building	Arrive at Alumni Building
+step	arrive_at_apf_building	Arrive at APF Building
+step	arrive_at_avr	Arrive at AVR
+step	arrive_at_canteen	Arrive at Canteen
+step	arrive_at_english_building	Arrive at English Building
+step	arrive_at_english_classroom	Arrive at English Classroom
+step	arrive_at_field	Arrive at Field
+step	arrive_at_humss_pagcor_building_1	Arrive at HUMSS Pagcor Building 1
+step	arrive_at_humss_pagcor_building_2	Arrive at HUMSS Pagcor Building 2
+step	arrive_at_main_entrance	Arrive at Main Entrance
+step	arrive_at_mapeh_building	Arrive at MAPEH Building
+step	arrive_at_mapeh_classroom	Arrive at MAPEH Classroom
+step	arrive_at_math_mb	Arrive at Math (MB)
+step	arrive_at_mini_forest	Arrive at Mini Forest
+step	arrive_at_principals_office	Arrive at Principal's Office
+step	arrive_at_science_classroom	Arrive at Science Classroom
+step	arrive_at_science_classroom_1	Arrive at Science Classroom 1
+step	arrive_at_science_classrooms_3	Arrive at Science Classrooms 3
+step	arrive_at_shs_court	Arrive at SHS Court
+step	arrive_at_social_hall	Arrive at Social Hall
+step	arrive_at_south_gate_entrance	Arrive at South Gate Entrance
+step	arrive_at_special_program_building	Arrive at Special Program Building
+step	arrive_at_stem_building	Arrive at STEM Building
+step	arrive_at_tle_2_building	Arrive at TLE 2 Building
+step	arrive_at_tle_office	Arrive at TLE Office
+step	arrive_at_tvl_building	Arrive at TVL Building
+step	arrive_at_values_education_building	Arrive at Values Education Building
+step	arrive_at_front_evacuation_area	Arrive at Front Evacuation Area
+step	arrive_at_mapeh_evacuation_area	Arrive at MAPEH Evacuation Area
+step	arrive_at_back_evacuation_area	Arrive at Back Evacuation Area
+step	arrive_at_your_location	Arrive at your location
+announce	finding_a_new_way	Finding a new way
+announce	you_have_arrived_at_abm_building	You have arrived at ABM Building
+announce	you_have_arrived_at_admin_office	You have arrived at Admin Office
+announce	you_have_arrived_at_alumni_building	You have arrived at Alumni Building
+announce	you_have_arrived_at_apf_building	You have arrived at APF Building
+announce	you_have_arrived_at_avr	You have arrived at AVR
+announce	you_have_arrived_at_canteen	You have arrived at Canteen
+announce	you_have_arrived_at_english_building	You have arrived at English Building
+announce	you_have_arrived_at_english_classroom	You have arrived at English Classroom
+announce	you_have_arrived_at_field	You have arrived at Field
+announce	you_have_arrived_at_humss_pagcor_building_1	You have arrived at HUMSS Pagcor Building 1
+announce	you_have_arrived_at_humss_pagcor_building_2	You have arrived at HUMSS Pagcor Building 2
+announce	you_have_arrived_at_main_entrance	You have arrived at Main Entrance
+announce	you_have_arrived_at_mapeh_building	You have arrived at MAPEH Building
+announce	you_have_arrived_at_mapeh_classroom	You have arrived at MAPEH Classroom
+announce	you_have_arrived_at_math_mb	You have arrived at Math (MB)
+announce	you_have_arrived_at_mini_forest	You have arrived at Mini Forest
+announce	you_have_arrived_at_principals_office	You have arrived at Principal's Office
+announce	you_have_arrived_at_science_classroom	You have arrived at Science Classroom
+announce	you_have_arrived_at_science_classroom_1	You have arrived at Science Classroom 1
+announce	you_have_arrived_at_science_classrooms_3	You have arrived at Science Classrooms 3
+announce	you_have_arrived_at_shs_court	You have arrived at SHS Court
+announce	you_have_arrived_at_social_hall	You have arrived at Social Hall
+announce	you_have_arrived_at_south_gate_entrance	You have arrived at South Gate Entrance
+announce	you_have_arrived_at_special_program_building	You have arrived at Special Program Building
+announce	you_have_arrived_at_stem_building	You have arrived at STEM Building
+announce	you_have_arrived_at_tle_2_building	You have arrived at TLE 2 Building
+announce	you_have_arrived_at_tle_office	You have arrived at TLE Office
+announce	you_have_arrived_at_tvl_building	You have arrived at TVL Building
+announce	you_have_arrived_at_values_education_building	You have arrived at Values Education Building
+announce	you_have_arrived_at_front_evacuation_area	You have arrived at Front Evacuation Area
+announce	you_have_arrived_at_mapeh_evacuation_area	You have arrived at MAPEH Evacuation Area
+announce	you_have_arrived_at_back_evacuation_area	You have arrived at Back Evacuation Area
+announce	you_have_arrived_at_your_destination	You have arrived at your destination
+announce	going_to_front_evacuation_area	Going to Front Evacuation Area
+announce	going_to_mapeh_evacuation_area	Going to MAPEH Evacuation Area
+announce	going_to_back_evacuation_area	Going to Back Evacuation Area
+connector	in	In
+connector	for	for
+distance	meters_001	1 meter
+distance	meters_002	2 meters
+distance	meters_003	3 meters
+distance	meters_004	4 meters
+distance	meters_005	5 meters
+distance	meters_006	6 meters
+distance	meters_007	7 meters
+distance	meters_008	8 meters
+distance	meters_009	9 meters
+distance	meters_010	10 meters
+distance	meters_011	11 meters
+distance	meters_012	12 meters
+distance	meters_013	13 meters
+distance	meters_014	14 meters
+distance	meters_015	15 meters
+distance	meters_016	16 meters
+distance	meters_017	17 meters
+distance	meters_018	18 meters
+distance	meters_019	19 meters
+distance	meters_020	20 meters
+distance	meters_021	21 meters
+distance	meters_022	22 meters
+distance	meters_023	23 meters
+distance	meters_024	24 meters
+distance	meters_025	25 meters
+distance	meters_026	26 meters
+distance	meters_027	27 meters
+distance	meters_028	28 meters
+distance	meters_029	29 meters
+distance	meters_030	30 meters
+distance	meters_031	31 meters
+distance	meters_032	32 meters
+distance	meters_033	33 meters
+distance	meters_034	34 meters
+distance	meters_035	35 meters
+distance	meters_036	36 meters
+distance	meters_037	37 meters
+distance	meters_038	38 meters
+distance	meters_039	39 meters
+distance	meters_040	40 meters
+distance	meters_041	41 meters
+distance	meters_042	42 meters
+distance	meters_043	43 meters
+distance	meters_044	44 meters
+distance	meters_045	45 meters
+distance	meters_046	46 meters
+distance	meters_047	47 meters
+distance	meters_048	48 meters
+distance	meters_049	49 meters
+distance	meters_050	50 meters
+distance	meters_051	51 meters
+distance	meters_052	52 meters
+distance	meters_053	53 meters
+distance	meters_054	54 meters
+distance	meters_055	55 meters
+distance	meters_056	56 meters
+distance	meters_057	57 meters
+distance	meters_058	58 meters
+distance	meters_059	59 meters
+distance	meters_060	60 meters
+distance	meters_061	61 meters
+distance	meters_062	62 meters
+distance	meters_063	63 meters
+distance	meters_064	64 meters
+distance	meters_065	65 meters
+distance	meters_066	66 meters
+distance	meters_067	67 meters
+distance	meters_068	68 meters
+distance	meters_069	69 meters
+distance	meters_070	70 meters
+distance	meters_071	71 meters
+distance	meters_072	72 meters
+distance	meters_073	73 meters
+distance	meters_074	74 meters
+distance	meters_075	75 meters
+distance	meters_076	76 meters
+distance	meters_077	77 meters
+distance	meters_078	78 meters
+distance	meters_079	79 meters
+distance	meters_080	80 meters
+distance	meters_081	81 meters
+distance	meters_082	82 meters
+distance	meters_083	83 meters
+distance	meters_084	84 meters
+distance	meters_085	85 meters
+distance	meters_086	86 meters
+distance	meters_087	87 meters
+distance	meters_088	88 meters
+distance	meters_089	89 meters
+distance	meters_090	90 meters
+distance	meters_091	91 meters
+distance	meters_092	92 meters
+distance	meters_093	93 meters
+distance	meters_094	94 meters
+distance	meters_095	95 meters
+distance	meters_096	96 meters
+distance	meters_097	97 meters
+distance	meters_098	98 meters
+distance	meters_099	99 meters
+distance	meters_100	100 meters
+distance	meters_101	101 meters
+distance	meters_102	102 meters
+distance	meters_103	103 meters
+distance	meters_104	104 meters
+distance	meters_105	105 meters
+distance	meters_106	106 meters
+distance	meters_107	107 meters
+distance	meters_108	108 meters
+distance	meters_109	109 meters
+distance	meters_110	110 meters
+distance	meters_111	111 meters
+distance	meters_112	112 meters
+distance	meters_113	113 meters
+distance	meters_114	114 meters
+distance	meters_115	115 meters
+distance	meters_116	116 meters
+distance	meters_117	117 meters
+distance	meters_118	118 meters
+distance	meters_119	119 meters
+distance	meters_120	120 meters
+distance	meters_121	121 meters
+distance	meters_122	122 meters
+distance	meters_123	123 meters
+distance	meters_124	124 meters
+distance	meters_125	125 meters
+distance	meters_126	126 meters
+distance	meters_127	127 meters
+distance	meters_128	128 meters
+distance	meters_129	129 meters
+distance	meters_130	130 meters
+distance	meters_131	131 meters
+distance	meters_132	132 meters
+distance	meters_133	133 meters
+distance	meters_134	134 meters
+distance	meters_135	135 meters
+distance	meters_136	136 meters
+distance	meters_137	137 meters
+distance	meters_138	138 meters
+distance	meters_139	139 meters
+distance	meters_140	140 meters
+distance	meters_141	141 meters
+distance	meters_142	142 meters
+distance	meters_143	143 meters
+distance	meters_144	144 meters
+distance	meters_145	145 meters
+distance	meters_146	146 meters
+distance	meters_147	147 meters
+distance	meters_148	148 meters
+distance	meters_149	149 meters
+distance	meters_150	150 meters
+distance	meters_151	151 meters
+distance	meters_152	152 meters
+distance	meters_153	153 meters
+distance	meters_154	154 meters
+distance	meters_155	155 meters
+distance	meters_156	156 meters
+distance	meters_157	157 meters
+distance	meters_158	158 meters
+distance	meters_159	159 meters
+distance	meters_160	160 meters
+distance	meters_161	161 meters
+distance	meters_162	162 meters
+distance	meters_163	163 meters
+distance	meters_164	164 meters
+distance	meters_165	165 meters
+distance	meters_166	166 meters
+distance	meters_167	167 meters
+distance	meters_168	168 meters
+distance	meters_169	169 meters
+distance	meters_170	170 meters
+distance	meters_171	171 meters
+distance	meters_172	172 meters
+distance	meters_173	173 meters
+distance	meters_174	174 meters
+distance	meters_175	175 meters
+distance	meters_176	176 meters
+distance	meters_177	177 meters
+distance	meters_178	178 meters
+distance	meters_179	179 meters
+distance	meters_180	180 meters
+distance	meters_181	181 meters
+distance	meters_182	182 meters
+distance	meters_183	183 meters
+distance	meters_184	184 meters
+distance	meters_185	185 meters
+distance	meters_186	186 meters
+distance	meters_187	187 meters
+distance	meters_188	188 meters
+distance	meters_189	189 meters
+distance	meters_190	190 meters
+distance	meters_191	191 meters
+distance	meters_192	192 meters
+distance	meters_193	193 meters
+distance	meters_194	194 meters
+distance	meters_195	195 meters
+distance	meters_196	196 meters
+distance	meters_197	197 meters
+distance	meters_198	198 meters
+distance	meters_199	199 meters
+distance	meters_200	200 meters
+distance	meters_201	201 meters
+distance	meters_202	202 meters
+distance	meters_203	203 meters
+distance	meters_204	204 meters
+distance	meters_205	205 meters
+distance	meters_206	206 meters
+distance	meters_207	207 meters
+distance	meters_208	208 meters
+distance	meters_209	209 meters
+distance	meters_210	210 meters
+distance	meters_211	211 meters
+distance	meters_212	212 meters
+distance	meters_213	213 meters
+distance	meters_214	214 meters
+distance	meters_215	215 meters
+distance	meters_216	216 meters
+distance	meters_217	217 meters
+distance	meters_218	218 meters
+distance	meters_219	219 meters
+distance	meters_220	220 meters
+distance	meters_221	221 meters
+distance	meters_222	222 meters
+distance	meters_223	223 meters
+distance	meters_224	224 meters
+distance	meters_225	225 meters
+distance	meters_226	226 meters
+distance	meters_227	227 meters
+distance	meters_228	228 meters
+distance	meters_229	229 meters
+distance	meters_230	230 meters
+distance	meters_231	231 meters
+distance	meters_232	232 meters
+distance	meters_233	233 meters
+distance	meters_234	234 meters
+distance	meters_235	235 meters
+distance	meters_236	236 meters
+distance	meters_237	237 meters
+distance	meters_238	238 meters
+distance	meters_239	239 meters
+distance	meters_240	240 meters
+distance	meters_241	241 meters
+distance	meters_242	242 meters
+distance	meters_243	243 meters
+distance	meters_244	244 meters
+distance	meters_245	245 meters
+distance	meters_246	246 meters
+distance	meters_247	247 meters
+distance	meters_248	248 meters
+distance	meters_249	249 meters
+distance	meters_250	250 meters
+distance	meters_251	251 meters
+distance	meters_252	252 meters
+distance	meters_253	253 meters
+distance	meters_254	254 meters
+distance	meters_255	255 meters
+distance	meters_256	256 meters
+distance	meters_257	257 meters
+distance	meters_258	258 meters
+distance	meters_259	259 meters
+distance	meters_260	260 meters
+distance	meters_261	261 meters
+distance	meters_262	262 meters
+distance	meters_263	263 meters
+distance	meters_264	264 meters
+distance	meters_265	265 meters
+distance	meters_266	266 meters
+distance	meters_267	267 meters
+distance	meters_268	268 meters
+distance	meters_269	269 meters
+distance	meters_270	270 meters
+distance	meters_271	271 meters
+distance	meters_272	272 meters
+distance	meters_273	273 meters
+distance	meters_274	274 meters
+distance	meters_275	275 meters
+distance	meters_276	276 meters
+distance	meters_277	277 meters
+distance	meters_278	278 meters
+distance	meters_279	279 meters
+distance	meters_280	280 meters
+distance	meters_281	281 meters
+distance	meters_282	282 meters
+distance	meters_283	283 meters
+distance	meters_284	284 meters
+distance	meters_285	285 meters
+distance	meters_286	286 meters
+distance	meters_287	287 meters
+distance	meters_288	288 meters
+distance	meters_289	289 meters
+distance	meters_290	290 meters
+distance	meters_291	291 meters
+distance	meters_292	292 meters
+distance	meters_293	293 meters
+distance	meters_294	294 meters
+distance	meters_295	295 meters
+distance	meters_296	296 meters
+distance	meters_297	297 meters
+distance	meters_298	298 meters
+distance	meters_299	299 meters
+distance	meters_300	300 meters

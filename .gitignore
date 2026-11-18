@@ -1,3 +1,5 @@
-# Godot 4+ specific ignores
 .godot/
-/android/
+*.apk
+*.idsig
+WayLauncher/android/build/
+.env.local

@@ -1,0 +1,59 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="WayQuest"
+run/main_scene="res://main.tscn"
+config/quit_on_go_back=false
+config/features=PackedStringArray("4.7", "GL Compatibility")
+config/icon="res://assets/AppIcon/icon_512.png"
+
+[audio]
+
+general/text_to_speech=true
+
+[autoload]
+
+Global="*res://launcher_autoloads/node_stub.gd"
+AuthManager="*res://launcher_autoloads/node_stub.gd"
+QuizHistory="*res://launcher_autoloads/node_stub.gd"
+QuizSyncManager="*res://launcher_autoloads/node_stub.gd"
+QuizScheduler="*res://launcher_autoloads/node_stub.gd"
+AssemblyStateManager="*res://launcher_autoloads/node_stub.gd"
+TTSManager="*res://launcher_autoloads/node_stub.gd"
+GameAudio="*res://launcher_autoloads/node_stub.gd"
+LoadingScreen="*res://launcher_autoloads/canvas_layer_stub.gd"
+
+[display]
+
+window/size/viewport_width=720
+window/size/viewport_height=1280
+window/stretch/mode="canvas_items"
+window/handheld/orientation=1
+window/vsync/vsync_mode=0
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/wayfinder_sensors/plugin.cfg")
+
+[input_devices]
+
+sensors/enable_accelerometer=true
+sensors/enable_magnetometer=true
+pointing/emulate_touch_from_mouse=true
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+textures/default_filters/anisotropic_filtering_level=4
+anti_aliasing/quality/msaa_3d=2

@@ -1,0 +1,9 @@
+sophie.glb - Miss Sophie (WayQuest)
+
+Based on "Animated Female Teacher for Narration" by LasquetiSpice
+https://sketchfab.com/3d-models/animated-female-teacher-for-narration-2b24fd414b9a4fbb9ffb5ffdd4e6a4e5
+Licensed under Creative Commons Attribution 4.0 (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+
+Changes: re-coloured outfit, skin, lips and eyes; original hair, glasses and tie removed; new bob hair and
+glasses modelled from the WayQuest Sophie turnaround sheet; rescaled to 1.68 m.
+Source and rebuild script: tools/blender/sophie/sophie_from_teacher.py

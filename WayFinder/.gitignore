@@ -1,0 +1,10 @@
+# Godot 4+ specific ignores
+.godot/
+# Android build template (Project > Install Android Build Template); the
+# plugin source in android/plugin/ is kept.
+/android/build/
+/android/.build_version
+# godot-lib cache for android/build_plugin.ps1
+/build/
+# ElevenLabs API key, written by the ElevenLabs CLI
+.env.local

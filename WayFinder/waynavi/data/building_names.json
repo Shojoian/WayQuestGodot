@@ -1,0 +1,4 @@
+{
+  "_comment": "Display names for the campus map footprints, taken from the printed campus map. Match a footprint by `code` (export shortcode from latestmap.geojson), by `codes` (several footprints at once, e.g. every canteen), by `id` (footprint number, see tools/building_list.gd), or by `at` ([lng, lat] plus `radius` metres). Names are what gets drawn on the building and searched.",
+  "buildings": []
+}

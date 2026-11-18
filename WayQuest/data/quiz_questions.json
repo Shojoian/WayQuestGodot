@@ -1,0 +1,1506 @@
+{
+  "version": 3,
+  "points_per_correct": 10,
+  "questions": [
+    {
+      "id": "c11-01",
+      "coc": "COC 1.1",
+      "category": "Hardware",
+      "question": "What is the very first step before disassembling a desktop PC?",
+      "choices": [
+        "Spray the case with cleaner",
+        "Remove the RAM",
+        "Power it off and unplug it",
+        "Unscrew the motherboard"
+      ],
+      "answer": 2,
+      "quiz_id": 900400,
+      "db_id": 904000
+    },
+    {
+      "id": "c11-02",
+      "coc": "COC 1.1",
+      "category": "Hardware",
+      "question": "Which component must be removed before you can take the CPU out of its socket?",
+      "choices": [
+        "The power supply",
+        "The hard drive",
+        "The side panel screws",
+        "The CPU cooler (heatsink and fan)"
+      ],
+      "answer": 3,
+      "quiz_id": 900401,
+      "db_id": 904001
+    },
+    {
+      "id": "c11-03",
+      "coc": "COC 1.1",
+      "category": "Hardware",
+      "question": "Why do you follow hardware dependencies when removing parts?",
+      "choices": [
+        "To make the PC louder",
+        "Some parts block or connect to others and must come off first",
+        "Because every part is the same size",
+        "To save electricity"
+      ],
+      "answer": 1,
+      "quiz_id": 900402,
+      "db_id": 904002
+    },
+    {
+      "id": "c11-04",
+      "coc": "COC 1.1",
+      "category": "Hardware",
+      "question": "What goes between the CPU and the cooler to move heat away efficiently?",
+      "choices": [
+        "Water",
+        "Tape",
+        "Thermal paste",
+        "Glue"
+      ],
+      "answer": 2,
+      "quiz_id": 900403,
+      "db_id": 904003
+    },
+    {
+      "id": "c11-05",
+      "coc": "COC 1.1",
+      "category": "Hardware",
+      "question": "Which tool is most commonly used to remove case and drive screws?",
+      "choices": [
+        "Cable tester",
+        "Phillips screwdriver",
+        "Crimping tool",
+        "Soldering iron"
+      ],
+      "answer": 1,
+      "quiz_id": 900404,
+      "db_id": 904004
+    },
+    {
+      "id": "c12-01",
+      "coc": "COC 1.2",
+      "category": "Operating Systems",
+      "question": "What does a bootable USB drive contain?",
+      "choices": [
+        "The motherboard drivers only",
+        "A copy of the BIOS chip",
+        "An operating system installer the BIOS can start from",
+        "Only photos"
+      ],
+      "answer": 2,
+      "quiz_id": 900405,
+      "db_id": 904005
+    },
+    {
+      "id": "c12-02",
+      "coc": "COC 1.2",
+      "category": "Operating Systems",
+      "question": "Which file type is commonly used to create OS installation media?",
+      "choices": [
+        "MP3 file",
+        "DOCX file",
+        "PDF file",
+        "ISO image"
+      ],
+      "answer": 3,
+      "quiz_id": 900406,
+      "db_id": 904006
+    },
+    {
+      "id": "c12-03",
+      "coc": "COC 1.2",
+      "category": "Operating Systems",
+      "question": "Why should you back up a USB drive before making it bootable?",
+      "choices": [
+        "It locks the USB forever",
+        "Preparing it erases the data on the drive",
+        "It changes the USB's color",
+        "It makes the USB faster"
+      ],
+      "answer": 1,
+      "quiz_id": 900407,
+      "db_id": 904007
+    },
+    {
+      "id": "c12-04",
+      "coc": "COC 1.2",
+      "category": "Operating Systems",
+      "question": "What does a tool such as Bootable Maker do?",
+      "choices": [
+        "Cleans dust from the PC",
+        "Crimps RJ45 connectors",
+        "Writes the ISO onto the USB so it can boot",
+        "Tests network cables"
+      ],
+      "answer": 2,
+      "quiz_id": 900408,
+      "db_id": 904008
+    },
+    {
+      "id": "c13-01",
+      "coc": "COC 1.3",
+      "category": "BIOS",
+      "question": "Which keys commonly open the BIOS setup during startup?",
+      "choices": [
+        "Alt + F4",
+        "Print Screen",
+        "Ctrl + C",
+        "F2 or DEL"
+      ],
+      "answer": 3,
+      "quiz_id": 900409,
+      "db_id": 904009
+    },
+    {
+      "id": "c13-02",
+      "coc": "COC 1.3",
+      "category": "BIOS",
+      "question": "What does POST stand for?",
+      "choices": [
+        "Program Output Status Table",
+        "Power-On Self-Test",
+        "Power-Off Safe Test",
+        "Primary Operating System Tool"
+      ],
+      "answer": 1,
+      "quiz_id": 900410,
+      "db_id": 904010
+    },
+    {
+      "id": "c13-03",
+      "coc": "COC 1.3",
+      "category": "BIOS",
+      "question": "To install an operating system from a USB drive, which BIOS setting must you change?",
+      "choices": [
+        "Change the monitor brightness",
+        "Raise the CPU voltage",
+        "Turn off the keyboard",
+        "Set USB as the first boot device"
+      ],
+      "answer": 3,
+      "quiz_id": 900411,
+      "db_id": 904011
+    },
+    {
+      "id": "c13-04",
+      "coc": "COC 1.3",
+      "category": "BIOS",
+      "question": "Which BIOS option is often disabled so a legacy installer can boot?",
+      "choices": [
+        "Date and time",
+        "Fan speed",
+        "Secure Boot",
+        "Hyper-Threading"
+      ],
+      "answer": 2,
+      "quiz_id": 900412,
+      "db_id": 904012
+    },
+    {
+      "id": "c13-05",
+      "coc": "COC 1.3",
+      "category": "BIOS",
+      "question": "What must you do after changing BIOS settings so they are kept?",
+      "choices": [
+        "Unplug the PC immediately",
+        "Delete the BIOS",
+        "Save the changes and exit",
+        "Remove the RAM"
+      ],
+      "answer": 2,
+      "quiz_id": 900413,
+      "db_id": 904013
+    },
+    {
+      "id": "c14-01",
+      "coc": "COC 1.4",
+      "category": "Operating Systems",
+      "question": "What does a custom installation let you do?",
+      "choices": [
+        "Skip the installation",
+        "Install RAM",
+        "Change the CPU speed",
+        "Create and choose the disk partitions"
+      ],
+      "answer": 3,
+      "quiz_id": 900414,
+      "db_id": 904014
+    },
+    {
+      "id": "c14-02",
+      "coc": "COC 1.4",
+      "category": "Operating Systems",
+      "question": "What does OOBE stand for?",
+      "choices": [
+        "Out-Of-Box Experience",
+        "Operating Output Boot Environment",
+        "Open Online Backup Engine",
+        "Office Of Basic Equipment"
+      ],
+      "answer": 0,
+      "quiz_id": 900415,
+      "db_id": 904015
+    },
+    {
+      "id": "c14-03",
+      "coc": "COC 1.4",
+      "category": "Operating Systems",
+      "question": "What is a benefit of a 64-bit operating system?",
+      "choices": [
+        "It can use more than 4 GB of RAM",
+        "It runs without a hard drive",
+        "It needs no CPU",
+        "It never needs updates"
+      ],
+      "answer": 0,
+      "quiz_id": 900416,
+      "db_id": 904016
+    },
+    {
+      "id": "c14-04",
+      "coc": "COC 1.4",
+      "category": "Operating Systems",
+      "question": "Why remove the installer USB after the files are copied and the PC restarts?",
+      "choices": [
+        "To reset the BIOS",
+        "So the PC boots the new system instead of the installer again",
+        "To cool the USB",
+        "To save electricity"
+      ],
+      "answer": 1,
+      "quiz_id": 900417,
+      "db_id": 904017
+    },
+    {
+      "id": "c14-05",
+      "coc": "COC 1.4",
+      "category": "Operating Systems",
+      "question": "Which part of setup creates your first user account and region settings?",
+      "choices": [
+        "Thermal paste",
+        "OOBE (initial setup)",
+        "Disk cleanup",
+        "POST"
+      ],
+      "answer": 1,
+      "quiz_id": 900418,
+      "db_id": 904018
+    },
+    {
+      "id": "c15-01",
+      "coc": "COC 1.5",
+      "category": "Drivers",
+      "question": "What does a device driver do?",
+      "choices": [
+        "Stores the BIOS",
+        "Cools the hardware",
+        "Speeds up the power supply",
+        "Lets the operating system communicate with a hardware device"
+      ],
+      "answer": 3,
+      "quiz_id": 900419,
+      "db_id": 904019
+    },
+    {
+      "id": "c15-02",
+      "coc": "COC 1.5",
+      "category": "Drivers",
+      "question": "Where can you check that hardware is working and see missing drivers?",
+      "choices": [
+        "Device Manager",
+        "Paint",
+        "Notepad",
+        "Calculator"
+      ],
+      "answer": 0,
+      "quiz_id": 900420,
+      "db_id": 904020
+    },
+    {
+      "id": "c15-03",
+      "coc": "COC 1.5",
+      "category": "Drivers",
+      "question": "A yellow warning icon next to a device in Device Manager usually means...",
+      "choices": [
+        "The device is brand new",
+        "The device has a problem or is missing a driver",
+        "The device is the fastest",
+        "The device is turned off by the user"
+      ],
+      "answer": 1,
+      "quiz_id": 900421,
+      "db_id": 904021
+    },
+    {
+      "id": "c15-04",
+      "coc": "COC 1.5",
+      "category": "Drivers",
+      "question": "Which driver do you install to get your computer on the wired network?",
+      "choices": [
+        "Mouse driver",
+        "Sound driver",
+        "Printer driver",
+        "LAN (Ethernet) driver"
+      ],
+      "answer": 3,
+      "quiz_id": 900422,
+      "db_id": 904022
+    },
+    {
+      "id": "c15-05",
+      "coc": "COC 1.5",
+      "category": "Drivers",
+      "question": "What is a file archiver utility such as WinArchiver used for?",
+      "choices": [
+        "Crimping cables",
+        "Compressing and extracting ZIP and similar files",
+        "Flashing the BIOS",
+        "Cooling the CPU"
+      ],
+      "answer": 1,
+      "quiz_id": 900423,
+      "db_id": 904023
+    },
+    {
+      "id": "c21-01",
+      "coc": "COC 2.1",
+      "category": "Cabling",
+      "question": "In the T568B standard, which wire color goes to pin 1?",
+      "choices": [
+        "Brown",
+        "White/orange",
+        "Blue",
+        "Green"
+      ],
+      "answer": 1,
+      "quiz_id": 900424,
+      "db_id": 904024
+    },
+    {
+      "id": "c21-02",
+      "coc": "COC 2.1",
+      "category": "Cabling",
+      "question": "A straight-through cable is normally used to connect...",
+      "choices": [
+        "A UPS to a router only",
+        "Two PCs directly in all cases",
+        "A monitor to a mouse",
+        "Different device types, such as a PC to a switch"
+      ],
+      "answer": 3,
+      "quiz_id": 900425,
+      "db_id": 904025
+    },
+    {
+      "id": "c21-03",
+      "coc": "COC 2.1",
+      "category": "Cabling",
+      "question": "What is the maximum length of a Cat5e Ethernet segment?",
+      "choices": [
+        "100 meters",
+        "10 meters",
+        "5 meters",
+        "1 kilometer"
+      ],
+      "answer": 0,
+      "quiz_id": 900426,
+      "db_id": 904026
+    },
+    {
+      "id": "c21-04",
+      "coc": "COC 2.1",
+      "category": "Cabling",
+      "question": "Which tool attaches an RJ45 connector to the cable?",
+      "choices": [
+        "Crimping tool",
+        "Screwdriver",
+        "Hammer",
+        "Voltmeter"
+      ],
+      "answer": 0,
+      "quiz_id": 900427,
+      "db_id": 904027
+    },
+    {
+      "id": "c21-05",
+      "coc": "COC 2.1",
+      "category": "Cabling",
+      "question": "What does a LAN cable tester show?",
+      "choices": [
+        "The hard drive size",
+        "The CPU temperature",
+        "The Wi-Fi password",
+        "Whether each wire is connected correctly end to end"
+      ],
+      "answer": 3,
+      "quiz_id": 900428,
+      "db_id": 904028
+    },
+    {
+      "id": "c22-01",
+      "coc": "COC 2.2",
+      "category": "Networking",
+      "question": "What is the default gateway of a home network usually?",
+      "choices": [
+        "The monitor",
+        "The router's LAN IP address",
+        "The keyboard",
+        "The printer queue"
+      ],
+      "answer": 1,
+      "quiz_id": 900429,
+      "db_id": 904029
+    },
+    {
+      "id": "c22-02",
+      "coc": "COC 2.2",
+      "category": "Networking",
+      "question": "What does WPA2-PSK protect?",
+      "choices": [
+        "The power cable",
+        "The CPU",
+        "The hard drive from dust",
+        "Wireless traffic, using a shared passphrase"
+      ],
+      "answer": 3,
+      "quiz_id": 900430,
+      "db_id": 904030
+    },
+    {
+      "id": "c22-03",
+      "coc": "COC 2.2",
+      "category": "Networking",
+      "question": "What does the DHCP pool on a router define?",
+      "choices": [
+        "The range of IP addresses it can hand out",
+        "The number of USB ports",
+        "The Wi-Fi speed",
+        "The screen resolution"
+      ],
+      "answer": 0,
+      "quiz_id": 900431,
+      "db_id": 904031
+    },
+    {
+      "id": "c22-04",
+      "coc": "COC 2.2",
+      "category": "Networking",
+      "question": "Why should you change the default router admin password?",
+      "choices": [
+        "To change the router's color",
+        "To make the Wi-Fi faster",
+        "To stop strangers from changing your router settings",
+        "To free up disk space"
+      ],
+      "answer": 2,
+      "quiz_id": 900432,
+      "db_id": 904032
+    },
+    {
+      "id": "c23-01",
+      "coc": "COC 2.3",
+      "category": "Networking",
+      "question": "What is an SSID?",
+      "choices": [
+        "A type of cable",
+        "A hard drive model",
+        "The name of a wireless network",
+        "A BIOS password"
+      ],
+      "answer": 2,
+      "quiz_id": 900433,
+      "db_id": 904033
+    },
+    {
+      "id": "c23-02",
+      "coc": "COC 2.3",
+      "category": "Networking",
+      "question": "Which wireless security is stronger?",
+      "choices": [
+        "WEP",
+        "No security",
+        "WPA2",
+        "Open network"
+      ],
+      "answer": 2,
+      "quiz_id": 900434,
+      "db_id": 904034
+    },
+    {
+      "id": "c23-03",
+      "coc": "COC 2.3",
+      "category": "Networking",
+      "question": "Which Windows command shows your IP configuration?",
+      "choices": [
+        "format",
+        "regsvr",
+        "ipconfig",
+        "chkdsk"
+      ],
+      "answer": 2,
+      "quiz_id": 900435,
+      "db_id": 904035
+    },
+    {
+      "id": "c23-04",
+      "coc": "COC 2.3",
+      "category": "Networking",
+      "question": "What does the ping command test?",
+      "choices": [
+        "Whether another device can be reached over the network",
+        "The disk speed",
+        "The monitor brightness",
+        "The battery health"
+      ],
+      "answer": 0,
+      "quiz_id": 900436,
+      "db_id": 904036
+    },
+    {
+      "id": "c24-01",
+      "coc": "COC 2.4",
+      "category": "Networking",
+      "question": "What does pinging 127.0.0.1 test?",
+      "choices": [
+        "The router's password",
+        "The internet speed",
+        "The printer",
+        "The computer's own network software (loopback)"
+      ],
+      "answer": 3,
+      "quiz_id": 900437,
+      "db_id": 904037
+    },
+    {
+      "id": "c24-02",
+      "coc": "COC 2.4",
+      "category": "Networking",
+      "question": "What does 'Request timed out' mean in a ping test?",
+      "choices": [
+        "No reply was received",
+        "The ping was perfect",
+        "The PC is turned off forever",
+        "The cable is a crossover"
+      ],
+      "answer": 0,
+      "quiz_id": 900438,
+      "db_id": 904038
+    },
+    {
+      "id": "c24-03",
+      "coc": "COC 2.4",
+      "category": "Networking",
+      "question": "Which command shows the MAC address and DNS servers in detail?",
+      "choices": [
+        "ipconfig /all",
+        "dir /all",
+        "cls",
+        "ping /all"
+      ],
+      "answer": 0,
+      "quiz_id": 900439,
+      "db_id": 904039
+    },
+    {
+      "id": "c24-04",
+      "coc": "COC 2.4",
+      "category": "Networking",
+      "question": "You can ping 8.8.8.8 but not google.com. What is likely wrong?",
+      "choices": [
+        "DNS name resolution",
+        "The CPU",
+        "The monitor",
+        "The power supply"
+      ],
+      "answer": 0,
+      "quiz_id": 900440,
+      "db_id": 904040
+    },
+    {
+      "id": "c31-01",
+      "coc": "COC 3.1",
+      "category": "Server",
+      "question": "Which command opens Network Connections?",
+      "choices": [
+        "cleanmgr",
+        "regedit",
+        "ncpa.cpl",
+        "sysdm.cpl"
+      ],
+      "answer": 2,
+      "quiz_id": 900441,
+      "db_id": 904041
+    },
+    {
+      "id": "c31-02",
+      "coc": "COC 3.1",
+      "category": "Server",
+      "question": "Why are servers usually given a static IP address?",
+      "choices": [
+        "They do not need networking",
+        "They use less power",
+        "Other devices need a stable address to reach them",
+        "They run faster"
+      ],
+      "answer": 2,
+      "quiz_id": 900442,
+      "db_id": 904042
+    },
+    {
+      "id": "c31-03",
+      "coc": "COC 3.1",
+      "category": "Server",
+      "question": "What is the common subnet mask 255.255.255.0 also written as?",
+      "choices": [
+        "/16",
+        "/32",
+        "/24",
+        "/8"
+      ],
+      "answer": 2,
+      "quiz_id": 900443,
+      "db_id": 904043
+    },
+    {
+      "id": "c31-04",
+      "coc": "COC 3.1",
+      "category": "Server",
+      "question": "What is different about a static IP compared with DHCP?",
+      "choices": [
+        "You set it manually and it does not change by itself",
+        "It cannot be used on a LAN",
+        "It only works with Wi-Fi",
+        "It is assigned randomly every minute"
+      ],
+      "answer": 0,
+      "quiz_id": 900444,
+      "db_id": 904044
+    },
+    {
+      "id": "c32-01",
+      "coc": "COC 3.2",
+      "category": "Server",
+      "question": "What does Active Directory Domain Services (AD DS) do?",
+      "choices": [
+        "Cools the server room",
+        "Prints documents",
+        "Edits photos",
+        "Stores directory objects and authenticates users and computers"
+      ],
+      "answer": 3,
+      "quiz_id": 900445,
+      "db_id": 904045
+    },
+    {
+      "id": "c32-02",
+      "coc": "COC 3.2",
+      "category": "Server",
+      "question": "What is a forest root domain?",
+      "choices": [
+        "The first domain created in a new AD forest",
+        "A backup disk",
+        "A kind of cable",
+        "A Wi-Fi network"
+      ],
+      "answer": 0,
+      "quiz_id": 900446,
+      "db_id": 904046
+    },
+    {
+      "id": "c32-03",
+      "coc": "COC 3.2",
+      "category": "Server",
+      "question": "What is the DSRM password used for?",
+      "choices": [
+        "Unlocking the case",
+        "Recovering Active Directory in Directory Services Restore Mode",
+        "Opening the BIOS",
+        "Logging in to Wi-Fi"
+      ],
+      "answer": 1,
+      "quiz_id": 900447,
+      "db_id": 904047
+    },
+    {
+      "id": "c32-04",
+      "coc": "COC 3.2",
+      "category": "Server",
+      "question": "What must you do after promoting a server to a domain controller?",
+      "choices": [
+        "Restart the server",
+        "Unplug the router",
+        "Reinstall the BIOS",
+        "Remove the RAM"
+      ],
+      "answer": 0,
+      "quiz_id": 900448,
+      "db_id": 904048
+    },
+    {
+      "id": "c33-01",
+      "coc": "COC 3.3",
+      "category": "Server",
+      "question": "Which tool manages domain users and computers?",
+      "choices": [
+        "Active Directory Users and Computers (ADUC)",
+        "Notepad",
+        "Paint",
+        "Disk Cleanup"
+      ],
+      "answer": 0,
+      "quiz_id": 900449,
+      "db_id": 904049
+    },
+    {
+      "id": "c33-02",
+      "coc": "COC 3.3",
+      "category": "Server",
+      "question": "What does the user logon name student1@circuit.local look like?",
+      "choices": [
+        "A BIOS version",
+        "An IP address",
+        "A MAC address",
+        "A user principal name (UPN)"
+      ],
+      "answer": 3,
+      "quiz_id": 900450,
+      "db_id": 904050
+    },
+    {
+      "id": "c33-03",
+      "coc": "COC 3.3",
+      "category": "Server",
+      "question": "Which ADUC container holds the default user accounts?",
+      "choices": [
+        "Printers",
+        "Disks",
+        "Drivers",
+        "Users"
+      ],
+      "answer": 3,
+      "quiz_id": 900451,
+      "db_id": 904051
+    },
+    {
+      "id": "c33-04",
+      "coc": "COC 3.3",
+      "category": "Server",
+      "question": "What does the 'Password never expires' option do?",
+      "choices": [
+        "Makes the password shorter",
+        "The password will not be forced to change after a set time",
+        "Locks the account",
+        "Deletes the password"
+      ],
+      "answer": 1,
+      "quiz_id": 900452,
+      "db_id": 904052
+    },
+    {
+      "id": "c34-01",
+      "coc": "COC 3.4",
+      "category": "Server",
+      "question": "What is a DHCP scope?",
+      "choices": [
+        "A hard drive partition",
+        "A power plan",
+        "A type of antenna",
+        "A range of IP addresses that can be leased to clients"
+      ],
+      "answer": 3,
+      "quiz_id": 900453,
+      "db_id": 904053
+    },
+    {
+      "id": "c34-02",
+      "coc": "COC 3.4",
+      "category": "Server",
+      "question": "What must you do before a DHCP scope hands out addresses?",
+      "choices": [
+        "Delete the scope",
+        "Restart the monitor",
+        "Remove the cable",
+        "Activate the scope"
+      ],
+      "answer": 3,
+      "quiz_id": 900454,
+      "db_id": 904054
+    },
+    {
+      "id": "c34-03",
+      "coc": "COC 3.4",
+      "category": "Server",
+      "question": "Which DHCP option tells clients their default gateway?",
+      "choices": [
+        "Wallpaper",
+        "Screensaver",
+        "Printer",
+        "Router (option 003)"
+      ],
+      "answer": 3,
+      "quiz_id": 900455,
+      "db_id": 904055
+    },
+    {
+      "id": "c34-04",
+      "coc": "COC 3.4",
+      "category": "Server",
+      "question": "Why configure a DNS server option in the scope?",
+      "choices": [
+        "To clean the registry",
+        "To change the monitor",
+        "To speed up the CPU",
+        "So clients know where to resolve names"
+      ],
+      "answer": 3,
+      "quiz_id": 900456,
+      "db_id": 904056
+    },
+    {
+      "id": "c35-01",
+      "coc": "COC 3.5",
+      "category": "Server",
+      "question": "Which DNS server should a client use to join a domain?",
+      "choices": [
+        "The domain controller",
+        "The UPS",
+        "The keyboard",
+        "Any random printer"
+      ],
+      "answer": 0,
+      "quiz_id": 900457,
+      "db_id": 904057
+    },
+    {
+      "id": "c35-02",
+      "coc": "COC 3.5",
+      "category": "Server",
+      "question": "What do you need to join a PC to the domain?",
+      "choices": [
+        "Credentials of an account allowed to join computers",
+        "A new CPU",
+        "A crossover cable",
+        "A bootable USB"
+      ],
+      "answer": 0,
+      "quiz_id": 900458,
+      "db_id": 904058
+    },
+    {
+      "id": "c35-03",
+      "coc": "COC 3.5",
+      "category": "Server",
+      "question": "How can a client request a fresh IP lease from DHCP?",
+      "choices": [
+        "ping /renew",
+        "format c:",
+        "ipconfig /renew",
+        "shutdown /s"
+      ],
+      "answer": 2,
+      "quiz_id": 900459,
+      "db_id": 904059
+    },
+    {
+      "id": "c35-04",
+      "coc": "COC 3.5",
+      "category": "Server",
+      "question": "How do you log in as student1 on the domain circuit.local?",
+      "choices": [
+        "CIRCUIT\\student1",
+        "circuit.local@student1.com",
+        "student1@printer",
+        "admin.student1"
+      ],
+      "answer": 0,
+      "quiz_id": 900460,
+      "db_id": 904060
+    },
+    {
+      "id": "c41-01",
+      "coc": "COC 4.1",
+      "category": "Maintenance",
+      "question": "Which command opens System Properties / System Protection?",
+      "choices": [
+        "cleanmgr",
+        "sysdm.cpl",
+        "ncpa.cpl",
+        "dfrgui"
+      ],
+      "answer": 1,
+      "quiz_id": 900461,
+      "db_id": 904061
+    },
+    {
+      "id": "c41-02",
+      "coc": "COC 4.1",
+      "category": "Maintenance",
+      "question": "What is a restore point?",
+      "choices": [
+        "A Wi-Fi password",
+        "A BIOS update",
+        "A snapshot of system files and settings you can return to",
+        "A new hard drive"
+      ],
+      "answer": 2,
+      "quiz_id": 900462,
+      "db_id": 904062
+    },
+    {
+      "id": "c41-03",
+      "coc": "COC 4.1",
+      "category": "Maintenance",
+      "question": "Which tool lets you edit and export the Windows registry?",
+      "choices": [
+        "calc",
+        "regedit",
+        "notepad",
+        "mspaint"
+      ],
+      "answer": 1,
+      "quiz_id": 900463,
+      "db_id": 904063
+    },
+    {
+      "id": "c41-04",
+      "coc": "COC 4.1",
+      "category": "Maintenance",
+      "question": "Why back up the registry before changing it?",
+      "choices": [
+        "It saves electricity",
+        "It makes the PC faster",
+        "It is required for Wi-Fi",
+        "A wrong change can stop Windows from working"
+      ],
+      "answer": 3,
+      "quiz_id": 900464,
+      "db_id": 904064
+    },
+    {
+      "id": "c42-01",
+      "coc": "COC 4.2",
+      "category": "Maintenance",
+      "question": "What does a system image contain?",
+      "choices": [
+        "Only the BIOS password",
+        "A full copy of the drives needed to run Windows",
+        "Only your browser history",
+        "Only your photos"
+      ],
+      "answer": 1,
+      "quiz_id": 900465,
+      "db_id": 904065
+    },
+    {
+      "id": "c42-02",
+      "coc": "COC 4.2",
+      "category": "Maintenance",
+      "question": "Where should you store a system image backup?",
+      "choices": [
+        "On the same drive only",
+        "On a separate drive, not the one you are backing up",
+        "On the desktop",
+        "In the recycle bin"
+      ],
+      "answer": 1,
+      "quiz_id": 900466,
+      "db_id": 904066
+    },
+    {
+      "id": "c42-03",
+      "coc": "COC 4.2",
+      "category": "Maintenance",
+      "question": "Which command opens Backup and Restore?",
+      "choices": [
+        "sdclt",
+        "ncpa.cpl",
+        "cmd /k ping",
+        "regedit"
+      ],
+      "answer": 0,
+      "quiz_id": 900467,
+      "db_id": 904067
+    },
+    {
+      "id": "c42-04",
+      "coc": "COC 4.2",
+      "category": "Maintenance",
+      "question": "How is a system image different from a normal file backup?",
+      "choices": [
+        "It deletes the drive",
+        "It can restore the whole system, not just selected files",
+        "It cleans the keyboard",
+        "It only saves text files"
+      ],
+      "answer": 1,
+      "quiz_id": 900468,
+      "db_id": 904068
+    },
+    {
+      "id": "c43-01",
+      "coc": "COC 4.3",
+      "category": "Maintenance",
+      "question": "What does Disk Cleanup (cleanmgr) remove?",
+      "choices": [
+        "The BIOS",
+        "Temporary and unnecessary files",
+        "The network cable",
+        "The CPU"
+      ],
+      "answer": 1,
+      "quiz_id": 900469,
+      "db_id": 904069
+    },
+    {
+      "id": "c43-02",
+      "coc": "COC 4.3",
+      "category": "Maintenance",
+      "question": "Which tool optimizes drive layout (defragment)?",
+      "choices": [
+        "sysdm.cpl",
+        "ping",
+        "dfrgui (Drive Optimization)",
+        "ncpa.cpl"
+      ],
+      "answer": 2,
+      "quiz_id": 900470,
+      "db_id": 904070
+    },
+    {
+      "id": "c43-03",
+      "coc": "COC 4.3",
+      "category": "Maintenance",
+      "question": "What does a Quick Scan do?",
+      "choices": [
+        "Formats the disk",
+        "Resets the router",
+        "Checks the most common places malware hides",
+        "Cleans the case"
+      ],
+      "answer": 2,
+      "quiz_id": 900471,
+      "db_id": 904071
+    },
+    {
+      "id": "c43-04",
+      "coc": "COC 4.3",
+      "category": "Maintenance",
+      "question": "What is remediation of a threat?",
+      "choices": [
+        "Ignoring it",
+        "Quarantining or removing the detected malware",
+        "Updating the BIOS",
+        "Buying a new monitor"
+      ],
+      "answer": 1,
+      "quiz_id": 900472,
+      "db_id": 904072
+    },
+    {
+      "id": "c44-01",
+      "coc": "COC 4.4",
+      "category": "5S",
+      "question": "What is the purpose of an ESD wrist strap?",
+      "choices": [
+        "To cool the CPU",
+        "To measure voltage",
+        "To hold the screwdriver",
+        "To prevent static electricity from damaging components"
+      ],
+      "answer": 3,
+      "quiz_id": 900473,
+      "db_id": 904073
+    },
+    {
+      "id": "c44-02",
+      "coc": "COC 4.4",
+      "category": "5S",
+      "question": "Which list matches the 5S steps?",
+      "choices": [
+        "Sand, Sweep, Sew, Sell, Ship",
+        "Start, Stop, Save, Send, Share",
+        "Sort, Set in order, Shine, Standardize, Sustain",
+        "Scan, Sort, Save, Shut, Sleep"
+      ],
+      "answer": 2,
+      "quiz_id": 900474,
+      "db_id": 904074
+    },
+    {
+      "id": "c44-03",
+      "coc": "COC 4.4",
+      "category": "5S",
+      "question": "Why do you unplug the PC before cleaning inside?",
+      "choices": [
+        "To isolate power and avoid shock or damage",
+        "To make cleaning slower",
+        "To reset the BIOS",
+        "To save the registry"
+      ],
+      "answer": 0,
+      "quiz_id": 900475,
+      "db_id": 904075
+    },
+    {
+      "id": "c44-04",
+      "coc": "COC 4.4",
+      "category": "5S",
+      "question": "Which tool should NOT be used on electronic components?",
+      "choices": [
+        "Air sprayer (power off)",
+        "Dry microfiber cloth (power off)",
+        "Liquid cleaning spray",
+        "Soft brush (power off)"
+      ],
+      "answer": 2,
+      "quiz_id": 900476,
+      "db_id": 904076
+    },
+    {
+      "id": "c44-05",
+      "coc": "COC 4.4",
+      "category": "5S",
+      "question": "Which tool best removes dust from fans and vents?",
+      "choices": [
+        "Metal scraper",
+        "Wet sponge",
+        "Water hose",
+        "Air sprayer"
+      ],
+      "answer": 3,
+      "quiz_id": 900477,
+      "db_id": 904077
+    },
+    {
+      "id": "c45-01",
+      "coc": "COC 4.5",
+      "category": "Troubleshooting",
+      "question": "What is a good first check when a PC has no network?",
+      "choices": [
+        "Replace the CPU",
+        "Check that the cable is connected and the link lights are on",
+        "Change the wallpaper",
+        "Reinstall Windows"
+      ],
+      "answer": 1,
+      "quiz_id": 900478,
+      "db_id": 904078
+    },
+    {
+      "id": "c45-02",
+      "coc": "COC 4.5",
+      "category": "Troubleshooting",
+      "question": "What does power cycling a router mean?",
+      "choices": [
+        "Painting it",
+        "Turn it off, wait a few seconds, then turn it on",
+        "Resetting the PC BIOS",
+        "Removing the antenna only"
+      ],
+      "answer": 1,
+      "quiz_id": 900479,
+      "db_id": 904079
+    },
+    {
+      "id": "c45-03",
+      "coc": "COC 4.5",
+      "category": "Troubleshooting",
+      "question": "Which command requests a new IP address from DHCP?",
+      "choices": [
+        "ipconfig /renew",
+        "ipconfig /show",
+        "ping /new",
+        "net stop"
+      ],
+      "answer": 0,
+      "quiz_id": 900480,
+      "db_id": 904080
+    },
+    {
+      "id": "c45-04",
+      "coc": "COC 4.5",
+      "category": "Troubleshooting",
+      "question": "What does pinging the default gateway tell you?",
+      "choices": [
+        "The CPU temperature",
+        "The screen size",
+        "The disk space",
+        "Whether you can reach the local router"
+      ],
+      "answer": 3,
+      "quiz_id": 900481,
+      "db_id": 904081
+    },
+    {
+      "id": "c46-01",
+      "coc": "COC 4.6",
+      "category": "Recovery",
+      "question": "What does System Restore do?",
+      "choices": [
+        "Deletes your files",
+        "Returns system files and settings to an earlier restore point",
+        "Updates the BIOS",
+        "Formats the router"
+      ],
+      "answer": 1,
+      "quiz_id": 900482,
+      "db_id": 904082
+    },
+    {
+      "id": "c46-02",
+      "coc": "COC 4.6",
+      "category": "Recovery",
+      "question": "What is recovery media?",
+      "choices": [
+        "A keyboard cover",
+        "A game controller",
+        "A bootable USB or disc used to repair or restore the system",
+        "A network switch"
+      ],
+      "answer": 2,
+      "quiz_id": 900483,
+      "db_id": 904083
+    },
+    {
+      "id": "c46-03",
+      "coc": "COC 4.6",
+      "category": "Recovery",
+      "question": "Which command opens the System Restore wizard from System Properties?",
+      "choices": [
+        "dfrgui",
+        "ncpa.cpl",
+        "sysdm.cpl",
+        "cleanmgr"
+      ],
+      "answer": 2,
+      "quiz_id": 900484,
+      "db_id": 904084
+    },
+    {
+      "id": "c46-04",
+      "coc": "COC 4.6",
+      "category": "Recovery",
+      "question": "Why restore to a known baseline restore point?",
+      "choices": [
+        "To shorten the cables",
+        "To return the system to a known working state",
+        "To make the PC louder",
+        "To change the Wi-Fi name"
+      ],
+      "answer": 1,
+      "quiz_id": 900485,
+      "db_id": 904085
+    },
+    {
+      "id": "hw-001",
+      "category": "Hardware",
+      "question": "Which component is known as the \"brain\" of the computer?",
+      "choices": [
+        "RAM",
+        "CPU",
+        "PSU",
+        "SSD"
+      ],
+      "answer": 1,
+      "coc": "General",
+      "quiz_id": 900486,
+      "db_id": 904086
+    },
+    {
+      "id": "hw-002",
+      "category": "Hardware",
+      "question": "What does RAM stand for?",
+      "choices": [
+        "Read Access Memory",
+        "Random Access Memory",
+        "Rapid Active Memory",
+        "Remote Access Module"
+      ],
+      "answer": 1,
+      "coc": "General",
+      "quiz_id": 900487,
+      "db_id": 904087
+    },
+    {
+      "id": "hw-003",
+      "category": "Hardware",
+      "question": "Which part supplies electrical power to the other components inside the case?",
+      "choices": [
+        "Motherboard",
+        "CPU cooler",
+        "Power Supply Unit (PSU)",
+        "Case fan"
+      ],
+      "answer": 2,
+      "coc": "General",
+      "quiz_id": 900488,
+      "db_id": 904088
+    },
+    {
+      "id": "hw-004",
+      "category": "Hardware",
+      "question": "Which device permanently stores your files and operating system and has no moving parts?",
+      "choices": [
+        "HDD",
+        "SSD",
+        "RAM stick",
+        "Optical drive"
+      ],
+      "answer": 1,
+      "coc": "General",
+      "quiz_id": 900489,
+      "db_id": 904089
+    },
+    {
+      "id": "hw-005",
+      "category": "Hardware",
+      "question": "What is the main job of the CPU cooler?",
+      "choices": [
+        "Store data",
+        "Remove heat from the processor",
+        "Boost the Wi-Fi signal",
+        "Convert AC to DC"
+      ],
+      "answer": 1,
+      "coc": "General",
+      "quiz_id": 900490,
+      "db_id": 904090
+    },
+    {
+      "id": "hw-006",
+      "category": "Hardware",
+      "question": "Where are the CPU, RAM and expansion cards connected together?",
+      "choices": [
+        "Power supply",
+        "Motherboard",
+        "Hard drive",
+        "Case panel"
+      ],
+      "answer": 1,
+      "coc": "General",
+      "quiz_id": 900491,
+      "db_id": 904091
+    },
+    {
+      "id": "hw-007",
+      "category": "Hardware",
+      "question": "Before touching internal components, what should you do to prevent static damage?",
+      "choices": [
+        "Wear rubber gloves only",
+        "Ground yourself (anti-static wrist strap or touch bare metal)",
+        "Turn the monitor on",
+        "Blow on the parts"
+      ],
+      "answer": 1,
+      "coc": "General",
+      "quiz_id": 900492,
+      "db_id": 904092
+    },
+    {
+      "id": "hw-008",
+      "category": "Hardware",
+      "question": "When installing RAM, what should you do first?",
+      "choices": [
+        "Force it in at an angle",
+        "Align the notch with the slot key",
+        "Remove the CPU",
+        "Unplug the monitor"
+      ],
+      "answer": 1,
+      "coc": "General",
+      "quiz_id": 900493,
+      "db_id": 904093
+    },
+    {
+      "id": "net-001",
+      "category": "Networking",
+      "question": "Which cable type uses RJ45 connectors for Ethernet networks?",
+      "choices": [
+        "Coaxial cable",
+        "Twisted-pair (UTP) cable",
+        "HDMI cable",
+        "USB cable"
+      ],
+      "answer": 1,
+      "coc": "General",
+      "quiz_id": 900494,
+      "db_id": 904094
+    },
+    {
+      "id": "net-002",
+      "category": "Networking",
+      "question": "How many wires are in a standard RJ45 Ethernet cable?",
+      "choices": [
+        "4",
+        "6",
+        "8",
+        "10"
+      ],
+      "answer": 2,
+      "coc": "General",
+      "quiz_id": 900495,
+      "db_id": 904095
+    },
+    {
+      "id": "net-003",
+      "category": "Networking",
+      "question": "Which tool is used to attach an RJ45 connector to a cable end?",
+      "choices": [
+        "Screwdriver",
+        "Crimping tool",
+        "Soldering iron",
+        "Multimeter"
+      ],
+      "answer": 1,
+      "coc": "General",
+      "quiz_id": 900496,
+      "db_id": 904096
+    },
+    {
+      "id": "net-004",
+      "category": "Networking",
+      "question": "What does a LAN cable tester check?",
+      "choices": [
+        "Battery level",
+        "That each wire is connected correctly end to end",
+        "Screen brightness",
+        "Disk speed"
+      ],
+      "answer": 1,
+      "coc": "General",
+      "quiz_id": 900497,
+      "db_id": 904097
+    },
+    {
+      "id": "net-005",
+      "category": "Networking",
+      "question": "What does DHCP do on a network?",
+      "choices": [
+        "Encrypts all traffic",
+        "Automatically assigns IP addresses",
+        "Cools the router",
+        "Stores web pages"
+      ],
+      "answer": 1,
+      "coc": "General",
+      "quiz_id": 900498,
+      "db_id": 904098
+    },
+    {
+      "id": "net-006",
+      "category": "Networking",
+      "question": "Which device connects your local network to the internet?",
+      "choices": [
+        "Router",
+        "Keyboard",
+        "Monitor",
+        "Webcam"
+      ],
+      "answer": 0,
+      "coc": "General",
+      "quiz_id": 900499,
+      "db_id": 904099
+    }
+  ]
+}

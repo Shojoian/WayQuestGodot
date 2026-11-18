@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://dv6kp4qrgrh5u"
+path="res://.godot/imported/Before we begin building. let's learn about each PC component. Walk over to the presentation chair (Chair 3) in front of the parts shelves, and.mp3-6026024ec3d6c7c8ed641a303c9ad71b.mp3str"
+
+[deps]
+
+source_file="res://VoicOver/Sophie/Before we begin building. let's learn about each PC component. Walk over to the presentation chair (Chair 3) in front of the parts shelves, and.mp3"
+dest_files=["res://.godot/imported/Before we begin building. let's learn about each PC component. Walk over to the presentation chair (Chair 3) in front of the parts shelves, and.mp3-6026024ec3d6c7c8ed641a303c9ad71b.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

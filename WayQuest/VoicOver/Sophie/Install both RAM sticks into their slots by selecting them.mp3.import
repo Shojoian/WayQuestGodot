@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://2l1s283g4j70"
+path="res://.godot/imported/Install both RAM sticks into their slots by selecting them.mp3-bd64b3bce41d7b97e6edbc3510a48995.mp3str"
+
+[deps]
+
+source_file="res://VoicOver/Sophie/Install both RAM sticks into their slots by selecting them.mp3"
+dest_files=["res://.godot/imported/Install both RAM sticks into their slots by selecting them.mp3-bd64b3bce41d7b97e6edbc3510a48995.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

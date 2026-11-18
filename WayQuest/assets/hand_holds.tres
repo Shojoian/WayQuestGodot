@@ -1,0 +1,98 @@
+[gd_resource type="Resource" script_class="HandHolds" format=3]
+
+[ext_resource type="Script" path="res://Scripts/tools/HandHolds.gd" id="1_lt2v7"]
+
+[resource]
+script = ExtResource("1_lt2v7")
+items = {
+"Air_Sprayer": {
+"hand": Vector3(0, 0, 0),
+"pos": Vector3(-0.016, -0.018, 0),
+"rot": Vector3(-8, 0, 0),
+"size": 1.0
+},
+"CPU": {
+"hand": Vector3(0, 0, 0),
+"pos": Vector3(0, 0, 0),
+"rot": Vector3(0, 0, 0),
+"size": 0.99
+},
+"CPUCooler": {
+"hand": Vector3(0, 0, 0),
+"pos": Vector3(0, 0.008, -0.01),
+"rot": Vector3(0, 0, 0),
+"size": 1.0
+},
+"CasePanel": {
+"hand": Vector3(0, 0, 0),
+"pos": Vector3(0, 0, 0.026),
+"rot": Vector3(0, 0, 0),
+"size": 1.0
+},
+"Cleaning_Spray": {
+"hand": Vector3(0, 0, 0),
+"pos": Vector3(0, -0.01, -0.026),
+"rot": Vector3(7, 0, 0),
+"size": 1.0
+},
+"Crimping_Tool": {
+"hand": Vector3(0, 0, 0),
+"pos": Vector3(-0.042, -0.06, 0.044),
+"rot": Vector3(-12, -8, 164),
+"size": 0.99
+},
+"HDD": {
+"hand": Vector3(0, 0, 0),
+"pos": Vector3(0, -0.008, 0.016),
+"rot": Vector3(4, 0, 4),
+"size": 0.96
+},
+"LAN_Cable": {
+"hand": Vector3(0, 0, 0),
+"pos": Vector3(0.036, 0, 0),
+"rot": Vector3(0, 0, 0),
+"size": 1.0
+},
+"Microfiber_Cloth": {
+"hand": Vector3(0, 0, 0),
+"pos": Vector3(-0.018, 0, 0),
+"rot": Vector3(0, 0, 0),
+"size": 1.0
+},
+"Motherboard": {
+"hand": Vector3(0, 0, 0),
+"pos": Vector3(0, 0.008, 0.062),
+"rot": Vector3(0, 0, 0),
+"size": 1.0
+},
+"Multimeter": {
+"hand": Vector3(0, 0, 0),
+"pos": Vector3(-0.044, -0.036, 0),
+"rot": Vector3(4, 0, 31),
+"size": 1.0
+},
+"PSU": {
+"hand": Vector3(0, 0, 0),
+"pos": Vector3(-0.034, 0.018, -0.008),
+"rot": Vector3(0, 0, 0),
+"size": 1.0
+},
+"RAM_000": {
+"hand": Vector3(0, 0, 0),
+"pos": Vector3(0, 0, 0.018),
+"rot": Vector3(0, 0, 0),
+"size": 0.9299999999999999
+},
+"RAM_001": {
+"hand": Vector3(0, 0, 0),
+"pos": Vector3(-0.018, 0.06, 0),
+"rot": Vector3(-8, 0, -8),
+"size": 1.0
+},
+"SSD": {
+"hand": Vector3(0, 0, 0),
+"pos": Vector3(0.018, -0.008, 0.01),
+"rot": Vector3(0, -8, 0),
+"size": 1.0
+}
+}

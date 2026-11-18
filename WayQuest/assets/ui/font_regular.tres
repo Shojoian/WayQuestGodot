@@ -1,0 +1,5 @@
+[gd_resource type="SystemFont" format=3]
+
+[resource]
+font_names = PackedStringArray("Segoe UI", "SF Pro Text", "Inter", "Roboto", "Noto Sans", "Helvetica Neue", "Arial")
+generate_mipmaps = true

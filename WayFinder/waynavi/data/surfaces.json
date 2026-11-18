@@ -1,0 +1,8 @@
+{
+  "_comment": "How each footprint behaves for walking. 'solid' (the default for anything not listed) is a wall: no route may cross it. 'covered_open' is a roof on posts -- a covered court or waiting shed -- which people walk through. 'open' is unmade ground such as a field or parking lot, also walk-through. 'restricted' is never routed through. Match by `code` (the footprint shortcode), case-insensitive.",
+  "_surfaces": {
+    "covered_open": ["sh", "shsfield"],
+    "open": ["field"],
+    "restricted": []
+  }
+}

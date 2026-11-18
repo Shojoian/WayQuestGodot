@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://cm25jc7rjtn8r"
+path="res://.godot/imported/Here is the CPU Socket, the home of the processor. It has hundreds of tiny pins that match the CPU. When installing, align the triangle indicator on the CPU corner with the socket..mp3-01e98f36553867055ccd98f9d75a211f.mp3str"
+
+[deps]
+
+source_file="res://VoicOver/Sophie/Here is the CPU Socket, the home of the processor. It has hundreds of tiny pins that match the CPU. When installing, align the triangle indicator on the CPU corner with the socket..mp3"
+dest_files=["res://.godot/imported/Here is the CPU Socket, the home of the processor. It has hundreds of tiny pins that match the CPU. When installing, align the triangle indicator on the CPU corner with the socket..mp3-01e98f36553867055ccd98f9d75a211f.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4
