@@ -39,6 +39,7 @@ var _cached_route_pts := PackedVector2Array()
 func _ready() -> void:
 	wayfinder = WAYFINDER_SCENE.instantiate() as WayFinder
 	wayfinder.name = "Wayfinder"
+	wayfinder.external_nav_next_angle_fn = _wayfinder_nav_next_angle
 	add_child(wayfinder)
 	_wire_wayfinder_map_button()
 
@@ -52,6 +53,10 @@ func _ready() -> void:
 	waynavi_layer.add_child(waynavi)
 	if waynavi.has_signal("view_360_requested"):
 		waynavi.view_360_requested.connect(_on_waynavi_view_360_requested)
+	if waynavi.has_signal("back_requested"):
+		waynavi.back_requested.connect(_on_waynavi_back_requested)
+	if waynavi.has_signal("find_me_pressed"):
+		waynavi.find_me_pressed.connect(_sync_360_to_gps_location)
 
 	_setup_popup_gps_map()
 	_setup_mini_gps_map()
@@ -229,9 +234,6 @@ func _setup_startup_gps_listener() -> void:
 		return
 	# Keep GpsService alive even while WayNavi UI is paused in 360° mode.
 	gps_node.process_mode = Node.PROCESS_MODE_ALWAYS
-	if gps_node.has_signal("fix_changed") and not gps_node.fix_changed.is_connected(_on_startup_gps_fix):
-		gps_node.fix_changed.connect(_on_startup_gps_fix)
-	_try_initial_gps_snap()
 
 
 func _on_startup_gps_fix(_fix: Dictionary) -> void:
@@ -403,8 +405,6 @@ static func _name_match_score(a: String, b: String) -> float:
 
 
 func _process(_delta: float) -> void:
-	if not _initial_gps_snapped:
-		_try_initial_gps_snap()
 	if _active_mode == "wayfinder" and is_instance_valid(wayfinder):
 		_sync_mini_gps_map()
 		_update_gps_banner()
@@ -429,10 +429,12 @@ func _setup_mini_gps_map() -> void:
 	mini_gps_map = CampusMapView.new()
 	mini_gps_map.name = "MiniGpsMap"
 	mini_gps_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mini_gps_map.gps_snap_distance_m = 0.0
 	mini_gps_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	sv.add_child(mini_gps_map)
 	mini_gps_map.setup(waynavi.data)
 	_sync_mini_gps_map(true)
+	mini_gps_map._ready_done = true
 
 
 func _sync_mini_gps_map(force: bool = false) -> void:
@@ -487,14 +489,15 @@ func _sync_mini_gps_map(force: bool = false) -> void:
 	mini_gps_map.evac_areas = src.evac_areas
 
 	var focus_pt := pos_px if pos_valid else src.center
-	mini_gps_map.set_view(focus_pt, 1.8, false)
+	mini_gps_map.set_view(focus_pt, 1.8, not force)
 	mini_gps_map.queue_redraw()
 
 
 func _get_360_route_pts(node_px: Vector2, src: CampusMapView) -> PackedVector2Array:
 	if node_px == Vector2.INF or src == null or src.dest_node == "" or not is_instance_valid(waynavi) or not is_instance_valid(wayfinder):
 		return src.route_pts if src else PackedVector2Array()
-	var key := [wayfinder.current_node_id, src.dest_node]
+	var nid: int = wayfinder.loading_node_id if wayfinder.loading_node_id != -1 else wayfinder.current_node_id
+	var key := [nid, src.dest_node]
 	if key == _cached_route_key and not _cached_route_pts.is_empty():
 		return _cached_route_pts
 
@@ -532,10 +535,54 @@ func _wayfinder_look_bearing_deg() -> float:
 	return wrapf(-rad_to_deg(wayfinder.camera.rotation.y) + rot_offset, 0.0, 360.0)
 
 
+func _wayfinder_nav_next_angle(node_id: int, conns: Array) -> float:
+	if not is_instance_valid(waynavi) or conns.is_empty():
+		return -999.0
+	var src := waynavi.get("map") as CampusMapView
+	if src == null or src.route_pts.is_empty():
+		return -999.0
+	var node_px := _wayfinder_node_campus_px(node_id)
+	if node_px == Vector2.INF:
+		return -999.0
+	var active_pts := _get_360_route_pts(node_px, src)
+	if active_pts.size() < 2:
+		return -999.0
+
+	var route_dir := Vector2.ZERO
+	for i in range(1, active_pts.size()):
+		var d := active_pts[i] - node_px
+		if d.length() >= 4.0:
+			route_dir = d.normalized()
+			break
+	if route_dir == Vector2.ZERO:
+		var d := active_pts[active_pts.size() - 1] - node_px
+		if d.length_squared() > 0.0001:
+			route_dir = d.normalized()
+	if route_dir == Vector2.ZERO:
+		return -999.0
+
+	var best_dot := 0.25
+	var best_angle := -999.0
+	for c in conns:
+		var to_id := int(c.get("to_node_id", -1))
+		var conn_px := _wayfinder_node_campus_px(to_id)
+		if conn_px == Vector2.INF:
+			continue
+		var conn_vec := conn_px - node_px
+		if conn_vec.length_squared() < 0.0001:
+			continue
+		var dot := route_dir.dot(conn_vec.normalized())
+		if dot > best_dot:
+			best_dot = dot
+			best_angle = float(c.get("direction_angle", 0.0))
+	return best_angle
+
+
 func _wayfinder_current_node_campus_px() -> Vector2:
 	if not is_instance_valid(wayfinder):
 		return Vector2.INF
-	return _wayfinder_node_campus_px(wayfinder.current_node_id)
+	var nid: int = wayfinder.loading_node_id if wayfinder.loading_node_id != -1 else wayfinder.current_node_id
+	return _wayfinder_node_campus_px(nid)
 
 
 func _wayfinder_node_campus_px(nid: int) -> Vector2:
@@ -594,6 +641,9 @@ func _notification(what: int) -> void:
 
 
 func _handle_back() -> void:
+	if _active_mode == "waynavi":
+		_on_waynavi_back_requested()
+		return
 	if _active_mode == "wayfinder" and is_instance_valid(wayfinder):
 		if wayfinder.map_open:
 			wayfinder.close_map()
@@ -604,6 +654,11 @@ func _handle_back() -> void:
 	if Global.is_mobile:
 		Global.set_portrait()
 	get_tree().change_scene_to_file(MAIN_MENU_PATH)
+
+
+func _on_waynavi_back_requested() -> void:
+	set_mode("wayfinder")
+	_sync_360_to_gps_location()
 
 
 func set_mode(mode: String, animate: bool = true) -> void:
@@ -625,6 +680,8 @@ func set_mode(mode: String, animate: bool = true) -> void:
 		var wf_ui := wayfinder.get_node_or_null("UI") as CanvasLayer
 		if wf_ui:
 			wf_ui.visible = is_360
+		if is_360:
+			wayfinder.align_to_active_navigation()
 
 	var vp := get_viewport()
 	if vp:
@@ -737,34 +794,16 @@ func _make_tab_button(label: String, mode: String) -> Button:
 	btn.pressed.connect(func():
 		Global.play_click()
 		set_mode(mode)
-		if mode == "wayfinder":
-			_sync_360_to_gps_location()
 	)
 	return btn
 
 
 func _update_switcher_visuals(animate: bool) -> void:
-	if _btn_360 == null or _btn_gps == null or _pill == null:
-		return
-
 	if _switcher_layer:
 		_switcher_layer.visible = true
 	if _pill:
-		_pill.visible = (_active_mode == "waynavi")
+		_pill.visible = false
 	_update_gps_banner()
-
-	_style_tab(_btn_360, _active_mode == "wayfinder")
-	_style_tab(_btn_gps, _active_mode == "waynavi")
-
-	var target_y := _target_pill_y()
-	if animate and is_inside_tree():
-		if _pill_tween and _pill_tween.is_valid():
-			_pill_tween.kill()
-		_pill_tween = create_tween()
-		_pill_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		_pill_tween.tween_property(_pill, "offset_top", target_y, 0.18)
-	else:
-		_pill.offset_top = target_y
 
 
 func _target_pill_y() -> float:

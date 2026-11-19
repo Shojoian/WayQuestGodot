@@ -1,5 +1,7 @@
 extends Control
 signal view_360_requested(dest: Dictionary)
+signal back_requested
+signal find_me_pressed
 ## WayNavi - campus map navigation (ported from the standalone WayFinder app,
 ## restyled with WayQuest's dark glass look).
 ##
@@ -304,6 +306,9 @@ func _notification(what: int) -> void:
 
 
 func _go_back() -> void:
+	if get_tree().current_scene != self:
+		back_requested.emit()
+		return
 	# The menus are landscape; hand the screen back to them.
 	if Global.is_mobile:
 		Global.set_portrait()
@@ -1487,7 +1492,12 @@ func _place_toast(sheet_h: float) -> void:
 	var toast_wrap := _toast.get_parent() as Control
 	if toast_wrap == null or not Global.is_portrait:
 		return
-	toast_wrap.offset_bottom = -(sheet_h + MARGIN + _bottom_inset() + 12.0)
+	var th := maxf(toast_wrap.get_combined_minimum_size().y, 44.0)
+	var bottom := -(sheet_h + MARGIN + _bottom_inset() + 12.0)
+	toast_wrap.anchor_top = 1.0
+	toast_wrap.anchor_bottom = 1.0
+	toast_wrap.offset_bottom = bottom
+	toast_wrap.offset_top = bottom - th
 
 
 ## Rebuilds the card only when the text it shows has actually changed: the GPS
@@ -2528,6 +2538,7 @@ func _locate() -> void:
 		_toast_msg("You are %s from campus" % CampusData.format_distance(
 				data.distance_to_campus_m(_gps_px)))
 		return
+	find_me_pressed.emit()
 	if _navigating():
 		map.start_follow()
 		return

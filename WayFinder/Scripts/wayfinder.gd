@@ -132,6 +132,7 @@ var current_quest_node_data: Dictionary = {}
 
 # --- ROUTE / FEEDBACK STATE ---
 var route_navigator: RouteNavigator = null
+var external_nav_next_angle_fn: Callable
 var feedback_panel: FeedbackPanel = null
 var route_line_big: Line2D = null
 var destination_pin: PanelContainer = null
@@ -414,8 +415,11 @@ func _setup_connections():
 			mini_map.clicked.connect(Global.play_click)
 	
 	var back_btn = get_node_or_null("UI/HUD/TopBar/HBoxContainer/BackButton")
-	if back_btn and not back_btn.pressed.is_connected(_go_back):
-		back_btn.pressed.connect(_go_back)
+	if back_btn:
+		back_btn.icon = preload("res://assets/icons/home.svg")
+		back_btn.tooltip_text = "Main Menu"
+		if not back_btn.pressed.is_connected(_go_back):
+			back_btn.pressed.connect(_go_back)
 	
 	var close_btn = get_node_or_null("UI/MapPanel/VBoxContainer/MapHeader/CloseMapButton")
 	if close_btn and not close_btn.pressed.is_connected(close_map):
@@ -564,6 +568,8 @@ func _apply_texture(new_tex: Texture2D):
 	if mat_back and pano_sphere_back:
 		mat_back.albedo_texture = new_tex
 		mat_back.albedo_color = Color(1, 1, 1, 1)
+		var target_heading := float(nodes_data.get(target_id, {}).get("heading", 0.0))
+		pano_sphere_back.transform = pano_back_orig_transform.rotated(Vector3.UP, deg_to_rad(target_heading)).scaled(Vector3(1.02, 1.02, 1.02))
 		pano_sphere_back.visible = true
 
 	# Clear the previous node's hotspots immediately so they don't linger over the crossfade.
@@ -600,8 +606,8 @@ func _finalize_navigation(node_id: int):
 	current_node_id = node_id
 	
 	# 1. Update Rotation / Heading
-	if data.has("heading") and data["heading"] != null:
-		pano_sphere.rotation_degrees.y = -float(data["heading"])
+	var node_heading := float(data["heading"]) if (data.has("heading") and data["heading"] != null) else 0.0
+	pano_sphere.transform = pano_orig_transform.rotated(Vector3.UP, deg_to_rad(node_heading))
 	
 	# 2. Update Metadata
 	var node_type = data.get("type", data.get("node_type", "")).to_lower()
@@ -661,29 +667,40 @@ func _on_connections_received(_result, response_code, _headers, body):
 	else:
 		print("Hotspots failed: ", response_code)
 
+func align_to_active_navigation() -> void:
+	if current_node_id != -1:
+		_align_to_forward_path(current_node_id, previous_node_id)
+
 func _align_to_forward_path(node_id: int, from_id: int) -> void:
-	if not (route_navigator and route_navigator.is_active()):
-		return
 	if not connection_cache.has(node_id):
 		return
 		
 	var conns: Array = connection_cache[node_id]
 	if conns.is_empty():
 		return
+
+	var internal_active := route_navigator != null and route_navigator.is_active()
+	var external_angle := float(external_nav_next_angle_fn.call(node_id, conns)) if external_nav_next_angle_fn.is_valid() else -999.0
+	if not internal_active and external_angle == -999.0:
+		return
 		
 	var target_angle: float = -999.0
 	
 	# 1. If an active route is guiding the player, face the next hop arrow!
-	if route_navigator and route_navigator.is_active():
+	if internal_active:
 		var next_id = route_navigator.next_hop()
 		if next_id != -1:
 			for c in conns:
 				if int(c.get("to_node_id", -1)) == next_id:
 					target_angle = float(c.get("direction_angle", 0))
 					break
+
+	# 2. If WayNavi's navigation line is active, face the node following that line.
+	if target_angle == -999.0 and external_angle != -999.0:
+		target_angle = external_angle
 					
-	# 2. Otherwise, find forward connection(s) to automatically face the NEXT arrow!
-	if target_angle == -999.0:
+	# 3. Otherwise (for active route_navigator without a matching hop), face forward!
+	if target_angle == -999.0 and internal_active:
 		var forward_conns: Array = []
 		var back_angle: float = -999.0
 		for c in conns:
@@ -1456,7 +1473,9 @@ func spawn_hotspot(target_id, angle_deg):
 	add_child(hotspot)
 
 	var radius = hotspot_radius
-	var angle = float(angle_deg)
+	var cur_data: Dictionary = nodes_data.get(current_node_id, {})
+	var node_heading := float(cur_data["heading"]) if (cur_data.has("heading") and cur_data["heading"] != null) else 0.0
+	var angle = float(angle_deg) - node_heading
 
 	# Restore the placement math you preferred
 	var rad = deg_to_rad(90.0 - angle)
@@ -1509,6 +1528,8 @@ func _refresh_route_visuals() -> void:
 		if child.has_meta("target_node_id") and not child.is_queued_for_deletion():
 			_mark_route_hotspot(child)
 	_draw_route_on_maps()
+	if route_navigator and route_navigator.is_active() and current_node_id != -1:
+		_align_to_forward_path(current_node_id, previous_node_id)
 
 func _draw_route_on_maps() -> void:
 	var pts: Array[Vector2] = []

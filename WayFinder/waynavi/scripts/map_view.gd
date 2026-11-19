@@ -98,6 +98,8 @@ var gps_heading_deg := -1.0
 var _gps_draw_px := Vector2.ZERO
 var _gps_draw_acc := 0.0
 var _gps_draw_init := false
+## Maximum jump in metres that still glides instead of snapping (<= 0 always glides).
+var gps_snap_distance_m := 60.0
 ## Navigation view: while heading_up is on, the map turns so nav_bearing_deg
 ## (the smoothed heading or walking direction) points to the top of the screen.
 var heading_up := false
@@ -364,7 +366,9 @@ func _ease_gps_marker(delta: float) -> void:
 	if not gps_valid:
 		_gps_draw_init = false
 		return
-	if not _gps_draw_init or _gps_draw_px.distance_to(gps_px) * data.metres_per_pixel() > 60.0:
+	var snap_jump := gps_snap_distance_m > 0.0 \
+			and _gps_draw_px.distance_to(gps_px) * data.metres_per_pixel() > gps_snap_distance_m
+	if not _gps_draw_init or snap_jump:
 		_gps_draw_px = gps_px
 		_gps_draw_acc = gps_accuracy_m
 		_gps_draw_init = true
