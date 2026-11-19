@@ -91,6 +91,7 @@ func setup(host_node: Node3D) -> void:
 		_spawn_xform = body.global_transform
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_to_group(&"free_build_sheet")
 	_build()
 
 
@@ -180,6 +181,96 @@ func _build() -> void:
 	_controls_label.add_theme_color_override("default_color", UITheme.MUTED)
 	_controls_label.text = _controls_text()
 	v.add_child(_controls_label)
+	if Global.mobile_ui:
+		_phone_sheet(v)
+
+
+var _sheet: CanvasLayer = null
+var _dim: ColorRect = null
+
+
+## Phones (MobileUI): the Workshop opens as a centred two-column sheet above the touch controls (the
+## small panel at the top-left ran down over the joystick), with a dimmed background that closes it.
+func _phone_sheet(v: VBoxContainer) -> void:
+	_sheet = CanvasLayer.new()
+	_sheet.layer = 97
+	add_child(_sheet)
+	_dim = ColorRect.new()
+	_dim.color = PhoneStyle.DIM
+	_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_dim.visible = false
+	_dim.gui_input.connect(func(e: InputEvent):
+		if e is InputEventMouseButton and e.pressed and _panel.visible:
+			toggle())
+	_sheet.add_child(_dim)
+	_panel.reparent(_sheet, false)
+	_panel.add_theme_stylebox_override("panel", PhoneStyle.card(20))
+	_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_panel.offset_left = 0
+	_panel.offset_top = 0
+	_panel.offset_right = 0
+	_panel.offset_bottom = 0
+	_panel.custom_minimum_size = Vector2(860, 0)
+	_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	v.add_theme_constant_override("separation", 12)
+	var kids := v.get_children()
+	# [title, subtitle, "Go to", grid, "Actions", buttons..., "How to play", controls]
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
+	v.add_child(head)
+	v.move_child(head, 0)
+	var titles := VBoxContainer.new()
+	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(titles)
+	kids[0].reparent(titles, false)
+	kids[1].reparent(titles, false)
+	(kids[0] as Label).add_theme_font_override("font", PhoneStyle.font(800))
+	(kids[0] as Label).add_theme_font_size_override("font_size", 24)
+	(kids[0] as Label).add_theme_color_override("font_color", PhoneStyle.TEXT)
+	(kids[1] as Label).add_theme_font_size_override("font_size", 14)
+	var shut := Button.new()
+	shut.text = "✕"
+	shut.focus_mode = Control.FOCUS_NONE
+	PhoneStyle.button(shut, &"default", 20)
+	shut.custom_minimum_size = Vector2(52, 52)
+	shut.pressed.connect(toggle)
+	head.add_child(shut)
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 24)
+	v.add_child(cols)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 10)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols.add_child(left)
+	var right := VBoxContainer.new()
+	right.add_theme_constant_override("separation", 10)
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols.add_child(right)
+	for i in range(2, kids.size()):
+		var k: Node = kids[i]
+		k.reparent(left if i <= 3 else right, false)
+		if k is Label:
+			(k as Label).add_theme_font_override("font", PhoneStyle.font(700))
+			(k as Label).add_theme_font_size_override("font_size", 14)
+			(k as Label).add_theme_color_override("font_color", PhoneStyle.ACCENT)
+			(k as Label).text = String((k as Label).text).to_upper()
+		elif k is Button:
+			PhoneStyle.button(k, &"danger" if "Restart" in (k as Button).text else &"default", 16)
+			(k as Button).alignment = HORIZONTAL_ALIGNMENT_LEFT
+	for b in left.find_children("*", "Button", true, false):
+		PhoneStyle.button(b, &"default", 16)
+		(b as Button).custom_minimum_size.y = 56
+	_controls_label.custom_minimum_size.x = 0
+	_controls_label.add_theme_font_size_override("normal_font_size", 15)
+	_controls_label.add_theme_font_size_override("bold_font_size", 15)
+
+
+## Only one Free Build panel at a time (see FreeActivities.close_sheet).
+func close_sheet(except: Node = null) -> void:
+	if except != self and _panel and _panel.visible:
+		_panel.visible = false
+		_open_btn.text = _open_label()
 
 
 func _process(_delta: float) -> void:
@@ -189,10 +280,15 @@ func _process(_delta: float) -> void:
 	_open_btn.visible = not seated
 	if seated and _panel.visible:
 		_panel.visible = false
+	if _dim:
+		_dim.visible = _panel.visible
+		_sheet.visible = is_visible_in_tree()
 
 
 func toggle() -> void:
 	Global.play_click()
+	if not _panel.visible:
+		get_tree().call_group(&"free_build_sheet", &"close_sheet", self)
 	_panel.visible = not _panel.visible
 	_open_btn.text = "✕  Close" if _panel.visible else _open_label()
 	if _panel.visible:

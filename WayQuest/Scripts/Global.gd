@@ -249,6 +249,10 @@ var camera_shake: bool = true       # small shake when placing a part / finishin
 var vibration_enabled: bool = true  # phone/gamepad rumble for notifications
 var ambience_enabled: bool = true   # room ambience and background noises
 var show_loading_tips: bool = true  # tips on the loading screen
+## Phones: Settings > UI Size (0 Small, 1 Normal, 2 Large, 3 Largest). See MobileUI.gd.
+var ui_size: int = 1
+## The MobileUI node on phones (null on PCs).
+var mobile_ui: Node = null
 var mouse_sensitivity: float = 0.003 # Range: 0.001 (slow) – 0.010 (fast)
 var speech_volume: float = 1.0  # Range: 0.0 (mute) - 1.0 (max)
 var music_volume: float = 0.6   # Range: 0.0 (mute) - 1.0 (max)
@@ -365,6 +369,7 @@ func save_settings() -> void:
 			"vibration_enabled": vibration_enabled,
 			"ambience_enabled":  ambience_enabled,
 			"show_loading_tips": show_loading_tips,
+			"ui_size":           ui_size,
 			"speech_volume":     speech_volume,
 			"music_volume":      music_volume,
 			"sfx_volume":        sfx_volume,
@@ -391,6 +396,9 @@ func load_settings() -> void:
 	vibration_enabled = bool(parsed.get("vibration_enabled",  vibration_enabled))
 	ambience_enabled  = bool(parsed.get("ambience_enabled",   ambience_enabled))
 	show_loading_tips = bool(parsed.get("show_loading_tips",  show_loading_tips))
+	ui_size           = clampi(int(parsed.get("ui_size",      ui_size)), 0, 3)
+	if mobile_ui:
+		mobile_ui.call("apply_size")
 	speech_volume     = float(parsed.get("speech_volume",     speech_volume))
 	music_volume      = float(parsed.get("music_volume",      music_volume))
 	sfx_volume        = float(parsed.get("sfx_volume",        sfx_volume))
@@ -453,6 +461,11 @@ func _ready() -> void:
 	if is_mobile:
 		# Rewrites "Press [E]" / "click" / "[ESC]" style instructions into touch wording everywhere.
 		add_child(preload("res://Scripts/ui/TouchTextRewriter.gd").new())
+	# Bigger, finger-friendly UI on phones (WAYQUEST_MOBILE_UI=1 tries it on a PC, also headless).
+	if (is_mobile and DisplayServer.get_name() != "headless") or OS.get_environment("WAYQUEST_MOBILE_UI") != "":
+		mobile_ui = preload("res://Scripts/ui/MobileUI.gd").new()
+		mobile_ui.name = "MobileUI"
+		add_child(mobile_ui)
 
 	# Default to landscape on mobile
 	set_landscape()

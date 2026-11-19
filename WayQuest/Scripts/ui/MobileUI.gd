@@ -1,0 +1,582 @@
+# Scripts/ui/MobileUI.gd
+# Phones only (Global adds it, like TouchTextRewriter): makes every screen bigger and easier to use
+# with fingers, without changing each screen's script. It:
+#   1. sizes the whole 2D UI to the phone's physical screen (content_scale_factor), so a button is
+#      about the same size on every phone, then multiplies it by Settings > UI Size,
+#   2. gives the shared theme touch-sized parts: thick slider handles, wide scroll bars, roomy
+#      drop-down lists and text fields,
+#   3. watches controls as they appear: buttons and text fields get a finger-sized minimum height,
+#      tiny text gets a readable minimum size, scroll lists ignore small finger wobbles,
+#   4. keeps floating panels on the screen (shrinks one that no longer fits) and moves corner HUD
+#      buttons clear of a notch or rounded corners.
+# Desktop test: set WAYQUEST_MOBILE_UI=1 (and optionally WAYQUEST_MOBILE_UI_MM=68, the short side of
+# the phone screen to pretend, in millimetres).
+extends Node
+
+signal scale_changed(factor: float)
+
+## The project's 2D base height (Godot's default 1152 x 648, stretched with "expand").
+const BASE_HEIGHT := 648.0
+## Size of one UI pixel on the phone, in millimetres. On a typical 6.5" phone (short side ~68 mm)
+## this gives a factor of about 1.3, so a 52 px button is ~7 mm tall: an easy thumb target.
+const TARGET_MM_PER_PX := 0.136
+const MIN_FACTOR := 0.9
+const MAX_FACTOR := 1.7
+## Settings > UI Size: Small, Normal, Large, Extra large.
+const SIZE_STEPS := [0.88, 1.0, 1.14, 1.28]
+const SIZE_NAMES := ["Small", "Normal", "Large", "Largest"]
+
+## Smallest tap target (UI pixels, before the factor).
+const MIN_TOUCH := 52.0
+const MIN_FIELD := 52.0
+const MIN_SLIDER := 40.0
+## Smallest readable text (UI pixels, before the factor).
+const MIN_FONT := 13
+const MIN_RICH_FONT := 14
+## On-screen game controls (joystick, buttons) keep about this size; they are already thumb-sized.
+const TOUCH_CONTROLS_SIZE := 1.12
+
+const FIT_EVERY := 0.3
+const META_DONE := &"mobile_ui_done"
+const META_FIT := &"mobile_ui_fit"
+const META_SKIP := &"mobile_ui_skip"     # set on a control to leave it exactly as built
+const META_FOLDED := &"mobile_ui_folded"
+const META_FOLD_HID := &"mobile_ui_fold_hid"
+## How far the right-hand touch buttons move up (UI pixels).
+const CLUSTER_LIFT := 20.0
+## Mission trackers on phones: width and text sizes (UI pixels).
+const TRACKER_W := 440.0
+const TRACKER_HEAD_FONT := 17
+const TRACKER_FONT := 16
+
+var factor: float = 1.0
+var auto_factor: float = 1.0
+var _panels: Array = []      # WeakRefs to Panel / PanelContainer that might not fit
+var _trackers: Array = []    # WeakRefs to mission tracker panels (folded to the current step)
+var _t := 0.0
+var _safe := {"left": 0.0, "top": 0.0, "right": 0.0, "bottom": 0.0}
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	process_priority = 1000      # after the game scripts, so tracker placement wins each frame
+	auto_factor = _auto_factor()
+	_tune_theme()
+	apply_size()
+	get_tree().node_added.connect(_on_node_added)
+	get_viewport().size_changed.connect(_on_viewport_resized)
+	for n in get_tree().root.find_children("*", "", true, false):
+		_on_node_added(n)
+	# Desktop test: WAYQUEST_MOBILE_UI_SHOT=C:/path/shot.png saves the screen after 3 s (or
+	# WAYQUEST_MOBILE_UI_SHOT_DELAY seconds) and quits.
+	var shot := OS.get_environment("WAYQUEST_MOBILE_UI_SHOT")
+	if shot != "":
+		var delay := maxf(float(OS.get_environment("WAYQUEST_MOBILE_UI_SHOT_DELAY")), 3.0)
+		get_tree().create_timer(delay, true, false, true).timeout.connect(func():
+			get_viewport().get_texture().get_image().save_png(shot)
+			get_tree().quit())
+
+
+## The factor for this phone's screen at UI Size "Normal".
+func _auto_factor() -> float:
+	var short_mm := float(OS.get_environment("WAYQUEST_MOBILE_UI_MM"))
+	if short_mm <= 0.0:
+		var screen := DisplayServer.screen_get_size()
+		var dpi := float(DisplayServer.screen_get_dpi())
+		if dpi <= 0.0 or screen == Vector2i.ZERO:
+			return 1.3                     # unknown screen: the typical phone value
+		short_mm = float(mini(screen.x, screen.y)) / dpi * 25.4
+	var mm_per_px := short_mm / BASE_HEIGHT
+	return clampf(TARGET_MM_PER_PX / mm_per_px, 1.0, MAX_FACTOR)
+
+
+## Applies Global.ui_size (Settings > UI Size). Call again after changing it.
+func apply_size() -> void:
+	var step: float = SIZE_STEPS[clampi(int(Global.ui_size), 0, SIZE_STEPS.size() - 1)]
+	factor = clampf(auto_factor * step, MIN_FACTOR, MAX_FACTOR)
+	get_tree().root.content_scale_factor = factor
+	_update_safe_area()
+	scale_changed.emit(factor)
+	_t = FIT_EVERY        # re-check panels on the next frame
+
+
+func _on_viewport_resized() -> void:
+	_update_safe_area()
+	_t = FIT_EVERY
+
+
+# ── Theme ────────────────────────────────────────────────────────────────────
+
+## Touch-sized parts on the shared theme (the project theme everything inherits from).
+func _tune_theme() -> void:
+	var th := ThemeDB.get_project_theme()
+	if th == null:
+		return
+	# The concept's typeface (Plus Jakarta Sans) everywhere on phones.
+	th.default_font = PhoneStyle.font(500)
+	th.set_font("bold_font", "RichTextLabel", PhoneStyle.font(700))
+	th.set_font("normal_font", "RichTextLabel", PhoneStyle.font(500))
+	# Slider: a thicker track and a big round handle.
+	var grab := _disc_texture(30, UITheme.ACCENT, Color(1, 1, 1, 0.95))
+	var grab_hi := _disc_texture(34, UITheme.ACCENT.lightened(0.25), Color.WHITE)
+	for slider in ["HSlider", "VSlider"]:
+		th.set_icon("grabber", slider, grab)
+		th.set_icon("grabber_highlight", slider, grab_hi)
+		th.set_icon("grabber_disabled", slider, _disc_texture(30, Color(0.4, 0.5, 0.6), Color(1, 1, 1, 0.4)))
+		var track := _box(Color(0.02, 0.05, 0.12, 0.95), Color(0.3, 0.5, 0.8, 0.5), 6)
+		track.content_margin_top = 4
+		track.content_margin_bottom = 4
+		th.set_stylebox("slider", slider, track)
+		var fill := _box(Color(0.0, 0.7, 0.9, 0.85), Color(0, 0, 0, 0), 6)
+		fill.content_margin_top = 4
+		fill.content_margin_bottom = 4
+		th.set_stylebox("grabber_area", slider, fill)
+		th.set_stylebox("grabber_area_highlight", slider, fill)
+	# Scroll bars wide enough to grab with a thumb.
+	for bar in ["VScrollBar", "HScrollBar"]:
+		var scroll := _box(Color(0.02, 0.05, 0.12, 0.6), Color(0, 0, 0, 0), 6)
+		scroll.set_content_margin_all(5)
+		th.set_stylebox("scroll", bar, scroll)
+		th.set_stylebox("scroll_focus", bar, scroll)
+		for state in ["grabber", "grabber_highlight", "grabber_pressed"]:
+			var a := 0.55 if state == "grabber" else 0.9
+			var g := _box(Color(0.0, 0.75, 0.95, a), Color(0, 0, 0, 0), 6)
+			g.set_content_margin_all(5)
+			th.set_stylebox(state, bar, g)
+	# Drop-down lists (OptionButton, menus): taller rows and bigger text.
+	th.set_constant("v_separation", "PopupMenu", 18)
+	th.set_constant("item_start_padding", "PopupMenu", 16)
+	th.set_constant("item_end_padding", "PopupMenu", 16)
+	th.set_font_size("font_size", "PopupMenu", 18)
+	# Text fields: room above and below the text.
+	for state in ["normal", "focus", "read_only"]:
+		var sb := th.get_stylebox(state, "LineEdit")
+		if sb:
+			sb = sb.duplicate()
+			sb.content_margin_top = maxf(sb.content_margin_top, 12)
+			sb.content_margin_bottom = maxf(sb.content_margin_bottom, 12)
+			sb.content_margin_left = maxf(sb.content_margin_left, 14)
+			th.set_stylebox(state, "LineEdit", sb)
+	# Tabs: wider hit areas.
+	for state in ["tab_selected", "tab_unselected", "tab_hovered"]:
+		for type in ["TabContainer", "TabBar"]:
+			var tsb := th.get_stylebox(state, type)
+			if tsb:
+				tsb = tsb.duplicate()
+				tsb.content_margin_left = maxf(tsb.content_margin_left, 18)
+				tsb.content_margin_right = maxf(tsb.content_margin_right, 18)
+				tsb.content_margin_top = maxf(tsb.content_margin_top, 12)
+				tsb.content_margin_bottom = maxf(tsb.content_margin_bottom, 12)
+				th.set_stylebox(state, type, tsb)
+
+
+static func _box(bg: Color, border: Color, radius: int) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = border
+	s.set_border_width_all(1 if border.a > 0.0 else 0)
+	s.set_corner_radius_all(radius)
+	return s
+
+
+## A filled circle with a ring, drawn once (slider handles).
+static func _disc_texture(size: int, fill: Color, ring: Color) -> ImageTexture:
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var c := (size - 1) * 0.5
+	var r := size * 0.5 - 1.0
+	for y in size:
+		for x in size:
+			var d := Vector2(x - c, y - c).length()
+			var a := clampf(r - d + 0.5, 0.0, 1.0)
+			var col := ring if d > r - 3.0 else fill
+			img.set_pixel(x, y, Color(col, col.a * a))
+	return ImageTexture.create_from_image(img)
+
+
+# ── Controls as they appear ──────────────────────────────────────────────────
+
+func _on_node_added(n: Node) -> void:
+	if n is Control or (n is CanvasLayer and n.name == &"TouchControls"):
+		# Deferred: the script that made it usually sets its size and text right after add_child.
+		_adapt.call_deferred(n)
+
+
+func _adapt(n: Node) -> void:
+	if not is_instance_valid(n) or not n.is_inside_tree() or n.has_meta(META_DONE):
+		return
+	n.set_meta(META_DONE, true)
+	if n is CanvasLayer:
+		_adapt_touch_controls(n)
+		return
+	var c := n as Control
+	if c.has_meta(META_SKIP) or _in_touch_controls(c):
+		return
+	if c is Button:
+		_adapt_button(c)
+	elif c is LineEdit:
+		c.custom_minimum_size.y = maxf(c.custom_minimum_size.y, MIN_FIELD)
+	elif c is Slider:
+		if c is HSlider:
+			c.custom_minimum_size.y = maxf(c.custom_minimum_size.y, MIN_SLIDER)
+		else:
+			c.custom_minimum_size.x = maxf(c.custom_minimum_size.x, MIN_SLIDER)
+	elif c is ScrollContainer:
+		var sc := c as ScrollContainer
+		if sc.scroll_deadzone < 12:
+			sc.scroll_deadzone = 12          # a tap on a button in a list is not read as a scroll
+	elif c is SpinBox:
+		c.custom_minimum_size.y = maxf(c.custom_minimum_size.y, MIN_FIELD)
+	_swap_font(c)
+	if c is Label or c is Button:
+		_floor_font(c)
+	elif c is RichTextLabel:
+		var rs := c.get_theme_font_size(&"normal_font_size")
+		if rs > 0 and rs < MIN_RICH_FONT:
+			c.add_theme_font_size_override(&"normal_font_size", MIN_RICH_FONT)
+	if c is Panel or c is PanelContainer:
+		_panels.append(weakref(c))
+	if c is PanelContainer and (c.name == &"TaskProgressTracker" or c.get_parent() is QuestTracker):
+		_make_foldable(c)
+	_nudge_from_edges(c)
+
+
+func _adapt_button(b: Button) -> void:
+	b.custom_minimum_size.y = maxf(b.custom_minimum_size.y, MIN_TOUCH)
+	# Icon-only and one-letter buttons ("X", "?", "<") stay square instead of becoming thin slivers.
+	if b.text.strip_edges().length() <= 2:
+		b.custom_minimum_size.x = maxf(b.custom_minimum_size.x, MIN_TOUCH)
+
+
+## Screens that set the system font themselves (bold titles, LabelSettings) get Plus Jakarta Sans at
+## the same weight, so every text on a phone uses the concept's typeface.
+func _swap_font(c: Control) -> void:
+	if c.has_theme_font_override(&"font"):
+		var f := c.get_theme_font(&"font")
+		if f is SystemFont:
+			c.add_theme_font_override(&"font", PhoneStyle.font(clampi((f as SystemFont).font_weight, 400, 800)))
+	if c is Label and (c as Label).label_settings != null:
+		var ls := (c as Label).label_settings
+		if ls.font == null or ls.font is SystemFont:
+			ls.font = PhoneStyle.font(clampi((ls.font as SystemFont).font_weight, 400, 800) if ls.font else 500)
+
+
+func _floor_font(c: Control) -> void:
+	if c is Label and (c as Label).label_settings != null:
+		var ls := (c as Label).label_settings
+		if ls.font_size < MIN_FONT:
+			ls.font_size = MIN_FONT
+		return
+	var fs := c.get_theme_font_size(&"font_size")
+	if fs > 0 and fs < MIN_FONT:
+		c.add_theme_font_size_override(&"font_size", MIN_FONT)
+
+
+func _in_touch_controls(c: Node) -> bool:
+	var p := c.get_parent()
+	while p != null:
+		if p is CanvasLayer:
+			return p.name == &"TouchControls"
+		p = p.get_parent()
+	return false
+
+
+## The joystick grows with the factor (bigger is easier to steer), the right-hand button cluster
+## stays at about its designed size so it does not cover the view.
+func _adapt_touch_controls(layer: CanvasLayer) -> void:
+	var cluster := layer.get_node_or_null("ButtonCluster") as Control
+	if cluster == null:
+		return
+	# The big Interact button sits low in the cluster and ran off the bottom edge of 20:9 phones.
+	cluster.offset_top -= CLUSTER_LIFT
+	cluster.offset_bottom -= CLUSTER_LIFT
+	var s := TOUCH_CONTROLS_SIZE / maxf(factor, 0.01)
+	if s >= 1.0:
+		return
+	cluster.pivot_offset = cluster.size       # anchored bottom-right: shrink toward that corner
+	cluster.scale = Vector2(s, s)
+
+
+# ── Mission trackers: folded to the current step ─────────────────────────────
+
+## The COC "Task Progress" panels and the story-quest QuestTracker start folded on phones: the
+## title and the step to do now. A tap shows every step; another tap folds it again.
+func _make_foldable(p: PanelContainer) -> void:
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	p.set_meta(META_FOLDED, true)
+	p.add_theme_stylebox_override("panel", PhoneStyle.glass(12))       # mobile UI concept: glass panel
+	# Touch arrives as an emulated mouse click, so one handler covers both.
+	p.gui_input.connect(func(e: InputEvent):
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			p.set_meta(META_FOLDED, not bool(p.get_meta(META_FOLDED, true)))
+			_fold(p)
+			p.accept_event())
+	_trackers.append(weakref(p))
+	_fold.call_deferred(p)
+
+
+func _fold(p: PanelContainer) -> void:
+	if not is_instance_valid(p):
+		return
+	var info := _tracker_info(p)
+	var v: VBoxContainer = info.get("vbox")
+	if v == null:
+		return
+	var folded := bool(p.get_meta(META_FOLDED, true))
+	var current: Node = info.get("current")
+	for child in v.get_children():
+		if child == info.get("header") or child.name == &"MobileFoldHint":
+			continue
+		var should_hide: bool = folded and child != current
+		if should_hide and (child as CanvasItem).visible:
+			(child as CanvasItem).visible = false
+			child.set_meta(META_FOLD_HID, true)
+		elif not should_hide and child.has_meta(META_FOLD_HID):
+			(child as CanvasItem).visible = true
+			child.remove_meta(META_FOLD_HID)
+	var hint := v.get_node_or_null("MobileFoldHint") as Label
+	if hint == null:
+		hint = UITheme.label("", MIN_FONT, UITheme.MUTED)
+		hint.name = "MobileFoldHint"
+		hint.set_meta(META_DONE, true)
+		v.add_child(hint)
+	var total: int = info.get("total", 0)
+	hint.visible = total > 1
+	hint.text = ("▾  Tap to see all %d steps (%d done)" % [total, info.get("done", 0)]) if folded else "▴  Tap to show only the next step"
+	_enlarge_tracker(v, info.get("header"))
+
+
+## Readable on a phone: the trackers are built with 12-13 px text for a PC screen.
+func _enlarge_tracker(v: VBoxContainer, header: Node) -> void:
+	for l in v.find_children("*", "Label", true, false):
+		var lbl := l as Label
+		if lbl.has_meta(&"mobile_ui_big"):
+			continue
+		lbl.set_meta(&"mobile_ui_big", true)
+		if lbl == header:
+			lbl.add_theme_font_override(&"font", PhoneStyle.font(700))
+			lbl.add_theme_font_size_override(&"font_size", TRACKER_HEAD_FONT)
+		elif lbl.name == &"MobileFoldHint":
+			lbl.add_theme_font_size_override(&"font_size", TRACKER_FONT - 2)
+		elif String(lbl.text).length() <= 1 or lbl.name == &"IconLabel":
+			lbl.add_theme_font_size_override(&"font_size", TRACKER_FONT)       # the ✓ in the box
+			var box := lbl.get_parent() as Control
+			if box is PanelContainer:
+				box.custom_minimum_size = Vector2(26, 26)
+		else:
+			lbl.add_theme_font_size_override(&"font_size", TRACKER_FONT)
+			# Long steps wrap inside the fixed width instead of stretching the panel across the view.
+			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+
+## Phones: trackers sit at the top centre, clear of the pause button and touch buttons on the right
+## and the checklist / inventory buttons on the left. Mission code moves them back while it runs, so
+## this is applied every frame (MobileUI processes after the game scripts). Trackers shown inside a
+## monitor screen keep their place.
+func _place_tracker(p: Control) -> void:
+	var par := p.get_parent()
+	if par == null or not (par is QuestTracker or par.name == &"UI" or String(par.name).contains("TaskTracker")):
+		return
+	var half := TRACKER_W * 0.5
+	var top: float = 12.0 + float(_safe.top)
+	if p.anchor_left != 0.5 or p.anchor_right != 0.5 or p.anchor_top != 0.0 or p.offset_left != -half or p.offset_top != top:
+		p.anchor_left = 0.5
+		p.anchor_right = 0.5
+		p.anchor_top = 0.0
+		p.anchor_bottom = 0.0
+		p.offset_left = -half
+		p.offset_right = half
+		p.offset_top = top
+		p.offset_bottom = top
+		p.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		p.grow_vertical = Control.GROW_DIRECTION_END
+	if p.custom_minimum_size.x != TRACKER_W:
+		p.custom_minimum_size.x = TRACKER_W
+
+
+## Header, step rows, how many are ticked and the first one that is not, for a tracker panel.
+func _tracker_info(p: Control) -> Dictionary:
+	var v: VBoxContainer = null
+	for child in p.get_children():
+		if child is VBoxContainer:
+			v = child
+			break
+	if v == null:
+		return {}
+	var header: Node = null
+	var rows: Array = []
+	for child in v.get_children():
+		if child.name == &"MobileFoldHint":
+			continue
+		if header == null and child is Label:
+			header = child
+		elif child is HBoxContainer:
+			rows.append(child)
+	var done := 0
+	var current: Node = null
+	for r in rows:
+		if _row_ticked(r):
+			done += 1
+		elif current == null:
+			current = r
+	var title := ""
+	if header:
+		title = String((header as Label).text).replace("🎯", "").replace("Task Progress", "").strip_edges()
+		title = title.trim_prefix("—").trim_prefix("-").strip_edges()
+	return {"vbox": v, "header": header, "rows": rows, "done": done, "total": rows.size(), "current": current, "title": title}
+
+
+static func _row_ticked(row: Node) -> bool:
+	if row.get_child_count() == 0:
+		return false
+	for l in [row.get_child(0)] + row.get_child(0).find_children("*", "Label", true, false):
+		if l is Label:
+			var t := String((l as Label).text)
+			if "✓" in t or "✔" in t or "✅" in t:
+				return true
+	return false
+
+
+## The pause menu hides the trackers while it is open (its mission card shows the same progress, and
+## the COC trackers sit on a layer above it) and shows them again when it closes.
+func set_trackers_hidden(on: bool) -> void:
+	for w in _trackers:
+		var p = (w as WeakRef).get_ref()
+		if p == null:
+			continue
+		if on and (p as CanvasItem).visible:
+			(p as CanvasItem).visible = false
+			p.set_meta(&"mobile_ui_pause_hid", true)
+		elif not on and p.has_meta(&"mobile_ui_pause_hid"):
+			(p as CanvasItem).visible = true
+			p.remove_meta(&"mobile_ui_pause_hid")
+
+
+## The mission shown by the tracker on screen right now (for the pause menu): {title, done, total,
+## current}. Empty when no tracker is showing.
+func mission_summary() -> Dictionary:
+	for w in _trackers:
+		var p = (w as WeakRef).get_ref()
+		if p == null or not (p as Control).is_inside_tree():
+			continue
+		var info := _tracker_info(p)
+		if info.is_empty() or int(info["total"]) == 0:
+			continue
+		var cur := ""
+		if info["current"] != null and (info["current"] as Node).get_child_count() > 1:
+			for l in (info["current"] as Node).find_children("*", "Label", true, false):
+				if String((l as Label).text).length() > 2:
+					cur = (l as Label).text
+					break
+		return {"title": info["title"], "done": info["done"], "total": info["total"], "current": cur}
+	return {}
+
+
+# ── Notches and rounded corners ──────────────────────────────────────────────
+
+func _update_safe_area() -> void:
+	var win := DisplayServer.window_get_size()
+	var safe := DisplayServer.get_display_safe_area()
+	if win.x <= 0 or win.y <= 0 or safe.size.x <= 0:
+		return
+	var vis := get_viewport().get_visible_rect().size
+	var k := vis.x / float(win.x)            # window pixels -> UI pixels
+	_safe = {
+		"left": maxf(0.0, safe.position.x) * k,
+		"top": maxf(0.0, safe.position.y) * k,
+		"right": maxf(0.0, win.x - safe.end.x) * k,
+		"bottom": maxf(0.0, win.y - safe.end.y) * k,
+	}
+
+
+## Corner and edge HUD pieces (pause button, tracker, back arrow...) move inside the safe area.
+func _nudge_from_edges(c: Control) -> void:
+	var p := c.get_parent()
+	if p is Container or not (p is CanvasLayer or p == get_tree().current_scene or p is Window):
+		return
+	if c.anchor_left == 0.0 and c.anchor_right == 0.0 and c.offset_left < _safe.left:
+		var dx: float = _safe.left - c.offset_left
+		c.offset_left += dx
+		c.offset_right += dx
+	elif c.anchor_left == 1.0 and c.anchor_right == 1.0 and c.offset_right > -_safe.right:
+		var dx2: float = c.offset_right + _safe.right
+		c.offset_left -= dx2
+		c.offset_right -= dx2
+	if c.anchor_top == 0.0 and c.anchor_bottom == 0.0 and c.offset_top < _safe.top:
+		var dy: float = _safe.top - c.offset_top
+		c.offset_top += dy
+		c.offset_bottom += dy
+
+
+# ── Panels that no longer fit ────────────────────────────────────────────────
+
+func _process(delta: float) -> void:
+	for w in _trackers:
+		var tp = (w as WeakRef).get_ref()
+		if tp != null and (tp as CanvasItem).is_visible_in_tree():
+			_place_tracker(tp)
+	_t += delta
+	if _t < FIT_EVERY:
+		return
+	_t = 0.0
+	var keep: Array = []
+	for w in _panels:
+		var p = (w as WeakRef).get_ref()
+		if p == null:
+			continue
+		keep.append(w)
+		if (p as CanvasItem).is_visible_in_tree():
+			_fit(p)
+	_panels = keep
+	# Steps get ticked (or rebuilt) as the player works: keep the folded tracker on the current one.
+	var live: Array = []
+	for w in _trackers:
+		var t = (w as WeakRef).get_ref()
+		if t == null:
+			continue
+		live.append(w)
+		if (t as CanvasItem).is_visible_in_tree():
+			_fold(t)
+	_trackers = live
+
+
+## A floating panel bigger than the (safe) screen is shrunk around its centre until it fits, then
+## moved back inside if it still sticks out. Panels inside lists and rows are left to their container.
+func _fit(p: Control) -> void:
+	var parent := p.get_parent()
+	if parent is BoxContainer or parent is GridContainer or parent is ScrollContainer or parent is FlowContainer:
+		return
+	if p.size.x <= 1.0 or p.size.y <= 1.0:
+		return
+	var vis := p.get_viewport_rect().size
+	var avail := Rect2(
+		Vector2(_safe.left + 8.0, _safe.top + 8.0),
+		vis - Vector2(_safe.left + _safe.right + 16.0, _safe.top + _safe.bottom + 16.0))
+	var fits := p.size.x <= avail.size.x and p.size.y <= avail.size.y
+	if fits:
+		if p.has_meta(META_FIT):
+			p.remove_meta(META_FIT)
+			p.scale = Vector2.ONE
+		return
+	# Full-screen panels (backdrops) are as big as the screen on purpose.
+	if p.size.x >= vis.x - 1.0 and p.size.y >= vis.y - 1.0:
+		return
+	var s := minf(avail.size.x / p.size.x, avail.size.y / p.size.y)
+	s = clampf(s, 0.5, 1.0)
+	p.set_meta(META_FIT, true)
+	p.pivot_offset = p.size * 0.5
+	p.scale = Vector2(s, s)
+	if parent is Container:
+		return                                # e.g. CenterContainer: it keeps the panel centred
+	var r := p.get_global_rect()             # includes the new scale
+	var shift := Vector2.ZERO
+	if r.position.x < avail.position.x:
+		shift.x = avail.position.x - r.position.x
+	elif r.end.x > avail.end.x:
+		shift.x = avail.end.x - r.end.x
+	if r.position.y < avail.position.y:
+		shift.y = avail.position.y - r.position.y
+	elif r.end.y > avail.end.y:
+		shift.y = avail.end.y - r.end.y
+	if shift != Vector2.ZERO:
+		p.global_position += shift

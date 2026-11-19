@@ -23,6 +23,7 @@ var _host: Node = null
 func setup(h: Node) -> void:
 	_host = h
 	name = "FreeActivities"
+	add_to_group(&"free_build_sheet")
 	layer = 96
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_root = Control.new()
@@ -43,6 +44,7 @@ func setup(h: Node) -> void:
 
 func _process(_delta: float) -> void:
 	(_root.get_node("ActivitiesButton") as Control).visible = _window == null and not _host._any_monitor_open()
+	_process_layer()
 
 
 func _input(event: InputEvent) -> void:
@@ -56,6 +58,16 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
+## The Free Build panels (Workshop, Activity List, Inventory / Parts Cabinet, Parts drawer) open one
+## at a time: opening one closes the others (group "free_build_sheet").
+func close_sheet(except: Node = null) -> void:
+	if except != self and _window:
+		_window.queue_free()
+		_window = null
+		get_tree().paused = false
+		Global.set_mouse_mode(_mouse_before)
+
+
 func toggle() -> void:
 	Global.play_click()
 	if _window:
@@ -64,13 +76,104 @@ func toggle() -> void:
 		get_tree().paused = false
 		Global.set_mouse_mode(_mouse_before)
 		return
+	get_tree().call_group(&"free_build_sheet", &"close_sheet", self)
 	_mouse_before = Input.get_mouse_mode()
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	get_tree().paused = true
 	_build_window()
 
 
+var _group_tab := 0
+
+
+## Phones (MobileUI): the list as a full-screen sheet: one tab per COC and a 3-column grid of big
+## buttons, instead of four tiny columns shrunk to fit the screen.
+func _build_phone_window() -> void:
+	_window = PanelContainer.new()
+	_window.name = "ActivityList"
+	_window.add_theme_stylebox_override("panel", PhoneStyle.card(18))
+	_window.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_window.offset_left = 20
+	_window.offset_right = -20
+	_window.offset_top = 14
+	_window.offset_bottom = -14
+	_root.add_child(_window)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	_window.add_child(v)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
+	v.add_child(head)
+	var title_box := VBoxContainer.new()
+	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title_box)
+	title_box.add_child(PhoneStyle.heading("Activity List", 24))
+	title_box.add_child(PhoneStyle.label("Practice any activity. Nothing here counts toward your progress.", 14, PhoneStyle.MUTED))
+	var shut := Button.new()
+	shut.name = "CloseActivities"
+	shut.text = "✕"
+	shut.focus_mode = Control.FOCUS_NONE
+	PhoneStyle.button(shut, &"default", 20)
+	shut.custom_minimum_size = Vector2(52, 52)
+	shut.pressed.connect(toggle)
+	head.add_child(shut)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 8)
+	v.add_child(tabs)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(scroll)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(grid)
+	var tab_buttons: Array[Button] = []
+	var fill := func(gi: int):
+		_group_tab = gi
+		for c in grid.get_children():
+			c.queue_free()
+		for entry in GROUPS[gi][1]:
+			var b := Button.new()
+			b.name = "Activity%d" % entry[0]
+			b.text = entry[1]
+			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			b.clip_text = true
+			b.focus_mode = Control.FOCUS_NONE
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			PhoneStyle.button(b, &"default", 16)
+			b.custom_minimum_size.y = 60
+			b.pressed.connect(ask_guide.bind(entry[0], entry[1]))
+			grid.add_child(b)
+		for ti in tab_buttons.size():
+			PhoneStyle.tab(tab_buttons[ti], ti == gi, 16)
+	var short_names := ["COC 1 · Hardware", "COC 2 · Networks", "COC 3 · Servers", "COC 4 · Maintenance"]
+	for gi in GROUPS.size():
+		var t := Button.new()
+		t.text = short_names[gi] if gi < short_names.size() else String(GROUPS[gi][0])
+		t.focus_mode = Control.FOCUS_NONE
+		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		t.clip_text = true
+		t.pressed.connect(func():
+			Global.play_click()
+			fill.call(gi))
+		tabs.add_child(t)
+		tab_buttons.append(t)
+	fill.call(_group_tab)
+
+
+func _process_layer() -> void:
+	# Phones: an open sheet sits above the other Free Build buttons (they share layer 96).
+	layer = 98 if (Global.mobile_ui and _window) else 96
+
+
 func _build_window() -> void:
+	if Global.mobile_ui:
+		_build_phone_window()
+		return
 	_window = PanelContainer.new()
 	_window.name = "ActivityList"
 	_window.add_theme_stylebox_override("panel", UITheme.panel(14, UITheme.BG, Color(0.0, 0.85, 1.0, 0.5), 14))
@@ -128,7 +231,8 @@ func ask_guide(quest: int, title: String) -> void:
 		_window.remove_child(c)      # out now, so the window shrinks to the question
 		c.queue_free()
 	_window.scale = Vector2.ONE
-	_window.size = Vector2.ZERO
+	if not Global.mobile_ui:
+		_window.size = Vector2.ZERO     # (phones keep the full-screen sheet)
 	var v := VBoxContainer.new()
 	v.name = "GuideChoice"
 	v.add_theme_constant_override("separation", 10)
@@ -158,6 +262,20 @@ func ask_guide(quest: int, title: String) -> void:
 		_window.queue_free()
 		_build_window())
 	v.add_child(back)
+	if Global.mobile_ui:
+		# Phones: the question centred in the full-screen sheet, at phone sizes.
+		v.custom_minimum_size.x = 560
+		v.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		ask.custom_minimum_size.x = 560
+		for c in v.get_children():
+			if c is Label:
+				c.add_theme_font_size_override("font_size", 22 if c.get_index() == 0 else 16)
+			elif c is Button:
+				var kind: StringName = &"primary" if c.name == "GuideOn" else (&"ghost" if c.name == "GuideBack" else &"default")
+				PhoneStyle.button(c, kind, 17)
+				c.custom_minimum_size.y = 58
+		return
 	_fit_window.call_deferred()
 
 

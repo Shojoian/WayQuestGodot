@@ -10,7 +10,7 @@ class_name FreeBuildPartsDrawer
 var host: Node3D
 var _tab: Button
 var _drawer: PanelContainer
-var _list: VBoxContainer
+var _list: Container
 var _open: bool = false
 var _tween: Tween
 var _cabinet: Node3D
@@ -36,6 +36,78 @@ const TYPE_ICONS := {
 const ICON_PX := 30
 const DRAWER_ICON := "Inventory_Icon2.png"      # the parts cabinet / drawer
 var _tab_pic: TextureRect
+
+
+## The pull tab's width: wider on phones (MobileUI) to match the finger-sized buttons.
+func _tab_w() -> float:
+	return 52.0 if Global.mobile_ui else TAB_W
+
+
+## Drawer width: phones show the parts as a 3-column grid of cards (mobile UI concept).
+func _dw() -> float:
+	return 470.0 if Global.mobile_ui else DRAWER_W
+
+
+var _held_slot: HBoxContainer      # phones: "Holding: RAM" chip next to the title
+
+
+## Phones: one part as a card of the mobile UI concept: picture, name and a state chip.
+func _phone_card(data: PCComponentData, is_in: bool, ready: bool) -> Button:
+	var name_txt: String = host.call("_get_display_name", data.part_name) if host.has_method("_get_display_name") else data.part_name
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.custom_minimum_size = Vector2(0, 120)
+	var chip_text := "Tap to hold"
+	var chip_color := PhoneStyle.ACCENT
+	var border := Color(0.0, 0.85, 1.0, 0.4)
+	if is_in:
+		chip_text = "Installed"
+		chip_color = PhoneStyle.GOOD
+		border = Color(0.3, 1.0, 0.6, 0.7)
+	elif not ready:
+		var miss := _missing(data)
+		chip_text = "Needs " + (miss[0] if miss.size() > 0 else "a part")
+		chip_color = PhoneStyle.MUTED
+		border = Color(0.62, 0.71, 0.81, 0.3)
+		b.disabled = true
+		b.modulate = Color(1, 1, 1, 0.5)
+	elif _held() == data.part_name:
+		chip_text = "In hand · tap to put back"
+		chip_color = PhoneStyle.WARN
+		border = Color(1.0, 0.8, 0.35, 0.7)
+	elif _held() != "":
+		chip_text = "Hands full"
+		chip_color = PhoneStyle.MUTED
+	var s := PhoneStyle._box(PhoneStyle.RAISED, border, 12)
+	s.set_content_margin_all(10)
+	var hover := s.duplicate() as StyleBoxFlat
+	hover.bg_color = PhoneStyle.RAISED.lightened(0.08)
+	for st in [["normal", s], ["hover", hover], ["pressed", s], ["disabled", s], ["focus", s]]:
+		b.add_theme_stylebox_override(st[0], st[1])
+	var col := VBoxContainer.new()
+	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_theme_constant_override("separation", 6)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(col)
+	var pic := TextureRect.new()
+	pic.texture = _icon_for(data)
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pic.custom_minimum_size = Vector2(0, 46)
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(pic)
+	var nm := PhoneStyle.label(name_txt, 14, PhoneStyle.TEXT, 600)
+	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(nm)
+	var chip := PhoneStyle.chip(chip_text, chip_color, 12)
+	chip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	col.add_child(chip)
+	b.pressed.connect(_on_card.bind(data, is_in, ready))
+	return b
 
 
 func _picture(file: String) -> TextureRect:
@@ -74,7 +146,7 @@ func _build() -> void:
 	_drawer.set_anchors_preset(Control.PRESET_LEFT_WIDE)
 	_drawer.offset_top = TOP
 	_drawer.offset_bottom = -90
-	_drawer.offset_left = -DRAWER_W
+	_drawer.offset_left = -_dw()
 	_drawer.offset_right = 0
 	_drawer.clip_contents = true
 
@@ -90,15 +162,28 @@ func _build() -> void:
 	title.add_child(UITheme.label(("Parts drawer  %s" % FreeBuildWorkshop.key_hint(&"toggle_parts")).strip_edges(), 16, UITheme.ACCENT))
 	var hint := UITheme.label("The PC starts built. Tap a part: you sit down at the workstation, where the parts list is on the left. Pick an installed part and press E to take it out; pick it again to put it back in.", 11, UITheme.MUTED)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.custom_minimum_size.x = DRAWER_W - 30
+	hint.custom_minimum_size.x = _dw() - 30
 	v.add_child(hint)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	v.add_child(scroll)
-	_list = VBoxContainer.new()
+	if Global.mobile_ui:
+		var grid := GridContainer.new()
+		grid.columns = 3
+		grid.add_theme_constant_override("h_separation", 10)
+		grid.add_theme_constant_override("v_separation", 10)
+		_list = grid
+		_drawer.add_theme_stylebox_override("panel", PhoneStyle.card(16))
+		hint.visible = false                      # the cards' chips say what a tap does
+		_held_slot = HBoxContainer.new()
+		_held_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_held_slot.alignment = BoxContainer.ALIGNMENT_END
+		title.add_child(_held_slot)
+	else:
+		_list = VBoxContainer.new()
+		_list.add_theme_constant_override("separation", 5)
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_list.add_theme_constant_override("separation", 5)
 	scroll.add_child(_list)
 
 	_tab = Button.new()
@@ -115,13 +200,36 @@ func _build() -> void:
 	_tab.anchor_top = 0.0
 	_tab.anchor_bottom = 0.0
 	_tab.offset_left = 0
-	_tab.offset_right = TAB_W
+	_tab.offset_right = _tab_w()
 	_tab.offset_top = TOP
-	_tab.offset_bottom = TOP + 54
+	_tab.offset_bottom = TOP + (96.0 if Global.mobile_ui else 54.0)     # phones: a tall pull tab, easy to find with the left thumb
 	_tab.tooltip_text = "Parts drawer  %s" % FreeBuildWorkshop.key_hint(&"toggle_parts")
 	_tab.pressed.connect(toggle)
 	add_child(_tab)
+	if Global.mobile_ui:
+		# Phones: drawer and tab on a layer above the touch controls, and the drawer runs to the bottom
+		# of the screen, so the open drawer covers the joystick instead of mixing with it.
+		_phone_layer = CanvasLayer.new()
+		_phone_layer.layer = 97
+		add_child(_phone_layer)
+		var holder := Control.new()
+		holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_phone_layer.add_child(holder)
+		_drawer.reparent(holder, false)
+		_tab.reparent(holder, false)
+		_drawer.offset_bottom = -12
+	add_to_group(&"free_build_sheet")
 	_refresh()
+
+
+var _phone_layer: CanvasLayer = null
+
+
+## Only one Free Build panel at a time (see FreeActivities.close_sheet).
+func close_sheet(except: Node = null) -> void:
+	if except != self and _open:
+		set_open(false)
 
 
 func _process(delta: float) -> void:
@@ -135,6 +243,8 @@ func _process(delta: float) -> void:
 	var busy: bool = host.get("is_crimping_mode") == true or host.get("is_chairs3_mode") == true
 	# While seated the HUD already lists the parts on the left, so the drawer steps aside.
 	visible = not busy and host.get("is_assembly_mode") != true
+	if _phone_layer:
+		_phone_layer.visible = is_visible_in_tree()       # a CanvasLayer does not follow its parent's visibility
 	if _open:
 		_refresh()
 
@@ -142,6 +252,8 @@ func _process(delta: float) -> void:
 func toggle() -> void:
 	Global.play_click()
 	_hand(&"Open")
+	if not _open:
+		get_tree().call_group(&"free_build_sheet", &"close_sheet", self)
 	set_open(not _open)
 
 
@@ -150,10 +262,10 @@ func set_open(value: bool) -> void:
 	if _tween and _tween.is_running():
 		_tween.kill()
 	_tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_tween.tween_property(_drawer, "offset_left", 0.0 if _open else -DRAWER_W, 0.25)
-	_tween.tween_property(_drawer, "offset_right", DRAWER_W if _open else 0.0, 0.25)
-	_tween.tween_property(_tab, "offset_left", DRAWER_W + 6 if _open else 0.0, 0.25)
-	_tween.tween_property(_tab, "offset_right", DRAWER_W + 6 + TAB_W if _open else TAB_W, 0.25)
+	_tween.tween_property(_drawer, "offset_left", 0.0 if _open else -_dw(), 0.25)
+	_tween.tween_property(_drawer, "offset_right", _dw() if _open else 0.0, 0.25)
+	_tween.tween_property(_tab, "offset_left", _dw() + 6 if _open else 0.0, 0.25)
+	_tween.tween_property(_tab, "offset_right", _dw() + 6 + _tab_w() if _open else _tab_w(), 0.25)
 	_tab.text = "✕" if _open else ""
 	_tab_pic.visible = not _open
 	if _open:
@@ -181,8 +293,18 @@ func _refresh() -> void:
 		var ready: bool = sm.are_dependencies_met(data.required_dependencies)
 		if is_in:
 			installed += 1
-		_list.add_child(_card(data, is_in, ready))
+		_list.add_child(_phone_card(data, is_in, ready) if Global.mobile_ui else _card(data, is_in, ready))
 	var done := UITheme.label("%d / %d installed" % [installed, sm.inventory.size()], 12, UITheme.MUTED)
+	if _held_slot:
+		for c in _held_slot.get_children():
+			c.queue_free()
+		var held := _held()
+		if held != "":
+			var held_name: String = host.call("_get_display_name", held) if host.has_method("_get_display_name") else held
+			_held_slot.add_child(PhoneStyle.chip("Holding: " + held_name, PhoneStyle.ACCENT))
+		_held_slot.add_child(PhoneStyle.chip("%d / %d installed" % [installed, sm.inventory.size()], PhoneStyle.GOOD))
+		done.queue_free()
+		return
 	_list.add_child(done)
 
 

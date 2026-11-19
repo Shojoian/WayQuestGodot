@@ -237,7 +237,10 @@ func _build() -> void:
 	root.add_child(dim)
 
 	var view := get_viewport().get_visible_rect().size
-	var width := minf(640.0, view.x - 32.0)
+	# Phones held sideways: a wide card with the steps and the tip side by side, so it fits the short
+	# screen without scrolling, and START under the right thumb.
+	var phone: bool = Global.mobile_ui != null and not Global.is_portrait
+	var width := minf(900.0 if phone else 640.0, view.x - 32.0)
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UITheme.panel(18, Color(0.05, 0.09, 0.19, 0.98), Color(0.0, 0.85, 1.0, 0.6), 22))
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -259,18 +262,46 @@ func _build() -> void:
 	var about := UITheme.label(String(data["about"]), 15, UITheme.TEXT)
 	about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(about)
+	if phone:
+		# Concept: accent caps line, extra-bold title, muted summary.
+		(v.get_child(0) as Label).add_theme_font_override("font", PhoneStyle.font(700))
+		(v.get_child(0) as Label).add_theme_font_size_override("font_size", 14)
+		title.add_theme_font_override("font", PhoneStyle.font(800))
+		title.add_theme_font_size_override("font_size", 26)
+		about.add_theme_color_override("font_color", PhoneStyle.MUTED)
+		about.add_theme_font_size_override("font_size", 16)
 
-	v.add_child(UITheme.label("IN THIS MISSION YOU WILL", 12, UITheme.ACCENT))
+	var steps_box := v
+	var tip_box := v
+	if phone:
+		var cols := HBoxContainer.new()
+		cols.add_theme_constant_override("separation", 20)
+		v.add_child(cols)
+		steps_box = VBoxContainer.new()
+		steps_box.add_theme_constant_override("separation", 8)
+		steps_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		steps_box.size_flags_stretch_ratio = 1.5
+		cols.add_child(steps_box)
+		var tip_card := PanelContainer.new()
+		tip_card.add_theme_stylebox_override("panel", PhoneStyle.glass(14))
+		panel.add_theme_stylebox_override("panel", PhoneStyle.card(22))
+		tip_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tip_card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		cols.add_child(tip_card)
+		tip_box = VBoxContainer.new()
+		tip_card.add_child(tip_box)
+
+	steps_box.add_child(UITheme.label("IN THIS MISSION YOU WILL", 12, UITheme.ACCENT))
 	var n := 1
 	for s in data["steps"]:
-		var line := UITheme.label("%d.  %s" % [n, String(s)], 14, Color(0.85, 0.9, 0.95))
+		var line := UITheme.label("%d.  %s" % [n, String(s)], 15 if phone else 14, Color(0.85, 0.9, 0.95))
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		v.add_child(line)
+		steps_box.add_child(line)
 		n += 1
 
-	var tip := UITheme.label("💡  " + String(data["tip"]), 13, UITheme.WARN)
+	var tip := UITheme.label("💡  " + String(data["tip"]), 14 if phone else 13, UITheme.WARN)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(tip)
+	tip_box.add_child(tip)
 
 	var btn := Button.new()
 	btn.text = "START MISSION"
@@ -280,7 +311,12 @@ func _build() -> void:
 	btn.pressed.connect(_close)
 	v.add_child(btn)
 	btn.grab_focus.call_deferred()
-	v.add_child(UITheme.label("Enter, Space or E also starts. Tap the button on a touch screen.", 11, UITheme.MUTED))
+	if phone:
+		PhoneStyle.button(btn, &"primary", 19)
+		btn.custom_minimum_size = Vector2(280, 60)
+		btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	else:
+		v.add_child(UITheme.label("Enter, Space or E also starts. Tap the button on a touch screen.", 11, UITheme.MUTED))
 
 	panel.modulate.a = 0.0
 	create_tween().tween_property(panel, "modulate:a", 1.0, 0.25)

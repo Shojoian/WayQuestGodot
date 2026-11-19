@@ -73,6 +73,9 @@ func _ready() -> void:
 	if not Global.is_mobile:
 		_initialize_screen_settings()
 
+	if Global.mobile_ui and not Global.is_portrait:
+		_phone_header()
+
 	# Add micro-animations to buttons
 	var back_btn = %BackButton
 	if back_btn:
@@ -166,6 +169,8 @@ func _check(text: String, value: bool, on_toggled: Callable) -> CheckBox:
 func _build_controls_section() -> void:
 	if _right == null:
 		return
+	if Global.mobile_ui:
+		_build_ui_size()
 	_right.add_child(_label("✋  DOMINANT HAND"))
 	var hand_row := HBoxContainer.new()
 	hand_row.add_theme_constant_override("separation", 24)
@@ -193,6 +198,72 @@ func _build_controls_section() -> void:
 	_right.add_child(_check("Loading screen tips", Global.show_loading_tips, func(on): Global.show_loading_tips = on))
 	if Global.is_mobile:
 		_add_benchmark_button()
+
+
+## Phones: drawn like the mobile UI concept: "Settings" at the top-left with BACK at the top-right
+## (instead of a full-width button at the bottom), so the lists get the room.
+func _phone_header() -> void:
+	var panel := get_node_or_null("MenuPanel") as PanelContainer
+	var vb := get_node_or_null("MenuPanel/MarginContainer/VBoxContainer") as VBoxContainer
+	var title := vb.get_node_or_null("Label") as Label if vb else null
+	var back := get_node_or_null("%BackButton") as Button
+	if panel == null or vb == null or title == null or back == null:
+		return
+	panel.add_theme_stylebox_override("panel", PhoneStyle.card(20))
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
+	vb.add_child(head)
+	vb.move_child(head, 0)
+	title.reparent(head, false)
+	title.label_settings = null
+	title.text = "Settings"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.add_theme_font_override("font", PhoneStyle.font(800))
+	title.add_theme_font_size_override("font_size", 28)
+	title.add_theme_color_override("font_color", PhoneStyle.TEXT)
+	back.reparent(head, false)
+	back.text = "BACK"
+	PhoneStyle.button(back, &"default", 16)
+	back.custom_minimum_size = Vector2(130, 52)
+	back.size_flags_horizontal = Control.SIZE_SHRINK_END
+
+
+## Phones only: how big menus, buttons and text are (MobileUI). Applies at once so the player sees it.
+func _build_ui_size() -> void:
+	_right.add_child(_label("🔍  UI SIZE"))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	_right.add_child(row)
+	var names: Array = preload("res://Scripts/ui/MobileUI.gd").SIZE_NAMES
+	var buttons: Array[Button] = []
+	for i in names.size():
+		var b := Button.new()
+		b.text = names[i]
+		b.focus_mode = Control.FOCUS_NONE
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.clip_text = true
+		row.add_child(b)
+		buttons.append(b)
+	var restyle := func():
+		for j in buttons.size():
+			UITheme.button(buttons[j], &"tab_active" if j == Global.ui_size else &"tab", 14)
+	restyle.call()
+	for i in buttons.size():
+		buttons[i].pressed.connect(func():
+			if Global.ui_size == i:
+				return
+			GameAudio.play("toggle_on", -8.0)
+			Global.ui_size = i
+			Global.mobile_ui.call("apply_size")
+			Global.save_settings()
+			restyle.call())
+	var note := _label("Makes menus, buttons and text bigger or smaller on this phone.")
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.label_settings.font_size = 13
+	_right.add_child(note)
+	_right.add_child(HSeparator.new())
 
 
 ## Phones only: Settings > Benchmark plays the scenes by itself and measures them (MobileBenchmark).
