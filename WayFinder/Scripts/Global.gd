@@ -194,6 +194,7 @@ var tutorial_backup_asm_mgr: Dictionary = {}
 var active_pano_spheres: Array = []
 var view_mode: String = ""
 var initial_nav_mode: String = "wayfinder"
+var pending_nav_destination: Dictionary = {}
 var player_position: Vector3 = Vector3.ZERO
 
 # --- OS / BIOS SIMULATION STATE VARIABLES ---

@@ -27,6 +27,9 @@ var _pill: PanelContainer = null
 var _gps_banner: Button = null
 var _btn_360: Button = null
 var _btn_gps: Button = null
+var _btn_schedule: Button = null
+var _schedule_layer: CanvasLayer = null
+var _schedule_view: ScheduleView = null
 var _active_mode: String = "wayfinder"
 var _pill_tween: Tween = null
 var _last_popup_sig: Array = []
@@ -67,6 +70,8 @@ func _ready() -> void:
 
 	var start_mode := Global.initial_nav_mode if Global.initial_nav_mode in ["wayfinder", "waynavi"] else "wayfinder"
 	set_mode(start_mode, false)
+	if not Global.pending_nav_destination.is_empty():
+		call_deferred("_apply_pending_nav_destination")
 
 
 func _wire_wayfinder_map_button() -> void:
@@ -641,6 +646,9 @@ func _notification(what: int) -> void:
 
 
 func _handle_back() -> void:
+	if is_instance_valid(_schedule_layer) and _schedule_layer.visible:
+		_close_schedule_overlay()
+		return
 	if _active_mode == "waynavi":
 		_on_waynavi_back_requested()
 		return
@@ -731,10 +739,33 @@ func _build_switcher_ui() -> void:
 
 	_btn_360 = _make_tab_button("360° View", "wayfinder")
 	_btn_gps = _make_tab_button("GPS Map", "waynavi")
+	_btn_schedule = Button.new()
+	_btn_schedule.text = "Schedule"
+	_btn_schedule.icon = preload("res://assets/icons/calendar.svg")
+	_btn_schedule.focus_mode = Control.FOCUS_NONE
+	_btn_schedule.custom_minimum_size = Vector2(0, 42)
+	_btn_schedule.add_theme_font_override("font", JAKARTA)
+	_btn_schedule.add_theme_font_size_override("font_size", 15)
+	_btn_schedule.add_theme_constant_override("icon_max_width", 18)
+	_btn_schedule.add_theme_color_override("font_color", C_IDLE_TEXT)
+	var sched_st := StyleBoxFlat.new()
+	sched_st.bg_color = Color(0, 0, 0, 0)
+	sched_st.set_corner_radius_all(999)
+	sched_st.content_margin_left = 14
+	sched_st.content_margin_right = 14
+	sched_st.content_margin_top = 6
+	sched_st.content_margin_bottom = 6
+	_btn_schedule.add_theme_stylebox_override("normal", sched_st)
+	_btn_schedule.add_theme_stylebox_override("hover", sched_st)
+	_btn_schedule.add_theme_stylebox_override("pressed", sched_st)
+	_btn_schedule.pressed.connect(func():
+		Global.play_click()
+		_toggle_schedule_overlay())
 	row.add_child(_btn_360)
 	row.add_child(_btn_gps)
+	row.add_child(_btn_schedule)
 
-	UIMotion.add_press_feedback([_btn_360, _btn_gps])
+	UIMotion.add_press_feedback([_btn_360, _btn_gps, _btn_schedule])
 
 	_gps_banner = Button.new()
 	_gps_banner.name = "ActiveGpsRouteBanner"
@@ -841,3 +872,109 @@ func _style_tab(btn: Button, active: bool) -> void:
 	btn.add_theme_color_override("font_color", C_TEXT if active else C_IDLE_TEXT)
 	btn.add_theme_color_override("font_hover_color", C_TEXT)
 	btn.add_theme_color_override("font_pressed_color", C_TEXT)
+
+
+func _apply_pending_nav_destination() -> void:
+	if Global.pending_nav_destination.is_empty():
+		return
+	var entry: Dictionary = Global.pending_nav_destination.duplicate(true)
+	Global.pending_nav_destination = {}
+	_navigate_to_schedule_entry(entry, _active_mode)
+
+
+func _toggle_schedule_overlay() -> void:
+	if is_instance_valid(_schedule_layer) and _schedule_layer.visible:
+		_close_schedule_overlay()
+		return
+	if not is_instance_valid(_schedule_layer):
+		_schedule_layer = CanvasLayer.new()
+		_schedule_layer.name = "ScheduleOverlayLayer"
+		_schedule_layer.layer = 20
+		add_child(_schedule_layer)
+
+		var bg := ColorRect.new()
+		bg.color = Color(0.035, 0.055, 0.11, 0.98)
+		bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		bg.mouse_filter = Control.MOUSE_FILTER_STOP
+		_schedule_layer.add_child(bg)
+
+		_schedule_view = ScheduleView.new()
+		var shared_data: CampusData = waynavi.get("data") as CampusData if is_instance_valid(waynavi) else null
+		_schedule_view.setup(shared_data)
+		_schedule_view.back_requested.connect(_close_schedule_overlay)
+		_schedule_view.navigate_requested.connect(func(entry: Dictionary, nav_mode: String):
+			_close_schedule_overlay()
+			_navigate_to_schedule_entry(entry, nav_mode))
+		_schedule_layer.add_child(_schedule_view)
+	else:
+		_schedule_view.refresh()
+	_schedule_layer.visible = true
+
+
+func _close_schedule_overlay() -> void:
+	if is_instance_valid(_schedule_layer):
+		_schedule_layer.visible = false
+
+
+func _navigate_to_schedule_entry(entry: Dictionary, nav_mode: String) -> void:
+	var bld_name := str(entry.get("building", "")).strip_edges()
+	var room_name := str(entry.get("room", "")).strip_edges()
+	var query_name := bld_name if bld_name != "" else room_name
+	var office: Dictionary = _resolve_office_for_schedule(entry)
+
+	if nav_mode == "wayfinder":
+		var dest_dict := office if not office.is_empty() else {"name": query_name, "alt": []}
+		_on_waynavi_view_360_requested(dest_dict)
+		if is_instance_valid(wayfinder) and _find_wayfinder_node_for_dest(dest_dict) == -1:
+			if not office.is_empty() and is_instance_valid(waynavi) and waynavi.has_method("_select_office"):
+				set_mode("waynavi")
+				waynavi._select_office(office, true)
+		return
+
+	set_mode("waynavi")
+	if not is_instance_valid(waynavi):
+		return
+	if not office.is_empty() and waynavi.has_method("_select_office"):
+		waynavi._select_office(office, true)
+		if room_name != "" and waynavi.has_method("set_target_room"):
+			waynavi.set_target_room(room_name)
+		var fl := int(entry.get("floor", 0))
+		if fl <= 0 and room_name != "" and office.get("info") is Dictionary:
+			var hit := CampusData.find_room_floor(office["info"], room_name)
+			if not hit.is_empty():
+				fl = int(hit["floor"])
+		if room_name != "" and waynavi.has_method("_toast_msg"):
+			var display_rm := ("Room " + room_name) if room_name.is_valid_int() else room_name
+			var msg := "%s — %s" % [str(office.get("name", query_name)), display_rm]
+			if fl > 0:
+				msg += " (%s)" % CampusData.format_floor_ordinal(fl)
+			waynavi._toast_msg(msg)
+	else:
+		var search_box := waynavi.get("_search") as LineEdit
+		if search_box and query_name != "":
+			search_box.text = query_name
+			if waynavi.has_method("_on_search_changed"):
+				waynavi._on_search_changed(query_name)
+		if waynavi.has_method("_toast_msg"):
+			waynavi._toast_msg("Pick the closest match for '%s'" % query_name)
+
+
+func _resolve_office_for_schedule(entry: Dictionary) -> Dictionary:
+	if not is_instance_valid(waynavi) or waynavi.get("data") == null:
+		return {}
+	var d: CampusData = waynavi.data
+	var oid := str(entry.get("office_id", "")).strip_edges()
+	var onode := str(entry.get("office_node", "")).strip_edges()
+	if oid != "" or onode != "":
+		for o in d.offices:
+			if (oid != "" and str(o.get("id", "")) == oid) or (onode != "" and str(o.get("node", "")) == onode):
+				return o
+	var bld_name := str(entry.get("building", "")).strip_edges()
+	var room_name := str(entry.get("room", "")).strip_edges()
+	var query_name := bld_name if bld_name != "" else room_name
+	if query_name != "":
+		var matches := d.search(query_name, 1)
+		if not matches.is_empty():
+			return matches[0]
+		return _find_waynavi_office_for_node({"display_name": query_name})
+	return {}

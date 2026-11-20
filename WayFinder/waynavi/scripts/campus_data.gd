@@ -811,6 +811,207 @@ static func building_summary(info: Dictionary) -> String:
 	return " · ".join(parts)
 
 
+## Returns floor rows ordered bottom-to-top (index 0 = Floor 1, index N-1 = top floor).
+## Each entry: {floor: int, cells: Array[{room: String, span: int, empty: bool}]}.
+## Adjacent identical non-empty room names on the same floor coalesce into a wider cell.
+static func build_floor_rows(info: Dictionary) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	var grid: Variant = info.get("layout")
+	if typeof(grid) == TYPE_ARRAY and not (grid as Array).is_empty():
+		var floor_no := 0
+		for floor_rooms in grid:
+			floor_no += 1
+			if typeof(floor_rooms) != TYPE_ARRAY:
+				continue
+			var cells: Array[Dictionary] = []
+			for r in floor_rooms:
+				var s := str(r).strip_edges()
+				if s == "":
+					cells.append({"room": "", "span": 1, "empty": true})
+				elif not cells.is_empty() and not bool(cells[-1]["empty"]) and str(cells[-1]["room"]) == s:
+					cells[-1]["span"] = int(cells[-1]["span"]) + 1
+				else:
+					cells.append({"room": s, "span": 1, "empty": false})
+			if not cells.is_empty():
+				rows.append({"floor": floor_no, "cells": cells})
+		if not rows.is_empty():
+			return rows
+
+	var num_floors := int(info.get("floors", 0)) if info.get("floors") != null else 0
+	var num_rooms := int(info.get("rooms", 0)) if info.get("rooms") != null else 0
+	if num_floors > 0 and num_rooms > 0:
+		var counter := 1
+		for f_idx in range(1, num_floors + 1):
+			var cells: Array[Dictionary] = []
+			for _r_idx in range(num_rooms):
+				cells.append({"room": str(counter), "span": 1, "empty": false})
+				counter += 1
+			rows.append({"floor": f_idx, "cells": cells})
+	return rows
+
+
+## Returns all unique non-empty rooms per floor as [{floor: int, room: String}].
+static func rooms_with_floors(info: Dictionary) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for row in build_floor_rows(info):
+		var floor_no := int(row["floor"])
+		var seen: Dictionary = {}
+		for cell in row["cells"]:
+			if bool(cell.get("empty", false)):
+				continue
+			var s := str(cell.get("room", "")).strip_edges()
+			if s != "" and not seen.has(s):
+				seen[s] = true
+				out.append({"floor": floor_no, "room": s})
+	return out
+
+
+static func _strip_room_prefix(s: String) -> String:
+	var low := s.strip_edges().to_lower()
+	for pfx in ["room ", "rm. ", "rm "]:
+		if low.begins_with(pfx):
+			return low.substr(pfx.length()).strip_edges()
+	return low
+
+
+## Finds which floor a room is on inside a building's registry layout.
+## Returns {floor: int, room: String} or {} when no match is found.
+static func find_room_floor(info: Dictionary, room_query: String) -> Dictionary:
+	var q := room_query.strip_edges().to_lower()
+	if q == "":
+		return {}
+	var rooms := rooms_with_floors(info)
+	if rooms.is_empty():
+		return {}
+	var q_stripped := _strip_room_prefix(q)
+	# 1. Exact match (with or without "Room " / "Rm " prefix)
+	for item in rooms:
+		var rn := str(item["room"]).to_lower()
+		if rn == q or (q_stripped != "" and _strip_room_prefix(rn) == q_stripped):
+			return item
+	# 2. Prefix / substring match only for non-numeric queries >= 2 chars
+	if not q_stripped.is_valid_int() and q_stripped.length() >= 2:
+		for item in rooms:
+			var rn := str(item["room"]).to_lower()
+			if rn.begins_with(q) or _strip_room_prefix(rn).begins_with(q_stripped):
+				return item
+		for item in rooms:
+			var rn := str(item["room"]).to_lower()
+			if rn.contains(q) or _strip_room_prefix(rn).contains(q_stripped):
+				return item
+	return {}
+
+
+static func format_floor_ordinal(floor_no: int) -> String:
+	if floor_no <= 0:
+		return ""
+	var mod100 := floor_no % 100
+	if mod100 >= 11 and mod100 <= 13:
+		return "%dth Floor" % floor_no
+	match floor_no % 10:
+		1: return "%dst Floor" % floor_no
+		2: return "%dnd Floor" % floor_no
+		3: return "%drd Floor" % floor_no
+		_: return "%dth Floor" % floor_no
+
+
+const _SECTION_SUFFIXES := [
+	"building", "buildings", "bldg", "bldg.",
+	"classroom", "classrooms", "room", "rooms",
+	"annex", "wing",
+]
+
+
+static func section_key_for_name(raw_name: String) -> String:
+	var tokens := Array(raw_name.strip_edges().split(" ", false))
+	while tokens.size() > 1:
+		var last := str(tokens[-1]).to_lower()
+		if last.is_valid_int() or _SECTION_SUFFIXES.has(last):
+			tokens.pop_back()
+		else:
+			break
+	return " ".join(PackedStringArray(tokens))
+
+
+static func _min_room_number(info: Dictionary) -> int:
+	var best := 999999
+	for item in rooms_with_floors(info):
+		var s := _strip_room_prefix(str(item.get("room", "")))
+		if s.is_valid_int():
+			best = mini(best, int(s))
+	return best
+
+
+static func room_range_subtitle(info: Dictionary) -> String:
+	var nums: Array[int] = []
+	var labels: Array[String] = []
+	for item in rooms_with_floors(info):
+		var raw := str(item.get("room", "")).strip_edges()
+		if raw == "":
+			continue
+		var s := _strip_room_prefix(raw)
+		if s.is_valid_int():
+			nums.append(int(s))
+		else:
+			labels.append(raw)
+	if nums.size() >= 2:
+		nums.sort()
+		return "Rooms %d–%d" % [nums[0], nums[-1]]
+	if nums.size() == 1:
+		return "Room %d" % nums[0]
+	if not labels.is_empty():
+		var head: Array[String] = []
+		for i in mini(2, labels.size()):
+			head.append(labels[i])
+		return ", ".join(PackedStringArray(head))
+	return ""
+
+
+func section_offices_for(office: Dictionary) -> Array[Dictionary]:
+	var key := section_key_for_name(str(office.get("name", ""))).to_lower()
+	if key == "":
+		return [office]
+	var grouped := _collect_section_offices(key)
+	if grouped.size() < 2:
+		return [office]
+	return grouped
+
+
+func section_offices_by_key(section_name: String) -> Array[Dictionary]:
+	var key := section_key_for_name(section_name).to_lower()
+	if key == "":
+		return []
+	return _collect_section_offices(key)
+
+
+func _collect_section_offices(key_lower: String) -> Array[Dictionary]:
+	var matched: Array[Dictionary] = []
+	var seen: Dictionary = {}
+	for o in offices:
+		var nm := str(o.get("name", "")).strip_edges()
+		if section_key_for_name(nm).to_lower() != key_lower:
+			continue
+		var info: Dictionary = o.get("info", {}) if o.get("info") is Dictionary else {}
+		if build_floor_rows(info).is_empty():
+			continue
+		var dedup_key := nm.to_lower() + "|" + JSON.stringify(info.get("layout", []))
+		if seen.has(dedup_key):
+			continue
+		seen[dedup_key] = true
+		matched.append(o)
+	matched.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ma := _min_room_number(a.get("info", {}) if a.get("info") is Dictionary else {})
+		var mb := _min_room_number(b.get("info", {}) if b.get("info") is Dictionary else {})
+		if ma != mb:
+			return ma < mb
+		var na := str(a.get("name", ""))
+		var nb := str(b.get("name", ""))
+		if na != nb:
+			return na < nb
+		return str(a.get("id", "")) < str(b.get("id", "")))
+	return matched
+
+
 ## Named non-footprint features ("Main Entrance" and friends) name the nearest
 ## bare waypoint, so the sheet can say where a walk starts.
 func _name_nodes_from_landmarks() -> void:

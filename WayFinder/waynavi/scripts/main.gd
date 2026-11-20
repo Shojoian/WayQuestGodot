@@ -104,6 +104,7 @@ var _bold: Font
 var _regular: Font
 var _start_node := ""
 var _dest: Dictionary = {}
+var _target_room := ""
 var _route_ids: Array = []
 var _route_total := 0.0
 var _unmapped_leg := 0.0
@@ -1057,17 +1058,28 @@ func _distance_from_start(node_id: String) -> String:
 
 
 func _on_result_pressed(office: Dictionary) -> void:
+	var q := _search.text.strip_edges()
 	_select_office(office, true)
+	if q != "" and office.get("info") is Dictionary:
+		var hit := CampusData.find_room_floor(office["info"], q)
+		if not hit.is_empty():
+			set_target_room(str(hit["room"]))
 	_search.text = ""
 	_results.visible = false
 	_sync_compass_visibility()
 	_search.release_focus()
 
 
+func set_target_room(room_name: String) -> void:
+	_target_room = room_name.strip_edges()
+	_refresh_sheet()
+
+
 # --------------------------------------------------------------- selection --
 
 func _select_office(office: Dictionary, animate: bool = true) -> void:
 	_dest = office
+	_target_room = ""
 	# a new destination starts the walk over: no door, arrival or step carried on
 	_door_pick.reset()
 	_arrived = false
@@ -1608,8 +1620,8 @@ func _sheet_signature() -> String:
 	if _dest.is_empty():
 		return "idle|%s|%d|%s|%s" % [str(_gps_ok), int(_start_offset / 10.0),
 			str(_gps_fix.get("source", "")), _location_name()]
-	return "route|%s|%d|%s|%s|%d|%d|%s|%s" % [
-		str(_dest.get("name", "")), _step_index, str(_arrived), str(_gps_ok),
+	return "route|%s|%s|%d|%s|%s|%d|%d|%s|%s" % [
+		str(_dest.get("name", "")), _target_room, _step_index, str(_arrived), str(_gps_ok),
 		int(_remaining_m() / 10.0), int(_route_total / 10.0), str(_sheet_min),
 		str(_voice != null and _voice.enabled)]
 
@@ -1764,6 +1776,16 @@ func _build_route_sheet() -> void:
 	var summary := CampusData.building_summary(_dest.get("info", {}))
 	if summary != "":
 		titles.add_child(_wrap_label(summary, 16, C_MUTED))
+	if _target_room != "":
+		var info_dict: Dictionary = _dest.get("info", {}) if _dest.get("info") is Dictionary else {}
+		var hit := CampusData.find_room_floor(info_dict, _target_room)
+		var display_rm := ("Room " + _target_room) if _target_room.is_valid_int() else _target_room
+		if not hit.is_empty():
+			var h_rm := str(hit["room"])
+			display_rm = ("Room " + h_rm) if h_rm.is_valid_int() else h_rm
+			titles.add_child(_wrap_label("%s  •  %s" % [display_rm, CampusData.format_floor_ordinal(int(hit["floor"]))], 17, C_ACCENT, true))
+		else:
+			titles.add_child(_wrap_label(display_rm, 17, C_ACCENT, true))
 	if not _gps_ok:
 		titles.add_child(_wrap_label("Finding your location...", 17, C_MUTED))
 	elif not _on_campus:
@@ -1828,6 +1850,9 @@ func _build_route_sheet() -> void:
 	if _sheet_min:
 		if _arrived:
 			_sheet_body.add_child(_arrival_card())
+			var arrived_floors := _floors_block(_dest.get("info", {}))
+			if arrived_floors != null:
+				_sheet_body.add_child(arrived_floors)
 			return
 		var few := VBoxContainer.new()
 		few.add_theme_constant_override("separation", 4)
@@ -1911,40 +1936,43 @@ func _arrival_card() -> Control:
 	return box
 
 
-## "Floors & rooms" for the destination, one wrapped line per floor, from the
-## registry's floor layout. Null when the building has no layout.
+## Visual building cross-section grid from the registry's floor layout (or
+## floors x rooms dimensions). Null when the building has neither.
 func _floors_block(info: Dictionary) -> Control:
-	var grid: Variant = info.get("layout")
-	if typeof(grid) != TYPE_ARRAY or (grid as Array).is_empty():
+	var sec_offices: Array[Dictionary] = data.section_offices_for(_dest) if (data != null and not _dest.is_empty()) else []
+	if sec_offices.size() > 1:
+		var box := VBoxContainer.new()
+		box.add_theme_constant_override("separation", 8)
+		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var sec_title := CampusData.section_key_for_name(str(_dest.get("name", "")))
+		box.add_child(_label("%s floor layout" % sec_title, 18, C_TEXT, true))
+
+		var grid := BuildingFloorGrid.new()
+		grid.configure_section(sec_offices, str(_dest.get("id", "")), _target_room, true, false)
+		grid.office_room_selected.connect(func(picked_office: Dictionary, room_name: String, _floor_no: int) -> void:
+			if str(picked_office.get("id", "")) != str(_dest.get("id", "")):
+				_select_office(picked_office, true)
+				set_target_room(room_name)
+			else:
+				_target_room = room_name
+				_sheet_sig = _sheet_signature())
+		box.add_child(grid)
+		return box
+
+	if not BuildingFloorGrid.can_visualize(info):
 		return null
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 4)
+	box.add_theme_constant_override("separation", 8)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var any := false
-	var floor_no := 0
-	for floor_rooms in grid:
-		floor_no += 1
-		if typeof(floor_rooms) != TYPE_ARRAY:
-			continue
-		var names: PackedStringArray = []
-		for r in floor_rooms:
-			var s := str(r).strip_edges()
-			if s != "":
-				names.append(s)
-		if names.is_empty():
-			continue
-		if not any:
-			box.add_child(_label("Floors & rooms", 18, C_TEXT, true))
-			any = true
-		var line := HBoxContainer.new()
-		line.add_theme_constant_override("separation", 8)
-		box.add_child(line)
-		var tag := _label("Floor %d" % floor_no, 15, C_AMBER, true)
-		tag.custom_minimum_size = Vector2(70, 0)
-		tag.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-		line.add_child(tag)
-		line.add_child(_wrap_label(", ".join(names), 16, C_MUTED))
-	return box if any else null
+	box.add_child(_label("Building floor layout", 18, C_TEXT, true))
+
+	var grid := BuildingFloorGrid.new()
+	grid.configure(info, _target_room, true, false)
+	grid.room_selected.connect(func(room_name: String, _floor_no: int) -> void:
+		_target_room = room_name
+		_sheet_sig = _sheet_signature())
+	box.add_child(grid)
+	return box
 
 
 func _step_row(step: Dictionary, index: int) -> Control:
@@ -2628,6 +2656,7 @@ func _clear_route() -> void:
 		get_tree().reload_current_scene()
 		return
 	_dest = {}
+	_target_room = ""
 	_route_ids = []
 	_route_pts = PackedVector2Array()
 	_steps = []
