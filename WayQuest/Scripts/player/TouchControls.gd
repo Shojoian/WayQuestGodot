@@ -17,10 +17,10 @@ signal sprint_toggled(on: bool)
 signal stand_up_pressed
 signal place_part_pressed
 
-const ICON_INTERACT := "res://assets/UI ICONS/Interact.png"
-const ICON_SIT := "res://assets/UI ICONS/Sit Down.png"
-const ICON_ADD := "res://assets/UI ICONS/add.png"
-const ICON_REMOVE := "res://assets/UI ICONS/remove.png"
+const ICON_INTERACT := "res://assets/ui/m_interact.png"
+const ICON_SIT := "res://assets/ui/m_sit.png"
+const ICON_ADD := "res://assets/ui/m_add.png"
+const ICON_REMOVE := "res://assets/ui/m_remove.png"
 
 ## Icons are scaled to fit this fraction of their button.
 const ICON_FILL := 0.55
@@ -38,31 +38,32 @@ const ICON_FILL := 0.55
 var sprint_on: bool = false
 
 
-## The buttons on the right: a see-through white disc behind the black icons (the old dark disc hid
-## them). The disc's colour and see-through amount go on self_modulate, so the icon stays solid black.
-const BTN_WHITE := Color(1, 1, 1, 0.5)
-const BTN_TINT := {"StandUpBtn": Color(1, 0.55, 0.55, 0.65), "PlacePartBtn": Color(0.55, 1, 0.65, 0.65)}
+## The buttons on the right: the navy disc of the WayQuest UI set (assets/ui/btn_touch.png), a little
+## see-through, with white line icons. The disc's colour goes on self_modulate, so the icon stays white.
+const BTN_WHITE := Color(1, 1, 1, 0.82)
+const BTN_TINT := {"StandUpBtn": Color(1, 0.6, 0.6, 0.9), "PlacePartBtn": Color(0.6, 1, 0.7, 0.9)}
+const KIT := preload("res://Scripts/ui/UiKit.gd")
+const BTN_ICONS := {"JumpBtn": "m_jump", "SprintBtn": "m_sprint", "InteractBtn": "m_interact", "UseToolBtn": "m_tool", "StandUpBtn": "m_stand", "PlacePartBtn": "m_add"}
 
 
 func _light_buttons() -> void:
-	var size := 128
-	if interact_btn.texture_normal:
-		size = int(interact_btn.texture_normal.get_size().x)
-	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
-	var c := (size - 1) * 0.5
-	var r := size * 0.5 - 1.0
-	for y in size:
-		for x in size:
-			var d := Vector2(x - c, y - c).length()
-			var a := clampf(r - d + 0.5, 0.0, 1.0)          # smooth outer edge
-			var ring := d > r - size * 0.04                   # a thin grey rim, so it shows on white walls too
-			var v := 0.72 if ring else 1.0
-			img.set_pixel(x, y, Color(v, v, v, a))
-	var disc := ImageTexture.create_from_image(img)
+	var disc := KIT.texture("btn_touch")
 	for btn in _all_buttons():
-		btn.texture_normal = disc
+		if disc:
+			btn.texture_normal = disc
 		btn.modulate = Color.WHITE
 		btn.self_modulate = BTN_TINT.get(String(btn.name), BTN_WHITE)
+		var icon := btn.get_node_or_null("Icon") as Sprite2D
+		var pic := KIT.icon(BTN_ICONS.get(String(btn.name), ""))
+		if icon and pic:
+			icon.texture = pic
+			icon.modulate = Color.WHITE
+	var pad := joystick.get_node_or_null("Pad") as TextureRect
+	if pad and KIT.texture("joy_base"):
+		pad.texture = KIT.texture("joy_base")
+		var nub := pad.get_node_or_null("Nub") as TextureRect
+		if nub and KIT.texture("joy_knob"):
+			nub.texture = KIT.texture("joy_knob")
 
 
 func _ready() -> void:
@@ -180,4 +181,8 @@ func _on_btn_feedback(btn: TouchScreenButton, down: bool) -> void:
 
 func _refresh_sprint_visual() -> void:
 	if sprint_btn:
-		sprint_btn.self_modulate = Color(0.2, 0.9, 1.0, 0.8) if sprint_on else BTN_WHITE
+		# On a navy disc a cyan tint barely shows: sprinting lights the disc and turns the icon cyan
+		sprint_btn.self_modulate = Color(1.6, 1.8, 2.0, 0.95) if sprint_on else BTN_WHITE
+		var icon := sprint_btn.get_node_or_null("Icon") as Sprite2D
+		if icon:
+			icon.modulate = Color(0.0, 0.85, 1.0) if sprint_on else Color.WHITE

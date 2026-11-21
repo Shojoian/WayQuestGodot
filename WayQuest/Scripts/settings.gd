@@ -186,6 +186,9 @@ func _build_controls_section() -> void:
 		rb.custom_minimum_size.y = 40
 		rb.add_theme_font_size_override("font_size", 15)
 		rb.add_theme_color_override("font_color", Color(0.8, 0.9, 1, 0.95))
+		# The same box as the checks below (Godot's own radio dot was tiny and sat at the top)
+		rb.add_theme_icon_override("radio_checked", preload("res://Scripts/ui/UiKit.gd").texture("check_on"))
+		rb.add_theme_icon_override("radio_unchecked", preload("res://Scripts/ui/UiKit.gd").texture("check_off"))
 		rb.pressed.connect(_on_dominant_hand_chosen.bind(h))
 		hand_row.add_child(rb)
 	_right.add_child(HSeparator.new())

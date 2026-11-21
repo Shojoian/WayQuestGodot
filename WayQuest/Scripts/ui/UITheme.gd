@@ -13,6 +13,7 @@ const WARN := Color(1.0, 0.8, 0.35)
 const BAD := Color(1.0, 0.45, 0.45)
 
 const MIN_TOUCH := 44.0     # smallest comfortable tap target (px)
+const KIT := preload("res://Scripts/ui/UiKit.gd")
 
 
 static func panel(radius: int = 16, bg: Color = BG, border: Color = Color(0.0, 0.85, 1.0, 0.5), margin: int = 16) -> StyleBoxFlat:
@@ -66,6 +67,8 @@ static func button(btn: Button, kind: StringName = &"primary", font_size: int = 
 	btn.add_theme_stylebox_override("pressed", pressed)
 	btn.add_theme_stylebox_override("disabled", disabled)
 	btn.add_theme_stylebox_override("focus", focus)
+	if kind in [&"primary", &"secondary"]:
+		KIT.button(btn, kind, 16, 10)      # the drawn WayQuest UI button (blue / navy)
 	btn.add_theme_color_override("font_color", text)
 	btn.add_theme_color_override("font_hover_color", Color.WHITE)
 	btn.add_theme_color_override("font_pressed_color", Color.WHITE)

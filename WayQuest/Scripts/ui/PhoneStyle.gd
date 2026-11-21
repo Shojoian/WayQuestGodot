@@ -98,6 +98,9 @@ static func button(btn: Button, kind: StringName = &"default", font_size: int = 
 	var focus := _box(Color(0, 0, 0, 0), ACCENT, 10, 2)
 	for st in [["normal", normal], ["hover", hover], ["pressed", pressed], ["disabled", disabled], ["focus", focus], ["hover_pressed", pressed]]:
 		btn.add_theme_stylebox_override(st[0], st[1])
+	if kind in [&"default", &"primary"]:
+		# the drawn WayQuest UI button: blue for the main action, navy for the rest
+		preload("res://Scripts/ui/UiKit.gd").button(btn, &"primary" if kind == &"primary" else &"secondary", 18, 8)
 	btn.add_theme_color_override("font_color", text)
 	btn.add_theme_color_override("font_hover_color", Color.WHITE if kind != &"ghost" else TEXT)
 	btn.add_theme_color_override("font_pressed_color", Color.WHITE)

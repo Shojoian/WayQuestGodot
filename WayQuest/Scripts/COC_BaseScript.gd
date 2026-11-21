@@ -813,22 +813,27 @@ func _is_coc3_mission() -> bool:
 
 func _apply_coc3_props() -> void:
 	var in_coc3 := _is_coc3_mission()
+	var free_room := is_free_build and not Global.is_random_quest    # plain Free Build keeps its printer out
 	for node_name in _COC3_LATER:
+		if free_room and node_name == "RJ45_TO_Printer":
+			continue
 		var later := find_child(node_name, true, false) as Node3D
 		if later:
 			later.visible = false
 			_disable_collisions_recursive(later)
 	for model in coc1_only_models("", _COC3_ONLY_MODELS):
-		model.visible = in_coc3
-		if not in_coc3:
+		model.visible = in_coc3 or free_room
+		if not model.visible:
 			_disable_collisions_recursive(model)
 	var printer_plug := find_child("Extension_Plug_To_Printer", true, false) as Node3D
 	if printer_plug:
-		printer_plug.visible = in_coc3
-		if in_coc3:
+		printer_plug.visible = in_coc3 or free_room
+		if printer_plug.visible:
 			_build_printer_power_cable(printer_plug)
 		else:
 			_disable_collisions_recursive(printer_plug)
+	if free_room:
+		_build_free_build_printer_lan()
 	if not in_coc3:
 		return
 	for node_name in _COC3_REMOVED:
@@ -849,6 +854,19 @@ func _build_printer_power_cable(plug: Node3D) -> void:
 		if point:
 			points.append(point.global_position)
 	_build_placed_cable("Extension_To_Printer_Cable_Mesh", points, false)
+
+## Free Build: the printer's LAN cable, blue like the other RJ45 cables, from PC 2's port to the
+## printer through the points placed under the port (FreeBuild_COC_Base.tscn: pc_2/RJ45_TO_Printer).
+func _build_free_build_printer_lan() -> void:
+	var port := find_child("RJ45_TO_Printer", true, false) as Node3D
+	if port == null:
+		return
+	var points: Array = []
+	for n in ["", "2", "3", "4", "5", "6", "7", "8"]:
+		var point := port.get_node_or_null("Printer_to_Server_Cable" + n) as Node3D
+		if point:
+			points.append(point.global_position)
+	_build_placed_cable("Printer_LAN_Cable_Mesh", points, true)
 
 ## Draws a cable through points placed in the scene, the same way ServerCables draws its own.
 func _build_placed_cable(mesh_name: String, points: Array, blue: bool) -> void:
@@ -9418,6 +9436,7 @@ func _setup_coc4_5_desktop_ui(root: Control) -> void:
 
 		var sm_cmd_btn = Button.new()
 		sm_cmd_btn.text = "💻 Command Prompt (cmd.exe)"
+		preload("res://Scripts/ui/PcIcons.gd").apply(sm_cmd_btn, sm_cmd_btn.text, 20)
 		sm_cmd_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		sm_cmd_btn.flat = true
 		sm_cmd_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -9430,6 +9449,7 @@ func _setup_coc4_5_desktop_ui(root: Control) -> void:
 
 		var sm_browser_btn = Button.new()
 		sm_browser_btn.text = "🌐 WayBrowser"
+		preload("res://Scripts/ui/PcIcons.gd").apply(sm_browser_btn, sm_browser_btn.text, 20)
 		sm_browser_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		sm_browser_btn.flat = true
 		sm_browser_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -9442,6 +9462,7 @@ func _setup_coc4_5_desktop_ui(root: Control) -> void:
 
 		var sm_run_btn = Button.new()
 		sm_run_btn.text = "▶ Run... [Win + R]"
+		preload("res://Scripts/ui/PcIcons.gd").apply(sm_run_btn, sm_run_btn.text, 20)
 		sm_run_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		sm_run_btn.flat = true
 		sm_run_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -11303,7 +11324,9 @@ func _create_pc2_desktop_icon(label_text: String, icon_path: String) -> Button:
 	tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var img = load(icon_path) as Texture2D
+	var img = preload("res://Scripts/ui/PcIcons.gd").for_label(label_text)     # the app's own picture, else the given one
+	if img == null:
+		img = load(icon_path) as Texture2D
 	if img:
 		tex.texture = img
 	vbox.add_child(tex)
@@ -22586,7 +22609,9 @@ func _create_coc3_1_desktop_icon(label_text: String, icon_path: String) -> Butto
 	tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var img = load(icon_path) as Texture2D
+	var img = preload("res://Scripts/ui/PcIcons.gd").for_label(label_text)     # the app's own picture, else the given one
+	if img == null:
+		img = load(icon_path) as Texture2D
 	if img:
 		tex.texture = img
 	vbox.add_child(tex)
@@ -22676,7 +22701,9 @@ func _create_coc3_2_desktop_icon(label_text: String, icon_path: String) -> Butto
 	tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var img = load(icon_path) as Texture2D
+	var img = preload("res://Scripts/ui/PcIcons.gd").for_label(label_text)     # the app's own picture, else the given one
+	if img == null:
+		img = load(icon_path) as Texture2D
 	if img:
 		tex.texture = img
 	vbox.add_child(tex)
@@ -23631,6 +23658,8 @@ func _coc3_roles_ok(state: Dictionary) -> bool:
 func _render_add_roles_wizard_page(container: VBoxContainer, state: Dictionary, dialog: Control) -> void:
 	if not (is_coc3_2 or is_coc3_4 or _coc3_new_job()):
 		super._render_add_roles_wizard_page(container, state, dialog)
+		if is_free_build and not Global.is_random_quest and _coc3_stage and _coc3_stage.has_method("free_roles_page"):
+			_coc3_stage.free_roles_page(int(state["current_page"]), container, state)     # Free Build's extra roles
 		return
 
 	for child in container.get_children():
@@ -36945,6 +36974,7 @@ func _setup_coc4_6_desktop_ui(root: Control) -> void:
 
 		var sm_cmd_btn = Button.new()
 		sm_cmd_btn.text = "💻 Command Prompt (cmd.exe)"
+		preload("res://Scripts/ui/PcIcons.gd").apply(sm_cmd_btn, sm_cmd_btn.text, 20)
 		sm_cmd_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		sm_cmd_btn.flat = true
 		sm_cmd_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -36957,6 +36987,7 @@ func _setup_coc4_6_desktop_ui(root: Control) -> void:
 
 		var sm_run_btn = Button.new()
 		sm_run_btn.text = "▶ Run... [Win + R]"
+		preload("res://Scripts/ui/PcIcons.gd").apply(sm_run_btn, sm_run_btn.text, 20)
 		sm_run_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		sm_run_btn.flat = true
 		sm_run_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND

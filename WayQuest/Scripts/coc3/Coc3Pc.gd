@@ -114,6 +114,8 @@ func _tools_of_installed_roles(menu: Control) -> void:
 	for b in menu.find_children("*", "Button", true, false):
 		(b as Button).add_theme_color_override("font_color", UI.TEXT)
 		(b as Button).add_theme_color_override("font_disabled_color", UI.DIM)
+		if (b as Button).icon == null:
+			PC_ICONS.apply(b, (b as Button).text, 18)
 		if "Active Directory" in (b as Button).text:
 			(b as Button).disabled = not Global.pc1_ad_ds_installed
 		elif "DHCP" in (b as Button).text:
@@ -131,6 +133,7 @@ func _job_tools(menu: Control) -> void:
 			var b := Button.new()
 			b.name = spec[0]
 			b.text = spec[1]
+			PC_ICONS.apply(b, spec[1], 18)
 			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			b.flat = true
 			b.add_theme_color_override("font_color", UI.TEXT)

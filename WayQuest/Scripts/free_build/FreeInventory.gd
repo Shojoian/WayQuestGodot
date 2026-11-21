@@ -380,7 +380,7 @@ func _tile(node_name: String, text: String, icon: String, w: int, h: int) -> But
 		var words := UITheme.label(text, 10)
 		words.name = "Words"
 		words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		words.clip_text = true
+		words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART     # long names ("Protective Gloves") go on two lines, not cut
 		words.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.add_child(words)
 	return b
@@ -629,7 +629,8 @@ func _dress() -> void:
 func _process(_delta: float) -> void:
 	if _host == null:
 		return
-	_button.visible = not _host._any_monitor_open() and not is_open()
+	var ws := _host.get_node_or_null("UI/FreeBuildWorkshop")
+	_button.visible = not _host._any_monitor_open() and not is_open() and not (ws and ws.is_open())
 	layer = 98 if (Global.mobile_ui and is_open()) else 96     # phones: an open sheet covers the other buttons
 	_hide_old_ui()
 	_follow_parts()

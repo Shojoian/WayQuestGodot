@@ -117,13 +117,20 @@ func _tune_theme() -> void:
 	th.set_font("bold_font", "RichTextLabel", PhoneStyle.font(700))
 	th.set_font("normal_font", "RichTextLabel", PhoneStyle.font(500))
 	# Slider: a thicker track and a big round handle.
-	var grab := _disc_texture(30, UITheme.ACCENT, Color(1, 1, 1, 0.95))
-	var grab_hi := _disc_texture(34, UITheme.ACCENT.lightened(0.25), Color.WHITE)
+	# The knob and track pictures of the WayQuest UI set (assets/ui), finger-sized.
+	var kit := preload("res://Scripts/ui/UiKit.gd")
+	var grab: Texture2D = kit.small("slider_knob", 30)
+	var grab_hi: Texture2D = kit.small("slider_knob", 34)
+	if grab == null:
+		grab = _disc_texture(30, UITheme.ACCENT, Color(1, 1, 1, 0.95))
+		grab_hi = _disc_texture(34, UITheme.ACCENT.lightened(0.25), Color.WHITE)
 	for slider in ["HSlider", "VSlider"]:
 		th.set_icon("grabber", slider, grab)
 		th.set_icon("grabber_highlight", slider, grab_hi)
 		th.set_icon("grabber_disabled", slider, _disc_texture(30, Color(0.4, 0.5, 0.6), Color(1, 1, 1, 0.4)))
-		var track := _box(Color(0.02, 0.05, 0.12, 0.95), Color(0.3, 0.5, 0.8, 0.5), 6)
+		var track: StyleBox = kit.box(&"track")
+		if track is StyleBoxEmpty:
+			track = _box(Color(0.02, 0.05, 0.12, 0.95), Color(0.3, 0.5, 0.8, 0.5), 6)
 		track.content_margin_top = 4
 		track.content_margin_bottom = 4
 		th.set_stylebox("slider", slider, track)
@@ -201,7 +208,7 @@ func _on_node_added(n: Node) -> void:
 		_adapt.call_deferred(n)
 
 
-func _adapt(n: Node) -> void:
+func _adapt(n) -> void:            # untyped: a freed node must reach the validity check
 	if not is_instance_valid(n) or not n.is_inside_tree() or n.has_meta(META_DONE):
 		return
 	n.set_meta(META_DONE, true)
@@ -343,6 +350,9 @@ func _fold(p: PanelContainer) -> void:
 	hint.visible = total > 1
 	hint.text = ("▾  Tap to see all %d steps (%d done)" % [total, info.get("done", 0)]) if folded else "▴  Tap to show only the next step"
 	_enlarge_tracker(v, info.get("header"))
+	# A panel with its own size (one in a PC screen) kept the unfolded height: an empty box under the step.
+	if p.size.y > p.get_combined_minimum_size().y + 4.0:
+		p.set_deferred(&"size", Vector2(p.size.x, 0.0))
 
 
 ## Readable on a phone: the trackers are built with 12-13 px text for a PC screen.
@@ -362,10 +372,13 @@ func _enlarge_tracker(v: VBoxContainer, header: Node) -> void:
 			var box := lbl.get_parent() as Control
 			if box is PanelContainer:
 				box.custom_minimum_size = Vector2(26, 26)
+				box.size_flags_vertical = Control.SIZE_SHRINK_BEGIN     # stays square beside a two-line step
 		else:
 			lbl.add_theme_font_size_override(&"font_size", TRACKER_FONT)
 			# Long steps wrap inside the fixed width instead of stretching the panel across the view.
 			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			lbl.clip_text = false             # a clipped / trimmed wrapping Label asks for 1 px of height: the step vanished
+			lbl.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 			lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 
@@ -475,6 +488,8 @@ func mission_summary() -> Dictionary:
 # ── Notches and rounded corners ──────────────────────────────────────────────
 
 func _update_safe_area() -> void:
+	if not OS.has_feature("mobile"):
+		return          # a PC trying the phone UI: its "safe area" is the whole monitor, not this window
 	var win := DisplayServer.window_get_size()
 	var safe := DisplayServer.get_display_safe_area()
 	if win.x <= 0 or win.y <= 0 or safe.size.x <= 0:
@@ -537,7 +552,20 @@ func _process(delta: float) -> void:
 		live.append(w)
 		if (t as CanvasItem).is_visible_in_tree():
 			_fold(t)
+			_keep_inside(t)
 	_trackers = live
+
+
+## A tracker drawn on a PC screen keeps its PC spot, but the phone's bigger text makes it wider, so
+## it can stick out on the right (COC 3.3, 3.4): it is moved back inside. Room trackers are placed by
+## _place_tracker and never get here sticking out.
+func _keep_inside(p: Control) -> void:
+	if p.get_parent() is Container:
+		return
+	var right := p.get_viewport_rect().size.x - float(_safe.right) - 8.0
+	var r := p.get_global_rect()
+	if r.end.x > right and r.size.x < right:
+		p.global_position.x -= r.end.x - right
 
 
 ## A floating panel bigger than the (safe) screen is shrunk around its centre until it fits, then

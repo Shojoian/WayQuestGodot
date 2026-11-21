@@ -285,6 +285,11 @@ func _process(_delta: float) -> void:
 		_sheet.visible = is_visible_in_tree()
 
 
+## The other Free Build HUD buttons hide while this panel is open (they sat over its title on PC).
+func is_open() -> bool:
+	return _panel != null and _panel.visible
+
+
 func toggle() -> void:
 	Global.play_click()
 	if not _panel.visible:

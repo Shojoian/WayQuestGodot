@@ -272,12 +272,18 @@ var practice_guide: bool = true      # the activity shows its Task Progress pane
 var is_random_quest: bool = false
 
 const PC_ASSEMBLY_SCENE := "res://scenes/pc_assembly.tscn"
-const FREE_BUILD_SCENE := "res://scenes/COC_1/COC_Base.tscn"
+## Free Build's own room, a copy of COC_Base.tscn: what is placed or moved in it stays out of the
+## missions and Random Quest, which use COC_BASE_SCENE. Its name still ends in "COC_Base.tscn"
+## because pc_assembly picks that room's behaviour by file name.
+const FREE_BUILD_SCENE := "res://scenes/FreeBuild/FreeBuild_COC_Base.tscn"
+const COC_BASE_SCENE := "res://scenes/COC_1/COC_Base.tscn"
 
 ## The scene that hosts the main PC workstation: the Free Build sandbox when that mode is active,
 ## otherwise the classic assembly scene. Monitor / cabling scenes return here.
 func main_pc_scene_path() -> String:
-	return FREE_BUILD_SCENE if is_free_build else PC_ASSEMBLY_SCENE
+	if is_free_build:
+		return COC_BASE_SCENE if is_random_quest else FREE_BUILD_SCENE
+	return PC_ASSEMBLY_SCENE
 var simulator_quest_type: String = "" # "rj45", "assembly", or "os"
 var active_simulator_quest: int = 0
 var quest_start_time_global: float = 0.0
@@ -458,6 +464,8 @@ func _ready() -> void:
 	is_mobile = OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("mobile")
 	if is_mobile:
 		graphics_quality = 0      # phones start on Low (Settings can raise it)
+	# The drawn WayQuest UI set on panels, and line icons instead of emoji (PC and phone).
+	add_child(preload("res://Scripts/ui/UiSkin.gd").new())
 	if is_mobile:
 		# Rewrites "Press [E]" / "click" / "[ESC]" style instructions into touch wording everywhere.
 		add_child(preload("res://Scripts/ui/TouchTextRewriter.gd").new())

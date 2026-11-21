@@ -15,6 +15,7 @@
 # mission or mode loads it.
 extends Node
 
+const PC_ICONS := preload("res://Scripts/ui/PcIcons.gd")
 const LICENSES := {
 	"office": ["WaysOffice Suite", "WAYSOFFICE SUITE LICENSE TERMS\n\n1. This copy is licensed for one workstation of the school laboratory.\n2. You may not copy, rent or redistribute the software.\n3. The product key must be activated within 30 days.\n4. Updates may be installed automatically."],
 	"archive": ["WinArchiver", "WINARCHIVER END USER LICENSE AGREEMENT\n\n1. WinArchiver is free for personal and educational use.\n2. Commercial use requires a paid licence.\n3. The software is provided \"as is\", without warranty."],
@@ -115,6 +116,7 @@ func use_clean_desktop(root: Control, icons: Control, launchers: Dictionary) -> 
 	explorer.name = "TaskbarExplorer"
 	explorer.tooltip_text = "File Explorer"
 	explorer.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	PC_ICONS.apply_tile(explorer, "File Explorer", 26, false)
 	explorer.anchor_left = 0.05
 	explorer.anchor_right = 0.095
 	explorer.anchor_top = 0.925
@@ -500,6 +502,7 @@ func _toggle_start_menu(root: Control) -> void:
 		var b := _flat_button(entry[1], Color.WHITE, Color(0, 0, 0, 0), 13)
 		b.name = "App_" + entry[0]
 		b.custom_minimum_size.y = 34
+		PC_ICONS.apply(b, entry[1])
 		b.pressed.connect(entry[2])
 		apps.add_child(b)
 
@@ -523,6 +526,7 @@ func _toggle_start_menu(root: Control) -> void:
 		var t := _flat_button(spec[0], Color.WHITE, Color(0.0, 0.47, 0.84), 12)
 		t.alignment = HORIZONTAL_ALIGNMENT_CENTER
 		t.custom_minimum_size = Vector2(96, 96)
+		PC_ICONS.apply_tile(t, spec[0], 40)
 		t.pressed.connect(spec[1])
 		tiles.add_child(t)
 
@@ -532,6 +536,7 @@ func _start_icon(icon: String, tip: String) -> Button:
 	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	b.tooltip_text = tip
 	b.custom_minimum_size = Vector2(48, 44)
+	PC_ICONS.apply_tile(b, tip, 24, false)
 	return b
 
 

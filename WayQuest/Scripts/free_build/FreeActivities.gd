@@ -12,7 +12,7 @@ const GROUPS := [
 	["COC 4  Maintenance", [[41, "4.1 Restore Point"], [42, "4.2 System Image"], [43, "4.3 Software Upkeep"], [44, "4.4 Hardware Cleaning"], [45, "4.5 Network Troubleshooting"], [46, "4.6 System Recovery"], [47, "4.7 Maintenance Plan"], [48, "4.8 Fault Diagnosis"], [49, "4.9 Final Inspection & 5S"]]],
 ]
 const SERVER_ROOM := [31, 32, 33, 34, 35, 36, 37, 38, 39, 41, 42, 43, 47]
-const FREE_SCENE := "res://scenes/COC_1/COC_Base.tscn"
+const MISSION_SCENE := "res://scenes/COC_1/COC_Base.tscn"     # COC 1, 2 and 4 run here; Free Build has its own room
 
 var _root: Control = null
 var _window: PanelContainer = null
@@ -43,7 +43,8 @@ func setup(h: Node) -> void:
 
 
 func _process(_delta: float) -> void:
-	(_root.get_node("ActivitiesButton") as Control).visible = _window == null and not _host._any_monitor_open()
+	var ws := _host.get_node_or_null("UI/FreeBuildWorkshop")
+	(_root.get_node("ActivitiesButton") as Control).visible = _window == null and not _host._any_monitor_open() and not (ws and ws.is_open())
 	_process_layer()
 
 
@@ -293,7 +294,7 @@ func start(quest: int, guide: bool = true) -> void:
 	Global.practice_mode = true
 	Global.practice_guide = guide
 	_add_exit_bar()
-	LoadingScreen.go("res://scenes/ServerScene.tscn" if quest in SERVER_ROOM else FREE_SCENE)
+	LoadingScreen.go("res://scenes/ServerScene.tscn" if quest in SERVER_ROOM else MISSION_SCENE)
 
 
 func _add_exit_bar() -> void:
@@ -326,4 +327,4 @@ static func back_to_free_build(tree: SceneTree) -> void:
 	Global.is_simulator_mode = false
 	Global.is_tutorial_mode = false
 	Global.is_free_build = true
-	LoadingScreen.go(FREE_SCENE)
+	LoadingScreen.go(Global.FREE_BUILD_SCENE)

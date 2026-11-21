@@ -1131,7 +1131,7 @@ func _on_free_build_pressed() -> void:
 	Global.is_tutorial_mode = false
 	Global.is_free_build = true      # sandbox with every module (assembly, cabling, cleaning, BIOS/OS, server room)
 	Global.stop_music()
-	LoadingScreen.go("res://scenes/COC_1/COC_Base.tscn")
+	LoadingScreen.go(Global.FREE_BUILD_SCENE)
 
 # --- RANDOM QUESTS MODE BUTTON ---
 func _on_random_quest_pressed() -> void:

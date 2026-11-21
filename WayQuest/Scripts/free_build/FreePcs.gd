@@ -52,6 +52,25 @@ func setup(h: Node) -> void:
 	_tracker = null
 	host._task_tracker_panel = null
 	aim()
+	jobs = preload("res://Scripts/free_build/FreeServerJobs.gd").new()
+	jobs.name = "FreeServerJobs"
+	add_child(jobs)
+	jobs.setup(self)
+
+
+var jobs: Node       # the COC 3.6 to 3.9 server jobs as a sandbox (FreeServerJobs)
+
+
+## Add Roles wizard (COC_BaseScript calls it in Free Build): the server job roles.
+func free_roles_page(page: int, container: VBoxContainer, state: Dictionary) -> void:
+	jobs.roles_page(page, container, state)
+
+
+## 0 PC_Main, 1 PC 1, 2 PC 2: the PC whose screen is open, or -1.
+func current_pc() -> int:
+	if pc_root(1):
+		return 0 if _main_open else 1
+	return 2 if pc_root(2) else -1
 
 
 ## The room has no task to show: only the two lab PCs are targets. PC_Main keeps its own monitor hover.
@@ -77,6 +96,8 @@ func aim() -> void:
 			targets.append(["main_" + end, socket.global_position, 0.45, "Plug the cable into the router" if end == "router" else "Plug the cable into PC_Main"])
 		elif not holding_cable and _main_ends[end]:
 			targets.append(["main_" + end, socket.global_position, 0.45, "Take the PC_Main cable out"])
+	if jobs:
+		targets.append_array(jobs.room_targets())      # the printer's power button and its page
 
 
 func _middle_of(node: Node3D) -> Vector3:
@@ -95,7 +116,7 @@ func _reach_for_cabinet() -> void:
 
 
 func holding() -> bool:
-	return _in_fist != null or _hand_time > 0.0 or host.is_holding_lan_cable
+	return _in_fist != null or _hand_time > 0.0 or host.is_holding_lan_cable or (jobs != null and jobs.holding())
 
 
 ## Puts a tool in the fist the way its COC holds it; "" empties the fist.
@@ -174,6 +195,8 @@ func try_interact() -> bool:
 		return true
 	if host.hovered_server_button in PORTS or host.is_assembly_mode:
 		return false      # the LAN ports sit next to the PC targets; seated, E is for the parts
+	if looked != "" and jobs.room_action(looked):
+		return true       # the printer
 	if looked == "cabinet":
 		_reach_for_cabinet()
 		return true
@@ -244,12 +267,38 @@ func desktop_entries(screen: Control) -> Array:
 	var pc = host._coc3_pc
 	if screen.name == &"PC2MonitorRoot":
 		pc.menu_user = "student1"
-		return _pc2_apps(screen)
+		return _with_jobs(_pc2_apps(screen), 2)
 	if _main_open:
 		pc.menu_user = "User"
-		return _main_apps(screen)
+		return _with_jobs(_main_apps(screen), 0)
 	pc.menu_user = "Administrator"
-	return _pc1_apps(screen)
+	return _with_jobs(_pc1_apps(screen), 1)
+
+
+## The server tools and the job sheet on every PC (FreeServerJobs), before Shut Down.
+func _with_jobs(apps: Array, pc: int) -> Array:
+	var have := apps.map(func(e): return e[1])
+	var last = apps.pop_back()          # Shut Down stays last
+	for e in jobs.start_entries(pc):
+		if not e[1] in have:
+			apps.append(e)
+	apps.append(last)
+	return apps
+
+
+## Server Manager > Tools (Coc3Pc lists these): the COC 3.6 to 3.9 tools.
+func tool_entries() -> Array:
+	return jobs.tool_entries()
+
+
+## File Explorer (Coc3Pc asks first): PC 2 browses PC_1's shares.
+func open_files(screen: Control) -> bool:
+	return jobs.open_files(screen)
+
+
+## WaysBrowser pages (COC_BaseScript asks first): only the job's website is answered here.
+func render_page(url: String, panel: PanelContainer) -> bool:
+	return jobs.render_page(url, panel)
 
 
 func _main_apps(root: Control) -> Array:
@@ -334,7 +383,10 @@ func _open_cmd(pc: int, root: Control) -> void:
 
 func _run_cmd(pc: int, line: String, output: RichTextLabel) -> void:
 	var text := String(line).strip_edges().to_lower()
-	if text.begins_with("ping"):
+	var own: String = jobs.run_cmd(pc, text)      # nslookup, ping www.circuit.local, gpupdate
+	if own != "":
+		output.append_text("\n" + own)
+	elif text.begins_with("ping"):
 		output.append_text(_ping_reply(pc, text) if link_ok(pc) else NO_REPLY)
 	elif text.begins_with("ipconfig"):
 		var gateway := "\n   Default Gateway . . . . . . . . . : %s" % ROUTER_ADDRESS if pc == 0 else ""
@@ -494,7 +546,7 @@ func _room_prompt() -> void:
 ## The server windows bring a mission checklist along: Free Build has no checklist.
 func step(delta: float) -> void:
 	_hand_time = maxf(0.0, _hand_time - delta)
-	var key := str(host.is_holding_lan_cable, host.active_cable_pair_index, _main_ends)
+	var key := str(host.is_holding_lan_cable, host.active_cable_pair_index, _main_ends, jobs.printer.printer_on, jobs.printer.printed, jobs.printer.collected)
 	if key != _aim_key:
 		_aim_key = key
 		aim()
