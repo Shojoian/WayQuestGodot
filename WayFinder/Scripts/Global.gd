@@ -10,6 +10,8 @@ signal xp_updated(new_xp: int)
 # to preserve the full 3D look/tilt
 var saved_camera_basis: Basis = Basis.IDENTITY
 var first_load: bool = true
+var has_seen_intro: bool = false
+var replay_intro: bool = false
 var is_portrait: bool = true
 var is_mobile: bool = false
 var is_network_wired: bool = false
@@ -194,7 +196,6 @@ var tutorial_backup_asm_mgr: Dictionary = {}
 var active_pano_spheres: Array = []
 var view_mode: String = ""
 var initial_nav_mode: String = "wayfinder"
-var pending_nav_destination: Dictionary = {}
 var player_position: Vector3 = Vector3.ZERO
 
 # --- OS / BIOS SIMULATION STATE VARIABLES ---
@@ -277,6 +278,7 @@ func save_settings() -> void:
 			"is_borderless":     is_borderless,
 			"haptics_enabled":   haptics_enabled,
 			"high_contrast":     high_contrast,
+			"has_seen_intro":    has_seen_intro,
 		}
 		f.store_string(JSON.stringify(d))
 
@@ -296,6 +298,7 @@ func load_settings() -> void:
 	is_borderless     = bool(parsed.get("is_borderless",      is_borderless))
 	haptics_enabled   = bool(parsed.get("haptics_enabled",    haptics_enabled))
 	high_contrast     = bool(parsed.get("high_contrast",      high_contrast))
+	has_seen_intro    = bool(parsed.get("has_seen_intro",     has_seen_intro))
 
 	# Apply audio volumes immediately
 	_apply_saved_audio()

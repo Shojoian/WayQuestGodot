@@ -6,6 +6,8 @@ extends PanelContainer
 ## shortest path, step list panel, voice prompts.
 
 signal route_changed
+signal voice_toggled(enabled: bool)
+signal stop_requested
 
 const COLOR_ROUTE := Color(0.2, 0.9, 0.4)
 
@@ -84,10 +86,10 @@ func next_hop() -> int:
 func route_color() -> Color:
 	return COLOR_ROUTE
 
-func start_route(dest_id: int, from_id: int) -> void:
+func start_route(dest_id: int, from_id: int, announce: bool = true) -> void:
 	destination_id = dest_id
 	prev_node_id = -1
-	_begin(from_id, "")
+	_begin(from_id, "", announce)
 
 func stop() -> void:
 	route.clear()
@@ -95,6 +97,12 @@ func stop() -> void:
 	prev_node_id = -1
 	visible = false
 	route_changed.emit()
+
+
+func set_voice_enabled(on: bool) -> void:
+	voice_enabled = on
+	if is_instance_valid(_voice_btn):
+		_voice_btn.text = "🔊" if voice_enabled else "🔇"
 
 ## Call whenever the user lands on a node (wayfinder._finalize_navigation).
 func on_arrived(node_id: int) -> void:
@@ -165,10 +173,11 @@ func get_direction_instruction() -> Dictionary:
 	
 	return {"text": "Go straight", "symbol": "↑"}
 
-func _begin(from_id: int, prefix: String) -> void:
+func _begin(from_id: int, prefix: String, announce: bool = true) -> void:
 	route = find_path(wayfinder.connection_cache, wayfinder.nodes_data, from_id, destination_id)
 	if route.is_empty():
-		_say("Sorry, no path found from %s." % _name(from_id))
+		if announce:
+			_say("Sorry, no path found from %s." % _name(from_id))
 		stop()
 		return
 	destination_id = route.back()
@@ -176,7 +185,8 @@ func _begin(from_id: int, prefix: String) -> void:
 		on_arrived(from_id)
 		return
 	_refresh()
-	_announce_step(prefix)
+	if announce:
+		_announce_step(prefix)
 
 func _step_text() -> String:
 	var dir_info := get_direction_instruction()
@@ -244,15 +254,16 @@ func _ready() -> void:
 
 	_voice_btn = _make_btn("🔊", "Turn voice on or off")
 	_voice_btn.pressed.connect(func():
-		voice_enabled = not voice_enabled
-		_voice_btn.text = "🔊" if voice_enabled else "🔇")
+		set_voice_enabled(not voice_enabled)
+		voice_toggled.emit(voice_enabled))
 	header.add_child(_voice_btn)
 
 	var stop_btn := _make_btn("Stop", "Stop directions")
 	stop_btn.pressed.connect(func():
 		var tts = get_node_or_null("/root/TTSManager")
 		if tts: tts.stop()
-		stop())
+		stop()
+		stop_requested.emit())
 	header.add_child(stop_btn)
 
 	_step = Label.new()

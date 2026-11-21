@@ -27,9 +27,6 @@ var _pill: PanelContainer = null
 var _gps_banner: Button = null
 var _btn_360: Button = null
 var _btn_gps: Button = null
-var _btn_schedule: Button = null
-var _schedule_layer: CanvasLayer = null
-var _schedule_view: ScheduleView = null
 var _active_mode: String = "wayfinder"
 var _pill_tween: Tween = null
 var _last_popup_sig: Array = []
@@ -37,6 +34,7 @@ var _last_mini_sig: Array = []
 var _initial_gps_snapped: bool = false
 var _cached_route_key: Array = []
 var _cached_route_pts := PackedVector2Array()
+var _last_synced_360_nid: int = -1
 
 
 func _ready() -> void:
@@ -60,18 +58,33 @@ func _ready() -> void:
 		waynavi.back_requested.connect(_on_waynavi_back_requested)
 	if waynavi.has_signal("find_me_pressed"):
 		waynavi.find_me_pressed.connect(_sync_360_to_gps_location)
+	if waynavi.has_signal("route_cleared"):
+		waynavi.route_cleared.connect(_on_waynavi_route_cleared)
 
 	_setup_popup_gps_map()
 	_setup_mini_gps_map()
 	_setup_wayfinder_gps_button()
+	_setup_wayfinder_find_me_button()
+	_setup_wayfinder_help_button()
+	_setup_route_sync()
 	_setup_startup_gps_listener()
 	_build_switcher_ui()
 	Global.orientation_changed.connect(_on_orientation_changed)
 
 	var start_mode := Global.initial_nav_mode if Global.initial_nav_mode in ["wayfinder", "waynavi"] else "wayfinder"
 	set_mode(start_mode, false)
-	if not Global.pending_nav_destination.is_empty():
-		call_deferred("_apply_pending_nav_destination")
+	if not Global.has_seen_intro or Global.replay_intro:
+		Global.replay_intro = false
+		call_deferred("_start_onboarding_tutorial")
+
+
+func _start_onboarding_tutorial() -> void:
+	for c in get_children():
+		if c is OnboardingTutorial:
+			return
+	var tut := OnboardingTutorial.new()
+	tut.setup(self)
+	add_child(tut)
 
 
 func _wire_wayfinder_map_button() -> void:
@@ -215,6 +228,122 @@ func _setup_wayfinder_gps_button() -> void:
 	UIMotion.add_press_feedback([btn])
 
 
+func _setup_wayfinder_find_me_button() -> void:
+	if not is_instance_valid(wayfinder):
+		return
+	var hud := wayfinder.get_node_or_null("UI/HUD") as Control
+	if hud == null:
+		return
+	var btn := Button.new()
+	btn.name = "FindMeButton"
+	btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	btn.offset_left = -156
+	btn.offset_top = 152
+	btn.offset_right = -24
+	btn.offset_bottom = 204
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.tooltip_text = "Snap 360° view to your GPS location"
+	btn.add_theme_font_override("font", JAKARTA)
+	btn.add_theme_font_size_override("font_size", 15)
+	btn.add_theme_color_override("font_color", Color("f1f5f9"))
+	btn.add_theme_constant_override("h_separation", 8)
+	btn.add_theme_constant_override("icon_max_width", 20)
+	btn.text = "Find me"
+	btn.icon = preload("res://assets/icons/follow.svg")
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.075, 0.114, 0.18, 0.90)
+	st.border_color = Color(0.145, 0.388, 0.922, 0.55)
+	st.set_border_width_all(1)
+	st.set_corner_radius_all(999)
+	st.content_margin_left = 14
+	st.content_margin_right = 14
+	st.shadow_color = Color(0, 0, 0, 0.35)
+	st.shadow_size = 8
+	btn.add_theme_stylebox_override("normal", st)
+	btn.add_theme_stylebox_override("hover", st)
+	btn.add_theme_stylebox_override("pressed", st)
+	btn.pressed.connect(_on_wayfinder_find_me_pressed)
+	btn.pressed.connect(Global.play_click)
+	hud.add_child(btn)
+	UIMotion.add_press_feedback([btn])
+
+
+func _setup_wayfinder_help_button() -> void:
+	if not is_instance_valid(wayfinder):
+		return
+	var hud := wayfinder.get_node_or_null("UI/HUD") as Control
+	if hud == null:
+		return
+	var btn := Button.new()
+	btn.name = "HelpTutorialButton"
+	btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	btn.offset_left = -216
+	btn.offset_top = 152
+	btn.offset_right = -164
+	btn.offset_bottom = 204
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.tooltip_text = "Show app tutorial"
+	btn.icon = preload("res://assets/icons/info.svg")
+	btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	btn.add_theme_constant_override("icon_max_width", 22)
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.075, 0.114, 0.18, 0.90)
+	st.border_color = Color(0.2, 0.255, 0.333, 0.85)
+	st.set_border_width_all(1)
+	st.set_corner_radius_all(999)
+	st.shadow_color = Color(0, 0, 0, 0.35)
+	st.shadow_size = 8
+	btn.add_theme_stylebox_override("normal", st)
+	btn.add_theme_stylebox_override("hover", st)
+	btn.add_theme_stylebox_override("pressed", st)
+	btn.pressed.connect(func() -> void:
+		Global.play_click()
+		_start_onboarding_tutorial())
+	hud.add_child(btn)
+	UIMotion.add_press_feedback([btn])
+
+
+func _on_wayfinder_find_me_pressed() -> void:
+	if not is_instance_valid(waynavi) or not is_instance_valid(wayfinder):
+		return
+	if waynavi.has_method("_locate"):
+		waynavi._locate()
+		# Restore follow_360 after snapping to the real GPS node so 360° movement stays tracked.
+		if "follow_360" in waynavi:
+			waynavi.follow_360 = true
+		_last_synced_360_nid = -1
+	else:
+		_sync_360_to_gps_location()
+
+
+func _setup_route_sync() -> void:
+	if not is_instance_valid(wayfinder) or not wayfinder.route_navigator:
+		return
+	var rn := wayfinder.route_navigator
+	if is_instance_valid(waynavi):
+		var voice_node := waynavi.get("_voice") as Node
+		if voice_node != null and "enabled" in voice_node and rn.has_method("set_voice_enabled"):
+			rn.set_voice_enabled(bool(voice_node.enabled))
+	if rn.has_signal("voice_toggled"):
+		rn.voice_toggled.connect(func(on: bool) -> void:
+			if is_instance_valid(waynavi):
+				var voice_node := waynavi.get("_voice") as Node
+				if voice_node != null and voice_node.has_method("set_enabled"):
+					voice_node.set_enabled(on)
+				if waynavi.has_method("_refresh_sheet"):
+					waynavi._refresh_sheet())
+	if rn.has_signal("stop_requested"):
+		rn.stop_requested.connect(func() -> void:
+			if is_instance_valid(waynavi) and waynavi.has_method("_navigating") and waynavi._navigating():
+				if waynavi.has_method("_clear_route"):
+					waynavi._clear_route())
+
+
+func _on_waynavi_route_cleared() -> void:
+	if is_instance_valid(wayfinder) and wayfinder.route_navigator and wayfinder.route_navigator.is_active():
+		wayfinder.route_navigator.stop()
+
+
 func _on_wayfinder_nav_gps_pressed() -> void:
 	if not is_instance_valid(wayfinder) or not is_instance_valid(waynavi):
 		return
@@ -235,10 +364,13 @@ func _setup_startup_gps_listener() -> void:
 	if not is_instance_valid(waynavi):
 		return
 	var gps_node := waynavi.get("gps") as Node
-	if gps_node == null:
-		return
-	# Keep GpsService alive even while WayNavi UI is paused in 360° mode.
-	gps_node.process_mode = Node.PROCESS_MODE_ALWAYS
+	if gps_node != null:
+		# Keep GpsService alive even while WayNavi UI is paused in 360° mode.
+		gps_node.process_mode = Node.PROCESS_MODE_ALWAYS
+	var voice_node := waynavi.get("_voice") as Node
+	if voice_node != null:
+		# Keep VoiceGuide and its AudioStreamPlayers alive while WayNavi UI is paused in 360° mode.
+		voice_node.process_mode = Node.PROCESS_MODE_ALWAYS
 
 
 func _on_startup_gps_fix(_fix: Dictionary) -> void:
@@ -266,10 +398,7 @@ func _try_initial_gps_snap() -> void:
 func _on_waynavi_view_360_requested(dest: Dictionary) -> void:
 	if not is_instance_valid(wayfinder):
 		return
-	var start_nid := -1
-	var src := waynavi.get("map") as CampusMapView if is_instance_valid(waynavi) else null
-	if src != null and src.gps_valid and bool(waynavi.get("_on_campus")):
-		start_nid = _find_nearest_wayfinder_node_to_px(src.gps_px)
+	var start_nid: int = wayfinder.loading_node_id if wayfinder.loading_node_id != -1 else wayfinder.current_node_id
 	var dest_nid := _find_wayfinder_node_for_dest(dest)
 	if start_nid == -1:
 		start_nid = dest_nid
@@ -277,7 +406,8 @@ func _on_waynavi_view_360_requested(dest: Dictionary) -> void:
 	if start_nid != -1 and start_nid != wayfinder.current_node_id:
 		wayfinder.load_location(start_nid)
 	if dest_nid != -1 and start_nid != -1 and dest_nid != start_nid and wayfinder.route_navigator:
-		wayfinder.route_navigator.start_route(dest_nid, start_nid)
+		var waynavi_navigating := is_instance_valid(waynavi) and waynavi.has_method("_navigating") and bool(waynavi._navigating())
+		wayfinder.route_navigator.start_route(dest_nid, start_nid, not waynavi_navigating)
 
 
 func _sync_360_to_gps_location() -> void:
@@ -411,6 +541,12 @@ static func _name_match_score(a: String, b: String) -> float:
 
 func _process(_delta: float) -> void:
 	if _active_mode == "wayfinder" and is_instance_valid(wayfinder):
+		var cur_nid: int = wayfinder.loading_node_id if wayfinder.loading_node_id != -1 else wayfinder.current_node_id
+		if cur_nid != -1 and cur_nid != _last_synced_360_nid:
+			_last_synced_360_nid = cur_nid
+			var node_px := _wayfinder_node_campus_px(cur_nid)
+			if node_px != Vector2.INF and is_instance_valid(waynavi) and waynavi.has_method("sync_360_position"):
+				waynavi.sync_360_position(node_px)
 		_sync_mini_gps_map()
 		_update_gps_banner()
 		if wayfinder.map_open:
@@ -646,9 +782,6 @@ func _notification(what: int) -> void:
 
 
 func _handle_back() -> void:
-	if is_instance_valid(_schedule_layer) and _schedule_layer.visible:
-		_close_schedule_overlay()
-		return
 	if _active_mode == "waynavi":
 		_on_waynavi_back_requested()
 		return
@@ -666,7 +799,6 @@ func _handle_back() -> void:
 
 func _on_waynavi_back_requested() -> void:
 	set_mode("wayfinder")
-	_sync_360_to_gps_location()
 
 
 func set_mode(mode: String, animate: bool = true) -> void:
@@ -675,10 +807,13 @@ func set_mode(mode: String, animate: bool = true) -> void:
 	_active_mode = mode
 	Global.view_mode = mode
 
-	# Stop any in-flight TTS from the mode we are leaving.
-	DisplayServer.tts_stop()
-
 	var is_360 := (mode == "wayfinder")
+
+	# Stop any in-flight TTS only when leaving 360° mode and GPS navigation isn't speaking.
+	if not is_360:
+		var waynavi_navigating := is_instance_valid(waynavi) and waynavi.has_method("_navigating") and bool(waynavi._navigating())
+		if not waynavi_navigating:
+			DisplayServer.tts_stop()
 
 	if is_instance_valid(wayfinder):
 		wayfinder.visible = is_360
@@ -699,6 +834,14 @@ func set_mode(mode: String, animate: bool = true) -> void:
 		waynavi_layer.visible = not is_360
 		waynavi.visible = not is_360
 		waynavi.process_mode = Node.PROCESS_MODE_DISABLED if is_360 else Node.PROCESS_MODE_INHERIT
+		if is_360 and "follow_360" in waynavi:
+			waynavi.follow_360 = true
+	if is_360:
+		_last_synced_360_nid = -1
+		if is_instance_valid(wayfinder) and wayfinder.route_navigator and wayfinder.route_navigator.has_method("set_voice_enabled"):
+			var voice_node := waynavi.get("_voice") as Node if is_instance_valid(waynavi) else null
+			if voice_node != null and "enabled" in voice_node:
+				wayfinder.route_navigator.set_voice_enabled(bool(voice_node.enabled))
 
 	_update_switcher_visuals(animate)
 
@@ -739,33 +882,10 @@ func _build_switcher_ui() -> void:
 
 	_btn_360 = _make_tab_button("360° View", "wayfinder")
 	_btn_gps = _make_tab_button("GPS Map", "waynavi")
-	_btn_schedule = Button.new()
-	_btn_schedule.text = "Schedule"
-	_btn_schedule.icon = preload("res://assets/icons/calendar.svg")
-	_btn_schedule.focus_mode = Control.FOCUS_NONE
-	_btn_schedule.custom_minimum_size = Vector2(0, 42)
-	_btn_schedule.add_theme_font_override("font", JAKARTA)
-	_btn_schedule.add_theme_font_size_override("font_size", 15)
-	_btn_schedule.add_theme_constant_override("icon_max_width", 18)
-	_btn_schedule.add_theme_color_override("font_color", C_IDLE_TEXT)
-	var sched_st := StyleBoxFlat.new()
-	sched_st.bg_color = Color(0, 0, 0, 0)
-	sched_st.set_corner_radius_all(999)
-	sched_st.content_margin_left = 14
-	sched_st.content_margin_right = 14
-	sched_st.content_margin_top = 6
-	sched_st.content_margin_bottom = 6
-	_btn_schedule.add_theme_stylebox_override("normal", sched_st)
-	_btn_schedule.add_theme_stylebox_override("hover", sched_st)
-	_btn_schedule.add_theme_stylebox_override("pressed", sched_st)
-	_btn_schedule.pressed.connect(func():
-		Global.play_click()
-		_toggle_schedule_overlay())
 	row.add_child(_btn_360)
 	row.add_child(_btn_gps)
-	row.add_child(_btn_schedule)
 
-	UIMotion.add_press_feedback([_btn_360, _btn_gps, _btn_schedule])
+	UIMotion.add_press_feedback([_btn_360, _btn_gps])
 
 	_gps_banner = Button.new()
 	_gps_banner.name = "ActiveGpsRouteBanner"
@@ -872,109 +992,3 @@ func _style_tab(btn: Button, active: bool) -> void:
 	btn.add_theme_color_override("font_color", C_TEXT if active else C_IDLE_TEXT)
 	btn.add_theme_color_override("font_hover_color", C_TEXT)
 	btn.add_theme_color_override("font_pressed_color", C_TEXT)
-
-
-func _apply_pending_nav_destination() -> void:
-	if Global.pending_nav_destination.is_empty():
-		return
-	var entry: Dictionary = Global.pending_nav_destination.duplicate(true)
-	Global.pending_nav_destination = {}
-	_navigate_to_schedule_entry(entry, _active_mode)
-
-
-func _toggle_schedule_overlay() -> void:
-	if is_instance_valid(_schedule_layer) and _schedule_layer.visible:
-		_close_schedule_overlay()
-		return
-	if not is_instance_valid(_schedule_layer):
-		_schedule_layer = CanvasLayer.new()
-		_schedule_layer.name = "ScheduleOverlayLayer"
-		_schedule_layer.layer = 20
-		add_child(_schedule_layer)
-
-		var bg := ColorRect.new()
-		bg.color = Color(0.035, 0.055, 0.11, 0.98)
-		bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		bg.mouse_filter = Control.MOUSE_FILTER_STOP
-		_schedule_layer.add_child(bg)
-
-		_schedule_view = ScheduleView.new()
-		var shared_data: CampusData = waynavi.get("data") as CampusData if is_instance_valid(waynavi) else null
-		_schedule_view.setup(shared_data)
-		_schedule_view.back_requested.connect(_close_schedule_overlay)
-		_schedule_view.navigate_requested.connect(func(entry: Dictionary, nav_mode: String):
-			_close_schedule_overlay()
-			_navigate_to_schedule_entry(entry, nav_mode))
-		_schedule_layer.add_child(_schedule_view)
-	else:
-		_schedule_view.refresh()
-	_schedule_layer.visible = true
-
-
-func _close_schedule_overlay() -> void:
-	if is_instance_valid(_schedule_layer):
-		_schedule_layer.visible = false
-
-
-func _navigate_to_schedule_entry(entry: Dictionary, nav_mode: String) -> void:
-	var bld_name := str(entry.get("building", "")).strip_edges()
-	var room_name := str(entry.get("room", "")).strip_edges()
-	var query_name := bld_name if bld_name != "" else room_name
-	var office: Dictionary = _resolve_office_for_schedule(entry)
-
-	if nav_mode == "wayfinder":
-		var dest_dict := office if not office.is_empty() else {"name": query_name, "alt": []}
-		_on_waynavi_view_360_requested(dest_dict)
-		if is_instance_valid(wayfinder) and _find_wayfinder_node_for_dest(dest_dict) == -1:
-			if not office.is_empty() and is_instance_valid(waynavi) and waynavi.has_method("_select_office"):
-				set_mode("waynavi")
-				waynavi._select_office(office, true)
-		return
-
-	set_mode("waynavi")
-	if not is_instance_valid(waynavi):
-		return
-	if not office.is_empty() and waynavi.has_method("_select_office"):
-		waynavi._select_office(office, true)
-		if room_name != "" and waynavi.has_method("set_target_room"):
-			waynavi.set_target_room(room_name)
-		var fl := int(entry.get("floor", 0))
-		if fl <= 0 and room_name != "" and office.get("info") is Dictionary:
-			var hit := CampusData.find_room_floor(office["info"], room_name)
-			if not hit.is_empty():
-				fl = int(hit["floor"])
-		if room_name != "" and waynavi.has_method("_toast_msg"):
-			var display_rm := ("Room " + room_name) if room_name.is_valid_int() else room_name
-			var msg := "%s — %s" % [str(office.get("name", query_name)), display_rm]
-			if fl > 0:
-				msg += " (%s)" % CampusData.format_floor_ordinal(fl)
-			waynavi._toast_msg(msg)
-	else:
-		var search_box := waynavi.get("_search") as LineEdit
-		if search_box and query_name != "":
-			search_box.text = query_name
-			if waynavi.has_method("_on_search_changed"):
-				waynavi._on_search_changed(query_name)
-		if waynavi.has_method("_toast_msg"):
-			waynavi._toast_msg("Pick the closest match for '%s'" % query_name)
-
-
-func _resolve_office_for_schedule(entry: Dictionary) -> Dictionary:
-	if not is_instance_valid(waynavi) or waynavi.get("data") == null:
-		return {}
-	var d: CampusData = waynavi.data
-	var oid := str(entry.get("office_id", "")).strip_edges()
-	var onode := str(entry.get("office_node", "")).strip_edges()
-	if oid != "" or onode != "":
-		for o in d.offices:
-			if (oid != "" and str(o.get("id", "")) == oid) or (onode != "" and str(o.get("node", "")) == onode):
-				return o
-	var bld_name := str(entry.get("building", "")).strip_edges()
-	var room_name := str(entry.get("room", "")).strip_edges()
-	var query_name := bld_name if bld_name != "" else room_name
-	if query_name != "":
-		var matches := d.search(query_name, 1)
-		if not matches.is_empty():
-			return matches[0]
-		return _find_waynavi_office_for_node({"display_name": query_name})
-	return {}

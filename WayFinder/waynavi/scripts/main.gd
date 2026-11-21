@@ -2,6 +2,7 @@ extends Control
 signal view_360_requested(dest: Dictionary)
 signal back_requested
 signal find_me_pressed
+signal route_cleared
 ## WayNavi - campus map navigation (ported from the standalone WayFinder app,
 ## restyled with WayQuest's dark glass look).
 ##
@@ -213,6 +214,7 @@ var _voice_btn: Button
 var _spoken_step := -1
 var _warned_step := -1
 var _was_dr := false
+var follow_360 := false
 
 
 func _ready() -> void:
@@ -2036,8 +2038,38 @@ func _step_row(step: Dictionary, index: int) -> Control:
 
 # -------------------------------------------------------------------- gps ---
 
+func sync_360_position(pos_px: Vector2) -> void:
+	if pos_px == Vector2.INF:
+		return
+	_gps_ok = true
+	_on_campus = true
+	_gps_px = pos_px
+	_place_in_bounds()
+	_magnet_fix = pos_px
+	_magnet.update(data.walkways_near(_gps_free_px, Guide.SNAP_MAX_M), 4.0, -1.0, data.metres_per_pixel())
+	_resolve_start()
+	if map != null:
+		map.gps_valid = true
+		map.gps_px = _gps_px
+		map.gps_accuracy_m = 4.0
+		map.start_node = _start_node
+		map.queue_redraw()
+	_update_gps_pill()
+	if not _dest.is_empty():
+		_maybe_recompute()
+		_update_snap()
+		_update_progress()
+		_announce()
+		_check_arrival(true)
+	else:
+		_update_snap()
+	_refresh_sheet_if_changed()
+
+
 func _on_gps_fix(fix: Dictionary) -> void:
 	_gps_fix = fix
+	if follow_360:
+		return
 	_gps_ok = bool(fix.get("valid", false))
 	if _gps_ok:
 		_gps_px = data.geo_to_px(float(fix["lat"]), float(fix["lng"]))
@@ -2227,7 +2259,7 @@ func _update_snap() -> void:
 			_snapped = true
 	elif routing:
 		# off the walkways (the leg out to the first walkway): snap to the line
-		var acc := float(_gps_fix.get("accuracy_m", 0.0))
+		var acc := 4.0 if follow_360 else float(_gps_fix.get("accuracy_m", 0.0))
 		var off := Guide.distance_to_polyline(_route_pts, _gps_free_px) * data.metres_per_pixel()
 		if Guide.should_snap(off, acc):
 			_snap_px = Guide.closest_point_on_polyline(_route_pts, _gps_free_px)
@@ -2239,6 +2271,8 @@ func _update_snap() -> void:
 
 ## Feeds a new fix to the walkway magnet (a replayed one is skipped).
 func _update_magnet() -> void:
+	if not _gps_fix.has("lat") or not _gps_fix.has("lng"):
+		return
 	var ll := Vector2(float(_gps_fix["lat"]), float(_gps_fix["lng"]))
 	if ll == _magnet_fix:
 		return
@@ -2281,7 +2315,7 @@ func _on_arrival_tick() -> void:
 ##     is left (the walker stopped just short of the door);
 ##   - the raw fix is inside the destination's footprint near the end of the
 ##     route (indoors, where GPS is coarse and lands inside the walls).
-func _check_arrival() -> void:
+func _check_arrival(immediate: bool = false) -> void:
 	if _dest.is_empty() or _arrived:
 		return
 	if _goal_node == "" or not data.nodes.has(_goal_node):
@@ -2289,7 +2323,7 @@ func _check_arrival() -> void:
 	if not _gps_ok or not _on_campus:
 		_arrive_streak = 0
 		return
-	var acc := float(_gps_fix.get("accuracy_m", 0.0))
+	var acc := 4.0 if follow_360 else float(_gps_fix.get("accuracy_m", 0.0))
 	# on a walkway that only passes near the door, the GPS error does not widen
 	# the circle: the walker has to be at the door itself
 	if _magnet.engaged() and not _magnet_on_route():
@@ -2305,7 +2339,7 @@ func _check_arrival() -> void:
 			and (left <= Guide.ARRIVE_FOOTPRINT_LEFT_M or not _snapped):
 		inside = true
 	_arrive_streak = Guide.arrival_update(_arrive_streak, inside)
-	if inside and _arrive_streak >= Guide.ARRIVE_FIXES:
+	if inside and (immediate or _arrive_streak >= Guide.ARRIVE_FIXES):
 		_set_arrived()
 
 
@@ -2557,6 +2591,9 @@ func _resolve_start() -> void:
 
 
 func _locate() -> void:
+	follow_360 = false
+	if not _gps_fix.is_empty():
+		_on_gps_fix(_gps_fix)
 	if not _gps_ok:
 		_toast_msg("Finding your location...")
 		return
@@ -2693,6 +2730,7 @@ func _clear_route() -> void:
 		map.queue_redraw()
 	_refresh_sheet()
 	map.fit_campus(true)
+	route_cleared.emit()
 
 
 # ---------------------------------------------------------------- compass ---
