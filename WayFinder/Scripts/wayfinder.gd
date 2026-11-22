@@ -89,6 +89,13 @@ var map_open := false
 var search_open := false
 var map_node_buttons := {}
 var selected_search_id := -1
+var campus_data: CampusData = null
+var selected_search_office: Dictionary = {}
+var selected_search_room: String = ""
+var search_nav_btn: Button
+var _search_floor_title: Label
+var _search_floor_scroll: ScrollContainer
+var _search_floor_grid: BuildingFloorGrid
 var schedule_buttons_container: VBoxContainer = null
 var hud_schedule_btn: Button = null
 var show_schedule_popup_on_load := false
@@ -879,45 +886,237 @@ func _update_search_results(query: String):
 		child.queue_free()
 	
 	search_details_panel.visible = false
+	_sync_search_panel_split(false)
 	
 	if query.strip_edges() == "":
-		search_results_count_label.text = "Type to search by name, schedule, or description..."
+		search_results_count_label.text = "Type to search buildings..."
 		return
 
-	var results = []
-	var q = query.to_lower()
-	
+	var total_results := 0
+
+	# Buildings / offices from CampusData (grouped into one card per multi-building section)
+	if campus_data != null:
+		var building_hits: Array = campus_data.search(query, 24)
+		var seen_sections: Dictionary = {}
+		var seen_names: Dictionary = {}
+		for hit in building_hits:
+			var office: Dictionary = hit if hit is Dictionary else {}
+			if office.is_empty():
+				continue
+			var b_name := str(office.get("name", "Building")).strip_edges()
+			var sec_offices := campus_data.section_offices_for(office)
+			var card_label := ""
+			if sec_offices.size() > 1:
+				var sec_key := CampusData.section_key_for_name(b_name)
+				var sec_norm := sec_key.to_lower()
+				if seen_sections.has(sec_norm):
+					continue
+				seen_sections[sec_norm] = true
+				card_label = "🏢 %s (%d buildings)" % [sec_key, sec_offices.size()]
+			else:
+				var name_norm := b_name.to_lower()
+				if seen_names.has(name_norm):
+					continue
+				seen_names[name_norm] = true
+				card_label = "🏢 " + b_name
+			var btn := Button.new()
+			btn.text = card_label
+			btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			btn.custom_minimum_size.y = 72 if is_portrait else 56
+			btn.add_theme_font_size_override("font_size", 20 if is_portrait else 18)
+			btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			btn.clip_text = true
+			btn.pressed.connect(_show_building_details.bind(office))
+			btn.pressed.connect(Global.play_click)
+			search_results_list.add_child(btn)
+			total_results += 1
+
+	search_results_count_label.text = "%d Result%s Found" % [total_results, "" if total_results == 1 else "s"]
+
+func _show_building_details(office: Dictionary):
+	selected_search_office = office
+	selected_search_room = ""
+	selected_search_id = _find_node_for_office(office)
+	var b_name := str(office.get("name", "Building"))
+	var info: Dictionary = office.get("info", {}) if office.get("info") is Dictionary else {}
+	var sec_offices := campus_data.section_offices_for(office) if campus_data != null else [office]
+	var desc := str(info.get("description", "")).strip_edges()
+	if desc == "":
+		if sec_offices.size() > 1:
+			desc = "Multi-building section (%d buildings). Tap a room below to select it." % sec_offices.size()
+		elif _count_layout_rooms(info) > 1:
+			desc = "Tap a room below to select it."
+		else:
+			desc = "Tap Take Me There to start navigation."
+	search_landmark_name.text = b_name
+	search_description_label.text = desc
+	if search_schedule_label:
+		search_schedule_label.visible = false
+	if schedule_buttons_container:
+		for child in schedule_buttons_container.get_children():
+			child.queue_free()
+		schedule_buttons_container.visible = false
+	search_details_panel.visible = true
+	_sync_search_panel_split(true)
+	var has_grid := _update_search_floor_grid(office)
+	_set_search_action_buttons(not has_grid)
+
+func _sync_search_panel_split(details_open: bool) -> void:
+	var results_scroll := search_results_list.get_parent() as ScrollContainer if search_results_list else null
+	if results_scroll != null:
+		if details_open:
+			var count := search_results_list.get_child_count()
+			var row_h := 72.0 if is_portrait else 56.0
+			var max_h := 148.0 if is_portrait else 116.0
+			results_scroll.size_flags_vertical = Control.SIZE_FILL
+			results_scroll.custom_minimum_size.y = minf(count * row_h + maxf(count - 1, 0) * 10.0, max_h)
+		else:
+			results_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			results_scroll.custom_minimum_size.y = 0.0
+	if search_details_panel != null:
+		search_details_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL if details_open else Control.SIZE_FILL
+	if search_description_label != null:
+		search_description_label.size_flags_vertical = Control.SIZE_FILL if details_open else Control.SIZE_EXPAND_FILL
+	var hint := search_panel.get_node_or_null("VBox/SearchHint") as Control if search_panel else null
+	if hint != null:
+		hint.visible = not details_open
+
+func _set_search_action_buttons(show_take_me_there: bool) -> void:
+	if search_view_3d_btn:
+		search_view_3d_btn.visible = false
+	if is_instance_valid(search_nav_btn):
+		search_nav_btn.visible = false
+	var gps_btn := search_details_panel.get_node_or_null("NavigateGpsButton") as Button if search_details_panel else null
+	if gps_btn != null:
+		gps_btn.text = "Take Me There"
+		gps_btn.visible = show_take_me_there
+	elif is_instance_valid(search_nav_btn):
+		search_nav_btn.text = "Take Me There"
+		search_nav_btn.visible = show_take_me_there and selected_search_id != -1
+
+func _find_node_for_office(office: Dictionary) -> int:
+	var queries: Array[String] = [str(office.get("name", "")).strip_edges().to_lower()]
+	for a in office.get("alt", []):
+		var s := str(a).strip_edges().to_lower()
+		if s != "":
+			queries.append(s)
 	for nid in nodes_data:
-		var data = nodes_data[nid]
-		var disp_name = data.get("display_name", "").to_lower()
-		var schedule = str(data.get("schedule", "")).to_lower()
-		var description = str(data.get("description", "")).to_lower()
-		
-		if q in disp_name or q in schedule or q in description:
-			results.append(nid)
-	
-	search_results_count_label.text = str(results.size()) + " Results Found"
-	
-	for nid in results:
-		var data = nodes_data[nid]
-		var btn = Button.new()
-		btn.text = data.get("display_name", "Unknown Place")
-		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.custom_minimum_size.y = 72 if is_portrait else 56
-		btn.add_theme_font_size_override("font_size", 20 if is_portrait else 18)
-		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		btn.clip_text = true
-		btn.pressed.connect(_show_landmark_details.bind(nid))
-		btn.pressed.connect(Global.play_click)
-		search_results_list.add_child(btn)
+		var disp := str(nodes_data[nid].get("display_name", "")).strip_edges().to_lower()
+		if disp == "":
+			continue
+		for q in queries:
+			if q != "" and (disp == q or q in disp or disp in q):
+				return int(nid)
+	return -1
+
+func _find_office_for_node(data: Dictionary) -> Dictionary:
+	if campus_data == null:
+		return {}
+	var disp := str(data.get("display_name", "")).strip_edges().to_lower()
+	if disp == "":
+		return {}
+	for o in campus_data.offices:
+		var nm := str(o.get("name", "")).strip_edges().to_lower()
+		if nm != "" and (nm == disp or nm in disp or disp in nm):
+			return o
+		for a in o.get("alt", []):
+			var alt := str(a).strip_edges().to_lower()
+			if alt != "" and (alt == disp or alt in disp or disp in alt):
+				return o
+	return {}
+
+func _ensure_search_floor_grid() -> void:
+	if _search_floor_grid != null or search_details_panel == null:
+		return
+	_search_floor_title = Label.new()
+	_search_floor_title.name = "SearchFloorGridTitle"
+	_search_floor_title.add_theme_font_size_override("font_size", 16)
+	_search_floor_title.add_theme_color_override("font_color", Color("e2e8f0"))
+	_search_floor_title.visible = false
+	search_details_panel.add_child(_search_floor_title)
+
+	_search_floor_scroll = ScrollContainer.new()
+	_search_floor_scroll.name = "SearchFloorGridScroll"
+	_search_floor_scroll.custom_minimum_size = Vector2(0, 210 if is_portrait else 180)
+	_search_floor_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_search_floor_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_search_floor_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_search_floor_scroll.visible = false
+	search_details_panel.add_child(_search_floor_scroll)
+
+	_search_floor_grid = BuildingFloorGrid.new()
+	_search_floor_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_search_floor_grid.room_selected.connect(func(room_name: String, _floor_no: int) -> void:
+		selected_search_room = room_name
+		if not selected_search_office.is_empty():
+			search_landmark_name.text = "%s · %s" % [str(selected_search_office.get("name", "Building")), room_name]
+		_set_search_action_buttons(true))
+	_search_floor_grid.office_room_selected.connect(func(picked_office: Dictionary, room_name: String, _floor_no: int) -> void:
+		selected_search_office = picked_office
+		selected_search_room = room_name
+		selected_search_id = _find_node_for_office(picked_office)
+		search_landmark_name.text = "%s · %s" % [str(picked_office.get("name", "Building")), room_name]
+		_set_search_action_buttons(true))
+	_search_floor_scroll.add_child(_search_floor_grid)
+
+	if search_view_3d_btn and search_view_3d_btn.get_parent() == search_details_panel:
+		var btn_idx := search_view_3d_btn.get_index()
+		search_details_panel.move_child(_search_floor_title, btn_idx)
+		search_details_panel.move_child(_search_floor_scroll, btn_idx + 1)
+
+func _count_layout_rooms(info: Dictionary) -> int:
+	var count := 0
+	for row in CampusData.build_floor_rows(info):
+		for cell in row.get("cells", []):
+			if not bool(cell.get("empty", false)):
+				count += 1
+	return count
+
+func _update_search_floor_grid(office: Dictionary) -> bool:
+	_ensure_search_floor_grid()
+	if _search_floor_grid == null or _search_floor_scroll == null or _search_floor_title == null:
+		return false
+	if office.is_empty() or campus_data == null:
+		_search_floor_title.visible = false
+		_search_floor_scroll.visible = false
+		return false
+	var sec_offices: Array[Dictionary] = campus_data.section_offices_for(office)
+	if sec_offices.size() > 1:
+		var sec_title := CampusData.section_key_for_name(str(office.get("name", "")))
+		_search_floor_title.text = "%s floor layout" % sec_title
+		_search_floor_grid.configure_section(sec_offices, str(office.get("id", "")), selected_search_room, true, true)
+		_search_floor_title.visible = true
+		_search_floor_scroll.visible = true
+		return true
+	var info: Dictionary = office.get("info", {}) if office.get("info") is Dictionary else {}
+	if _count_layout_rooms(info) > 1:
+		_search_floor_title.text = "Building floor layout"
+		_search_floor_grid.configure(info, selected_search_room, true, true)
+		_search_floor_title.visible = true
+		_search_floor_scroll.visible = true
+		return true
+	_search_floor_title.visible = false
+	_search_floor_scroll.visible = false
+	return false
 
 func _show_landmark_details(nid: int):
 	selected_search_id = nid
+	selected_search_office = {}
+	selected_search_room = ""
 	var data = nodes_data[nid]
 	
 	search_landmark_name.text = data.get("display_name", "Unknown Place")
 	search_description_label.text = str(data.get("description", "No description available."))
 	search_details_panel.visible = true
+	_sync_search_panel_split(true)
+	if search_view_3d_btn:
+		search_view_3d_btn.visible = true
+	if is_instance_valid(search_nav_btn):
+		search_nav_btn.visible = true
+	_update_search_floor_grid(_find_office_for_node(data))
+	_load_search_schedule(nid)
+
+func _load_search_schedule(nid: int):
 	
 	if Global.is_preloaded and Global.schedule_cache.has(nid):
 		_display_schedule_data(Global.schedule_cache[nid])
@@ -1922,14 +2121,14 @@ func _setup_navigation_ui() -> void:
 	
 	# Search details: "Take Me Here" next to "See This Place"
 	if search_view_3d_btn:
-		var nav_btn: Button = search_view_3d_btn.duplicate(0)
-		nav_btn.theme_type_variation = &""  # secondary: the glass button
-		nav_btn.text = "Take Me Here"
-		nav_btn.pressed.connect(func():
+		search_nav_btn = search_view_3d_btn.duplicate(0)
+		search_nav_btn.theme_type_variation = &""  # secondary: the glass button
+		search_nav_btn.text = "Take Me Here"
+		search_nav_btn.pressed.connect(func():
 			if selected_search_id != -1:
 				close_search()
 				route_navigator.start_route(selected_search_id, current_node_id))
-		search_view_3d_btn.add_sibling(nav_btn)
+		search_view_3d_btn.add_sibling(search_nav_btn)
 	
 	# Route line and destination pin on the big map
 	if map_nodes_parent:
@@ -2195,8 +2394,10 @@ func _update_layout(is_portrait_in: bool) -> void:
 			map_panel.anchor_left = 0.03
 			map_panel.anchor_right = 0.97
 		if search_panel:
-			search_panel.anchor_left = 0.03
-			search_panel.anchor_right = 0.97
+			search_panel.anchor_left = 0.015
+			search_panel.anchor_right = 0.985
+			search_panel.anchor_top = 0.04
+			search_panel.anchor_bottom = 0.97
 	else:
 		# --- LANDSCAPE (DESKTOP / LANDSCAPE MOBILE) ---
 		if top_bar: top_bar.custom_minimum_size.y = 0
@@ -2228,8 +2429,10 @@ func _update_layout(is_portrait_in: bool) -> void:
 			map_panel.anchor_left  = 0.1
 			map_panel.anchor_right = 0.9
 		if search_panel:
-			search_panel.anchor_left  = 0.1
-			search_panel.anchor_right = 0.9
+			search_panel.anchor_left = 0.05
+			search_panel.anchor_right = 0.95
+			search_panel.anchor_top = 0.04
+			search_panel.anchor_bottom = 0.96
 
 
 	

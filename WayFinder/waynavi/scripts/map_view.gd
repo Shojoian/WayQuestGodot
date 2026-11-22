@@ -164,6 +164,13 @@ func setup(campus: CampusData) -> void:
 	queue_redraw()
 
 
+func refresh_data(campus: CampusData) -> void:
+	data = campus
+	_tri_cache.clear()
+	_campus_tris = PackedInt32Array()
+	queue_redraw()
+
+
 # ---------------------------------------------------------------- camera ----
 
 func map_to_screen(p: Vector2) -> Vector2:

@@ -3,6 +3,7 @@ signal view_360_requested(dest: Dictionary)
 signal back_requested
 signal find_me_pressed
 signal route_cleared
+signal data_reloaded
 ## WayNavi - campus map navigation (ported from the standalone WayFinder app,
 ## restyled with WayQuest's dark glass look).
 ##
@@ -288,10 +289,27 @@ func _on_names_done(result: int, code: int, _headers: PackedStringArray,
 		return
 	f.store_string(text)
 	f.close()
-	if _dest.is_empty() and get_tree().current_scene == self:
-		get_tree().reload_current_scene()
+	if _dest.is_empty():
+		_reload_campus_data()
 	else:
 		_names_stale = true
+
+
+func _reload_campus_data() -> void:
+	_names_stale = false
+	var fresh := CampusData.new()
+	if not fresh.load_all():
+		return
+	data = fresh
+	_resolve_start()
+	if is_instance_valid(map):
+		map.refresh_data(data)
+		map.start_node = _start_node
+		map.queue_redraw()
+	if _search != null and _results != null and _results.visible:
+		_on_search_changed(_search.text)
+	_refresh_sheet()
+	data_reloaded.emit()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1371,16 +1389,15 @@ func _build_steps(ids: Array, target: String) -> Array:
 	for gi in legs.size():
 		var g: Dictionary = legs[gi]
 		var heading := float(g["heading"])
-		var compass := _compass(heading)
 		var text := ""
 		if gi == 0:
-			text = "Walk %s along the path" % compass
+			text = "Walk along the path"
 		else:
 			var turn := wrapf(heading - prev_heading, -180.0, 180.0)
 			if absf(turn) >= 40.0:
-				text = "Turn %s, then walk %s" % ["right" if turn > 0.0 else "left", compass]
+				text = "Turn right" if turn > 0.0 else "Turn left"
 			else:
-				text = "Keep going %s" % compass
+				text = "Keep going"
 		prev_heading = heading
 		steps.append({
 			"kind": "walk", "text": text,
@@ -1419,13 +1436,6 @@ func _node_name(node_id: String) -> String:
 	if nm != "":
 		return nm
 	return "your location"
-
-
-func _compass(bearing: float) -> String:
-	var names := ["north", "north-east", "east", "south-east", "south",
-		"south-west", "west", "north-west"]
-	var idx := int(round(fposmod(bearing, 360.0) / 45.0)) % 8
-	return names[idx]
 
 
 func _bearing(a: Vector2, b: Vector2) -> float:
@@ -1579,8 +1589,9 @@ func _draw_speaker(c: Control) -> void:
 		c.draw_line(m + Vector2(4, 4), m + Vector2(11, -4), C_BAD, 2.0, true)
 
 
-## Speaks each step as it becomes current, and warns VOICE_PREWARN_M before
-## the next one ("In 10 meters, turn left, then head north").
+## Announces the upcoming turn/step ahead ("After 25 meters, turn right")
+## and gives a close-range reminder within VOICE_PREWARN_M ("After 7 meters, turn right"),
+## so the walker is always warned before a turn rather than after reaching it.
 func _announce() -> void:
 	if _voice == null or not _navigating() or _steps.is_empty():
 		return
@@ -1588,23 +1599,28 @@ func _announce() -> void:
 		return  # off the line the steps are wrong; the reroute speaks next
 	if _step_index > _spoken_step:
 		var i := _step_index
-		# the start marker has nothing to say: announce the first real step
+		# the start marker has nothing to say: advance to the first real step
 		if str(_steps[i]["kind"]) == "start" and i + 1 < _steps.size():
 			i += 1
 		_spoken_step = i
-		_warned_step = maxi(_warned_step, i)
-		var text := str(_steps[i]["text"])
-		var leg := float(_steps[i + 1]["at_m"]) - _route_arc_m if i + 1 < _steps.size() else 0.0
-		if leg >= 3.0:
-			text += " for " + _spoken_distance(leg)
-		_voice.say(text)
+		var nxt := i + 1
+		if nxt < _steps.size():
+			var leg := float(_steps[nxt]["at_m"]) - _route_arc_m
+			if leg >= 3.0:
+				var next_text := str(_steps[nxt]["text"])
+				_voice.say("After %s, %s" % [_spoken_distance(leg), next_text.left(1).to_lower() + next_text.substr(1)])
+				_warned_step = nxt if leg <= VOICE_PREWARN_M else maxi(_warned_step, i)
+			else:
+				_warned_step = maxi(_warned_step, i)
+		else:
+			_warned_step = maxi(_warned_step, i)
 	var to_next := _to_next_step_m()
 	var nxt := _step_index + 1
 	if nxt < _steps.size() and _warned_step < nxt and to_next <= VOICE_PREWARN_M \
 			and to_next >= 3.0:
 		_warned_step = nxt
 		var t := str(_steps[nxt]["text"])
-		_voice.say("In %s, %s" % [_spoken_distance(to_next), t.left(1).to_lower() + t.substr(1)])
+		_voice.say("After %s, %s" % [_spoken_distance(to_next), t.left(1).to_lower() + t.substr(1)])
 
 
 static func _spoken_distance(m: float) -> String:
@@ -2356,27 +2372,34 @@ func _set_arrived() -> void:
 	if map != null:
 		if _reveal_tween != null and _reveal_tween.is_valid():
 			_reveal_tween.kill()
+		map.follow = false
 		map.route_progress = 1.0
 		map.route_passed = 1.0
 		map.queue_redraw()
 	_refresh_sheet()
-	if str(_dest.get("id", "")).begins_with("evac_"):
-		_show_popup("You have successfully arrived at the evacuation area!",
-			"Please stay safe and follow the instructions of the emergency staff.\n\nBe safe! Stay alert!",
-			"ArrivalPopup")
-	else:
-		_show_popup("You have arrived!", "You have successfully arrived at %s."
-			% str(_dest.get("name", "your destination")), "ArrivalPopup")
 	_voice.ring()
 	_voice.say("You have arrived at " + str(_dest.get("name", "your destination")), true)
 	Global.vibrate(180)
+	if not visible:
+		# Arrived while in 360° mode: end navigation immediately without hiding a popup or cutting off arrival audio.
+		_clear_route(false)
+		return
+	if str(_dest.get("id", "")).begins_with("evac_"):
+		_show_popup("You have successfully arrived at the evacuation area!",
+			"Please stay safe and follow the instructions of the emergency staff.\n\nBe safe! Stay alert!",
+			"ArrivalPopup", "", Callable(), _clear_route)
+	else:
+		_show_popup("You have arrived!", "You have successfully arrived at %s."
+			% str(_dest.get("name", "your destination")), "ArrivalPopup",
+			"", Callable(), _clear_route)
 
 
 ## A centred dialog over a dimmed map that stays until Close (arrival, the
 ## evacuation areas). `action_text` adds a primary button that runs `action`
 ## and closes the dialog.
 func _show_popup(title_text: String, message: String, node_name: String = "Popup",
-		action_text: String = "", action: Callable = Callable()) -> void:
+		action_text: String = "", action: Callable = Callable(),
+		on_close: Callable = Callable()) -> void:
 	if is_instance_valid(_arrival_popup):
 		# may be the dialog whose button is calling us: queue it, and free its name
 		_arrival_popup.name = "ClosingPopup"
@@ -2410,7 +2433,9 @@ func _show_popup(title_text: String, message: String, node_name: String = "Popup
 			dim.queue_free()
 			action.call()))
 	v.add_child(_button("Close", action_text == "", func() -> void:
-		dim.queue_free()))
+		dim.queue_free()
+		if on_close.is_valid():
+			on_close.call()))
 
 
 # ------------------------------------------------------------ evacuation ---
@@ -2688,10 +2713,9 @@ func _gps_detail() -> String:
 	return " | ".join(PackedStringArray(parts))
 
 
-func _clear_route() -> void:
-	if _names_stale:
-		get_tree().reload_current_scene()
-		return
+func _clear_route(stop_voice: bool = true) -> void:
+	var need_reload := _names_stale
+	_names_stale = false
 	_dest = {}
 	_target_room = ""
 	_route_ids = []
@@ -2713,7 +2737,8 @@ func _clear_route() -> void:
 	if _reveal_tween != null and _reveal_tween.is_valid():
 		_reveal_tween.kill()
 	_update_snap()
-	_voice.stop()
+	if stop_voice:
+		_voice.stop()
 	_sheet_min = false
 	if map != null:
 		map.follow = false
@@ -2728,7 +2753,10 @@ func _clear_route() -> void:
 		map.dest_text = ""
 		map.route_progress = 0.0
 		map.queue_redraw()
-	_refresh_sheet()
+	if need_reload:
+		_reload_campus_data()
+	else:
+		_refresh_sheet()
 	map.fit_campus(true)
 	route_cleared.emit()
 

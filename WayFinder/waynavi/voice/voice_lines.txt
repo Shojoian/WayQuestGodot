@@ -49,6 +49,10 @@ step	keep_going_south	Keep going south
 step	keep_going_south_west	Keep going south-west
 step	keep_going_west	Keep going west
 step	keep_going_north_west	Keep going north-west
+step	walk_along_the_path	Walk along the path
+step	turn_left	Turn left
+step	turn_right	Turn right
+step	keep_going	Keep going
 step	walk_to_the_nearest_path	Walk to the nearest path
 step	walk_to_the_entrance	Walk to the entrance
 step	arrive_at_abm_building	Arrive at ABM Building
@@ -121,6 +125,7 @@ announce	you_have_arrived_at_your_destination	You have arrived at your destinati
 announce	going_to_front_evacuation_area	Going to Front Evacuation Area
 announce	going_to_mapeh_evacuation_area	Going to MAPEH Evacuation Area
 announce	going_to_back_evacuation_area	Going to Back Evacuation Area
+connector	after	After
 connector	in	In
 connector	for	for
 distance	meters_001	1 meter

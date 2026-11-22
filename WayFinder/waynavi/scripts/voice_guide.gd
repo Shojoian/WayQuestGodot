@@ -79,9 +79,9 @@ func say(text: String, interrupt: bool = false) -> void:
 ## The recorded clips a sentence is spoken from, in order.
 static func clip_names(text: String) -> PackedStringArray:
 	var t := text.strip_edges()
-	var m := RegEx.create_from_string("^In (\\d+) meters?, (.+)$").search(t)
+	var m := RegEx.create_from_string("^(After|In) (\\d+) meters?, (.+)$").search(t)
 	if m != null:
-		return PackedStringArray(["in", "meters_%03d" % int(m.get_string(1)), clip_slug(m.get_string(2))])
+		return PackedStringArray([m.get_string(1).to_lower(), "meters_%03d" % int(m.get_string(2)), clip_slug(m.get_string(3))])
 	m = RegEx.create_from_string("^(.+) for (\\d+) meters?$").search(t)
 	if m != null:
 		return PackedStringArray([clip_slug(m.get_string(1)), "for", "meters_%03d" % int(m.get_string(2))])

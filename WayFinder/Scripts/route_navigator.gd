@@ -8,6 +8,7 @@ extends PanelContainer
 signal route_changed
 signal voice_toggled(enabled: bool)
 signal stop_requested
+signal arrived(node_id: int)
 
 const COLOR_ROUTE := Color(0.2, 0.9, 0.4)
 
@@ -111,6 +112,7 @@ func on_arrived(node_id: int) -> void:
 	if node_id == destination_id:
 		_say("You have arrived at %s." % _name(node_id))
 		stop()
+		arrived.emit(node_id)
 		return
 	var idx := route.find(node_id)
 	if idx == -1:

@@ -52,6 +52,8 @@ func _ready() -> void:
 	waynavi = WAYNAVI_SCENE.instantiate() as Control
 	waynavi.name = "WayNavi"
 	waynavi_layer.add_child(waynavi)
+	if is_instance_valid(wayfinder) and waynavi.get("data") != null:
+		wayfinder.campus_data = waynavi.data
 	if waynavi.has_signal("view_360_requested"):
 		waynavi.view_360_requested.connect(_on_waynavi_view_360_requested)
 	if waynavi.has_signal("back_requested"):
@@ -60,6 +62,8 @@ func _ready() -> void:
 		waynavi.find_me_pressed.connect(_sync_360_to_gps_location)
 	if waynavi.has_signal("route_cleared"):
 		waynavi.route_cleared.connect(_on_waynavi_route_cleared)
+	if waynavi.has_signal("data_reloaded"):
+		waynavi.data_reloaded.connect(_on_waynavi_data_reloaded)
 
 	_setup_popup_gps_map()
 	_setup_mini_gps_map()
@@ -337,6 +341,11 @@ func _setup_route_sync() -> void:
 			if is_instance_valid(waynavi) and waynavi.has_method("_navigating") and waynavi._navigating():
 				if waynavi.has_method("_clear_route"):
 					waynavi._clear_route())
+	if rn.has_signal("arrived"):
+		rn.arrived.connect(func(_node_id: int) -> void:
+			if is_instance_valid(waynavi) and not (waynavi.get("_dest") as Dictionary).is_empty():
+				if waynavi.has_method("_clear_route"):
+					waynavi._clear_route(false))
 
 
 func _on_waynavi_route_cleared() -> void:
@@ -344,8 +353,32 @@ func _on_waynavi_route_cleared() -> void:
 		wayfinder.route_navigator.stop()
 
 
+func _on_waynavi_data_reloaded() -> void:
+	if not is_instance_valid(waynavi) or waynavi.get("data") == null:
+		return
+	if is_instance_valid(wayfinder):
+		wayfinder.campus_data = waynavi.data
+	_cached_route_key.clear()
+	if is_instance_valid(popup_gps_map):
+		popup_gps_map.refresh_data(waynavi.data)
+		_sync_popup_gps_map(false)
+	if is_instance_valid(mini_gps_map):
+		mini_gps_map.refresh_data(waynavi.data)
+		_sync_mini_gps_map(true)
+
+
 func _on_wayfinder_nav_gps_pressed() -> void:
 	if not is_instance_valid(wayfinder) or not is_instance_valid(waynavi):
+		return
+	var selected_office: Dictionary = wayfinder.selected_search_office if "selected_search_office" in wayfinder else {}
+	var selected_room: String = str(wayfinder.selected_search_room) if "selected_search_room" in wayfinder else ""
+	if not selected_office.is_empty():
+		wayfinder.close_search()
+		set_mode("waynavi")
+		if waynavi.has_method("_select_office"):
+			waynavi._select_office(selected_office, true)
+			if selected_room != "" and waynavi.has_method("set_target_room"):
+				waynavi.set_target_room(selected_room)
 		return
 	var nid: int = wayfinder.selected_search_id
 	if nid == -1 or not wayfinder.nodes_data.has(nid):

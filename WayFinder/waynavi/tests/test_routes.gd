@@ -705,14 +705,14 @@ func _test_voice_clips() -> void:
 	print("=== recorded voice clips ===")
 	var V: GDScript = load("res://waynavi/scripts/voice_guide.gd")
 	check("a step with its length is step + for + meters",
-		V.clip_names("Turn right, then walk north-east for 49 meters")
-			== PackedStringArray(["turn_right_then_walk_north_east", "for", "meters_049"]), "")
-	check("the 10 m warning is In + meters + step",
-		V.clip_names("In 10 meters, arrive at Social Hall")
-			== PackedStringArray(["in", "meters_010", "arrive_at_social_hall"]), "")
+		V.clip_names("Turn right for 49 meters")
+			== PackedStringArray(["turn_right", "for", "meters_049"]), "")
+	check("the 10 m warning is After + meters + step",
+		V.clip_names("After 10 meters, arrive at Social Hall")
+			== PackedStringArray(["after", "meters_010", "arrive_at_social_hall"]), "")
 	check("1 meter is singular and still meters_001",
-		V.clip_names("In 1 meter, keep going east")
-			== PackedStringArray(["in", "meters_001", "keep_going_east"]), "")
+		V.clip_names("After 1 meter, keep going")
+			== PackedStringArray(["after", "meters_001", "keep_going"]), "")
 	check("a fixed line is one clip",
 		V.clip_names("Finding a new way") == PackedStringArray(["finding_a_new_way"]), "")
 
