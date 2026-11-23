@@ -32,6 +32,13 @@ var schedule_cache: Dictionary = {}
 var is_preloaded: bool = false
 var api_base_url: String = "https://wayquest.site/"
 var pano_base_url: String = "https://wayquest.site/backend/panosphere.php?file="
+var pano_cache_buster: String = ""
+
+func get_pano_url(photo_path: String) -> String:
+	var url := pano_base_url + photo_path
+	if pano_cache_buster != "":
+		url += "&cb=" + pano_cache_buster
+	return url
 var base_github_url: String:
 	get: return pano_base_url
 	set(v): pano_base_url = v
@@ -106,13 +113,21 @@ var _bg_conn_http: HTTPRequest = null
 var _bg_conn_queue: Array = []
 var _bg_conn_busy: bool = false
 var _bg_conn_current_id: int = -1
+var synced_connections_session: Dictionary = {}
 
-func sync_connections_in_background() -> void:
+func sync_connections_in_background(force_refresh: bool = false) -> void:
 	if _bg_conn_busy:
 		return
+	if force_refresh:
+		for cached_id in connection_cache.keys():
+			if not nodes_data.has(cached_id):
+				connection_cache.erase(cached_id)
 	_bg_conn_queue.clear()
 	for nid in nodes_data:
-		if not connection_cache.has(nid):
+		if force_refresh:
+			if not synced_connections_session.has(nid):
+				_bg_conn_queue.append(nid)
+		elif not connection_cache.has(nid):
 			_bg_conn_queue.append(nid)
 	if _bg_conn_queue.is_empty():
 		return
@@ -143,8 +158,102 @@ func _on_bg_conn_received(result: int, response_code: int, _headers: PackedStrin
 		var conns = JSON.parse_string(body.get_string_from_utf8())
 		if conns != null and _bg_conn_current_id != -1:
 			connection_cache[_bg_conn_current_id] = conns
+			synced_connections_session[_bg_conn_current_id] = true
 	_bg_conn_busy = false
 	_pump_bg_conn_sync()
+
+signal photo_preload_progress(cached_count: int, total_count: int)
+
+var _bg_photo_http: HTTPRequest = null
+var _bg_photo_queue: Array[String] = []
+var _bg_photo_busy: bool = false
+var _bg_photo_current_path: String = ""
+
+func get_photo_cache_counts() -> Vector2i:
+	var seen := {}
+	var cached := 0
+	for node in nodes_data.values():
+		var p := str(node.get("photo_path", ""))
+		if p == "" or seen.has(p):
+			continue
+		seen[p] = true
+		if has_image_in_disk_cache(p):
+			cached += 1
+	return Vector2i(cached, seen.size())
+
+func clear_all_caches() -> void:
+	pano_cache_buster = str(int(Time.get_unix_time_from_system()))
+	image_cache.clear()
+	_texture_lru_keys.clear()
+	connection_cache.clear()
+	synced_connections_session.clear()
+	_bg_conn_queue.clear()
+	_bg_conn_busy = false
+	_bg_conn_current_id = -1
+	if _bg_conn_http:
+		_bg_conn_http.cancel_request()
+	_bg_photo_queue.clear()
+	_bg_photo_busy = false
+	_bg_photo_current_path = ""
+	if _bg_photo_http:
+		_bg_photo_http.cancel_request()
+
+	if DirAccess.dir_exists_absolute(CACHE_DIR):
+		var dir := DirAccess.open(CACHE_DIR)
+		if dir:
+			dir.list_dir_begin()
+			var fname := dir.get_next()
+			while fname != "":
+				if not dir.current_is_dir():
+					dir.remove(fname)
+				fname = dir.get_next()
+			dir.list_dir_end()
+	for cache_file in ["user://nodes_cache.dat", "user://connections_cache.dat"]:
+		if FileAccess.file_exists(cache_file):
+			DirAccess.remove_absolute(cache_file)
+
+func preload_all_photos_in_background() -> void:
+	if _bg_photo_busy:
+		return
+	_bg_photo_queue.clear()
+	for node in nodes_data.values():
+		var p := str(node.get("photo_path", ""))
+		if p != "" and not _bg_photo_queue.has(p) and not has_image_in_disk_cache(p):
+			_bg_photo_queue.append(p)
+	var counts := get_photo_cache_counts()
+	photo_preload_progress.emit(counts.x, counts.y)
+	if _bg_photo_queue.is_empty():
+		return
+	_pump_bg_photo_sync()
+
+func _pump_bg_photo_sync() -> void:
+	if _bg_photo_queue.is_empty():
+		_bg_photo_busy = false
+		_bg_photo_current_path = ""
+		return
+	if not _bg_photo_http:
+		_bg_photo_http = HTTPRequest.new()
+		_bg_photo_http.name = "BgPhotoSync"
+		_bg_photo_http.timeout = 25.0
+		add_child(_bg_photo_http)
+		_bg_photo_http.request_completed.connect(_on_bg_photo_received)
+
+	_bg_photo_busy = true
+	_bg_photo_current_path = _bg_photo_queue.pop_front()
+	var err = _bg_photo_http.request(get_pano_url(_bg_photo_current_path))
+	if err != OK:
+		_bg_photo_busy = false
+		_bg_photo_current_path = ""
+		_pump_bg_photo_sync()
+
+func _on_bg_photo_received(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if result == HTTPRequest.RESULT_SUCCESS and response_code == 200 and body.size() > 4096 and _bg_photo_current_path != "":
+		save_image_to_disk_cache(_bg_photo_current_path, body)
+	var counts := get_photo_cache_counts()
+	photo_preload_progress.emit(counts.x, counts.y)
+	_bg_photo_busy = false
+	_bg_photo_current_path = ""
+	_pump_bg_photo_sync()
 
 func load_json_caches() -> bool:
 	if not FileAccess.file_exists("user://nodes_cache.dat"):

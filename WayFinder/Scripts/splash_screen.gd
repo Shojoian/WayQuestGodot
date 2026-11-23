@@ -212,11 +212,11 @@ func _on_nodes_fetched(req: HTTPRequest, result: int, response_code: int, _heade
 			
 	if success:
 		status_label.text = "Loaded %d campus locations!" % Global.nodes_data.size()
-		_finish_loading_success()
+		_finish_loading_success(true)
 	else:
 		if Global.nodes_data.size() > 0:
 			status_label.text = "No internet: loaded %d saved locations" % Global.nodes_data.size()
-			_finish_loading_success()
+			_finish_loading_success(false)
 		elif _nodes_fetch_attempts < MAX_FETCH_ATTEMPTS:
 			status_label.text = "Trying again (%d/%d)..." % [_nodes_fetch_attempts + 1, MAX_FETCH_ATTEMPTS]
 			get_tree().create_timer(1.0).timeout.connect(func():
@@ -226,7 +226,7 @@ func _on_nodes_fetched(req: HTTPRequest, result: int, response_code: int, _heade
 		else:
 			_finish_loading_failed("Offline")
 
-func _finish_loading_success() -> void:
+func _finish_loading_success(force_conn_refresh: bool = false) -> void:
 	status_label.text = "Ready!"
 	loading_done = true
 	Global.is_preloaded = true
@@ -235,8 +235,10 @@ func _finish_loading_success() -> void:
 		var tween = create_tween()
 		tween.tween_property(loading_bar, "value", 100.0, 0.2).set_trans(Tween.TRANS_SINE)
 	_check_transition()
-	# Sync connections quietly in the background without blocking the UI
-	Global.sync_connections_in_background()
+	# Sync connections and missing photos quietly in the background without blocking the UI
+	Global.sync_connections_in_background(force_conn_refresh)
+	if force_conn_refresh:
+		Global.preload_all_photos_in_background()
 
 func _finish_loading_failed(err_msg: String) -> void:
 	status_label.text = "⚠ " + err_msg
