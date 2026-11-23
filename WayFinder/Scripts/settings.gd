@@ -169,7 +169,7 @@ func _on_download_photos() -> void:
 
 func _next_photo() -> void:
 	while not _queue.is_empty():
-		if _http.request(Global.pano_base_url + _queue[0]) == OK:
+		if _http.request(Global.get_pano_url(_queue[0])) == OK:
 			break
 		_queue.pop_front()
 		_failed += 1

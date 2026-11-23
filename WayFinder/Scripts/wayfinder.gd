@@ -81,6 +81,7 @@ var loading_node_id := -1
 var current_node_id := -1
 var previous_node_id := -1
 var connection_request_node_id := -1  # Tracks which node the connection HTTP request was made for
+var image_request_path: String = ""  # Tracks which photo_path the image HTTP request was made for
 var yaw := 0.0
 var pitch := 0.0
 var is_dragging := false
@@ -535,12 +536,17 @@ func _on_image_downloaded(_result, response_code, _headers, body):
 		if error == OK:
 			image.generate_mipmaps()
 			var tex = ImageTexture.create_from_image(image)
-			var path = nodes_data[loading_node_id]["photo_path"]
-			Global.cache_texture_in_memory(path, tex)
-			image_cache = Global.image_cache
-			Global.save_image_to_disk_cache(path, body)
+			var req_path := image_request_path
+			if req_path == "" and nodes_data.has(loading_node_id):
+				req_path = str(nodes_data[loading_node_id].get("photo_path", ""))
+			if req_path != "":
+				Global.cache_texture_in_memory(req_path, tex)
+				image_cache = Global.image_cache
+				Global.save_image_to_disk_cache(req_path, body)
 
-			_apply_texture(tex)
+			var expected_path := str(nodes_data.get(loading_node_id, {}).get("photo_path", ""))
+			if req_path == "" or req_path == expected_path:
+				_apply_texture(tex)
 		else:
 			loading_indicator.text = "Could not open the photo"
 	else:
@@ -665,8 +671,10 @@ func _on_connections_received(_result, response_code, _headers, body):
 			# if loading_node_id changed while the HTTP request was in flight
 			var req_id = connection_request_node_id
 			connection_cache[req_id] = connections
+			Global.synced_connections_session[req_id] = true
 			# Only spawn hotspots if we're still on the node that was requested
 			if req_id == current_node_id:
+				clear_hotspots()
 				for conn in connections:
 					spawn_hotspot(conn["to_node_id"], conn["direction_angle"])
 				_prefetch_neighbor_nodes(connections)
@@ -778,7 +786,7 @@ func _pump_prefetch() -> void:
 		
 	prefetch_busy = true
 	current_prefetch_path = next_path
-	var url = pano_base_url + next_path
+	var url = Global.get_pano_url(next_path)
 	var err = prefetch_loader.request(url)
 	if err != OK:
 		prefetch_busy = false
@@ -1585,10 +1593,16 @@ func _open_weekly_schedule_popup(landmark_name: String, json: Array):
 # --- CORE LOGIC ---
 
 func load_location(node_id, click_pos: Vector3 = Vector3.ZERO):
+	var target_id := int(node_id)
+	if not nodes_data.has(target_id):
+		push_warning("WayFinder.load_location: node %d not found in nodes_data" % target_id)
+		if loading_indicator:
+			loading_indicator.text = "Location #%d is unavailable." % target_id
+		return
 	last_click_pos = click_pos
-	if current_node_id != -1 and current_node_id != int(node_id):
+	if current_node_id != -1 and current_node_id != target_id:
 		previous_node_id = current_node_id
-	loading_node_id = int(node_id)
+	loading_node_id = target_id
 	var data = nodes_data[loading_node_id]
 
 	# Classify movement direction (Forward, Backward, Left/Right) relative to current camera heading
@@ -1654,20 +1668,24 @@ func load_location(node_id, click_pos: Vector3 = Vector3.ZERO):
 			loading_indicator.text = "Loading..."
 			loading_indicator.visible = true
 			image_loader.cancel_request()
-			image_loader.request(pano_base_url + data["photo_path"])
+			image_request_path = str(data["photo_path"])
+			image_loader.request(Global.get_pano_url(image_request_path))
 	else:
 		loading_indicator.text = "Loading..."
 		loading_indicator.visible = true
 		image_loader.cancel_request()
-		image_loader.request(pano_base_url + data["photo_path"])
+		image_request_path = str(data["photo_path"])
+		image_loader.request(Global.get_pano_url(image_request_path))
 
 	# 2. HANDLE HOTSPOT LOADING
-	if not connection_cache.has(loading_node_id):
+	if not connection_cache.has(loading_node_id) or not Global.synced_connections_session.has(loading_node_id):
 		connection_loader.cancel_request()
 		connection_request_node_id = loading_node_id
 		connection_loader.request(api_base_url + "get_connections.php?from_node_id=" + str(node_id))
 
 func spawn_hotspot(target_id, angle_deg):
+	if not nodes_data.has(int(target_id)):
+		return
 	var hotspot = HOTSPOT_SCENE.instantiate()
 	add_child(hotspot)
 
@@ -2094,6 +2112,50 @@ func _setup_quest_marker() -> void:
 	tween.tween_property(quest_marker_btn, "scale", Vector2(1.15, 1.15), 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tween.tween_property(quest_marker_btn, "scale", Vector2(1.0, 1.0), 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
+func download_all_nodes(download_btn: Button = null) -> void:
+	if download_btn:
+		download_btn.disabled = true
+		download_btn.text = "Checking..."
+
+	var req := HTTPRequest.new()
+	req.timeout = 12.0
+	add_child(req)
+	req.request_completed.connect(func(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray):
+		if is_instance_valid(req):
+			req.queue_free()
+		if result == HTTPRequest.RESULT_SUCCESS and response_code == 200:
+			var json = JSON.parse_string(body.get_string_from_utf8())
+			if json != null and json is Array:
+				Global.nodes_data.clear()
+				for node in json:
+					var nid = int(node["id"])
+					Global.nodes_data[nid] = node
+				nodes_data = Global.nodes_data
+				if node_count_label:
+					node_count_label.text = str(nodes_data.size()) + " places"
+				Global.save_json_caches()
+				if map_panel:
+					_spawn_map_nodes()
+		Global.sync_connections_in_background(true)
+		Global.preload_all_photos_in_background()
+		if is_instance_valid(download_btn):
+			var counts := Global.get_photo_cache_counts()
+			if counts.y > 0 and counts.x >= counts.y:
+				download_btn.text = "Cached (%d/%d)" % [counts.x, counts.y]
+				download_btn.disabled = false
+			else:
+				download_btn.text = "Downloading %d/%d" % [counts.x, counts.y]
+				download_btn.disabled = false
+	)
+	var err := req.request(api_base_url + "api.php")
+	if err != OK:
+		if is_instance_valid(req):
+			req.queue_free()
+		Global.preload_all_photos_in_background()
+		if is_instance_valid(download_btn):
+			download_btn.disabled = false
+			download_btn.text = "Download All"
+
 func _setup_navigation_ui() -> void:
 	var hud = get_node_or_null("UI/HUD")
 	if not hud: return
@@ -2118,6 +2180,50 @@ func _setup_navigation_ui() -> void:
 		feedback_btn.tooltip_text = "Send feedback or suggestions"
 		feedback_btn.pressed.connect(feedback_panel.open)
 		top.add_child(feedback_btn)
+
+	# Floating "Download All" pill below FindMeButton (keeps TopBar clean)
+	var dl_btn := Button.new()
+	dl_btn.name = "DownloadAllButton"
+	dl_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	dl_btn.offset_left = -208
+	dl_btn.offset_top = 216
+	dl_btn.offset_right = -24
+	dl_btn.offset_bottom = 264
+	dl_btn.focus_mode = Control.FOCUS_NONE
+	dl_btn.tooltip_text = "Download and cache all campus nodes for instant offline use"
+	dl_btn.add_theme_font_size_override("font_size", 14)
+	dl_btn.add_theme_color_override("font_color", Color("f1f5f9"))
+	dl_btn.add_theme_constant_override("h_separation", 8)
+	dl_btn.add_theme_constant_override("icon_max_width", 18)
+	dl_btn.icon = preload("res://assets/icons/download_light.svg")
+	var dl_style := StyleBoxFlat.new()
+	dl_style.bg_color = Color(0.075, 0.114, 0.18, 0.90)
+	dl_style.border_color = Color(0.145, 0.388, 0.922, 0.55)
+	dl_style.set_border_width_all(1)
+	dl_style.set_corner_radius_all(999)
+	dl_style.content_margin_left = 14
+	dl_style.content_margin_right = 14
+	dl_style.shadow_color = Color(0, 0, 0, 0.35)
+	dl_style.shadow_size = 8
+	dl_btn.add_theme_stylebox_override("normal", dl_style)
+	dl_btn.add_theme_stylebox_override("hover", dl_style)
+	dl_btn.add_theme_stylebox_override("pressed", dl_style)
+	var update_dl_label := func(cached_count: int, total_count: int):
+		if not is_instance_valid(dl_btn):
+			return
+		if total_count > 0 and cached_count >= total_count:
+			dl_btn.text = "Cached (%d/%d)" % [cached_count, total_count]
+		elif Global._bg_photo_busy:
+			dl_btn.text = "Downloading %d/%d" % [cached_count, total_count]
+		elif total_count > 0:
+			dl_btn.text = "Download (%d/%d)" % [cached_count, total_count]
+		else:
+			dl_btn.text = "Download All"
+	var init_counts := Global.get_photo_cache_counts()
+	update_dl_label.call(init_counts.x, init_counts.y)
+	Global.photo_preload_progress.connect(update_dl_label)
+	dl_btn.pressed.connect(func(): download_all_nodes(dl_btn))
+	hud.add_child(dl_btn)
 	
 	# Search details: "Take Me Here" next to "See This Place"
 	if search_view_3d_btn:
