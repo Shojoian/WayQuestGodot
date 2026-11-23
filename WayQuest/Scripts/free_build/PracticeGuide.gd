@@ -34,7 +34,8 @@ func _scan() -> void:
 	if scene == null:
 		return
 	for label in scene.find_children("*", "Label", true, false):
-		if not String((label as Label).text).begins_with(HEADER):
+		# contains, not begins_with: UiSkin takes the leading 🎯 off the headers, so they no longer start with it
+		if not String((label as Label).text).contains(HEADER.trim_prefix("🎯 ")):
 			continue
 		var panel := _panel_of(label as Control)
 		if panel and not panel in _panels and panel.find_children("*", "BaseButton", true, false).is_empty():

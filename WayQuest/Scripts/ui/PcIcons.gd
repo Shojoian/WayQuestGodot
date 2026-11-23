@@ -31,7 +31,9 @@ const BY_LABEL := {
 	"Defragment and Optimize Drives": "defragment", "Windows Memory Diagnostic": "memory_diagnostic",
 	"Rufus": "rufus", "Rufus / USB Tool": "rufus", "Software Suite": "waysoffice_setup",
 	"WaysOffice Setup": "waysoffice_setup", "Drivers Folder": "file_explorer", "Drivers_Apps": "file_explorer",
-	"Job Sheet": "job_sheet", "Complete Assessment": "job_sheet",
+	"Job Sheet": "job_sheet", "Complete Assessment": "job_sheet", "Job Report": "job_report",
+	# Free Build Start menu folders
+	"System": "admin_tools", "Network": "network_connections", "Files": "file_explorer",
 }
 
 static var _cache := {}

@@ -22,6 +22,7 @@ var _task_step_labels: Array[Label] = []
 # 4: Reconnect Power Cable & VGA Cable
 # 5: Completed
 var _coc1_1_phase: int = 0
+var _coc1_1_table_done := false     # COC 1.1 step 5 (every part on TABLE_2) reached once
 var _coc1_1_total_parts: int = 9
 var _coc1_1_prep: Node = null # Coc11Prep: workstation prep, thermal paste, 5S cleanup
 const COC11_BENCH := preload("res://Scripts/coc1/Coc11Bench.gd")
@@ -2546,7 +2547,12 @@ func _coc1_1_step_done(i: int) -> bool:
 		1: return prep != null and prep.tools_gathered
 		2: return (_coc1_1_power_unplugged and _coc1_1_vga_disconnected) or _coc1_1_phase >= 1
 		3: return _coc1_1_phase >= 3 if _coc1_1_bench else _coc1_1_phase >= 2
-		4: return (_coc1_1_phase >= 3 and not _coc1_1_bench.holding()) if _coc1_1_bench else _coc1_1_phase >= 3
+		4:
+			# Stays ticked once every part is on TABLE_2: taking parts back for the rebuild is the next
+			# step, not undoing this one (the count used to drop back while a part was in the hands).
+			if not _coc1_1_table_done:
+				_coc1_1_table_done = (_coc1_1_phase >= 3 and not _coc1_1_bench.holding()) if _coc1_1_bench else _coc1_1_phase >= 3
+			return _coc1_1_table_done
 		5: return prep != null and prep.paste_applied
 		6: return _coc1_1_phase >= 4
 		7: return _coc1_1_phase >= 5 or (_coc1_1_vga_reconnected and _coc1_1_power_reconnected)
@@ -2570,11 +2576,16 @@ func _update_task_tracker_coc1_1() -> void:
 	var first_shown := clampi(first_open - 1, 0, _COC1_1_STEP_COUNT - _COC1_1_VISIBLE_ROWS)
 	var header_lbl = _task_tracker_vbox.get_node_or_null("TrackerHeader") as Label if _task_tracker_vbox else null
 	if header_lbl:
-		header_lbl.text = "🎯 Task Progress — COC 1.1 · %d/%d" % [done_count, _COC1_1_STEP_COUNT]
-	for i in range(_task_step_labels.size()):
-		var row = _task_step_labels[i].get_parent()
-		if row:
-			row.visible = i >= first_shown and i < first_shown + _COC1_1_VISIBLE_ROWS
+		# No emoji here: this line is rewritten all game long, and UiSkin's emoji clean-up gives up on
+		# such labels after 20 rewrites, so the 🎯 came back on screen.
+		header_lbl.text = "Task Progress — COC 1.1 · %d/%d" % [done_count, _COC1_1_STEP_COUNT]
+	# Phones fold the tracker to the current step (MobileUI owns which rows show there); setting the
+	# 4-row window here too made the folded tracker open to 4 rows and close again on every update.
+	if Global.mobile_ui == null:
+		for i in range(_task_step_labels.size()):
+			var row = _task_step_labels[i].get_parent()
+			if row:
+				row.visible = i >= first_shown and i < first_shown + _COC1_1_VISIBLE_ROWS
 	if _task_tracker_panel:
 		_task_tracker_panel.reset_size.call_deferred()   # shrink to the shown rows
 
@@ -4815,6 +4826,7 @@ func _show_free_toast(text: String, seconds: float = 3.0, host: Node = null) -> 
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	panel.add_child(lbl)
 	ui_node.add_child(panel)
+	panel.z_index = 50          # over the PC windows (they get z 10), or a window opened after it hid the text
 	var tw := create_tween()
 	tw.tween_interval(seconds)
 	tw.tween_property(panel, "modulate:a", 0.0, 0.5)

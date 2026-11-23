@@ -10,7 +10,7 @@ signal profile_pressed
 signal quizzes_pressed
 signal sign_out_pressed
 
-const XP_PER_LEVEL := 100
+const XP_PER_LEVEL := ProfileScreen.TIER_XP   # same levels as the profile screen and pause menu (it said Level 183 there, LV 37 here)
 
 var collapsed: bool = false
 var _details: VBoxContainer

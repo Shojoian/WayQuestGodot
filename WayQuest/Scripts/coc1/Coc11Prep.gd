@@ -273,7 +273,7 @@ func _process(delta: float) -> void:
 		_toolbar_look = look
 		for t in _tool_buttons:
 			var b := _tool_buttons[t] as Button
-			UITheme.button(b, &"tab_active" if held_tool == t else &"tab", 13)
+			UITheme.button(b, &"tab_active" if held_tool == t else &"tab", 16 if _host._is_mobile() else 13)
 
 
 func _update_hold(delta: float) -> void:
@@ -840,7 +840,7 @@ func show_part_in_hand(part: String, source: Node3D) -> void:
 		var copy := MeshInstance3D.new()
 		copy.mesh = mi.mesh
 		for i in mi.mesh.get_surface_count():
-			copy.set_surface_override_material(i, mi.get_active_material(i))
+			copy.set_surface_override_material(i, PartInHand.own_material(mi, i))   # not the blue placing glow
 		copy.transform = inv * mi.global_transform
 		_hand_part.add_child(copy)
 	add_child(_hand_part)
@@ -998,6 +998,15 @@ func _build_ui() -> void:
 	_toolbar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_toolbar.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_toolbar.offset_top = 14
+	if _host and _host._is_mobile():
+		# Phones: the Task Progress sits at the top centre, so the tool goes on the left edge, above
+		# the joystick: in reach of the left thumb and off the view.
+		_toolbar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+		_toolbar.grow_horizontal = Control.GROW_DIRECTION_END
+		_toolbar.grow_vertical = Control.GROW_DIRECTION_BOTH
+		_toolbar.offset_left = 24
+		_toolbar.offset_top = -96
+		_toolbar.offset_bottom = -96
 	_toolbar.visible = false
 	_ui.add_child(_toolbar)
 	for t in TOOLS:
@@ -1007,6 +1016,12 @@ func _build_ui() -> void:
 		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(_on_tool_pressed.bind(t))
 		UITheme.button(b, &"tab", 13)
+		if _host and _host._is_mobile():
+			b.add_theme_font_size_override("font_size", 16)      # read at a glance beside the thumb
+			b.custom_minimum_size = Vector2(176, 64)
+			b.icon = load("res://assets/Icons/Thermal_Paster_Icon.png")     # the Free Build inventory's picture
+			b.expand_icon = true
+			b.add_theme_constant_override("icon_max_width", 40)
 		_toolbar.add_child(b)
 		_tool_buttons[t] = b
 

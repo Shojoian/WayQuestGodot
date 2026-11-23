@@ -1239,7 +1239,14 @@ func update_hud() -> void:
 				
 				var btn := Button.new()
 				btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-				
+				var phone: bool = _is_mobile() or Global.mobile_ui != null
+				if _compact_list():
+					# Tutorial (and Random Quest on phones): compact rows, so the list stops covering half
+					# of the PC being built
+					btn.set_meta(&"mobile_ui_skip", true)      # MobileUI would grow each row to 52 px
+					btn.custom_minimum_size.y = 32 if phone else 30
+					btn.add_theme_font_size_override("font_size", 13)
+
 				var prefix := ""
 				if selected_part_name == data.part_name:
 					prefix = "> "
@@ -1286,9 +1293,13 @@ func update_hud() -> void:
 							_spawn_single_draggable(data)
 						update_hud()
 					)
-					
+
 				parts_list.add_child(btn)
-			
+				if _compact_list() and phone:
+					_slim_row(btn)
+			if _compact_list() and (_is_mobile() or Global.mobile_ui != null):
+				parts_list.add_theme_constant_override("separation", 3)
+
 	var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if status_label:
 		var next_part := ""
@@ -1345,8 +1356,38 @@ func _adjust_list_height() -> void:
 		else:
 			panel.offset_right = 300
 		
+		if _compact_list():
+			# Tutorial / Random Quest on phones: a slimmer list beside its compact rows, and the ◀ button
+			# kept beside it
+			var narrow: bool = _is_mobile() or Global.mobile_ui != null
+			scroll_container.offset_top = 46
+			scroll_container.offset_right = 190 if narrow else 220
+			scroll_container.offset_bottom = scroll_container.offset_top + list_height
+			panel.offset_right = 200 if narrow else 230
+			if _parts_list_toggle_btn and _parts_list_visible:
+				_parts_list_toggle_btn.position = Vector2(panel.offset_right + 10, 10)
+
 		# Add a small margin at the bottom (15px)
 		panel.offset_bottom = scroll_container.offset_bottom + 15
+
+
+## The parts list with compact rows: the tutorial, and Random Quest on phones (its 52 px rows covered
+## most of a phone screen).
+func _compact_list() -> bool:
+	return Global.is_tutorial_mode or (Global.is_random_quest and (_is_mobile() or Global.mobile_ui != null))
+
+
+var _slim_styles := {}
+
+## Phone list rows: the theme's button padding (about 10 px above and below) kept each row 44 px tall.
+func _slim_row(btn: Button) -> void:
+	for st in [&"normal", &"hover", &"pressed", &"disabled", &"focus"]:
+		if not _slim_styles.has(st):
+			var sb := btn.get_theme_stylebox(st).duplicate() as StyleBox
+			sb.content_margin_top = 3
+			sb.content_margin_bottom = 3
+			_slim_styles[st] = sb
+		btn.add_theme_stylebox_override(st, _slim_styles[st])
 
 
 func _setup_parts_list_toggle() -> void:

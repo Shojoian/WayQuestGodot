@@ -32,7 +32,6 @@ const TOOLS := [
 ]
 const AD_DS := "Active Directory Domain Services"
 const NOT_INSTALLED := "%s is not installed on PC_1. Add the %s role in Server Manager first."
-const USE_PC1 := "Open this on PC 1, the server."
 const NO_LINK := "Cannot connect to PC_1. Check this PC's network cable."
 const DOMAIN := "This computer is not in the circuit.local domain."
 const SITE_NAMES := ["www.circuit.local", "192.168.2.2"]
@@ -182,26 +181,33 @@ func run_tool(id: String) -> void:
 
 ## Start menu lines added on every PC, kept short: the ten server windows sit in one Server Tools window.
 ## File Explorer is the desktop's own (FreePcs.open_files shows PC_1's shares on PC 2).
-func start_entries(pc: int) -> Array:
-	var list := [["🖧", "Server Tools", open_server_tools.bind(pc)], ["🌐", "WaysBrowser", func(): host._open_waysbrowser_gui(screen())]]
-	if pc != 1:
+## The job apps each PC can run: the server windows on PC 1 (the server), the client apps on PC 2 (the
+## domain PC). PC_Main is a workgroup workstation, outside the server jobs.
+func pc_entries(pc: int) -> Array:
+	var list := []
+	if pc == 1:
+		list.append_array(server_entries(1))
+	if pc != 0:
+		list.append(["🌐", "WaysBrowser", func(): host._open_waysbrowser_gui(screen())])
+		list.append(["📄", "Job Sheet", open_job_sheet])
+	if pc == 2:
 		list.append(["🖨", "Printers", func(): _as_client(pc, "Printers", printer.open_printers)])
-	list.append(["📄", "Job Sheet", open_job_sheet])
 	return list
 
 
-## The Server Tools window: one button per server window, two columns.
-func open_server_tools(pc: int) -> void:
+## A Start menu folder opened: its apps as buttons, two columns.
+func open_folder(title: String, entries: Array) -> void:
 	var root := screen()
 	if root == null:
 		return
-	var win := UI.light_window(root, "FreeServerTools", "Server Tools - PC_1", Vector2(560, 290))
+	var rows := int(ceil(entries.size() / 2.0))
+	var win := UI.light_window(root, "FreeFolder", title, Vector2(560, 74 + rows * 44))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 6)
 	(win.get_meta("body") as VBoxContainer).add_child(grid)
-	for e in server_entries(pc):
+	for e in entries:
 		var run: Callable = e[2]
 		var b := UI.flat_button("  %s  %s" % [e[0], e[1]], UI.TEXT, Color(0.88, 0.89, 0.92), 13)
 		b.name = "Tool_" + String(e[1]).replace(" ", "")
@@ -214,22 +220,12 @@ func open_server_tools(pc: int) -> void:
 		grid.add_child(b)
 
 
-## The ten server windows. The older ones (Server Manager, Add Roles, AD, DHCP) only draw on the
-## PC_1 screen, which PC_Main shares; on PC 2 they say so.
-func server_entries(pc: int) -> Array:
+## The ten server windows (PC 1's Server Tools folder).
+func server_entries(_pc: int = 1) -> Array:
 	var list := []
 	for spec in [["🖳", "Server Manager", "_open_pc1_server_manager_window"], ["➕", "Add Roles and Features", "_open_pc1_add_roles_wizard"],
 			["👥", "Active Directory Users and Computers", "_open_pc1_aduc_window"], ["🧾", "DHCP", "_open_pc1_dhcp_window"]]:
-		var title: String = spec[1]
-		var opener := Callable(host, spec[2])
-		list.append([spec[0], title, func():
-			if pc == 2:
-				show_error(title, USE_PC1)
-			elif not _reaches_server(stage.current_pc()):
-				show_error(title, NO_LINK)
-			else:
-				opener.call()
-		])
+		list.append([spec[0], spec[1], Callable(host, spec[2])])
 	for t in TOOLS:
 		list.append([t[1], t[2], run_tool.bind(t[0])])
 	return list

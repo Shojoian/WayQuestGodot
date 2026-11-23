@@ -95,9 +95,19 @@ func show_part_in_hand(part: String, source: Node3D) -> void:
 ## Free Build: the place in the PC shows a blue hologram over the part; the hand holds the real model.
 func _real_material(mi: MeshInstance3D, surface: int) -> Material:
 	if not _real_model():
-		return mi.get_active_material(surface)
+		return own_material(mi, surface)
 	var own := mi.get_surface_override_material(surface)
 	return own if own else mi.mesh.surface_get_material(surface)
+
+
+## The part's own look on one surface. While it is being placed, its spot in the PC glows over the
+## whole mesh (blue hologram, red "wrong part"): the hand was copying that glow and held a blue part.
+static func own_material(mi: MeshInstance3D, surface: int) -> Material:
+	var mo := mi.material_override as BaseMaterial3D
+	if mo and mo.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED and mo.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+		var own := mi.get_surface_override_material(surface)
+		return own if own else mi.mesh.surface_get_material(surface)
+	return mi.get_active_material(surface)
 
 
 ## The part's longest side in hand space, from its size in the world (same factor for every part).

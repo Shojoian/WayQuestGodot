@@ -241,6 +241,8 @@ func _process(delta: float) -> void:
 		return
 	# Hide the whole drawer while a popup/monitor is up or a quiz covers the screen.
 	var busy: bool = host.get("is_crimping_mode") == true or host.get("is_chairs3_mode") == true
+	var ws := host.get_node_or_null("UI/FreeBuildWorkshop")
+	busy = busy or (ws != null and ws.is_open())           # its tab sat on the Workshop's title
 	# While seated the HUD already lists the parts on the left, so the drawer steps aside.
 	visible = not busy and host.get("is_assembly_mode") != true
 	if _phone_layer:

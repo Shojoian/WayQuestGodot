@@ -181,10 +181,11 @@ func _ready() -> void:
 		_skip_assembly_btn.text = "Skip to Assembly ⏭"
 		_skip_assembly_btn.anchor_left = 1.0
 		_skip_assembly_btn.anchor_right = 1.0
-		_skip_assembly_btn.offset_left = -210
-		_skip_assembly_btn.offset_right = -20
-		_skip_assembly_btn.offset_top = 20
-		_skip_assembly_btn.offset_bottom = 64
+		# Left of the Pause button (65 px wide, 24 px from the right edge): it sat on top of it.
+		_skip_assembly_btn.offset_left = -296
+		_skip_assembly_btn.offset_right = -104
+		_skip_assembly_btn.offset_top = 30
+		_skip_assembly_btn.offset_bottom = 74
 		_skip_assembly_btn.focus_mode = Control.FOCUS_NONE
 		UITheme.button(_skip_assembly_btn, &"secondary", 14)
 		_skip_assembly_btn.visible = false
@@ -497,9 +498,15 @@ func _process(delta: float) -> void:
 	if status_panel:
 		status_panel.visible = not is_dialogue_active or is_explain_step
 		if is_explain_step:
-			# Keep status panel at the bottom
-			status_panel.offset_top = -110
-			status_panel.offset_bottom = -50
+			# At the bottom, or just above Ms. Sophie's dialogue box while she talks (it hid the hint)
+			var db: Control = _teacher_ui.get_node_or_null("Control/DialogueBox") if is_instance_valid(_teacher_ui) else null
+			if is_dialogue_active and db and db.is_visible_in_tree():
+				var above: float = db.get_global_rect().position.y - status_panel.get_parent_area_size().y - 8.0
+				status_panel.offset_bottom = above
+				status_panel.offset_top = above - 60.0
+			else:
+				status_panel.offset_top = -110
+				status_panel.offset_bottom = -50
 			var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 			if status_label:
 				status_label.text = InputPrompts.adapt("Drag to rotate, press Space to proceed, or click Skip to Assembly.")

@@ -267,23 +267,52 @@ func desktop_entries(screen: Control) -> Array:
 	var pc = host._coc3_pc
 	if screen.name == &"PC2MonitorRoot":
 		pc.menu_user = "student1"
-		return _with_jobs(_pc2_apps(screen), 2)
+		return _in_folders(_pc2_apps(screen) + jobs.pc_entries(2), 2)
 	if _main_open:
 		pc.menu_user = "User"
-		return _with_jobs(_main_apps(screen), 0)
+		return _in_folders(_main_apps(screen), 0)
 	pc.menu_user = "Administrator"
-	return _with_jobs(_pc1_apps(screen), 1)
+	return _in_folders(_pc1_apps(screen) + jobs.pc_entries(1), 1)
 
 
-## The server tools and the job sheet on every PC (FreeServerJobs), before Shut Down.
-func _with_jobs(apps: Array, pc: int) -> Array:
-	var have := apps.map(func(e): return e[1])
-	var last = apps.pop_back()          # Shut Down stays last
-	for e in jobs.start_entries(pc):
-		if not e[1] in have:
-			apps.append(e)
-	apps.append(last)
-	return apps
+## Start menu folders per PC, [folder, apps inside]. Each PC lists only what runs on it: PC_Main is the
+## workstation (COC 1, 2 and 4 tools), PC 1 the server (COC 3), PC 2 the domain client.
+const FOLDERS := {
+	0: [["System", ["Settings", "Control Panel", "System Protection", "Registry Editor", "Windows Administrative Tools",
+				"Device Manager", "Windows Update", "Windows Security", "Backup and Restore"]],
+		["Network", ["Network Connections", "Wi-Fi Settings", "WaysBrowser", "Router Admin (192.168.1.1)"]],
+		["Files", ["This PC", "Downloads"]]],
+	1: [["Server Tools", ["Server Manager", "Add Roles and Features", "Active Directory Users and Computers", "DHCP",
+				"IIS Manager", "DNS Manager", "File and Storage Services", "Print Management", "Group Policy Management", "Server Health"]],
+		["Network", ["Network Connections", "WaysBrowser"]]],
+	2: [["System", ["Settings", "System Properties", "Control Panel"]],
+		["Network", ["Network Connections", "WaysBrowser", "Printers"]]],
+}
+
+
+## The apps sorted into the PC's folders (a folder entry carries its apps as a 4th item); the rest stay
+## at the top level, and Shut Down last. The first app with a name wins (PC_Main keeps its own browser).
+func _in_folders(apps: Array, pc: int) -> Array:
+	var by_name := {}
+	for e in apps:
+		if not by_name.has(e[1]):
+			by_name[e[1]] = e
+	var out := []
+	var used := {}
+	for f in FOLDERS[pc]:
+		var inside := []
+		for app in f[1]:
+			if by_name.has(app):
+				inside.append(by_name[app])
+				used[app] = true
+		if not inside.is_empty():
+			out.append(["🗂", f[0], jobs.open_folder.bind(f[0], inside), inside])
+	for app in by_name:
+		if not used.has(app) and app != "Shut Down":
+			out.append(by_name[app])
+	if by_name.has("Shut Down"):
+		out.append(by_name["Shut Down"])
+	return out
 
 
 ## Server Manager > Tools (Coc3Pc lists these): the COC 3.6 to 3.9 tools.

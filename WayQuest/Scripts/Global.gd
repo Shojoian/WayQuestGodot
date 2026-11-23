@@ -446,6 +446,10 @@ var click_sound = preload("res://Sounds/universfield-computer-mouse-click-02-383
 var bg_music = preload("res://Sounds/bgmusiclofi.mp3")
 
 func _ready() -> void:
+	# Automated test runs (WAYQUEST_TEST_NO_MOUSE=1): the window never takes the focus, so the
+	# developer's mouse and keyboard stay on their own work. Never set in a real game.
+	if _test_no_mouse and DisplayServer.get_name() != "headless":
+		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS, true)
 	# SFX player
 	add_child(click_player)
 	click_player.stream = click_sound
@@ -663,8 +667,13 @@ func reset_mode_states() -> void:
 		asm.installed_parts.clear()
 	print("[Global] Reset all simulator and mode-specific state variables.")
 
+## Test runs only (see _ready): the game never captures the mouse.
+var _test_no_mouse := OS.get_environment("WAYQUEST_TEST_NO_MOUSE") != ""
+
 func set_mouse_mode(mode: Input.MouseMode) -> void:
-	if is_mobile and mode == Input.MOUSE_MODE_CAPTURED:
+	if _test_no_mouse:
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	elif is_mobile and mode == Input.MOUSE_MODE_CAPTURED:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	else:
 		Input.set_mouse_mode(mode)

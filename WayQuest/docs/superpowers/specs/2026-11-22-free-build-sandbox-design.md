@@ -36,6 +36,19 @@ is marked as the user's.
   missions.
 - C. Activity List only. Turned down: the student leaves the room for ServerScene.
 
+## Change on 2026-11-23 (the user's call)
+
+Rule 1 below is replaced. Each PC lists only the software that runs on it, in Start menu folders:
+- **PC 1, the server:** a Server Tools folder (all ten server windows) and a Network folder, plus
+  Command Prompt, Run, Job Sheet and Shut Down.
+- **PC_Main, the workgroup workstation:** System, Network and Files folders holding its COC 1, 2 and 4
+  tools, plus Command Prompt, Run and Shut Down. No server tools, and no Printers, since it is not in
+  the domain.
+- **PC 2, the domain client:** System and Network folders (Printers is in Network), plus Command
+  Prompt, Job Sheet and Shut Down. No server tools.
+
+The not-installed, no-link and domain errors still apply. Remote server administration is gone.
+
 ## The rules of the sandbox (Claude's calls)
 
 1. **Server tools work on every PC and always manage PC_1, the server.** On PC 1 they work
