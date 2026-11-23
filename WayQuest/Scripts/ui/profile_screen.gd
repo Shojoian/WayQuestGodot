@@ -91,6 +91,8 @@ func _build() -> void:
 	var vp := get_viewport().get_visible_rect().size
 	_panel = PanelContainer.new()
 	_panel.custom_minimum_size = Vector2(minf(760.0, vp.x - 24.0), minf(600.0, vp.y - 24.0))
+	if _phone():
+		_panel.custom_minimum_size = vp - Vector2(24.0, 24.0)     # phones: the whole screen
 	_panel.add_theme_stylebox_override("panel", UITheme.panel(18, UITheme.BG, Color(0.0, 0.85, 1.0, 0.55), 18))
 	center.add_child(_panel)
 
@@ -124,6 +126,17 @@ func _build() -> void:
 		tabs.add_child(b)
 		_tab_buttons.append(b)
 
+	if _phone():
+		# Concept: the tabs and a square ✕ share the top row; no separate "Profile" title, no frame.
+		_panel.add_theme_stylebox_override("panel", PhoneStyle.card(16))
+		header.visible = false
+		tabs.add_theme_constant_override("separation", 8)
+		close_btn.reparent(tabs, false)
+		close_btn.text = "✕"
+		close_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+		PhoneStyle.button(close_btn, &"default", 20)
+		close_btn.custom_minimum_size = Vector2(52, 52)
+
 	var holder := Control.new()
 	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -149,7 +162,10 @@ func _show_tab(i: int) -> void:
 	_current_tab = i
 	for n in _pages.size():
 		_pages[n].visible = n == i
-		UITheme.button(_tab_buttons[n], &"tab_active" if n == i else &"tab", 14)
+		if _phone():
+			PhoneStyle.tab(_tab_buttons[n], n == i, 16)
+		else:
+			UITheme.button(_tab_buttons[n], &"tab_active" if n == i else &"tab", 14)
 	if i == 3 and not _leaderboard_loaded:
 		_load_leaderboard()
 
@@ -231,6 +247,28 @@ func _fill_overview(page: VBoxContainer) -> void:
 	tiles.add_child(UITheme.stat_tile(str(stats["points"]), "Quiz points", UITheme.GOOD))
 	tiles.add_child(UITheme.stat_tile("%d%%" % int(round(float(stats["accuracy"]) * 100.0)), "Accuracy", UITheme.WARN))
 
+	if _phone():
+		# Concept: one row of four tiles (level, XP, quizzes, accuracy) in place of the name card,
+		# then a bar per COC and the sync state, all on the first screen.
+		for n in [card, bar, tiles]:
+			(n as CanvasItem).visible = false
+		page.get_child(bar.get_index() + 1).visible = false        # "N XP to level" line
+		var row4 := HBoxContainer.new()
+		row4.add_theme_constant_override("separation", 12)
+		page.add_child(row4)
+		page.move_child(row4, 0)
+		row4.add_child(PhoneStyle.tile("LV %d" % level, "Level", PhoneStyle.WARN))
+		row4.add_child(PhoneStyle.tile(_thousands(xp), "XP", PhoneStyle.ACCENT))
+		row4.add_child(PhoneStyle.tile(str(stats["quizzes"]), "Quizzes", PhoneStyle.ACCENT))
+		row4.add_child(PhoneStyle.tile("%d%%" % int(round(float(stats["accuracy"]) * 100.0)), "Accuracy", PhoneStyle.GOOD))
+		_overview_coc_bars(page)
+		var sync_row := HBoxContainer.new()
+		sync_row.add_theme_constant_override("separation", 10)
+		page.add_child(sync_row)
+		var waiting := QuizSyncManager.pending_count()
+		sync_row.add_child(PhoneStyle.chip("Synced" if waiting == 0 else "%d waiting" % waiting, PhoneStyle.GOOD if waiting == 0 else PhoneStyle.WARN))
+		sync_row.add_child(PhoneStyle.label("All results saved to your WayQuest account." if waiting == 0 else "Some results are waiting to be sent.", 14, PhoneStyle.MUTED))
+
 	var pending := QuizSyncManager.pending_count()
 	if pending > 0:
 		var warn := PanelContainer.new()
@@ -293,6 +331,56 @@ func _fill_overview(page: VBoxContainer) -> void:
 	actions.add_child(out_btn)
 
 	page.add_child(UITheme.label("Pop quizzes appear at random while you play. Each correct answer earns points.", 12, UITheme.MUTED))
+
+
+func _phone() -> bool:
+	return Global.mobile_ui != null and not Global.is_portrait
+
+
+## Phones: one bar per COC (1 to 4, all its parts together) on the Overview, so progress shows
+## without switching tabs. The COC Progress tab keeps the detail per part.
+static func _thousands(n: int) -> String:
+	var s := str(absi(n))
+	var out := ""
+	while s.length() > 3:
+		out = "," + s.substr(s.length() - 3) + out
+		s = s.substr(0, s.length() - 3)
+	return ("-" if n < 0 else "") + s + out
+
+
+func _overview_coc_bars(page: VBoxContainer) -> void:
+	var by_coc: Dictionary = QuizHistory.stats()["by_coc"]
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", PhoneStyle.glass(14))
+	page.add_child(card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	card.add_child(v)
+	v.add_child(PhoneStyle.label("COC PROGRESS  ·  from your quizzes", 13, PhoneStyle.ACCENT))
+	var groups := {1: "Computer hardware", 2: "Networking", 3: "Servers", 4: "Maintenance"}
+	for g in groups:
+		var correct := 0
+		var total := 0
+		for key in by_coc:
+			if String(key).begins_with("COC %d." % g):
+				correct += int(by_coc[key].get("correct", 0))
+				total += int(by_coc[key].get("total", 0))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		v.add_child(row)
+		var name_lbl := PhoneStyle.label("COC %d  %s" % [g, groups[g]], 15, PhoneStyle.TEXT)
+		name_lbl.custom_minimum_size.x = 260
+		row.add_child(name_lbl)
+		var pct := float(correct) / float(total) if total > 0 else 0.0
+		var color := PhoneStyle.GOOD if pct >= 0.75 else (PhoneStyle.WARN if pct >= 0.5 else PhoneStyle.BAD)
+		var bar := PhoneStyle.bar(pct, 1.0, color if total > 0 else PhoneStyle.MUTED)
+		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(bar)
+		var pct_lbl := PhoneStyle.label("%d%%" % int(round(pct * 100.0)) if total > 0 else "—", 14, color if total > 0 else PhoneStyle.MUTED)
+		pct_lbl.custom_minimum_size.x = 52
+		pct_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(pct_lbl)
 
 
 # ── Quiz history ────────────────────────────────────────────────────────────

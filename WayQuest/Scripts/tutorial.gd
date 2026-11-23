@@ -1504,7 +1504,7 @@ func exit_tutorial() -> void:
 		Global.reset_mode_states()
 		Global.is_free_build = true
 		Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-		LoadingScreen.go("res://scenes/COC_1/COC_Base.tscn")
+		LoadingScreen.go(Global.FREE_BUILD_SCENE)
 	)
 	btn_row.add_child(btn_free)
 	

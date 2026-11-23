@@ -7,6 +7,7 @@ extends Node
 
 const UI := preload("res://Scripts/coc1/Coc1Ui.gd")
 const EXPLORER := preload("res://Scripts/coc1/Coc1Explorer.gd")
+const PC_ICONS := preload("res://Scripts/ui/PcIcons.gd")
 const STATIC_IP := {"ip": "192.168.0.100", "mask": "255.255.255.0", "gateway": "192.168.0.1", "dns": "8.8.8.8"}
 const PROMPT := "C:\\Users\\User>"
 
@@ -43,6 +44,7 @@ func use_clean_desktop(root: Control, hide: Array, entries: Array) -> void:
 	var explorer := UI.flat_button("📁", UI.TEXT, Color(0, 0, 0, 0), 20)
 	explorer.name = "TaskbarExplorer"
 	explorer.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	PC_ICONS.apply_tile(explorer, "File Explorer", 26, false)
 	explorer.anchor_left = 0.05
 	explorer.anchor_right = 0.095
 	explorer.anchor_top = 0.925
@@ -75,6 +77,7 @@ func _toggle_start_menu(root: Control, entries: Array) -> void:
 	for e in entries:
 		var b := UI.flat_button("  %s  %s" % [e[0], e[1]], Color.WHITE, Color(0, 0, 0, 0), 13)
 		b.name = "App_" + String(e[1]).replace(" ", "")
+		PC_ICONS.apply(b, e[1])          # the app's picture in place of its emoji, when it has one
 		b.custom_minimum_size.y = 38
 		var run: Callable = e[2]
 		b.pressed.connect(func():

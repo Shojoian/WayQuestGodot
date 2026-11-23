@@ -22,6 +22,8 @@ func _ready() -> void:
 		bg.visible = false
 	
 	_polish_mode_cards()
+	if Global.mobile_ui and not Global.is_portrait:
+		_phone_layout()
 
 	# Connect hover animations ONCE here — _update_layout is called repeatedly
 	call_deferred("_connect_button_hovers")
@@ -88,11 +90,97 @@ func _polish_mode_cards() -> void:
 			desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			col.add_child(desc)
 
+## Phones held sideways (MobileUI): the four modes become a 2 x 2 grid of big cards that fills the
+## wide screen, the tutorial card first; Back moves to the top-left corner next to the title.
+var _phone := false
+## How see-through the phone mode-select frame is (0 = clear, 1 = solid).
+const MODE_PANEL_ALPHA := 0.62
+
+
+## Lets the menu's panorama show through a card: only the fill fades, border and text stay solid.
+func _see_through(b: Button, alpha: float) -> void:
+	for st in ["normal", "hover", "pressed", "hover_pressed"]:
+		var sb := b.get_theme_stylebox(st)
+		if sb is StyleBoxFlat:
+			var s := (sb as StyleBoxFlat).duplicate() as StyleBoxFlat
+			s.bg_color.a = minf(s.bg_color.a, alpha + (0.15 if st != "normal" else 0.0))
+			b.add_theme_stylebox_override(st, s)
+
+
+func _phone_layout() -> void:
+	var panel := get_node_or_null("MenuPanel") as Control
+	var containers := find_child("ButtonContainers") as VBoxContainer
+	var label := get_node_or_null("Label") as Label
+	if panel == null or containers == null:
+		return
+	_phone = true
+	var grid := GridContainer.new()
+	grid.name = "ModeGrid"
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 14)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	containers.get_parent().add_child(grid)
+	for mode in ["Tutorial", "QuestList", "FreeBuild", "RandomQuest"]:
+		var b := containers.get_node_or_null(mode) as Button
+		if b == null:
+			continue
+		b.reparent(grid, false)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.y = 120
+		PhoneStyle.button(b, &"primary" if mode == "Tutorial" else &"default", 18)
+		_see_through(b, 0.85 if mode == "Tutorial" else 0.75)
+		for l in b.find_children("*", "Label", true, false):
+			var ls := l as Label
+			if ls.get_theme_font_size(&"font_size") == 18:
+				ls.add_theme_font_size_override(&"font_size", 21)     # card titles
+			elif ls.get_theme_font_size(&"font_size") <= 13:
+				ls.add_theme_font_size_override(&"font_size", 14)     # descriptions
+	var back := containers.get_node_or_null("Back") as Button
+	if back:
+		back.reparent(self, false)
+		back.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		back.position = Vector2(24, 16)
+		back.size = Vector2(150, 56)
+		back.custom_minimum_size = Vector2(150, 56)
+		PhoneStyle.button(back, &"ghost", 17)
+	containers.visible = false
+	var glass := PhoneStyle.card(0)
+	glass.bg_color.a = MODE_PANEL_ALPHA         # the panorama shows through the frame
+	glass.shadow_size = 0
+	panel.add_theme_stylebox_override("panel", glass)
+	var margin := panel.get_node_or_null("MarginContainer") as MarginContainer
+	if margin:
+		for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+			margin.add_theme_constant_override(side, 18)
+	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	panel.offset_left = 24
+	panel.offset_right = -24
+	panel.offset_top = 88
+	panel.offset_bottom = -20
+	if label:
+		label.set_anchors_preset(Control.PRESET_TOP_WIDE)
+		label.offset_left = 190
+		label.offset_right = -24
+		label.offset_top = 16
+		label.offset_bottom = 72
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		label.label_settings = null
+		label.add_theme_font_override("font", PhoneStyle.font(800))
+		label.add_theme_font_size_override("font_size", 28)
+		label.add_theme_color_override("font_color", PhoneStyle.TEXT)
+
+
 func _update_layout(is_portrait: bool) -> void:
 	var panel = get_node_or_null("MenuPanel")
 	var label = get_node_or_null("Label")
-	
-	if is_portrait:
+
+	if _phone:
+		pass
+	elif is_portrait:
 		# Portrait: wider panel, label sits just above the panel
 		if panel:
 			panel.offset_left = -230
@@ -365,6 +453,13 @@ func _open_quest_list_screen() -> void:
 	panel.offset_right  =  width / 2.0
 	panel.offset_top    = -height / 2.0
 	panel.offset_bottom =  height / 2.0
+	if _phone:
+		# Phones: the list uses the whole screen, so more quests show at once.
+		panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+		panel.offset_left = 16
+		panel.offset_right = -16
+		panel.offset_top = 12
+		panel.offset_bottom = -12
 
 	var ps = StyleBoxFlat.new()
 	ps.bg_color              = Color(0.04, 0.07, 0.16, 0.95)
@@ -423,6 +518,23 @@ func _open_quest_list_screen() -> void:
 		if m_panel: m_panel.visible = true
 	)
 	top_header.add_child(close_btn)
+	if _phone:
+		# Mobile UI concept: no frame, the screen's own dark background, "‹  Quests" at the top-left.
+		var screen_bg := ColorRect.new()
+		screen_bg.color = Color(0.027, 0.063, 0.149)
+		screen_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_quest_list_overlay.add_child(screen_bg)
+		_quest_list_overlay.move_child(screen_bg, 0)
+		panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		top_header.add_theme_constant_override("separation", 14)
+		top_header.move_child(close_btn, 0)
+		close_btn.text = "‹"
+		PhoneStyle.button(close_btn, &"default", 24)
+		close_btn.custom_minimum_size = Vector2(52, 52)
+		title_lbl.text = "Quests"
+		title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		title_lbl.add_theme_font_override("font", PhoneStyle.font(800))
+		title_lbl.add_theme_font_size_override("font_size", 28)
 
 	# Filter Bar: [ All Quests ] | [ COC 1 ] | [ COC 2 ] | [ COC 3 ] | [ COC 4 ] | [ Mission ]
 	var filter_scroll = ScrollContainer.new()
@@ -451,7 +563,8 @@ func _open_quest_list_screen() -> void:
 
 	_update_filter_button_styles()
 
-	vbox.add_child(HSeparator.new())
+	if not _phone:
+		vbox.add_child(HSeparator.new())
 
 	# Scrollable Quest List
 	var scroll_container = ScrollContainer.new()
@@ -477,6 +590,9 @@ func _update_filter_button_styles() -> void:
 	if not filter_hbox: return
 
 	for child in filter_hbox.get_children():
+		if child is Button and _phone:
+			PhoneStyle.tab(child, child.text == _selected_filter)
+			continue
 		if child is Button:
 			var btn_text = child.text
 			var is_active = (btn_text == _selected_filter)
@@ -535,6 +651,82 @@ func _locked_by(index: int) -> String:
 	return String(prev["name"])
 
 
+func _enter_quest(q_id: int) -> void:
+	Global.play_click()
+	if _quest_list_overlay: _quest_list_overlay.queue_free()
+	Global.reset_mode_states()
+	Global.approached_quest_model = false
+	Global.active_simulator_quest = q_id
+	Global.show_quest_intro = true
+	Global.is_pc_quest_mode = true
+	Global.stop_music()
+	if q_id in [31, 32, 33, 34, 35, 36, 37, 38, 39, 41, 42, 43, 47]:
+		LoadingScreen.go("res://scenes/ServerScene.tscn")
+	elif q_id in [11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 44, 45, 46, 48, 49]:
+		LoadingScreen.go("res://scenes/COC_1/COC_Base.tscn")
+	else:
+		LoadingScreen.go("res://scenes/quest.tscn")
+
+
+## Phones: one quest as a row of the mobile UI concept: COC chip, name over a progress bar, status,
+## and the action button at the right end (Play when done, Continue, Start, or Locked).
+func _phone_quest_row(q: Dictionary, progress_val: float, locked_by: String) -> Control:
+	var q_id: int = q["id"]
+	var full := String(q["name"])
+	var parts := full.split(" — ", false, 1)
+	var tag := parts[0] if parts.size() > 1 else ""
+	var title_text := parts[1] if parts.size() > 1 else full
+	var row_panel := PanelContainer.new()
+	row_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var st := PhoneStyle.glass(0)
+	st.content_margin_left = 16
+	st.content_margin_right = 16
+	st.content_margin_top = 12
+	st.content_margin_bottom = 12
+	row_panel.add_theme_stylebox_override("panel", st)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	row_panel.add_child(row)
+	var done := progress_val >= 100.0
+	var tag_chip := PhoneStyle.chip(tag if tag != "" else "Story", PhoneStyle.MUTED if locked_by != "" else PhoneStyle.ACCENT)
+	tag_chip.custom_minimum_size.x = 86
+	row.add_child(tag_chip)
+	var mid := VBoxContainer.new()
+	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mid.add_theme_constant_override("separation", 6)
+	row.add_child(mid)
+	var name_lbl := PhoneStyle.label(title_text, 17, PhoneStyle.TEXT, 700)
+	name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	mid.add_child(name_lbl)
+	if locked_by != "":
+		mid.add_child(PhoneStyle.label("🔒  Finish %s first" % locked_by.split(" — ")[0], 14, PhoneStyle.MUTED))
+	else:
+		mid.add_child(PhoneStyle.bar(progress_val, 100.0, PhoneStyle.GOOD if done else PhoneStyle.ACCENT))
+	var meta := "Done" if done else ("%d%%" % int(progress_val) if progress_val > 0.0 else "New")
+	var meta_lbl := PhoneStyle.label(meta, 14, PhoneStyle.GOOD if done else PhoneStyle.MUTED)
+	meta_lbl.custom_minimum_size.x = 52
+	meta_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(meta_lbl)
+	var btn := Button.new()
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.custom_minimum_size = Vector2(140, 56)
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if locked_by != "":
+		btn.text = "Locked"
+		PhoneStyle.button(btn, &"default", 16)
+		btn.disabled = true
+		row_panel.modulate = Color(1, 1, 1, 0.6)
+	elif done:
+		btn.text = "Play"
+		PhoneStyle.button(btn, &"cyan", 17)
+	else:
+		btn.text = "Continue" if progress_val > 0.0 else "Start"
+		PhoneStyle.button(btn, &"primary", 17)
+	btn.pressed.connect(_enter_quest.bind(q_id))
+	row.add_child(btn)
+	return row_panel
+
+
 func _rebuild_quest_list_items() -> void:
 	if not _quest_list_overlay or not is_instance_valid(_quest_list_overlay): return
 	var cards_vbox = _quest_list_overlay.find_child("CardsVBox", true, false)
@@ -558,6 +750,10 @@ func _rebuild_quest_list_items() -> void:
 		var progress_val = Global.get_quest_progress(q_id)
 		if q_id == 2 and Global.quest2_completed:
 			progress_val = maxf(progress_val, 100.0)
+
+		if _phone:
+			cards_vbox.add_child(_phone_quest_row(q, progress_val, locked_by))
+			continue
 
 		# Card Container
 		var card = PanelContainer.new()
@@ -685,22 +881,7 @@ func _rebuild_quest_list_items() -> void:
 			enter_btn.tooltip_text = "Finish \"%s\" first" % locked_by
 			card.modulate = Color(1, 1, 1, 0.55)
 
-		enter_btn.pressed.connect(func():
-			Global.play_click()
-			if _quest_list_overlay: _quest_list_overlay.queue_free()
-			Global.reset_mode_states()
-			Global.approached_quest_model = false
-			Global.active_simulator_quest = q_id
-			Global.show_quest_intro = true
-			Global.is_pc_quest_mode = true
-			Global.stop_music()
-			if q_id in [31, 32, 33, 34, 35, 36, 37, 38, 39, 41, 42, 43, 47]:
-				LoadingScreen.go("res://scenes/ServerScene.tscn")
-			elif q_id in [11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 44, 45, 46, 48, 49]:
-				LoadingScreen.go("res://scenes/COC_1/COC_Base.tscn")
-			else:
-				LoadingScreen.go("res://scenes/quest.tscn")
-		)
+		enter_btn.pressed.connect(_enter_quest.bind(q_id))
 
 	if count == 0:
 		var empty_lbl = Label.new()
@@ -950,7 +1131,7 @@ func _on_free_build_pressed() -> void:
 	Global.is_tutorial_mode = false
 	Global.is_free_build = true      # sandbox with every module (assembly, cabling, cleaning, BIOS/OS, server room)
 	Global.stop_music()
-	LoadingScreen.go("res://scenes/COC_1/COC_Base.tscn")
+	LoadingScreen.go(Global.FREE_BUILD_SCENE)
 
 # --- RANDOM QUESTS MODE BUTTON ---
 func _on_random_quest_pressed() -> void:

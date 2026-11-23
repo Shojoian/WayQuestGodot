@@ -43,6 +43,56 @@ func _ready() -> void:
 	Global.orientation_changed.connect(_update_layout)
 	_update_layout(Global.is_portrait)
 
+## Phones: the menu drawn like the mobile UI concept: a cyan-edged card, a big blue START, plain
+## How to Play and Settings, a red Exit, and the profile card in the same card style.
+func _phone_style(panel: Control, buttons: Node) -> void:
+	if panel:
+		panel.add_theme_stylebox_override("panel", PhoneStyle.card(18))
+		panel.custom_minimum_size.x = 360
+		# The buttons grow after this (MobileUI applies its touch sizes a frame later); keep the card
+		# wrapped around them instead of leaving Exit hanging below it.
+		if not panel.minimum_size_changed.is_connected(panel.reset_size):
+			panel.minimum_size_changed.connect(panel.reset_size)
+		panel.reset_size.call_deferred()
+		var margin := panel.get_node_or_null("MarginContainer") as MarginContainer
+		if margin:
+			for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+				margin.add_theme_constant_override(side, 0)
+	if buttons:
+		(buttons as BoxContainer).add_theme_constant_override("separation", 10)
+		for b in buttons.get_children():
+			if not (b is Button):
+				continue
+			var btn := b as Button
+			if btn.name.begins_with("Start"):
+				btn.text = "▶   START"
+				PhoneStyle.button(btn, &"primary", 21)
+				btn.custom_minimum_size.y = 62
+			elif btn.name.begins_with("Exit") or btn.name.begins_with("Quit"):
+				btn.text = "Exit"
+				PhoneStyle.button(btn, &"danger", 17)
+			elif btn.name.begins_with("Settings"):
+				btn.text = "Settings"
+				PhoneStyle.button(btn, &"default", 17)
+			elif btn.name.begins_with("HowToPlay"):
+				btn.text = "How to Play"
+				PhoneStyle.button(btn, &"default", 17)
+			else:
+				PhoneStyle.button(btn, &"default", 17)
+	if profile_card:
+		profile_card.add_theme_stylebox_override("panel", PhoneStyle.card(16))
+		for b in profile_card.find_children("*", "Button", true, false):
+			var pb := b as Button
+			if pb.flat:
+				continue
+			if "uiz" in pb.text:
+				PhoneStyle.button(pb, &"cyan", 15)
+			elif "ign out" in pb.text:
+				PhoneStyle.button(pb, &"ghost", 15)
+			else:
+				PhoneStyle.button(pb, &"default", 15)
+
+
 ## Icons on the buttons, a slide-in for them one after another and a tagline under the panel.
 func _polish() -> void:
 	var icons := {"Start": "▶", "HowToPlay": "❓", "Settings": "⚙", "Exit": "✕", "Quit": "✕", "Profile": "👤"}
@@ -170,6 +220,27 @@ func _update_layout(is_portrait: bool) -> void:
 			feedback_btn.offset_right = x1
 			feedback_btn.offset_top = 20
 			feedback_btn.offset_bottom = 76
+		# Phones (MobileUI): the screen is short, so the bigger menu goes in a left column under a
+		# smaller logo instead of growing up into it; the profile card keeps the top-right corner.
+		if Global.mobile_ui:
+			if title:
+				title.anchor_left = 0.3
+				title.anchor_right = 0.3
+				title.offset_left = -190
+				title.offset_right = 190
+				title.offset_top = 22
+				title.offset_bottom = 122
+			if panel:
+				panel.anchor_left = 0.3
+				panel.anchor_right = 0.3
+				panel.anchor_top = 0.0
+				panel.anchor_bottom = 0.0
+				panel.offset_left = -180
+				panel.offset_right = 180
+				panel.offset_top = 132
+				panel.offset_bottom = 132
+				panel.grow_vertical = Control.GROW_DIRECTION_END     # grows down to fit the buttons
+			_phone_style(panel, buttons)
 
 	# Add micro-animations to all buttons
 	if buttons:

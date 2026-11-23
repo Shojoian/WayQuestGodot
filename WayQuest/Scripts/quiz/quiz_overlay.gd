@@ -46,6 +46,9 @@ var _result_points: Label
 var _sync_label: Label
 var _retry_btn: Button
 var _continue_btn: Button
+## Phones held sideways (MobileUI): drawn like the mobile UI concept.
+var _phone := false
+var _choice_chips: Array[PanelContainer] = []
 
 
 ## pool: array of {id, question, choices[], answer(index), category?, points?}
@@ -146,13 +149,25 @@ func _show_question() -> void:
 	_progress.text = "Question %d of %d" % [_index + 1, _questions.size()]
 	var tag: String = q["coc"] if q["coc"] != "" and q["coc"] != "General" else q["category"]
 	_title.text = "⚡  Mission Quiz" + ("   ·   " + tag if tag != "" else "")
+	if _phone:
+		_title.text = ("Mission quiz" + ("  ·  " + tag if tag != "" else "")).to_upper()
+		var dots := ""
+		for d in _questions.size():
+			dots += ("●" if d <= _index else "○") + " "
+		_progress.text = "Question %d of %d  ·  %s" % [_index + 1, _questions.size(), dots.strip_edges()]
 	_question_label.text = q["question"]
 	for i in _choice_buttons.size():
 		var btn := _choice_buttons[i]
 		btn.visible = i < q["choices"].size()
 		btn.disabled = false
 		btn.text = "%d.   %s" % [i + 1, q["choices"][i]] if btn.visible else ""
-		_style_choice(btn, Color(0.08, 0.14, 0.28, 0.9), Color(0.0, 0.7, 1.0, 0.45))
+		if _phone and btn.visible:
+			btn.text = String(q["choices"][i])          # the number is in the chip
+			_set_chip(i, PhoneStyle.ACCENT)
+		if _phone:
+			_style_choice(btn, Color(0.102, 0.18, 0.353, 0.92), Color(0.353, 0.6, 1.0, 0.6))
+		else:
+			_style_choice(btn, Color(0.08, 0.14, 0.28, 0.9), Color(0.0, 0.7, 1.0, 0.45))
 	_feedback.text = ""
 	_next_btn.visible = false
 
@@ -172,6 +187,14 @@ func _on_choice(i: int) -> void:
 	_feedback.text = "✔  Correct!" if is_right else "✘  Not quite. The right answer is highlighted."
 	_feedback.add_theme_color_override("font_color", Color(0.3, 1.0, 0.6) if is_right else Color(1.0, 0.5, 0.5))
 	_next_btn.text = "Next  ▶" if _index < _questions.size() - 1 else "See my score  ✔"
+	if _phone:
+		var right_i := int(q["correct_index"])
+		_set_chip(right_i, PhoneStyle.GOOD)
+		_choice_buttons[right_i].text += "   ✓"
+		if not is_right:
+			_set_chip(i, PhoneStyle.BAD)
+		_feedback.text = ("Correct  ·  +%d points" % int(q["points"])) if is_right else "Not quite  ·  the right answer is in green"
+		_next_btn.text = "NEXT  ›" if _index < _questions.size() - 1 else "SEE MY SCORE  ›"
 	_next_btn.visible = true
 	GameAudio.play("toggle_on" if is_right else "error", -8.0)
 
@@ -286,7 +309,14 @@ func _build_ui() -> void:
 
 	_panel = PanelContainer.new()
 	var vp := get_viewport().get_visible_rect().size
-	_panel.custom_minimum_size = Vector2(minf(680.0, vp.x - 32.0), 0.0)
+	# Phones held sideways: wide panel, answers in a 2 x 2 grid of tall buttons, and the result line
+	# beside the Next button, so a question fits without scrolling.
+	var phone: bool = Global.mobile_ui != null and not Global.is_portrait
+	_phone = phone
+	_panel.custom_minimum_size = Vector2(minf(980.0 if phone else 680.0, vp.x - 32.0), 0.0)
+	if phone:
+		_panel.custom_minimum_size.x = vp.x - 80.0
+		dim.color = Color(0.012, 0.027, 0.07, 0.92)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.08, 0.1, 0.15, 0.97)
 	style.set_border_width_all(3)
@@ -308,12 +338,25 @@ func _build_ui() -> void:
 	_title = Label.new()
 	_title.add_theme_font_size_override("font_size", 20)
 	_title.add_theme_color_override("font_color", Color(0.35, 0.8, 1.0))
-	vbox.add_child(_title)
-
 	_progress = Label.new()
 	_progress.add_theme_font_size_override("font_size", 13)
 	_progress.add_theme_color_override("font_color", Color(0.7, 0.8, 0.9, 0.85))
-	vbox.add_child(_progress)
+	if phone:
+		# Concept: no frame; "MISSION QUIZ · COC 2" on the left, "Question 3 of 5 · ● ● ○" on the right.
+		_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		var head := HBoxContainer.new()
+		vbox.add_child(head)
+		_title.add_theme_font_override("font", PhoneStyle.font(700))
+		_title.add_theme_font_size_override("font_size", 14)
+		_title.add_theme_color_override("font_color", PhoneStyle.ACCENT)
+		_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(_title)
+		_progress.add_theme_font_size_override("font_size", 14)
+		_progress.add_theme_color_override("font_color", PhoneStyle.MUTED)
+		head.add_child(_progress)
+	else:
+		vbox.add_child(_title)
+		vbox.add_child(_progress)
 
 	_quiz_box = VBoxContainer.new()
 	_quiz_box.add_theme_constant_override("separation", 10)
@@ -326,25 +369,62 @@ func _build_ui() -> void:
 	_question_label.add_theme_color_override("font_color", Color.WHITE)
 	_quiz_box.add_child(_question_label)
 
+	var choices_box: Container = _quiz_box
+	if phone:
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 12)
+		grid.add_theme_constant_override("v_separation", 12)
+		_quiz_box.add_child(grid)
+		choices_box = grid
 	for i in 4:
 		var btn := Button.new()
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.custom_minimum_size = Vector2(0, 50)
+		btn.custom_minimum_size = Vector2(0, 78 if phone else 50)
 		btn.focus_mode = Control.FOCUS_NONE
-		btn.add_theme_font_size_override("font_size", 15)
+		btn.add_theme_font_size_override("font_size", 17 if phone else 15)
 		btn.add_theme_color_override("font_color", Color(0.85, 0.95, 1.0))
 		btn.add_theme_color_override("font_disabled_color", Color(0.9, 0.95, 1.0))
+		if phone:
+			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART     # long answers wrap inside the tile
+			btn.add_theme_font_override("font", PhoneStyle.font(600))
+			# The answer's number in a chip at the left, as in the concept.
+			var chip := PhoneStyle.chip(str(i + 1), PhoneStyle.ACCENT, 14)
+			chip.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+			chip.position = Vector2(16, -14)
+			chip.custom_minimum_size = Vector2(34, 28)
+			(chip.get_child(0) as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			btn.add_child(chip)
+			_choice_chips.append(chip)
 		btn.pressed.connect(_on_choice.bind(i))
-		_quiz_box.add_child(btn)
+		choices_box.add_child(btn)
 		_choice_buttons.append(btn)
+
+	var action_row: Container = _quiz_box
+	if phone:
+		action_row = HBoxContainer.new()
+		action_row.add_theme_constant_override("separation", 16)
+		_quiz_box.add_child(action_row)
 
 	_feedback = Label.new()
 	_feedback.add_theme_font_size_override("font_size", 15)
-	_quiz_box.add_child(_feedback)
+	if phone:
+		_feedback.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_feedback.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	action_row.add_child(_feedback)
 
 	_next_btn = _make_action_button("Next  ▶")
 	_next_btn.pressed.connect(_on_next)
-	_quiz_box.add_child(_next_btn)
+	if phone:
+		PhoneStyle.button(_next_btn, &"primary", 18)
+		_next_btn.custom_minimum_size = Vector2(240, 60)
+		_feedback.add_theme_font_override("font", PhoneStyle.font(600))
+		_feedback.add_theme_font_size_override("font_size", 17)
+		_question_label.add_theme_font_override("font", PhoneStyle.font(700))
+		_question_label.add_theme_font_size_override("font_size", 22)
+	action_row.add_child(_next_btn)
 
 	_later_btn = Button.new()
 	_later_btn.text = "Save for later"
@@ -386,6 +466,10 @@ func _build_ui() -> void:
 	_continue_btn.disabled = true
 	_continue_btn.pressed.connect(_on_continue)
 	_result_box.add_child(_continue_btn)
+	if phone:
+		PhoneStyle.button(_continue_btn, &"primary", 18)
+		PhoneStyle.button(_retry_btn, &"default", 17)
+		_result_title.add_theme_font_override("font", PhoneStyle.font(800))
 
 
 func _make_action_button(text: String) -> Button:
@@ -410,13 +494,24 @@ func _make_action_button(text: String) -> Button:
 	return btn
 
 
+func _set_chip(i: int, color: Color) -> void:
+	if i < 0 or i >= _choice_chips.size():
+		return
+	var chip := _choice_chips[i]
+	var s := chip.get_theme_stylebox("panel").duplicate() as StyleBoxFlat
+	s.bg_color = Color(color, 0.16)
+	s.border_color = Color(color, 0.7)
+	chip.add_theme_stylebox_override("panel", s)
+	(chip.get_child(0) as Label).add_theme_color_override("font_color", color)
+
+
 func _style_choice(btn: Button, bg: Color, border: Color) -> void:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg
 	s.set_border_width_all(2)
 	s.border_color = border
 	s.set_corner_radius_all(10)
-	s.content_margin_left = 14
+	s.content_margin_left = 64 if _phone else 14       # phones: room for the number chip
 	s.content_margin_right = 14
 	var hover := s.duplicate() as StyleBoxFlat
 	hover.bg_color = bg.lightened(0.12)

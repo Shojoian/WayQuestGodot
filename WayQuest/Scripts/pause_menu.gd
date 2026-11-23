@@ -190,6 +190,30 @@ func _ready() -> void:
 	resume_hint.add_theme_font_size_override("font_size", 12)
 	resume_hint.add_theme_color_override("font_color", Color(0.7, 0.8, 0.9, 0.7))
 	pause_vbox.add_child(resume_hint)
+	if Global.mobile_ui:
+		resume_hint.visible = false            # there is no Esc key on a phone
+		# Mobile UI concept: "Paused" inside the card, blue Resume, red Back to main menu.
+		pause_panel.add_theme_stylebox_override("panel", PhoneStyle.card(22))
+		pause_margin.add_theme_constant_override("margin_left", 0)
+		pause_margin.add_theme_constant_override("margin_right", 0)
+		pause_margin.add_theme_constant_override("margin_top", 0)
+		pause_margin.add_theme_constant_override("margin_bottom", 0)
+		pause_vbox.add_theme_constant_override("separation", 10)
+		var heading := PhoneStyle.heading("Paused", 28)
+		pause_vbox.add_child(heading)
+		pause_vbox.move_child(heading, 0)
+		btn_resume.text = "▶   Resume"
+		PhoneStyle.button(btn_resume, &"primary", 20)
+		btn_resume.custom_minimum_size.y = 62
+		btn_settings.text = "Settings"
+		PhoneStyle.button(btn_settings, &"default", 17)
+		for b in pause_vbox.get_children():
+			if b is Button and b.text == "PROFILE":
+				b.text = "Profile & Leaderboard"
+				PhoneStyle.button(b, &"default", 17)
+		btn_menu.text = "Back to main menu"
+		PhoneStyle.button(btn_menu, &"danger", 17)
+		_phone_pause_layout()
 	
 	# -----------------------------------
 	# 3. PROFILE PANEL  (premium redesign)
@@ -489,6 +513,77 @@ func _ready() -> void:
 	add_child(leaderboard_http)
 	leaderboard_http.request_completed.connect(_on_leaderboard_loaded)
 
+## Phones held sideways (MobileUI): title and buttons in a left column, and a card on the right with
+## the mission on screen (steps done, the next step) and the player's level, so pausing also shows
+## where you are.
+var _mission_card: Control = null
+
+
+func _phone_pause_layout() -> void:
+	if Global.is_portrait:
+		return
+	pause_title.visible = false                  # "Paused" is the card's own heading on phones
+	pause_panel.anchor_left = 0.0
+	pause_panel.anchor_right = 0.0
+	pause_panel.anchor_top = 0.5
+	pause_panel.anchor_bottom = 0.5
+	pause_panel.offset_left = 60
+	pause_panel.offset_right = 440
+	pause_panel.offset_top = 0
+	pause_panel.offset_bottom = 0
+	pause_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+
+	var card := PanelContainer.new()
+	card.name = "MissionCard"
+	card.add_theme_stylebox_override("panel", PhoneStyle.card(22))
+	card.anchor_left = 1.0
+	card.anchor_right = 1.0
+	card.anchor_top = 0.5
+	card.anchor_bottom = 0.5
+	card.offset_left = -480
+	card.offset_right = -60
+	card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	card.grow_vertical = Control.GROW_DIRECTION_BOTH
+	add_child(card)
+	_mission_card = card
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	card.add_child(v)
+
+	var m: Dictionary = Global.mobile_ui.call("mission_summary")
+	var xp: int = Global.logged_in_xp
+	var tiles := HBoxContainer.new()
+	tiles.add_theme_constant_override("separation", 10)
+	if not m.is_empty():
+		var done: int = m["done"]
+		var total: int = m["total"]
+		v.add_child(PhoneStyle.eyebrow("This mission"))
+		var title := PhoneStyle.label(String(m["title"]) if String(m["title"]) != "" else "Mission", 20, PhoneStyle.TEXT, 700)
+		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(title)
+		v.add_child(PhoneStyle.bar(float(done), float(maxi(total, 1)), PhoneStyle.GOOD if done >= total else PhoneStyle.ACCENT))
+		if String(m["current"]) != "":
+			var next := PhoneStyle.label("Next:  " + String(m["current"]), 16, PhoneStyle.TEXT)
+			next.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			v.add_child(next)
+		tiles.add_child(PhoneStyle.tile("%d/%d" % [done, total], "Steps", PhoneStyle.GOOD))
+	else:
+		v.add_child(PhoneStyle.eyebrow("Your progress"))
+		var who := PhoneStyle.label(Global.logged_in_full_name if Global.is_logged_in() else "Guest", 20, PhoneStyle.TEXT, 700)
+		who.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		v.add_child(who)
+	tiles.add_child(PhoneStyle.tile("LV %d" % (xp / ProfileScreen.TIER_XP + 1), "Level", PhoneStyle.WARN))
+	tiles.add_child(PhoneStyle.tile(ProfileScreen._thousands(xp), "XP", PhoneStyle.ACCENT))
+	v.add_child(tiles)
+	# The trackers draw above the pause menu; this card already shows their progress.
+	Global.mobile_ui.call("set_trackers_hidden", true)
+
+
+func _exit_tree() -> void:
+	if _mission_card and Global.mobile_ui:
+		Global.mobile_ui.call("set_trackers_hidden", false)
+
+
 func _style_button(btn: Button, normal: StyleBox, hover: StyleBox, pressed: StyleBox) -> void:
 	btn.add_theme_stylebox_override("normal", normal)
 	btn.add_theme_stylebox_override("hover", hover)
@@ -523,6 +618,8 @@ func _on_settings_pressed() -> void:
 	settings.connect("closed", _on_settings_back_pressed)
 	pause_title.visible = false
 	pause_panel.visible = false
+	if _mission_card:
+		_mission_card.visible = false
 	_settings_screen = settings
 	add_child(settings)
 
@@ -531,6 +628,8 @@ func _on_settings_back_pressed() -> void:
 	_settings_screen = null
 	pause_title.visible = true
 	pause_panel.visible = true
+	if _mission_card:
+		_mission_card.visible = true
 
 
 func _on_back_to_menu_pressed() -> void:
@@ -558,7 +657,21 @@ func _unhandled_input(event: InputEvent) -> void:
 func _on_profile_pressed() -> void:
 	# The profile (overview, quiz history, COC progress, leaderboard) lives in ProfileScreen now.
 	Global.play_click()
-	ProfileScreen.open(self)
+	var screen := ProfileScreen.open(self)
+	# The profile draws on layer 90, below this menu (100): lift it above, and hide the pause UI
+	# while it is open so the two do not show through each other.
+	screen.layer = layer + 1
+	for n in [pause_title, pause_panel, _mission_card]:
+		if n:
+			(n as CanvasItem).visible = false
+	screen.tree_exited.connect(func():
+		if not is_inside_tree():
+			return
+		pause_panel.visible = true
+		if _mission_card:
+			_mission_card.visible = true
+		else:
+			pause_title.visible = true)
 
 func _on_leaderboard_loaded(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:

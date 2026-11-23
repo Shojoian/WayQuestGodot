@@ -110,6 +110,7 @@ func _open_admin_tools(root: Control) -> void:
 		var b := UI.flat_button("  " + spec[1], UI.TEXT, UI.BUTTON_BG, 13)
 		b.name = spec[0]
 		b.custom_minimum_size.y = 36
+		PC_ICONS.apply(b, spec[1])
 		var run: Callable = spec[2]
 		b.pressed.connect(func():
 			win.queue_free()

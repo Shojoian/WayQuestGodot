@@ -68,6 +68,19 @@ func _initialize() -> void:
 		t.set_color("font_disabled_color", cls, Color(TEXT, 0.4))
 		t.set_constant("h_separation", cls, 8)
 	t.set_stylebox("normal_mirrored", "OptionButton", _flat(BG_RAISED, BORDER))
+	# The drawn WayQuest UI button (assets/ui/btn_secondary.png) for every plain button
+	var kit := preload("res://Scripts/ui/UiKit.gd")
+	for cls in ["Button", "MenuButton"]:
+		for st in [["normal", Color.WHITE], ["hover", Color(1.15, 1.15, 1.2)], ["pressed", Color(0.8, 0.8, 0.85)], ["disabled", Color(0.7, 0.7, 0.75, 0.5)]]:
+			var tb: StyleBox = kit.box(&"secondary", -1, st[1])
+			tb.content_margin_left = 14
+			tb.content_margin_right = 14
+			tb.content_margin_top = 9
+			tb.content_margin_bottom = 9
+			t.set_stylebox(st[0], cls, tb)
+	# Check boxes: the drawn boxes (assets/ui/check_on.png / check_off.png)
+	t.set_icon("checked", "CheckBox", kit.texture("check_on"))
+	t.set_icon("unchecked", "CheckBox", kit.texture("check_off"))
 
 	for cls in ["CheckBox", "CheckButton"]:
 		t.set_color("font_color", cls, TEXT)
@@ -107,6 +120,13 @@ func _initialize() -> void:
 	# Sliders / progress
 	for cls in ["HSlider", "VSlider"]:
 		t.set_stylebox("slider", cls, _flat(Color(0.12, 0.18, 0.3, 0.9), Color(0, 0, 0, 0), 0, 4, 0, 3))
+		if cls == "HSlider":
+			var track: StyleBox = kit.box(&"track")
+			track.content_margin_top = 3
+			track.content_margin_bottom = 3
+			t.set_stylebox("slider", cls, track)              # the drawn track and knob (assets/ui)
+			t.set_icon("grabber", cls, kit.texture("slider_knob"))
+			t.set_icon("grabber_highlight", cls, kit.texture("slider_knob"))
 		t.set_stylebox("grabber_area", cls, _flat(ACCENT, Color(0, 0, 0, 0), 0, 4, 0, 3))
 		t.set_stylebox("grabber_area_highlight", cls, _flat(ACCENT.lightened(0.2), Color(0, 0, 0, 0), 0, 4, 0, 3))
 	t.set_stylebox("background", "ProgressBar", _flat(Color(0.1, 0.15, 0.26, 0.9), Color(0, 0, 0, 0), 0, 8, 0, 0))

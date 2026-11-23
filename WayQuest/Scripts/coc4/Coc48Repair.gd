@@ -587,6 +587,7 @@ func open_admin_tools() -> void:
 		var b := UI.flat_button("  " + spec[1], UI.TEXT, UI.BUTTON_BG, 13)
 		b.name = spec[0]
 		b.custom_minimum_size.y = 36
+		preload("res://Scripts/ui/PcIcons.gd").apply(b, spec[1])
 		b.pressed.connect(spec[2])
 		body.add_child(b)
 

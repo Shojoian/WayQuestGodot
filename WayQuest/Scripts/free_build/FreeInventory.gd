@@ -68,6 +68,7 @@ func setup(h: Node3D) -> void:
 		_restore_pcs.call_deferred()
 	Global.practice_returning = false
 	name = "FreeInventory"
+	add_to_group(&"free_build_sheet")
 	layer = 96
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_root = Control.new()
@@ -149,6 +150,12 @@ func is_open() -> bool:
 	return _window != null
 
 
+## Only one Free Build panel at a time (see FreeActivities.close_sheet).
+func close_sheet(except: Node = null) -> void:
+	if except != self and is_open():
+		close()
+
+
 func toggle() -> void:
 	if is_open():
 		close()
@@ -163,6 +170,7 @@ func open_cabinet() -> void:
 func _open(at_cabinet: bool) -> void:
 	if is_open() or _host._any_monitor_open():
 		return
+	get_tree().call_group(&"free_build_sheet", &"close_sheet", self)
 	Global.play_click()
 	_at_cabinet = at_cabinet
 	_picking_cable = false
@@ -204,18 +212,44 @@ func _redraw() -> void:
 	_window.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_window.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_root.add_child(_window)
+	var phone: bool = Global.mobile_ui != null
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
-	_window.add_child(v)
 	var head := HBoxContainer.new()
-	v.add_child(head)
 	var title := UITheme.label(_title(), 18, UITheme.ACCENT)
+	if phone:
+		# Phones: a full-screen sheet that scrolls, instead of the whole cabinet shrunk to fit.
+		_window.add_theme_stylebox_override("panel", PhoneStyle.card(18))
+		_window.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_window.offset_left = 20
+		_window.offset_right = -20
+		_window.offset_top = 14
+		_window.offset_bottom = -14
+		var outer := VBoxContainer.new()
+		outer.add_theme_constant_override("separation", 10)
+		_window.add_child(outer)
+		outer.add_child(head)
+		var scroll := ScrollContainer.new()
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		outer.add_child(scroll)
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroll.add_child(v)
+		title.free()
+		title = PhoneStyle.heading(_title(), 24)
+	else:
+		_window.add_child(v)
+		v.add_child(head)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 	var shut := Button.new()
 	shut.name = "CloseInventory"
 	shut.text = " ✕ "
 	UITheme.button(shut, &"secondary", 13)
+	if phone:
+		shut.text = "✕"
+		PhoneStyle.button(shut, &"default", 20)
+		shut.custom_minimum_size = Vector2(52, 52)
 	shut.focus_mode = Control.FOCUS_NONE
 	shut.pressed.connect(close)
 	head.add_child(shut)
@@ -232,6 +266,8 @@ func _redraw() -> void:
 		var note := UITheme.label(_note, 13, Color(1.0, 0.75, 0.3))
 		note.name = "InventoryNote"
 		v.add_child(note)
+	if phone:
+		return
 	_window.reset_size()
 	var fit := minf(1.0, minf(_root.size.x * 0.96 / _window.size.x, _root.size.y * 0.94 / _window.size.y))
 	_window.scale = Vector2.ONE * fit
@@ -344,7 +380,7 @@ func _tile(node_name: String, text: String, icon: String, w: int, h: int) -> But
 		var words := UITheme.label(text, 10)
 		words.name = "Words"
 		words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		words.clip_text = true
+		words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART     # long names ("Protective Gloves") go on two lines, not cut
 		words.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.add_child(words)
 	return b
@@ -593,7 +629,9 @@ func _dress() -> void:
 func _process(_delta: float) -> void:
 	if _host == null:
 		return
-	_button.visible = not _host._any_monitor_open() and not is_open()
+	var ws := _host.get_node_or_null("UI/FreeBuildWorkshop")
+	_button.visible = not _host._any_monitor_open() and not is_open() and not (ws and ws.is_open())
+	layer = 98 if (Global.mobile_ui and is_open()) else 96     # phones: an open sheet covers the other buttons
 	_hide_old_ui()
 	_follow_parts()
 	if equipped != "" and TOOLS.has(equipped) and TOOLS[equipped][2] == "clean" and _host._active_cleaning_tool == "":

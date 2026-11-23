@@ -55,6 +55,8 @@ func _ready() -> void:
 	_add_show_password(password_field)
 	_add_show_password(reg_password, reg_confirm_pw)
 	_add_net_status()
+	if Global.mobile_ui:
+		_phone_style()
 
 	Global.register_buttons(self)
 	Global.start_music()
@@ -212,6 +214,12 @@ func _update_layout(is_portrait: bool) -> void:
 	var top: float = logo_top + logo_h + 6.0
 	if _touch and kb_vp > 1.0:
 		top = 8.0                                         # keyboard up: all the room goes to the form
+	# Phones with the bigger UI (MobileUI), sideways and no keyboard: logo on the left, the form on
+	# the right with the whole height, so Sign In is on screen without scrolling.
+	var side: bool = Global.mobile_ui != null and not is_portrait and kb_vp <= 1.0
+	if side:
+		top = 8.0
+		logo_h = 130.0
 	var avail: float = size.y - top - 12.0 - kb_vp
 	# Each card is as tall as its content, but never taller than the room left (then it scrolls).
 	for card in [login_card, reg_card]:
@@ -222,14 +230,21 @@ func _update_layout(is_portrait: bool) -> void:
 	login_card.custom_minimum_size.x = minf(card_w, size.x - 32)
 	var reg_w: float = 560.0 if _touch else 460.0
 	reg_card.custom_minimum_size.x = minf(reg_w, size.x - 32)
+	if side:
+		var room: float = size.x * 0.58 - 32.0          # the right-hand part of the screen
+		login_card.custom_minimum_size.x = minf(card_w, room)
+		reg_card.custom_minimum_size.x = minf(reg_w, room)
 	for panel in [login_panel, register_panel]:
 		panel.offset_top = top
+		panel.anchor_left = 0.42 if side else 0.0
 	if title_logo:
 		var logo_w: float = logo_h * 2.4
+		title_logo.anchor_left = 0.21 if side else 0.5
+		title_logo.anchor_right = title_logo.anchor_left
 		title_logo.offset_left = -logo_w / 2
 		title_logo.offset_right = logo_w / 2
-		title_logo.offset_top = logo_top
-		title_logo.offset_bottom = logo_top + logo_h
+		title_logo.offset_top = (size.y - logo_h) * 0.5 if side else logo_top
+		title_logo.offset_bottom = title_logo.offset_top + logo_h
 		title_logo.visible = not (_touch and kb_vp > 1.0)
 
 
@@ -355,6 +370,34 @@ func _set_reg_status(msg: String, is_error: bool) -> void:
 func _go_to_game() -> void:
 	Global.stop_music()
 	Global.change_scene_smooth(SPLASH_SCENE, 0.4, 0.4)
+
+## Phones: the sign-in and register cards drawn like the mobile UI concept: cyan-edged card, white
+## heading, blue Sign In, plain-text link to the other form.
+func _phone_style() -> void:
+	for card in [$LoginPanel.find_child("PanelCard", true, false), $RegisterPanel.find_child("PanelCard", true, false)]:
+		if card:
+			(card as Control).add_theme_stylebox_override("panel", PhoneStyle.card(22))
+	for lbl_name in ["SubtitleLabel", "TitleLabel"]:
+		for panel in [$LoginPanel, $RegisterPanel]:
+			var l := panel.find_child(lbl_name, true, false) as Label
+			if l:
+				l.add_theme_font_override("font", PhoneStyle.font(800))
+				l.add_theme_font_size_override("font_size", 22)
+				l.add_theme_color_override("font_color", PhoneStyle.TEXT)
+				l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var sub := $LoginPanel.find_child("SubtitleLabel", true, false) as Label
+	if sub:
+		sub.text = "Sign in"
+	for b in [login_btn, reg_submit_btn]:
+		if b:
+			PhoneStyle.button(b, &"primary", 18)
+			b.custom_minimum_size.y = 56
+	for b in [register_link, reg_back_btn]:
+		if b:
+			PhoneStyle.button(b, &"ghost", 16)
+	if register_link:
+		register_link.text = "Create an account"
+
 
 func _enhance_ui_styling() -> void:
 	# Wrap VBoxes in ScrollContainers for mobile responsiveness
