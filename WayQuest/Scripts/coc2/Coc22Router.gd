@@ -10,6 +10,7 @@ var wan_done := false
 var security_done := false
 var _host: Node = null
 var _wan_values := {"type": 0, "ip": "", "mask": "", "gateway": "", "dns": ""}
+var _drafts := {}          # what is typed but not saved yet: kept when the player looks at another page
 var _firewall := false
 var _remote := true
 
@@ -24,12 +25,18 @@ func holding_cable() -> bool:
 	return cm != null and cm.held_connector != null and is_instance_valid(cm.held_connector)
 
 
+## The plug lies on the thumb and the hand is lifted above the dialog box (inside the fist none of it showed).
+const PLUG_ON_THUMB := Vector3(-0.06, 0.02, 0.02)      # socket space
+const PLUG_ENLARGE := 1.3
+const PLUG_RAISE := Vector3(-0.04, 0.12, -0.02)
+
+var _raised := false
 var _plug_state := []
 var _table2_shown := false
 
 func _process(_delta: float) -> void:
-	# Connecting the LAN cable also brings up the run to table 2
-	if not _table2_shown and _host._coc2_2_tasks_status.size() > 0 and _host._coc2_2_tasks_status[0]:
+	# The run to table 2 is the work of COC 2.1: it is there from the start
+	if not _table2_shown:
 		_table2_shown = true
 		var socket: Node3D = _host.coc2_table2_cable()
 		if socket:
@@ -40,14 +47,30 @@ func _process(_delta: float) -> void:
 	if not _plug_state.is_empty() and state != _plug_state:
 		_host._arm_action(&"Insert")
 	_plug_state = state
-	if not holding_cable():
-		return
-	var plug: Node3D = _host.get_node("CableManager").held_connector
 	var arms = _host.get("_arms_node")
-	if plug.has_meta("coc22_in_hand") or arms == null or not arms.has_method("hold_item"):
+	if arms == null or not arms.has_method("hold_item"):
+		return
+	if not holding_cable():
+		if _raised:
+			_raised = false
+			arms.hold_raise = Vector3.ZERO
+			_host.coc_prompt_text = ""
+		return
+	_raised = true
+	arms.hold_raise = PLUG_RAISE
+	# The dialog box says which end is next, until the player aims at that socket
+	if _host.hovered_server_button in ["ROUTER_RJ45_SOCKET", "PC_MAIN_RJ45_SOCKET"]:
+		_host.coc_prompt_text = ""
+	elif not _host.rj45_main_router_plugged:
+		_host.coc_prompt_text = "Next: plug the cable into the router (Point A)."
+	else:
+		_host.coc_prompt_text = "Next: plug the other end into the PC socket (Point B)."
+	var plug: Node3D = _host.get_node("CableManager").held_connector
+	if plug.has_meta("coc22_in_hand"):
 		return
 	plug.set_meta("coc22_in_hand", true)
 	arms.hold_item(plug, "lan_cable")
+	plug.transform = Transform3D(plug.transform.basis * PLUG_ENLARGE, plug.position + PLUG_ON_THUMB)
 
 
 func all_done() -> bool:
@@ -95,7 +118,8 @@ func _field(grid: GridContainer, label: String, value: String, field_name: Strin
 	grid.add_child(l)
 	var e := LineEdit.new()
 	e.name = field_name
-	e.text = value
+	e.text = _drafts.get(field_name, value)
+	e.text_changed.connect(func(t): _drafts[field_name] = t)
 	e.custom_minimum_size.x = 240
 	grid.add_child(e)
 	return e
@@ -116,6 +140,8 @@ func _result(m: Label, text: String, ok: bool) -> void:
 
 
 func _show_wan(body: PanelContainer) -> void:
+	if _host.is_coc2_2 and _host._too_early(5):
+		return
 	var v := _page(body, "Network → WAN Setup")
 	var note := Label.new()
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -136,7 +162,8 @@ Gateway %s, DNS %s" % [ISP["ip"], ISP["mask"], ISP["gateway"], ISP["dns"]]
 	kind.add_item("Dynamic IP (DHCP)")
 	kind.add_item("Static IP")
 	kind.add_item("PPPoE")
-	kind.select(_wan_values["type"])
+	kind.select(_drafts.get("WanType", _wan_values["type"]))
+	kind.item_selected.connect(func(i): _drafts["WanType"] = i)
 	grid.add_child(kind)
 	var ip := _field(grid, "WAN IP Address:", _wan_values["ip"], "WanIP")
 	var mask := _field(grid, "Subnet Mask:", _wan_values["mask"], "WanMask")
@@ -159,16 +186,20 @@ Gateway %s, DNS %s" % [ISP["ip"], ISP["mask"], ISP["gateway"], ISP["dns"]]
 
 
 func _show_security(body: PanelContainer) -> void:
+	if _host.is_coc2_2 and _host._too_early(6):
+		return
 	var v := _page(body, "Security → Firewall & Administration")
 	var fw := CheckBox.new()
 	fw.name = "Firewall"
 	fw.text = " Enable SPI Firewall"
 	fw.button_pressed = _firewall
+	fw.toggled.connect(func(on): _firewall = on)
 	v.add_child(fw)
 	var remote := CheckBox.new()
 	remote.name = "Remote"
 	remote.text = " Allow remote management from the internet (WAN)"
 	remote.button_pressed = _remote
+	remote.toggled.connect(func(on): _remote = on)
 	v.add_child(remote)
 	var grid := GridContainer.new()
 	grid.columns = 2

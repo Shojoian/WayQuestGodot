@@ -15,8 +15,10 @@ class_name TouchJoystick
 @export var radius: float = 80.0
 ## Below this fraction of `radius` the stick reports zero.
 @export_range(0.0, 0.9) var deadzone: float = 0.12
-## If true the pad jumps to where the finger lands inside this control.
+## If true the pad jumps to where the finger lands inside this control (unless Settings > Joystick lock is on).
 @export var floating: bool = true
+## Locked: how far from the pad's centre a touch still takes the stick (times `radius`).
+const LOCK_REACH := 1.8
 
 @onready var _pad: TextureRect = $Pad
 @onready var _nub: TextureRect = $Pad/Nub
@@ -41,9 +43,9 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
-		if touch.pressed and _touch_index == -1 and get_global_rect().has_point(touch.position):
+		if touch.pressed and _touch_index == -1 and get_global_rect().has_point(touch.position) and (not Global.joystick_lock or _near_pad(touch.position)):
 			_touch_index = touch.index
-			if floating:
+			if floating and not Global.joystick_lock:
 				_pad.position = (touch.position - global_position) - _pad.size * 0.5
 			_pad.modulate.a = 0.9
 			_update_stick(touch.position)
@@ -56,6 +58,10 @@ func _input(event: InputEvent) -> void:
 		if drag.index == _touch_index:
 			_update_stick(drag.position)
 			get_viewport().set_input_as_handled()
+
+
+func _near_pad(at: Vector2) -> bool:
+	return at.distance_to(_pad.global_position + _pad.size * 0.5) <= radius * LOCK_REACH
 
 
 ## Drops the stick back to centre and releases all move actions.

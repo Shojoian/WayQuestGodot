@@ -667,6 +667,10 @@ func _fit_trackers() -> void:
 	for t in _trackers:
 		var found: Array = [t] if t is Control else (t as Node).get_children().filter(func(k): return k is Control)
 		for k: Control in found:
+			if k.has_meta(&"mobile_ui_folded"):      # MobileUI fits these itself (smaller text, not a scale)
+				if k.scale != Vector2.ONE:
+					k.scale = Vector2.ONE
+				continue
 			if k.size.y > view_h * 0.9:      # a full-screen root: the panel is inside it
 				panels.append_array(k.get_children().filter(func(q): return q is Control and q.size.y < view_h * 0.9))
 			else:

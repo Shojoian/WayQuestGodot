@@ -324,6 +324,8 @@ func _monitor_root() -> Control:
 
 
 func _open_new_group() -> void:
+	if _host.is_coc3_3 and _host._too_early(5):
+		return
 	var win := UI.light_window(_monitor_root(), "COC33_NewGroup", "New Object - Group", Vector2(420, 250))
 	var body := win.get_meta("body") as VBoxContainer
 	body.add_child(UI.label("Create in: circuit.local/Users", 13))

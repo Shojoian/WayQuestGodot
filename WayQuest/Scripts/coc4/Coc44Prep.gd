@@ -303,10 +303,33 @@ func step(delta: float) -> void:
 			_state_key = key
 			_aim_prep()
 		_guide_44()
+		_phone_dialog()
 	elif host.is_coc4_5:
 		_cable_in_hand()
 	elif host.is_coc4_6:
 		_usb_in_hand()
+
+
+## Phones: while the tool bar is at the bottom, the dialog box is a small one at the top left.
+var _box_home: Array = []
+
+
+func _phone_dialog() -> void:
+	var box := host.get_node_or_null("UI/StatusPanel") as Control
+	var away: bool = Global.mobile_ui != null and host.get_node_or_null("UI/RobloxHotbarHUD") != null
+	if box == null or away == not _box_home.is_empty():
+		return
+	if not away:
+		for side in 4:
+			box.set_anchor_and_offset(side, _box_home[side], _box_home[4 + side], true)
+		_box_home = []
+		return
+	_box_home = [box.anchor_left, box.anchor_top, box.anchor_right, box.anchor_bottom, box.offset_left, box.offset_top, box.offset_right, box.offset_bottom]
+	box.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	box.offset_left = 10.0
+	box.offset_top = 12.0
+	box.offset_right = 290.0
+	box.offset_bottom = 84.0
 
 
 ## The blue dot over the next thing to aim at, once PPE is on.
@@ -348,14 +371,24 @@ func _cable_in_hand() -> void:
 		arms.hold_item(_rj45, "lan_cable")
 
 
-## COC 4.6: the USB drive in the fist, the same way as COC 1.2.
+## COC 4.6: the USB drive on the thumb, its connector forward, with the hand lifted above the dialog box
+## (inside the fist none of it showed).
+const USB_ON_THUMB := Vector3(-0.05, 0.02, 0.02)      # socket space
+const USB_ENLARGE := 1.3
+const USB_RAISE := Vector3(-0.04, 0.12, -0.02)
+
+
 func _usb_in_hand() -> void:
 	var usb = host.get("_coc4_6_held_usb_mesh")
 	_usb = usb if usb and is_instance_valid(usb) else null
 	var arms = host.get("_arms_node")
-	if _usb and arms and not _usb.has_meta("coc4_in_hand"):
+	if arms == null:
+		return
+	if _usb and not _usb.has_meta("coc4_in_hand"):
 		_usb.set_meta("coc4_in_hand", true)
 		arms.hold_item(_usb, "usb")
+		_usb.transform = Transform3D(_usb.transform.basis * USB_ENLARGE, _usb.position + USB_ON_THUMB)
+	arms.hold_raise = USB_RAISE if _usb else Vector3.ZERO
 
 
 var _rj45: Node3D = null
@@ -397,6 +430,8 @@ func idle_text() -> String:
 	if not s[2] and not ppe.clipped:
 		return "Next: clip the ESD strap to the Main PC case."
 	if not s[2]:
+		if Global.mobile_ui != null:
+			return ""          # phones: no box once the tools are in the hand
 		return "Next: keys 1-4 pick a tool, then hold the mouse on the dust at the blue dot."
 	if ppe.clipped:
 		return "Next: unclip the ESD strap."

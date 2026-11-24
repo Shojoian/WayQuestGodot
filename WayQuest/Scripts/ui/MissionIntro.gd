@@ -23,7 +23,7 @@ const INTROS := {
 	11: {
 		"title": "Disassemble & Assemble Desktop Hardware",
 		"about": "Take a desktop PC apart and put it back together the way a technician does, respecting which parts depend on each other.",
-		"steps": ["Read the spec card and safety rules, then take your tools from the toolbox", "Unplug the power and VGA cables, then sit at the workstation", "Disassemble the 9 PC components", "Apply thermal paste, reassemble the 9 components and reconnect the cables", "5S & 3Rs: return the tools and sort the waste into the right bins"],
+		"steps": ["Read the spec card and safety rules, then take your tools from the toolbox", "Unplug the power and VGA cables", "Take out the 9 PC components and put each one on Table 2", "Reassemble 7 components, apply thermal paste, fit the CPU cooler and the side panel, then reconnect the cables", "5S & 3Rs: return the tools and sort the waste into the right bins"],
 		"tip": "A part can only come out when no other part depends on it. The parts list shows what is locked.",
 	},
 	12: {
@@ -65,7 +65,7 @@ const INTROS := {
 	22: {
 		"title": "Configure Router / Wireless Access Point",
 		"about": "Connect a PC to the router and set up the wireless network from the router's web page.",
-		"steps": ["Plug the RJ45 cable into the router and the PC", "Turn on the UPS and the PC", "Open the browser and go to 192.168.0.1", "Log in as admin", "Set the wireless name and security key", "Set up the WAN and Security pages", "Check the IP settings in CMD"],
+		"steps": ["Plug the RJ45 cable into the router (Point A), then into the PC socket (Point B)", "Turn on the UPS and the PC", "Open the browser and go to 192.168.0.1", "Log in as admin", "Set the wireless name and security key", "Set up the WAN and Security pages", "Check the IP settings in CMD"],
 		"tip": "Use WPA2-PSK for the wireless security.",
 	},
 	23: {
@@ -83,7 +83,7 @@ const INTROS := {
 	25: {
 		"title": "Repeater, Final Inspection & Report",
 		"about": "Finish the job: fix the weak Wi-Fi area, inspect your work and hand it over.",
-		"steps": ["Check the Wi-Fi signal at the far end of the room", "Set up the repeater", "Check the signal again", "Inspect the installation against the manufacturer's instructions", "Fill in and sign the network installation report"],
+		"steps": ["Check the Wi-Fi signal at the far end of the room", "Set up the repeater", "Check the signal again", "Go to the router and inspect the installation against the manufacturer's instructions", "Fill in and sign the network installation report"],
 		"tip": "A repeater works best halfway between the router and the weak area, where it still has a good signal.",
 	},
 	31: {

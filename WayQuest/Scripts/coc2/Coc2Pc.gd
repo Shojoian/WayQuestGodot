@@ -128,6 +128,8 @@ func add_properties_button(parent: Control, root: Control, adapter: String, stat
 
 ## `static_ip` true: the job wants the address typed in. False: obtained automatically from DHCP.
 func open_ipv4(root: Control, adapter: String, static_ip: bool) -> void:
+	if (_host.is_coc2_3 and _host._too_early(2)) or (_host.is_coc2_4 and _host._too_early(1)):
+		return
 	var win := UI.light_window(root, "COC2_IPv4", "%s: IPv4 Properties" % adapter, Vector2(470, 400))
 	var body := win.get_meta("body") as VBoxContainer
 	var group := ButtonGroup.new()

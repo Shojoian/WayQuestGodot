@@ -192,6 +192,8 @@ func _build_controls_section() -> void:
 		rb.pressed.connect(_on_dominant_hand_chosen.bind(h))
 		hand_row.add_child(rb)
 	_right.add_child(HSeparator.new())
+	if Global.mobile_ui:
+		_right.add_child(_check("Joystick lock (it stays in one place)", Global.joystick_lock, func(on): Global.joystick_lock = on))
 	_right.add_child(_check("View bobbing (head sway when walking)", Global.view_bobbing, func(on): Global.view_bobbing = on))
 	_right.add_child(_check("Camera shake (placing parts, finishing a mission)", Global.camera_shake, func(on): Global.camera_shake = on))
 	_right.add_child(_check("Vibration (notifications, phone and gamepad)", Global.vibration_enabled, func(on):

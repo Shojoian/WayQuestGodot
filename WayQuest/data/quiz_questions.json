@@ -1501,6 +1501,552 @@
       "coc": "General",
       "quiz_id": 900499,
       "db_id": 904099
+    },
+    {
+      "id": "c12-05",
+      "coc": "COC 1.2",
+      "category": "Operating Systems",
+      "question": "After copying the installer, why do you open This PC and check drive E:?",
+      "choices": [
+        "To make the USB read-only",
+        "To change the PC's boot order",
+        "To confirm the USB was detected and holds the files",
+        "To speed up the USB port"
+      ],
+      "answer": 2,
+      "grade_as": "c13-01"
+    },
+    {
+      "id": "c22-05",
+      "coc": "COC 2.2",
+      "category": "Networking",
+      "question": "Why is the router opened by typing 192.168.0.1 in the browser?",
+      "choices": [
+        "It is the address of the internet provider",
+        "It is the router's own address for its settings page",
+        "It is the name of the Wi-Fi network",
+        "It is the PC's MAC address"
+      ],
+      "answer": 1,
+      "grade_as": "c21-01"
+    },
+    {
+      "id": "c23-05",
+      "coc": "COC 2.3",
+      "category": "Networking",
+      "question": "What does \"Obtain an IP address automatically\" make a PC use?",
+      "choices": [
+        "A static IP address",
+        "A DNS record",
+        "DHCP",
+        "A MAC filter"
+      ],
+      "answer": 2,
+      "grade_as": "c21-02"
+    },
+    {
+      "id": "c24-05",
+      "coc": "COC 2.4",
+      "category": "Networking",
+      "question": "Pinging the default gateway works but 8.8.8.8 does not. Where is the problem most likely?",
+      "choices": [
+        "In the PC's LAN card",
+        "In the cable from the PC to the router",
+        "In the PC's keyboard driver",
+        "Between the router and the internet"
+      ],
+      "answer": 3,
+      "grade_as": "c21-03"
+    },
+    {
+      "id": "c31-05",
+      "coc": "COC 3.1",
+      "category": "Server",
+      "question": "What could happen if two devices on the LAN use the same static IP address?",
+      "choices": [
+        "Both devices become faster",
+        "The switch turns itself off",
+        "An IP address conflict, and one may lose its network",
+        "The DNS server deletes both"
+      ],
+      "answer": 2,
+      "grade_as": "c32-01"
+    },
+    {
+      "id": "c32-05",
+      "coc": "COC 3.2",
+      "category": "Server",
+      "question": "What turns a server with AD DS installed into a domain controller?",
+      "choices": [
+        "Joining it to a workgroup",
+        "Turning off its firewall",
+        "Promoting it in Server Manager",
+        "Formatting its drive"
+      ],
+      "answer": 2,
+      "grade_as": "c33-01"
+    },
+    {
+      "id": "c33-05",
+      "coc": "COC 3.3",
+      "category": "Server",
+      "question": "Why are users placed in groups in Active Directory?",
+      "choices": [
+        "So passwords are not needed",
+        "So each user gets a static IP",
+        "So the server uses less power",
+        "So permissions can be given to many users at once"
+      ],
+      "answer": 3,
+      "grade_as": "c34-01"
+    },
+    {
+      "id": "c34-05",
+      "coc": "COC 3.4",
+      "category": "Server",
+      "question": "What does the lease duration in DHCP decide?",
+      "choices": [
+        "How fast the network cable is",
+        "How many users can log in",
+        "How large the hard disk is",
+        "How long a client may keep its IP address"
+      ],
+      "answer": 3,
+      "grade_as": "c35-01"
+    },
+    {
+      "id": "c35-05",
+      "coc": "COC 3.5",
+      "category": "Server",
+      "question": "What must a client do right after joining the domain so the change takes effect?",
+      "choices": [
+        "Restart",
+        "Format the disk",
+        "Change its cable",
+        "Reinstall the operating system"
+      ],
+      "answer": 0,
+      "grade_as": "c31-01"
+    },
+    {
+      "id": "c36-01",
+      "coc": "COC 3.6",
+      "category": "Server",
+      "question": "What does the Web Server (IIS) role let a server do?",
+      "choices": [
+        "Lease IP addresses",
+        "Create domain users",
+        "Share printers",
+        "Host websites"
+      ],
+      "answer": 3,
+      "grade_as": "c31-02"
+    },
+    {
+      "id": "c36-02",
+      "coc": "COC 3.6",
+      "category": "Server",
+      "question": "What does a DNS host (A) record do?",
+      "choices": [
+        "Links a name such as www to an IP address",
+        "Links a user to a group",
+        "Links a printer to a driver",
+        "Links a disk to a drive letter"
+      ],
+      "answer": 0,
+      "grade_as": "c31-03"
+    },
+    {
+      "id": "c36-03",
+      "coc": "COC 3.6",
+      "category": "Server",
+      "question": "Which command checks which IP address a name resolves to?",
+      "choices": [
+        "nslookup",
+        "chkdsk",
+        "gpupdate",
+        "diskpart"
+      ],
+      "answer": 0,
+      "grade_as": "c31-04"
+    },
+    {
+      "id": "c36-04",
+      "coc": "COC 3.6",
+      "category": "Server",
+      "question": "Which port does a normal HTTP website use?",
+      "choices": [
+        "53",
+        "3389",
+        "25",
+        "80"
+      ],
+      "answer": 3,
+      "grade_as": "c32-02"
+    },
+    {
+      "id": "c36-05",
+      "coc": "COC 3.6",
+      "category": "Server",
+      "question": "The website is running but www.circuit.local cannot be found. What is most likely missing?",
+      "choices": [
+        "The DNS record for www",
+        "The printer driver",
+        "The file share",
+        "The user's password"
+      ],
+      "answer": 0,
+      "grade_as": "c32-03"
+    },
+    {
+      "id": "c37-01",
+      "coc": "COC 3.7",
+      "category": "Server",
+      "question": "What does the NTFS Modify permission let a user do?",
+      "choices": [
+        "Only see the folder's name",
+        "Read, change and delete files in the folder",
+        "Change who owns the server",
+        "Only read files"
+      ],
+      "answer": 1,
+      "grade_as": "c32-04"
+    },
+    {
+      "id": "c37-02",
+      "coc": "COC 3.7",
+      "category": "Server",
+      "question": "When share and NTFS permissions are different, which one applies over the network?",
+      "choices": [
+        "The more restrictive of the two",
+        "The more generous of the two",
+        "Always the share permission",
+        "Always the NTFS permission"
+      ],
+      "answer": 0,
+      "grade_as": "c33-02"
+    },
+    {
+      "id": "c37-03",
+      "coc": "COC 3.7",
+      "category": "Server",
+      "question": "A student opens the Faculty folder and sees Access Denied. What does this prove?",
+      "choices": [
+        "The permissions are working as planned",
+        "The network cable is broken",
+        "The server needs a new disk",
+        "The folder was deleted"
+      ],
+      "answer": 0,
+      "grade_as": "c33-03"
+    },
+    {
+      "id": "c37-04",
+      "coc": "COC 3.7",
+      "category": "Server",
+      "question": "Why are permissions given to a group and not to each user?",
+      "choices": [
+        "Groups make the files smaller",
+        "Users cannot hold permissions",
+        "It is easier to manage and less likely to miss someone",
+        "It makes the folder open faster"
+      ],
+      "answer": 2,
+      "grade_as": "c33-04"
+    },
+    {
+      "id": "c37-05",
+      "coc": "COC 3.7",
+      "category": "Server",
+      "question": "Which network path opens the Students share on PC_1?",
+      "choices": [
+        "C:\\Students\\PC_1",
+        "http://Students",
+        "PC_1:Students",
+        "\\\\PC_1\\Students"
+      ],
+      "answer": 3,
+      "grade_as": "c34-02"
+    },
+    {
+      "id": "c38-01",
+      "coc": "COC 3.8",
+      "category": "Server",
+      "question": "Which role lets a server manage and share printers?",
+      "choices": [
+        "Web Server (IIS)",
+        "DHCP Server",
+        "DNS Server",
+        "Print and Document Services"
+      ],
+      "answer": 3,
+      "grade_as": "c34-03"
+    },
+    {
+      "id": "c38-02",
+      "coc": "COC 3.8",
+      "category": "Server",
+      "question": "Why should a network printer have a fixed IP address?",
+      "choices": [
+        "So it prints in color",
+        "So it uses less ink",
+        "So the print server can always find it",
+        "So it does not need power"
+      ],
+      "answer": 2,
+      "grade_as": "c34-04"
+    },
+    {
+      "id": "c38-03",
+      "coc": "COC 3.8",
+      "category": "Server",
+      "question": "How does PC 2 connect to the printer shared by PC_1?",
+      "choices": [
+        "By its share path, \\\\PC_1\\CircuitPrinter",
+        "By plugging a USB cable into PC 1",
+        "By typing the printer's serial number",
+        "By joining the printer to the domain"
+      ],
+      "answer": 0,
+      "grade_as": "c35-02"
+    },
+    {
+      "id": "c38-04",
+      "coc": "COC 3.8",
+      "category": "Server",
+      "question": "What is the quickest way to prove that a printer works?",
+      "choices": [
+        "Reinstall the operating system",
+        "Change its IP address",
+        "Print a test page",
+        "Delete the print queue"
+      ],
+      "answer": 2,
+      "grade_as": "c35-03"
+    },
+    {
+      "id": "c38-05",
+      "coc": "COC 3.8",
+      "category": "Server",
+      "question": "A new printer does not answer at its IP address. What do you check first?",
+      "choices": [
+        "Its ink color",
+        "Its LAN cable and its power",
+        "The paper size setting",
+        "The user's password"
+      ],
+      "answer": 1,
+      "grade_as": "c35-04"
+    },
+    {
+      "id": "c41-05",
+      "coc": "COC 4.1",
+      "category": "Maintenance",
+      "question": "When is the best time to create a restore point?",
+      "choices": [
+        "Before installing drivers or changing system settings",
+        "After the PC stops booting",
+        "Only when the disk is full",
+        "Once when the PC is bought, never again"
+      ],
+      "answer": 0,
+      "grade_as": "c42-01"
+    },
+    {
+      "id": "c42-05",
+      "coc": "COC 4.2",
+      "category": "Maintenance",
+      "question": "What is needed to restore a PC that can no longer start from its disk?",
+      "choices": [
+        "A new keyboard",
+        "A screen saver",
+        "A printer driver",
+        "A system image and recovery media"
+      ],
+      "answer": 3,
+      "grade_as": "c43-01"
+    },
+    {
+      "id": "c43-05",
+      "coc": "COC 4.3",
+      "category": "Maintenance",
+      "question": "Why must virus definitions be updated before a scan?",
+      "choices": [
+        "So the scanner can recognize the newest threats",
+        "So the disk gets larger",
+        "So the screen gets brighter",
+        "So the PC boots from USB"
+      ],
+      "answer": 0,
+      "grade_as": "c44-01"
+    },
+    {
+      "id": "c45-05",
+      "coc": "COC 4.5",
+      "category": "Troubleshooting",
+      "question": "A PC shows an address that starts with 169.254. What does it mean?",
+      "choices": [
+        "It is connected to the internet",
+        "Its DNS server is working",
+        "It has a static public address",
+        "It did not get an address from a DHCP server"
+      ],
+      "answer": 3,
+      "grade_as": "c46-01"
+    },
+    {
+      "id": "c46-05",
+      "coc": "COC 4.6",
+      "category": "Recovery",
+      "question": "What should you check after a system restore finishes?",
+      "choices": [
+        "That the PC starts and the fault is gone",
+        "That every personal file was deleted",
+        "That the monitor is off",
+        "That the USB drive was formatted"
+      ],
+      "answer": 0,
+      "grade_as": "c45-01"
+    },
+    {
+      "id": "c47-01",
+      "coc": "COC 4.7",
+      "category": "Maintenance",
+      "question": "Following the lab rule, how often are quick software jobs such as a virus scan done?",
+      "choices": [
+        "Weekly",
+        "Yearly",
+        "Every five years",
+        "Only when the PC breaks"
+      ],
+      "answer": 0,
+      "grade_as": "c41-01"
+    },
+    {
+      "id": "c47-02",
+      "coc": "COC 4.7",
+      "category": "Maintenance",
+      "question": "Following the lab rule, how often is the inside of the PC cleaned?",
+      "choices": [
+        "Daily",
+        "Every hour",
+        "Quarterly",
+        "Never"
+      ],
+      "answer": 2,
+      "grade_as": "c41-02"
+    },
+    {
+      "id": "c47-03",
+      "coc": "COC 4.7",
+      "category": "Maintenance",
+      "question": "Why is the weekly backup saved on drive D: and not on C:?",
+      "choices": [
+        "Drive D: is always faster",
+        "Drive C: cannot hold files",
+        "A backup on the same disk is lost with that disk",
+        "Backups are blocked on drive C:"
+      ],
+      "answer": 2,
+      "grade_as": "c41-03"
+    },
+    {
+      "id": "c47-04",
+      "coc": "COC 4.7",
+      "category": "Maintenance",
+      "question": "Why are updates and backups scheduled when nobody is working?",
+      "choices": [
+        "So the PC uses more power",
+        "So the files are easier to lose",
+        "So the monitor can rest",
+        "So users are not interrupted"
+      ],
+      "answer": 3,
+      "grade_as": "c42-02"
+    },
+    {
+      "id": "c47-05",
+      "coc": "COC 4.7",
+      "category": "Maintenance",
+      "question": "Why must system updates be installed regularly?",
+      "choices": [
+        "They replace the hard disk",
+        "They clean the dust inside the case",
+        "They add more RAM",
+        "They fix security holes and bugs"
+      ],
+      "answer": 3,
+      "grade_as": "c42-03"
+    },
+    {
+      "id": "c48-01",
+      "coc": "COC 4.8",
+      "category": "Maintenance",
+      "question": "Where do you look for system errors recorded by the operating system?",
+      "choices": [
+        "Paint",
+        "Disk Cleanup",
+        "The Fonts folder",
+        "Event Viewer"
+      ],
+      "answer": 3,
+      "grade_as": "c44-02"
+    },
+    {
+      "id": "c48-02",
+      "coc": "COC 4.8",
+      "category": "Maintenance",
+      "question": "Blue screens with MEMORY_MANAGEMENT point to which part?",
+      "choices": [
+        "Power supply",
+        "Monitor",
+        "RAM",
+        "Keyboard"
+      ],
+      "answer": 2,
+      "grade_as": "c44-03"
+    },
+    {
+      "id": "c48-03",
+      "coc": "COC 4.8",
+      "category": "Maintenance",
+      "question": "Which command checks a disk for errors?",
+      "choices": [
+        "chkdsk",
+        "ping",
+        "ipconfig",
+        "nslookup"
+      ],
+      "answer": 0,
+      "grade_as": "c44-04"
+    },
+    {
+      "id": "c48-04",
+      "coc": "COC 4.8",
+      "category": "Maintenance",
+      "question": "A PC turns off by itself when it gets busy. Which tool tests the power supply?",
+      "choices": [
+        "A LAN cable tester",
+        "A multimeter",
+        "A crimping tool",
+        "A thermometer"
+      ],
+      "answer": 1,
+      "grade_as": "c44-05"
+    },
+    {
+      "id": "c48-05",
+      "coc": "COC 4.8",
+      "category": "Maintenance",
+      "question": "Where does a faulty part that was taken out go?",
+      "choices": [
+        "The e-waste bin",
+        "The general waste bin",
+        "Back in the PC",
+        "The recyclable paper bin"
+      ],
+      "answer": 0,
+      "grade_as": "c45-02"
     }
   ]
 }

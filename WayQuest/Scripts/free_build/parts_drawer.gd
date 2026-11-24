@@ -20,6 +20,8 @@ var _last_signature: String = ""
 const DRAWER_W := 270.0
 const TAB_W := 46.0
 const TOP := 74.0
+const PHONE_LEFT := 15.0        # phones: the tab and the backpack are icon buttons in Workshop's column
+const PHONE_ICON := 56.0
 const FLOOR_Y := 2.67
 
 ## The same pictures as Free Build's inventory (res://assets/Icons), by part.
@@ -40,7 +42,27 @@ var _tab_pic: TextureRect
 
 ## The pull tab's width: wider on phones (MobileUI) to match the finger-sized buttons.
 func _tab_w() -> float:
-	return 52.0 if Global.mobile_ui else TAB_W
+	return PHONE_ICON if Global.mobile_ui else TAB_W
+
+
+func _tab_x() -> float:
+	return PHONE_LEFT if Global.mobile_ui else 0.0
+
+
+## Phones: the backpack sat under the Run button on the right; it goes below the drawer's tab.
+func _place_backpack() -> void:
+	var bag := host.get_node_or_null("UI/InventoryButton") as Button
+	if bag == null or bag.has_meta(&"phone_placed"):
+		return
+	bag.set_meta(&"phone_placed", true)
+	bag.set_meta(&"mobile_ui_skip", true)
+	bag.icon = load(ICONS + "Inventory_Icon.png") as Texture2D      # the other picture is black on navy
+	bag.custom_minimum_size = Vector2(PHONE_ICON, PHONE_ICON)
+	bag.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	bag.offset_left = PHONE_LEFT
+	bag.offset_top = TOP + PHONE_ICON + 8.0
+	bag.offset_right = PHONE_LEFT + PHONE_ICON
+	bag.offset_bottom = bag.offset_top + PHONE_ICON
 
 
 ## Drawer width: phones show the parts as a 3-column grid of cards (mobile UI concept).
@@ -199,10 +221,10 @@ func _build() -> void:
 	UITheme.button(_tab, &"secondary", 18)
 	_tab.anchor_top = 0.0
 	_tab.anchor_bottom = 0.0
-	_tab.offset_left = 0
-	_tab.offset_right = _tab_w()
+	_tab.offset_left = _tab_x()
+	_tab.offset_right = _tab_x() + _tab_w()
 	_tab.offset_top = TOP
-	_tab.offset_bottom = TOP + (96.0 if Global.mobile_ui else 54.0)     # phones: a tall pull tab, easy to find with the left thumb
+	_tab.offset_bottom = TOP + (PHONE_ICON if Global.mobile_ui else 54.0)
 	_tab.tooltip_text = "Parts drawer  %s" % FreeBuildWorkshop.key_hint(&"toggle_parts")
 	_tab.pressed.connect(toggle)
 	add_child(_tab)
@@ -210,7 +232,7 @@ func _build() -> void:
 		# Phones: drawer and tab on a layer above the touch controls, and the drawer runs to the bottom
 		# of the screen, so the open drawer covers the joystick instead of mixing with it.
 		_phone_layer = CanvasLayer.new()
-		_phone_layer.layer = 97
+		_phone_layer.layer = 39          # under the job's question (RandomQuestDialog, 40), which dims the screen
 		add_child(_phone_layer)
 		var holder := Control.new()
 		holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -247,6 +269,7 @@ func _process(delta: float) -> void:
 	visible = not busy and host.get("is_assembly_mode") != true
 	if _phone_layer:
 		_phone_layer.visible = is_visible_in_tree()       # a CanvasLayer does not follow its parent's visibility
+		_place_backpack()
 	if _open:
 		_refresh()
 
@@ -266,8 +289,8 @@ func set_open(value: bool) -> void:
 	_tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_tween.tween_property(_drawer, "offset_left", 0.0 if _open else -_dw(), 0.25)
 	_tween.tween_property(_drawer, "offset_right", _dw() if _open else 0.0, 0.25)
-	_tween.tween_property(_tab, "offset_left", _dw() + 6 if _open else 0.0, 0.25)
-	_tween.tween_property(_tab, "offset_right", _dw() + 6 + _tab_w() if _open else _tab_w(), 0.25)
+	_tween.tween_property(_tab, "offset_left", _dw() + 6 if _open else _tab_x(), 0.25)
+	_tween.tween_property(_tab, "offset_right", _dw() + 6 + _tab_w() if _open else _tab_x() + _tab_w(), 0.25)
 	_tab.text = "✕" if _open else ""
 	_tab_pic.visible = not _open
 	if _open:

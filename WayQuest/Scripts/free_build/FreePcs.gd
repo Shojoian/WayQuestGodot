@@ -21,6 +21,16 @@ const PASTE_SECONDS := 1.0               # as long as in COC 1.1
 const NO_CABLE := "\nEthernet adapter Ethernet:\n\n   Media State . . . . . . . . . . . : Media disconnected\n"
 const NO_REPLY := "\nPinging host with 32 bytes of data:\nDestination host unreachable.\nDestination host unreachable.\nDestination host unreachable.\nDestination host unreachable.\n\nPing statistics: Sent = 4, Received = 0, Lost = 4 (100% loss)\n"
 
+const TIMED_OUT := "
+Pinging %s with 32 bytes of data:
+Request timed out.
+Request timed out.
+Request timed out.
+Request timed out.
+
+Ping statistics: Sent = 4, Received = 0, Lost = 4 (100%% loss)
+"
+
 var _link := {}              # pc number: the type of the cable from it to the switch
 var _direct := ""            # the type of a cable from PC 1 straight to PC 2
 var _direct_tube: MeshInstance3D = null
@@ -33,6 +43,8 @@ var _paste_axis := Vector3.ZERO
 var _had_tool := false
 var _main_ends := {"router": false, "pc": false}    # the cable from PC_Main to the router
 var _main_type := ""         # its type, once both ends are in
+var _printer_ends := {"switch": false, "printer": false}    # the cable from the switch to the network printer
+var _printer_type := ""
 var _aim_key := ""
 var paste_on := false        # thermal paste on the CPU
 var _paste_time := 0.0
@@ -56,8 +68,29 @@ func setup(h: Node) -> void:
 	jobs.name = "FreeServerJobs"
 	add_child(jobs)
 	jobs.setup(self)
+	errors = preload("res://Scripts/free_build/FreeErrors.gd").new()
+	errors.name = "FreeErrors"
+	add_child(errors)
+	errors.setup(self)
+	if not Global.practice_returning:
+		_no_cables.call_deferred()
 
 
+## No network cable is plugged in at the start: the player brings them from the parts cabinet or crimps
+## them. (The room's cable models stood there as if plugged, though no port was connected.)
+func _no_cables() -> void:
+	for pc in [1, 2]:
+		host._set_node_hierarchy_visible("SERVER_SWITCH/RJ45_TO_PC%d" % pc, false)
+		host._set_node_hierarchy_visible("pc_%d/RJ45_TO_PC%d" % [pc, pc], false)
+		var wire := host.get_node_or_null("ServerCables/RJ45_TO_PC%d_Cable_Mesh" % pc) as Node3D
+		if wire:
+			wire.visible = false
+	_show_printer()
+	aim()
+
+
+var errors: Node     # what PC 1 and PC 2 say when something is wrong (FreeErrors)
+var shutting_down := 0      # the lab PC that is being shut down properly
 var jobs: Node       # the COC 3.6 to 3.9 server jobs as a sandbox (FreeServerJobs)
 
 
@@ -76,6 +109,9 @@ func current_pc() -> int:
 ## The room has no task to show: only the two lab PCs are targets. PC_Main keeps its own monitor hover.
 func aim() -> void:
 	targets = []
+	if host.is_holding_lan_cable:
+		_aim_cable()           # with a cable in the hand only its sockets are targets
+		return
 	for pc in [1, 2]:
 		var spot := host.find_child("PC_%d_SCREEN" % pc, true, false) as Node3D
 		if spot == null:
@@ -86,18 +122,35 @@ func aim() -> void:
 	var shelf: Node3D = host._free_inventory.cabinet if host._free_inventory else null
 	if shelf:
 		targets.append(["cabinet", _middle_of(shelf), 1.6, "Open the parts cabinet"])
-	# PC_Main's cable to the router: the two ends show as targets while a cable is in the hand
-	var holding_cable: bool = host.is_holding_lan_cable
 	for end in ["router", "pc"]:
 		var socket := _main_socket(end)
-		if socket == null:
-			continue
-		if holding_cable and not _main_ends[end] and host.active_cable_pair_index == 0:
-			targets.append(["main_" + end, socket.global_position, 0.45, "Plug the cable into the router" if end == "router" else "Plug the cable into PC_Main"])
-		elif not holding_cable and _main_ends[end]:
+		if socket and _main_ends[end]:
 			targets.append(["main_" + end, socket.global_position, 0.45, "Take the PC_Main cable out"])
+	for end in ["switch", "printer"]:
+		var socket := _printer_socket(end)
+		if socket and _printer_ends[end]:
+			targets.append(["prn_" + end, socket.global_position, PRINTER_REACH[end], "Take the printer cable out"])
 	if jobs:
 		targets.append_array(jobs.room_targets())      # the printer's power button and its page
+
+
+const PRINTER_REACH := {"switch": 0.3, "printer": 0.9}
+
+
+## The sockets the cable in the hand fits now: one end in, only that cable's other end is left.
+func _aim_cable() -> void:
+	if host.active_cable_pair_index != 0:
+		return                 # its other end is in a switch or lab PC port: those are base targets
+	if not printer_half():
+		for end in ["router", "pc"]:
+			var socket := _main_socket(end)
+			if socket and not _main_ends[end]:
+				targets.append(["main_" + end, socket.global_position, 0.6, "Plug the cable into the router" if end == "router" else "Plug the cable into PC_Main"])
+	if not main_half():
+		for end in ["switch", "printer"]:
+			var socket := _printer_socket(end)
+			if socket and not _printer_ends[end]:
+				targets.append(["prn_" + end, socket.global_position, PRINTER_REACH[end], "Plug the cable into the switch (printer port)" if end == "switch" else "Plug the cable into the printer"])
 
 
 func _middle_of(node: Node3D) -> Vector3:
@@ -193,6 +246,9 @@ func refresh_tracker() -> void:
 func try_interact() -> bool:
 	if monitor_open():
 		return true
+	if looked == "prn_switch" and _nearer_than_port():
+		_printer_press("switch")
+		return true       # the printer's port is next to the PC ports on the switch
 	if host.hovered_server_button in PORTS or host.is_assembly_mode:
 		return false      # the LAN ports sit next to the PC targets; seated, E is for the parts
 	if looked != "" and jobs.room_action(looked):
@@ -203,6 +259,9 @@ func try_interact() -> bool:
 	if looked.begins_with("main_"):
 		_main_press(looked.substr(5))
 		return true
+	if looked.begins_with("prn_"):
+		_printer_press(looked.substr(4))
+		return true
 	if looked == "" or host._free_blocked("monitor"):
 		return false
 	if looked == "pc1":
@@ -212,7 +271,13 @@ func try_interact() -> bool:
 		_main_open = false
 		open_pc(2)
 	else:
-		_set_lab_pc(int(looked.right(1)), true)
+		var pc := int(looked.right(1))
+		var why: String = errors.power_problem(pc)
+		if why == "":
+			_set_lab_pc(pc, true)
+		else:
+			GameAudio.play("error", -10.0)
+			host._show_free_toast(why, 3.0)
 	return true
 
 
@@ -232,7 +297,7 @@ func open_pc(pc: int) -> void:
 	super.open_pc(pc)
 	if first and pc_root(pc):
 		_booted[which] = true
-		_boot_screens(pc_root(pc), [], func(): pass)
+		_boot_screens(pc_root(pc), errors.boot_pages(which), func(): pass)
 
 
 ## A PC that is off boots again next time.
@@ -260,6 +325,7 @@ func _shut_down(pc: int) -> void:
 		Global.is_pc_power_on = false
 		host._set_pc_power_visuals(false)
 	else:
+		shutting_down = pc
 		_set_lab_pc(pc, false)
 
 
@@ -412,14 +478,16 @@ func _open_cmd(pc: int, root: Control) -> void:
 
 func _run_cmd(pc: int, line: String, output: RichTextLabel) -> void:
 	var text := String(line).strip_edges().to_lower()
-	var own: String = jobs.run_cmd(pc, text)      # nslookup, ping www.circuit.local, gpupdate
+	var own: String = errors.cmd_refusal(pc, text)
+	if own == "":
+		own = jobs.run_cmd(pc, text)      # nslookup, ping www.circuit.local, gpupdate
 	if own != "":
 		output.append_text("\n" + own)
 	elif text.begins_with("ping"):
 		output.append_text(_ping_reply(pc, text) if link_ok(pc) else NO_REPLY)
 	elif text.begins_with("ipconfig"):
 		var gateway := "\n   Default Gateway . . . . . . . . . : %s" % ROUTER_ADDRESS if pc == 0 else ""
-		output.append_text("\nEthernet adapter Ethernet:\n\n   IPv4 Address. . . . . . . . . . . : %s\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0%s\n" % [MAIN_ADDRESS if pc == 0 else ADDRESS[pc], gateway] if link_ok(pc) else NO_CABLE)
+		output.append_text("\nEthernet adapter Ethernet:\n\n   IPv4 Address. . . . . . . . . . . : %s\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0%s\n" % [MAIN_ADDRESS if pc == 0 else errors.address(pc), gateway] if link_ok(pc) else NO_CABLE)
 	else:
 		output.append_text("'%s' is not recognized as an internal or external command, operable program or batch file.\n" % line)
 
@@ -428,12 +496,15 @@ func _run_cmd(pc: int, line: String, output: RichTextLabel) -> void:
 func _ping_reply(pc: int, text: String) -> String:
 	var target := text.replace("ping", "").strip_edges()
 	if target == "":
-		target = ROUTER_ADDRESS if pc == 0 else ADDRESS[3 - pc]
+		target = ROUTER_ADDRESS if pc == 0 else errors.address(3 - pc)
 	if pc == 0:
 		if target != ROUTER_ADDRESS and target != MAIN_ADDRESS:
 			return NO_REPLY      # the lab PCs are on the switch, not on the router
-	elif target != ADDRESS[1] and target != ADDRESS[2]:
-		return NO_REPLY
+	elif target != errors.address(pc):
+		if target != errors.address(3 - pc) or not errors.same_network():
+			return NO_REPLY
+		if not link_ok(3 - pc) or not host._get_pc_power(3 - pc):
+			return TIMED_OUT % target
 	return "\nPinging %s with 32 bytes of data:\n%sPing statistics: Sent = 4, Received = 4, Lost = 0 (0%% loss)\n" % [target, ("Reply from %s: bytes=32 time<1ms TTL=128\n" % target).repeat(4)]
 
 
@@ -443,6 +514,9 @@ func lan_before(pc: int, side: String) -> bool:
 		return _unplug(pc)
 	if main_half():
 		host._show_free_toast("This cable's other end is in the %s: plug it into the %s first." % ["router" if _main_ends["router"] else "PC_Main", "PC_Main" if _main_ends["router"] else "router"], 3.5)
+		return true
+	if printer_half():
+		host._show_free_toast("This cable's other end is in the %s: plug it into the %s first." % ["switch" if _printer_ends["switch"] else "printer", "printer" if _printer_ends["switch"] else "switch (printer port)"], 3.5)
 		return true
 	var first: int = host.active_cable_pair_index
 	if side != "pc" or first == 0 or first == pc or not host.get("connected_pc%d_side" % first):
@@ -530,6 +604,8 @@ func unplug_all() -> void:
 		_unplug(pc)
 	if _main_ends["router"] or _main_ends["pc"]:
 		_unplug_main()
+	if _printer_ends["switch"] or _printer_ends["printer"]:
+		_unplug_printer()
 
 
 ## A plain blue line between the two PCs: the room's cable models only run to the switch.
@@ -557,31 +633,169 @@ func _draw_direct_cable() -> void:
 
 
 func _room_prompt() -> void:
-	if host.hovered_server_button in PORTS and not host.is_holding_lan_cable:
+	if host.is_holding_lan_cable:
+		_cable_prompt()
+		return
+	if host.hovered_server_button in PORTS:
 		var port_text := host.get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 		var pc := 1 if "PC1" in String(host.hovered_server_button) else 2
 		if port_text and (host.get("inserted_switch_pc%d" % pc) or host.get("connected_pc%d_side" % pc)):
 			port_text.text = "Press [E] to take out the LAN cable"
 			port_text.modulate = Color(0.3, 0.9, 1.0)
 		return
+	if looked.begins_with("main_") or looked.begins_with("prn_"):
+		_say_status("Press [E] to take out the LAN cable")
+		return
 	if not looked.begins_with("power") and looked != "cabinet":
 		return
+	if looked.begins_with("power") and errors.power_problem(int(looked.right(1))) != "":
+		_say_status(errors.power_problem(int(looked.right(1))))
+		return
+	_say_status("Press [E] to open the parts cabinet" if looked == "cabinet" else "Press [E] to Power ON PC " + looked.right(1))
+
+
+func _say_status(text: String) -> void:
 	var status := host.get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 	if status:
-		status.text = "Press [E] to open the parts cabinet" if looked == "cabinet" else "Press [E] to Power ON PC " + looked.right(1)
+		status.text = text
 		status.modulate = Color(0.3, 0.9, 1.0)
+
+
+## A LAN cable in the hand: the dialog box only says what that cable can do now.
+func _cable_prompt() -> void:
+	var port: String = host.hovered_server_button
+	var kind := "straight-through" if host.selected_lan_cable_type == "straight" else "crossover"
+	var on_port: bool = port in PORTS and not main_half() and not printer_half() and not (looked == "prn_switch" and _nearer_than_port())
+	if on_port:
+		var pc := 1 if "PC1" in port else 2
+		var at_switch: bool = port.begins_with("LANCABLE")
+		var full: bool = host.get("inserted_switch_pc%d" % pc) if at_switch else host.get("connected_pc%d_side" % pc)
+		if full:
+			_say_status("That port already has a cable.")
+		elif at_switch:
+			_say_status("Press [E] to plug the cable into the switch (PC %d port)" % pc)
+		else:
+			_say_status("Press [E] to plug the cable into PC %d" % pc)
+		return
+	for t in targets:
+		if t[0] == looked:
+			_say_status("Press [E] to " + String(t[3]).left(1).to_lower() + String(t[3]).substr(1))
+			return
+	if main_half():
+		_say_status("Plug the other end into %s." % ("PC_Main" if _main_ends["router"] else "the router"))
+	elif printer_half():
+		_say_status("Plug the other end into %s." % ("the printer" if _printer_ends["switch"] else "the switch (printer port)"))
+	elif host.active_cable_pair_index != 0:
+		_say_status("Plug the other end into the switch or PC %d." % host.active_cable_pair_index)
+	else:
+		_say_status("Holding a %s cable: aim at a socket to plug it in." % kind)
+
+
+## The crosshair is nearer to the printer's port than to the PC port it would otherwise pick.
+func _nearer_than_port() -> bool:
+	var own := _printer_socket("switch")
+	var cam := host.player_camera as Camera3D
+	if own == null or cam == null:
+		return false
+	if not host.hovered_server_button in PORTS:
+		return true
+	var path: String = {"LANCABLE_INSERT_TO_PC1": "SERVER_SWITCH/LANCABLE_INSERT_TO_PC1", "LANCABLE_INSERT_TO_PC2": "SERVER_SWITCH/LANCABLE_INSERT_TO_PC2",
+		"PC1_LAN_CABLE_INSERT": "pc_1/LAN_CABLE_INSERT", "PC2_LAN_CABLE_INSERT": "pc_2/LAN_CABLE_INSERT"}[host.hovered_server_button]
+	var port := host.get_node_or_null(path) as Node3D
+	if port == null:
+		return true
+	var fwd := -cam.global_transform.basis.z.normalized()
+	return fwd.angle_to(own.global_position - cam.global_position) < fwd.angle_to(port.global_position - cam.global_position)
+
+
+# ------------------------------------------------------------------------------
+# The network printer and the switch: a straight-through cable puts the printer on the network
+# ------------------------------------------------------------------------------
+
+func _printer_socket(end: String) -> Node3D:
+	return host.get_node_or_null("pc_2/RJ45_TO_Printer" + ("/RJ45_TO_Printer_End" if end == "switch" else "")) as Node3D
+
+
+func printer_half() -> bool:
+	return _printer_ends["switch"] != _printer_ends["printer"]
+
+
+func printer_ok() -> bool:
+	return _printer_ends["switch"] and _printer_ends["printer"] and _printer_type == "straight" and host.server_switch_power_on
+
+
+func _printer_press(end: String) -> void:
+	host._arm_action(&"Plug")
+	if not host.is_holding_lan_cable:
+		_unplug_printer()
+		return
+	_printer_ends[end] = true
+	Global.play_click()
+	if _printer_ends["switch"] and _printer_ends["printer"]:
+		_printer_type = host.selected_lan_cable_type
+		host.is_holding_lan_cable = false
+		if host._held_lan_cable_mesh:
+			host._held_lan_cable_mesh.visible = false
+		host._free_inventory.cable_used()
+		_show_printer()
+		if _printer_type == "straight":
+			host._show_free_toast("Cable connected: the printer is on the switch.", 3.0)
+		else:
+			host._show_free_toast("No link: the printer needs a straight-through cable.", 4.0)
+	else:
+		_show_printer()
+		host._show_free_toast("Now plug the other end into the %s." % ("printer" if end == "switch" else "switch (printer port)"), 3.0)
+	aim()
+
+
+func _unplug_printer() -> void:
+	var was := _printer_type
+	_printer_ends = {"switch": false, "printer": false}
+	_printer_type = ""
+	_show_printer()
+	if was != "":
+		host._free_inventory.cable_back(was)
+	host._show_free_toast("Cable taken out.", 2.5)
+	aim()
+
+
+## Each plug where it is in, and the cable between them once both are.
+func _show_printer() -> void:
+	var port := _printer_socket("printer")
+	if port:
+		port.visible = _printer_ends["printer"] or _printer_ends["switch"]
+		for c in port.get_children():
+			if c is Node3D and c.name != &"RJ45_TO_Printer_End":
+				(c as Node3D).visible = _printer_ends["printer"]
+	var end_node := _printer_socket("switch")
+	if end_node:
+		end_node.visible = _printer_ends["switch"]
+	var wire := host.get_node_or_null("ServerCables/Printer_LAN_Cable_Mesh") as Node3D
+	if wire:
+		wire.visible = _printer_ends["switch"] and _printer_ends["printer"]
+
+
+## Back from an activity.
+func restore_printer(ends: Dictionary, kind: String) -> void:
+	_printer_ends = ends.duplicate()
+	_printer_type = kind
+	_show_printer()
+	aim()
 
 
 ## The server windows bring a mission checklist along: Free Build has no checklist.
 func step(delta: float) -> void:
 	_hand_time = maxf(0.0, _hand_time - delta)
-	var key := str(host.is_holding_lan_cable, host.active_cable_pair_index, _main_ends, jobs.printer.printer_on, jobs.printer.printed, jobs.printer.collected)
+	jobs.printer.switch_plugged = printer_ok()       # what the print server can reach (COC 3.8's own checks)
+	jobs.printer.printer_plugged = printer_ok()
+	var key := str(host.is_holding_lan_cable, host.active_cable_pair_index, _main_ends, _printer_ends, jobs.printer.printer_on, jobs.printer.printed, jobs.printer.collected)
 	if key != _aim_key:
 		_aim_key = key
 		aim()
 	_room_prompt()
 	_hold_each_frame()
 	_paste_step(delta)
+	errors.step()
 	_forget_boots()
 	for pc in [1, 2]:
 		var screen := pc_root(pc)

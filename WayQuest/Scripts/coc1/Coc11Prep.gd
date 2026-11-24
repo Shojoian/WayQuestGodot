@@ -84,6 +84,8 @@ var _area_pos := Vector3.ZERO
 
 var _host: Node = null
 var _clipboard: Node3D = null
+var _glow: StandardMaterial3D = null
+var _light: OmniLight3D = null
 var _toolbox: Node3D = null
 var _paste_blob: MeshInstance3D = null
 var _hand_slot: Node3D = null    # camera fallback when the first-person hand is missing
@@ -168,7 +170,7 @@ func try_interact() -> bool:
 		return true
 	if _looked_prop.begins_with("bin:"):
 		if _held_item == "":
-			_say("Pick up a leftover from TABLE_2 first, then bring it to the right bin.")
+			_say("Pick up a leftover from Table 2 first, then bring it to the right bin.")
 		else:
 			_place(_looked_prop.substr(4))
 		return true
@@ -191,7 +193,7 @@ func start_cleanup() -> void:
 		return
 	cleanup_active = true
 	_spawn_leftovers()
-	_say("Cables are in. Now the 5S cleanup: return your tools to the toolbox and sort the leftovers on TABLE_2 into the right bins.")
+	_say("Cables are in. Now the 5S cleanup: return your tools to the toolbox and sort the leftovers on Table 2 into the right bins.")
 	_refresh_host()
 
 
@@ -199,7 +201,7 @@ func start_cleanup() -> void:
 func cleanup_status() -> String:
 	var parts := []
 	if _leftovers.size() > 0:
-		parts.append("sort the leftovers on TABLE_2 (%d left)" % _leftovers.size())
+		parts.append("sort the leftovers on Table 2 (%d left)" % _leftovers.size())
 	if not tools_returned:
 		parts.append("return your tools to the toolbox")
 	if parts.is_empty():
@@ -213,7 +215,7 @@ func can_sit() -> bool:
 		_say("Plan first: read the Spec Card on the desk (OHS rules) before you start.", true)
 		return false
 	if not tools_gathered:
-		_say("Get your tools from the toolbox on TABLE_2 first.", true)
+		_say("Get your tools from the toolbox on Table 2 first.", true)
 		return false
 	return true
 
@@ -229,8 +231,9 @@ func intercept_reassemble() -> bool:
 	if sm and sm.is_part_installed("CPUCooler"):
 		_say("The cooler is already fitted.")
 		return true
-	if not (sm and sm.is_part_installed("CPU")):
-		_say("Install the CPU first, then put thermal paste on it.", true)
+	var missing: String = _host._coc1_1_missing_dep("CPUCooler")
+	if missing != "":
+		_say("Install the %s first. The thermal paste goes on after the other parts, just before the CPU cooler." % String(_host._part_friendly_names.get(missing, missing)), true)
 		return true
 	_start_hold()
 	return true
@@ -260,6 +263,7 @@ func _process(delta: float) -> void:
 			_set_held_tool("")
 		return
 
+	_glow_spec_card()
 	_looked_prop = "" if (_host.is_assembly_mode or _spec_panel.visible) else _find_looked_prop()
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
@@ -274,6 +278,34 @@ func _process(delta: float) -> void:
 		for t in _tool_buttons:
 			var b := _tool_buttons[t] as Button
 			UITheme.button(b, &"tab_active" if held_tool == t else &"tab", 16 if _host._is_mobile() else 13)
+
+
+## The spec card is the first task: it glows until it has been read.
+func _glow_spec_card() -> void:
+	if _clipboard == null or (spec_read and _glow == null):
+		return
+	if spec_read:
+		_glow = null
+		_light.queue_free()
+		for m in _clipboard.find_children("*", "MeshInstance3D", true, false):
+			(m as MeshInstance3D).material_overlay = null
+		return
+	if _glow == null:
+		_glow = StandardMaterial3D.new()
+		_glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_glow.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_glow.cull_mode = BaseMaterial3D.CULL_DISABLED
+		for m in _clipboard.find_children("*", "MeshInstance3D", true, false):
+			(m as MeshInstance3D).material_overlay = _glow
+		_light = OmniLight3D.new()
+		_light.light_color = Color(0.15, 0.55, 1.0)
+		_light.omni_range = 1.6
+		_light.position = Vector3(0, 0.3, 0)
+		_clipboard.add_child(_light)
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.0045)
+	_glow.albedo_color = Color(0.2, 0.65, 1.0, 0.08 + 0.6 * pulse)
+	_light.light_energy = 0.1 + 0.6 * pulse
 
 
 func _update_hold(delta: float) -> void:
@@ -352,7 +384,7 @@ func _on_tool_pressed(tool: String) -> void:
 		return
 	var bench = _host.get("_coc1_1_bench")
 	if bench and bench.holding():
-		_say("Your hands are full: put the part down on TABLE_2 or install it first.", true)
+		_say("Your hands are full: put the part down on Table 2 or install it first.", true)
 		return
 	_set_held_tool("" if held_tool == tool else tool)
 
@@ -395,7 +427,7 @@ func _close_spec_card() -> void:
 	get_tree().paused = false
 	if not spec_read:
 		spec_read = true
-		_say("Spec card read. Next: take your tools from the toolbox on TABLE_2.")
+		_say("Spec card read. Next: take your tools from the toolbox on Table 2.")
 		_refresh_host()
 	if not _host._is_mobile():
 		Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)

@@ -25,6 +25,7 @@ var _icon_material: ShaderMaterial
 
 
 func _ready() -> void:
+	process_priority = 300       # after the scripts that write the status line: an unwritten one hid its box
 	_ui = get_parent()
 	var sh := Shader.new()
 	sh.code = ICON_SHADER_CODE
@@ -52,6 +53,7 @@ func _update_prompt() -> void:
 		var sl := _ui.get_node_or_null("StatusPanel/StatusLabel") as Label
 		if sp and sl:
 			sp.modulate.a = 0.0 if sl.text.strip_edges() == "" else 1.0
+			_fit(sl)
 	if _host == null:
 		_host = _ui.get_parent() if _ui else null
 	if _host == null or not _host.has_method("_arm_action_for_interact"):
@@ -103,6 +105,12 @@ func _update_prompt() -> void:
 		_prompt.visible = false
 		_show_in_status(mission_prompt if mission_prompt != "" else text)
 		return
+	# Free Build and Random Quests: nothing under the crosshair; the box at the bottom says it.
+	if Global.is_free_build or Global.is_random_quest:
+		var own := _ui.get_node_or_null("StatusPanel/StatusLabel") as Label
+		_prompt.visible = false
+		_show_in_status(text if own == null or own.text.strip_edges() == "" else "")
+		return
 	_prompt.visible = text != ""
 	if text != "":
 		_prompt_label.text = text
@@ -131,10 +139,32 @@ func _show_in_status(text: String) -> void:
 		sp.add_child(line)
 	line.visible = text != ""
 	line.text = text
-	line.add_theme_font_size_override("font_size", 18 if text.length() <= 56 else 15)
+	_fit(line)
 	sl.self_modulate.a = 0.0 if text != "" else 1.0
 	if text != "":
 		sp.modulate.a = 1.0
+
+
+## The text of the box at the bottom always fits in it: it wraps, and a long one is drawn smaller.
+func _fit(l: Label) -> void:
+	var box := (l.get_parent() as Control).size
+	var key := "%s|%d|%d" % [l.text, int(box.x), int(box.y)]
+	if String(l.get_meta(&"fit", "")) == key:
+		return
+	l.set_meta(&"fit", key)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if l.anchor_left == 0.0 and l.anchor_right == 1.0:
+		l.offset_left = 30                 # clear of the drawn frame
+		l.offset_right = -30
+	var font := l.get_theme_font(&"font")
+	var size := STATUS_FONT
+	while size > STATUS_FONT_MIN and font.get_multiline_string_size(l.text, HORIZONTAL_ALIGNMENT_CENTER, box.x - 72.0, size).y > box.y - 26.0:
+		size -= 1
+	l.add_theme_font_size_override("font_size", size)
+
+
+const STATUS_FONT := 18
+const STATUS_FONT_MIN := 12
 
 
 func _scan() -> void:

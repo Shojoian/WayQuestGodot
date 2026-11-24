@@ -655,6 +655,8 @@ func _open_settings(root: Control, at: Vector2 = Vector2(-1, -1)) -> void:
 
 ## Settings > Update & Security > WaysUpdate: the side menu of the real page and the update status.
 func _open_waysupdate(root: Control, at: Vector2 = Vector2(-1, -1)) -> void:
+	if _host.is_coc1_5 and _host._too_early(7):
+		return
 	if root.get_node_or_null("COC15_WaysUpdate"):
 		return
 	var win := _light_window(root, "COC15_WaysUpdate", "Settings", Vector2(660, 430), at)

@@ -13,4 +13,10 @@ foreach ($app in "WayFinder", "WayQuest") {
     # The launcher re-applies these settings (autoloads, input, orientation...) at runtime.
     Copy-Item (Join-Path $root "$app\project.godot") (Join-Path $apps "$app.cfg") -Force
 }
+# The phone reads the packs at random places; a compressed one would be unpacked from its start every time.
+$gradle = Join-Path $PSScriptRoot "android/build/build.gradle"
+if ((Test-Path $gradle) -and -not (Select-String $gradle -Pattern "noCompress" -Quiet)) {
+    $text = [IO.File]::ReadAllText($gradle).Replace("aaptOptions {", "aaptOptions {`n            noCompress `"pck`"")
+    [IO.File]::WriteAllText($gradle, $text)
+}
 Write-Host "Done. Now export WayLauncher."

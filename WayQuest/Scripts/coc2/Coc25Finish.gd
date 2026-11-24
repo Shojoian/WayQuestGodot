@@ -8,7 +8,7 @@ extends "res://Scripts/coc2/Coc2Kit.gd"
 
 const SSID := "Ways_Assessment_AP"
 const WIFI_KEY := "Admin@12345"
-const ROWS := ["Survey the Wi-Fi at the Far End of the Room", "Set Up the Repeater", "Survey the Wi-Fi Again", "Inspect Against the Manufacturer's Instructions", "Submit the Network Installation Report"]
+const ROWS := ["Far End of the Room > Check the Wi-Fi Signal", "Repeater Marker > Set Up the Repeater", "Far End of the Room > Check the Wi-Fi Signal Again", "Router (Main Table) > Inspect with the Manufacturer's Instructions", "Router (Main Table) > Submit the Installation Report"]
 const INSPECT := [
 	["Router placed high and in the open, away from metal", true],
 	["Cable run away from walkways and power cables", true],
@@ -60,9 +60,9 @@ func idle_text() -> String:
 	if not resurveyed:
 		return "Next: go back to the far end and check the signal again."
 	if not inspected:
-		return "Next: go to the main table and inspect the installation."
+		return "Next: go to the router on the main table and inspect the installation."
 	if not report_done:
-		return "Next: fill in the installation report at the main table."
+		return "Next: fill in the installation report at the router on the main table."
 	return "Network job complete."
 
 

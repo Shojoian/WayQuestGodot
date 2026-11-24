@@ -121,6 +121,8 @@ func _open_new_folder() -> void:
 
 
 func _open_props(folder: String) -> void:
+	if too_early(2 if folder == "Students" else 3):
+		return
 	var screen := pc_root(1)
 	var body := form(screen, "COC37_Props", "%s Properties" % folder, Vector2(470, 370))
 	body.add_child(UI.label("C:\\Shares\\%s" % folder, 13))
@@ -164,6 +166,8 @@ func pc2_entries() -> Array:
 func open_files(screen: Control) -> bool:
 	if screen.name != &"PC2MonitorRoot":
 		return false
+	if too_early(4):
+		return true
 	_client = EXPLORER.open(screen, "COC37_Explorer", "File Explorer", {
 		"places": {
 			"pc": {"path": ["This PC"], "up": ""},
@@ -211,6 +215,8 @@ func _client_open(action: String, item_name: String) -> void:
 	var screen := pc_root(2)
 	match action:
 		"denied":
+			if too_early(5):
+				return
 			_notice(screen, "You don't have permission to access \\\\PC_1\\%s.\nAsk your network administrator for access." % item_name)
 			if not refused_seen:
 				refused_seen = true

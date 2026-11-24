@@ -152,13 +152,20 @@ func tool_entries() -> Array:
 
 ## Every PC manages PC_1: from PC 1 itself, or remotely over this PC's own network link.
 func _reaches_server(pc: int) -> bool:
-	return pc == 1 or (pc >= 0 and stage.link_ok(pc))
+	return pc == 1 or (pc >= 0 and stage.link_ok(pc) and (pc != 2 or stage.errors.name_problem() == ""))
+
+
+## Why the server cannot be reached, as that PC would say it.
+func _why_not(pc: int) -> String:
+	if pc == 2 and stage.link_ok(2) and stage.errors.name_problem() != "":
+		return stage.errors.name_problem()
+	return NO_LINK
 
 
 func run_tool(id: String) -> void:
 	var spec: Array = TOOLS.filter(func(t): return t[0] == id)[0]
 	if not _reaches_server(stage.current_pc()):
-		show_error(spec[2], NO_LINK)
+		show_error(spec[2], _why_not(stage.current_pc()))
 		return
 	var need: String = spec[3]
 	if (need == "adds" and not Global.pc1_ad_ds_installed) or (ROLES.has(need) and not is_installed(need)):
@@ -237,7 +244,7 @@ func open_files(root: Control) -> bool:
 	if root.name != &"PC2MonitorRoot":
 		return false
 	if not domain_member(2) or not _reaches_server(2):
-		host._show_free_toast(DOMAIN if not domain_member(2) else NO_LINK, 3.5, root)
+		host._show_free_toast(DOMAIN if not domain_member(2) else _why_not(2), 3.5, root)
 		return false
 	return files.open_files(root)
 
@@ -255,7 +262,7 @@ func _as_client(pc: int, title: String, open: Callable) -> void:
 	if not domain_member(pc):
 		show_error(title, DOMAIN)
 	elif not _reaches_server(pc):
-		show_error(title, NO_LINK)
+		show_error(title, _why_not(pc))
 	else:
 		open.call()
 
@@ -286,7 +293,7 @@ func render_page(url: String, panel: PanelContainer) -> bool:
 		page.add_theme_constant_override("separation", 10)
 		panel.add_child(page)
 		page.add_child(UI.label("This site can't be reached", 18))
-		page.add_child(UI.label("Network cable unplugged. Check this PC's network cable.", 12, UI.DIM))
+		page.add_child(UI.label(_why_not(stage.current_pc()) if stage.current_pc() == 2 and stage.link_ok(2) else "Network cable unplugged. Check this PC's network cable.", 12, UI.DIM))
 		return true
 	return web.render_page(url, panel)
 
@@ -434,8 +441,6 @@ class Printer extends "res://Scripts/coc3/Coc38Printer.gd":
 		setup_kit(h)
 		set_process_input(false)
 		set_process(false)      # the kit's per-frame prompt and hints: FreePcs owns the room here
-		switch_plugged = true          # Free Build's printer stands cabled from the start
-		printer_plugged = true
 	func aim() -> void:
 		targets = []
 	func _job_progress() -> void:
@@ -446,7 +451,7 @@ class Printer extends "res://Scripts/coc3/Coc38Printer.gd":
 		pass
 	func pc_root(_pc: int) -> Control:
 		return super.pc_root(1) if super.pc_root(1) else super.pc_root(2)
-	## Free Build's printer can be turned off after it was added: Print Test Page then fails.
+	## Free Build's printer can be turned off or unplugged after it was added: Print Test Page then fails.
 	func _fill_client(list: VBoxContainer) -> void:
 		super._fill_client(list)
 		var test := list.get_node_or_null("PrintTest") as Button
@@ -456,10 +461,10 @@ class Printer extends "res://Scripts/coc3/Coc38Printer.gd":
 			var original: Callable = c["callable"]
 			test.pressed.disconnect(original)
 			test.pressed.connect(func():
-				if printer_on:
+				if printer_on and printer_plugged:
 					original.call()
 				else:
-					get_parent().show_error("Printers", "The printer is offline.")
+					get_parent().show_error("Printers", "The printer is offline. Check its power and its network cable.")
 			)
 
 

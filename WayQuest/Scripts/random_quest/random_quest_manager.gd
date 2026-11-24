@@ -1063,26 +1063,45 @@ func _build_hud() -> void:
 	top_wrap.add_child(_card)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 3)
-	_card.add_child(v)
+	var sides: HBoxContainer = null
+	if _touch:
+		# Phones: a low card, the job on the left and its buttons on the right, so the room stays in view.
+		sides = HBoxContainer.new()
+		sides.add_theme_constant_override("separation", 12)
+		_card.add_child(sides)
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_theme_constant_override("separation", 0)
+		sides.add_child(v)
+	else:
+		_card.add_child(v)
 	var big := 1.25 if _touch else 1.0
 	var vw := host.get_viewport().get_visible_rect().size.x if host else 1280.0
 	_card.custom_minimum_size = Vector2(minf(340.0 * big, vw - 140.0), 0)
+	if _touch:
+		_card.custom_minimum_size.x = minf(470.0, vw - 440.0)      # clear of Workshop and Pause
 	_card_title = UITheme.label("", int(15 * big), Color(1.0, 0.8, 0.3))
 	v.add_child(_card_title)
 	_card_line = UITheme.label("", int(12 * big), UITheme.TEXT)
 	_card_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_card_line.custom_minimum_size.x = _card.custom_minimum_size.x - 20
+	_card_line.custom_minimum_size.x = _card.custom_minimum_size.x - (170 if _touch else 20)
 	v.add_child(_card_line)
 	_card_stats = UITheme.label("", int(11 * big), UITheme.MUTED)
 	v.add_child(_card_stats)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	v.add_child(row)
+	var row: BoxContainer = VBoxContainer.new() if _touch else HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	if _touch:
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.custom_minimum_size.x = 130
+		sides.add_child(row)
+	else:
+		row.add_theme_constant_override("separation", 8)
+		v.add_child(row)
 	_inspect_btn = Button.new()
 	_inspect_btn.text = "🔍  Inspect  %s" % ("[E]" if not _touch else "")
 	_inspect_btn.focus_mode = Control.FOCUS_NONE
 	UITheme.button(_inspect_btn, &"primary", int(13 * big))
-	_inspect_btn.custom_minimum_size.y = 52 if _touch else 0
+	_inspect_btn.custom_minimum_size.y = 44 if _touch else 0
 	_inspect_btn.visible = false
 	_inspect_btn.pressed.connect(func():
 		if state == State.FAULT and _near_beacon() and _is_calm():
@@ -1093,9 +1112,12 @@ func _build_hud() -> void:
 	_skip_btn.text = ("Skip job  %s" % FreeBuildWorkshop.key_hint(&"skip_job")).strip_edges()
 	_skip_btn.focus_mode = Control.FOCUS_NONE
 	UITheme.button(_skip_btn, &"ghost", int(12 * big))
-	_skip_btn.custom_minimum_size.y = 52 if _touch else 0
+	_skip_btn.custom_minimum_size.y = 40 if _touch else 0
 	_skip_btn.pressed.connect(skip_job)
 	row.add_child(_skip_btn)
+	if _touch:
+		for b in [_inspect_btn, _skip_btn]:
+			b.set_meta(&"mobile_ui_skip", true)      # two of them fit in the low card
 	_next_btn = Button.new()
 	_next_btn.text = "Next Job  ▶"
 	_next_btn.focus_mode = Control.FOCUS_NONE
@@ -1112,12 +1134,15 @@ func _build_hud() -> void:
 	bottom_wrap.alignment = BoxContainer.ALIGNMENT_END
 	_hud.add_child(bottom_wrap)
 	bottom_wrap.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bottom_wrap.offset_bottom = -190 if _touch else -120          # above the touch controls
+	bottom_wrap.offset_bottom = -14 if _touch else -120          # phones: between the joystick and the buttons
 	_speech = PanelContainer.new()
 	_speech.process_mode = Node.PROCESS_MODE_ALWAYS      # its button must work while the game is frozen
 	_speech.add_theme_stylebox_override("panel", UITheme.panel(14, UITheme.BG, Color(0.0, 0.85, 1.0, 0.6), 14))
 	_speech.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_speech.custom_minimum_size = Vector2(minf(560.0, vw - 32.0), 0)
+	if _touch:
+		_speech.custom_minimum_size.x = minf(540.0, vw - 500.0)
+		_speech.visibility_changed.connect(_refresh_card)      # the job card waits while the giver talks
 	_speech.visible = false
 	bottom_wrap.add_child(_speech)
 	var sv := VBoxContainer.new()
@@ -1135,7 +1160,21 @@ func _build_hud() -> void:
 	UITheme.button(_speech_ok, &"primary", int(14 * big))
 	_speech_ok.custom_minimum_size.y = 56 if _touch else 0
 	_speech_ok.pressed.connect(_on_speech_ok)
-	sv.add_child(_speech_ok)
+	if _touch:
+		var answers := HBoxContainer.new()
+		answers.add_theme_constant_override("separation", 8)
+		sv.add_child(answers)
+		_speech_ok.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		answers.add_child(_speech_ok)
+		var pass_up := Button.new()
+		pass_up.text = "Skip job"
+		pass_up.focus_mode = Control.FOCUS_NONE
+		UITheme.button(pass_up, &"ghost", 15)
+		pass_up.custom_minimum_size = Vector2(110, 56)
+		pass_up.pressed.connect(skip_job)
+		answers.add_child(pass_up)
+	else:
+		sv.add_child(_speech_ok)
 
 	_toast = UITheme.label("", int(15 * big), Color(0.5, 1.0, 0.7))
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1245,7 +1284,7 @@ func _update_inspect_prompt() -> void:
 func _refresh_card() -> void:
 	if _card == null:
 		return
-	_card.visible = state != State.IDLE or dedicated
+	_card.visible = (state != State.IDLE or dedicated) and not (_touch and _speech != null and _speech.visible)
 	_card_stats.text = "Jobs done: %d    Points: %d%s" % [jobs_done, points_total, ("    🔥 x%d" % _streak) if _streak >= 2 else ""]
 	match state:
 		State.IDLE:

@@ -275,6 +275,9 @@ func _run_stress(kind: String, row: HBoxContainer) -> void:
 # ------------------------------------------------------------------------------
 
 func _open_devices() -> void:
+	if not stress_done():
+		_host._say_finish_first(_tracker_rows[0].text)
+		return
 	var win := _window("COC16_DeviceTest", "🧪 Device Test", Vector2(600, 420))
 	var body := win.get_meta("body") as VBoxContainer
 	body.add_child(_note("Test each device the way you would on a customer's PC. Open a test, follow the steps."))

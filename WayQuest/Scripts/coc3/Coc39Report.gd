@@ -183,6 +183,8 @@ func _open_password() -> void:
 
 
 func _open_new_gpo() -> void:
+	if too_early(1):
+		return
 	var screen := pc_root(1)
 	var body := form(screen, "COC39_NewGpo", "New GPO", Vector2(460, 320))
 	var field := form_field(body, "Name:", "GpoName")
@@ -206,6 +208,8 @@ func _open_new_gpo() -> void:
 
 
 func open_health() -> void:
+	if too_early(3):
+		return
 	var screen := pc_root(1)
 	var body := form(screen, "COC39_Health", "Server Health", Vector2(560, 400))
 	body.add_child(UI.label("PC_1  >  Roles and Services", 13))

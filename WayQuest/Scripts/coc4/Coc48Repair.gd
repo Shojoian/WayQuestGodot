@@ -5,17 +5,28 @@
 extends "res://Scripts/coc4/Coc4Job.gd"
 
 const ROWS := [
-	"Clipboard on Table 2: read the job ticket",
-	"Toolbox: gloves, mask. Table 2: ESD strap",
-	"Main PC: turn on UPS_Main, then the Main PC",
-	"Main PC monitor: read Event Viewer",
-	"Test the part Event Viewer points to. Memory error: Windows Memory Diagnostic. Disk error: chkdsk c: in Command Prompt. Power error: Shut Down, then multimeter on the PSU",
-	"Clipboard: write down the faulty part",
-	"Main PC: shut down, UPS_Main off, unplug, open, clip the strap",
-	"Swap the faulty part. Old part: E-WASTE bin",
-	"Main PC: unclip the strap, close, plug in, UPS_Main on, PC on",
-	"Final test. New PSU: multimeter again. New RAM or HDD: pass WaysStress",
+	"Table 2 > Clipboard > Read the job ticket",
+	"Toolbox > Gloves and mask, then Table 2 > ESD strap",
+	"UPS_Main > On, then Main PC > On",
+	"Main PC > Start > Windows Administrative Tools > Event Viewer",
+	"Test the part that Event Viewer points to",
+	"Table 2 > Clipboard > Write down the faulty part",
+	"Start > Shut down, UPS_Main > Off, then Main PC > Unplug > Open > Clip the strap",
+	"Faulty part > E-WASTE bin, then new part > Main PC",
+	"Main PC > Unclip the strap > Close > Plug in, UPS_Main > On, then Main PC > On",
+	"Final test of the new part",
 ]
+## What rows 5 and 10 say once Event Viewer has been read.
+const TEST_ROW := {
+	"ram": "Memory error: Start > Windows Administrative Tools > Windows Memory Diagnostic",
+	"hdd": "Disk error: Start > Command Prompt > chkdsk c:",
+	"psu": "Power error: Start > Shut down, then Multimeter > PSU",
+}
+const FINAL_ROW := {
+	"ram": "Main PC > WaysStress > Pass the test",
+	"hdd": "Main PC > WaysStress > Pass the test",
+	"psu": "Multimeter > Test the new PSU",
+}
 const FAULTS := {
 	"ram": {
 		"name": "RAM", "node": "RAM_000", "file": "RAM.glb", "big": false, "spot": "",
@@ -106,6 +117,13 @@ func _show_spares() -> void:
 		i += 1
 
 
+func refresh_tracker() -> void:
+	super.refresh_tracker()
+	if log_read and _tracker_rows.size() == ROWS.size() and is_instance_valid(_tracker_rows[4]):
+		_tracker_rows[4].text = TEST_ROW[fault]
+		_tracker_rows[9].text = FINAL_ROW[fault]
+
+
 func row_done(i: int) -> bool:
 	return [ticket_read, ppe.all_on(), pc_on or log_read, log_read, tested, diagnosed, (panel_off and ppe.clipped) or old_out, old_binned and spare_in, spare_in and not panel_off and pc_on, _final_test_done()][i]
 
@@ -133,7 +151,7 @@ func idle_text() -> String:
 	if pc_on and diagnosed:
 		return "Next: shut down the Main PC from Start."
 	if pc_on:
-		return "Next: memory error, run Windows Memory Diagnostic. Disk error, run chkdsk c:. Power error, shut down."
+		return "Next: " + TEST_ROW[fault]
 	return ""
 
 
@@ -631,6 +649,8 @@ func open_events() -> void:
 
 
 func open_memory() -> void:
+	if too_early(4):
+		return
 	var screen := pc_root(1)
 	var body := form(screen, "COC48_Memory", "Windows Memory Diagnostic", Vector2(500, 210))
 	body.add_child(UI.label("Check your computer for memory problems", 14))
@@ -656,6 +676,8 @@ func _memory_result() -> void:
 
 func run_cmd(line: String) -> String:
 	if line == "chkdsk" or line == "chkdsk c:":
+		if too_early(4):
+			return ""
 		if fault != "hdd":
 			return "The type of the file system is NTFS.\nWindows has scanned the file system and found no problems.\n         0 KB in bad sectors.\n"
 		tested = true
@@ -679,6 +701,8 @@ func shut_pc_down() -> void:
 
 ## CPU & GPU and RAM run together. Bad RAM crashes the PC; a run before the repair does not count.
 func open_stress() -> void:
+	if too_early(9):
+		return
 	var screen := pc_root(1)
 	var body := form(screen, "COC48_Stress", "WaysStress", Vector2(560, 300))
 	body.add_child(UI.label("CPU & GPU Performance", 14))

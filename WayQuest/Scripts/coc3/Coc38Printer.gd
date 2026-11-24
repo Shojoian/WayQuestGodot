@@ -159,6 +159,10 @@ func room_action(id: String) -> void:
 	_job_progress()
 
 
+func role_row() -> int:
+	return 2
+
+
 func new_role() -> Array:
 	return ["Print and Document Services", "A print server lets every computer share one printer and keeps its queue in one place."]
 
@@ -206,6 +210,8 @@ func _fill_printers(list: VBoxContainer) -> void:
 
 
 func _open_add_printer() -> void:
+	if too_early(3):
+		return
 	var screen := pc_root(1)
 	var body := form(screen, "COC38_AddPrinter", "Add Printer", Vector2(440, 300))
 	var ip := form_field(body, "Printer IP address:", "PrinterIP")
@@ -237,6 +243,8 @@ func pc2_entries() -> Array:
 
 
 func open_printers() -> void:
+	if too_early(4):
+		return
 	var screen := pc_root(2)
 	var body := form(screen, "COC38_Printers", "Printers", Vector2(520, 340))
 	var field := form_field(body, "Connect to a shared printer:", "SharePath")

@@ -7,7 +7,9 @@
 #    every inside part before the side panel). Otherwise it goes back to the cabinet.
 #  - Aim at a part in the PC and press Interact: it comes out into the hand(s) when nothing that sits
 #    on it is still in. Carry it back to the cabinet (Interact on the cabinet puts it away).
-#  - One part at a time: with a part in the hands nothing else can be taken or used.
+#  - One part at a time: with a part in the hands nothing else can be taken or used, and with a tool or
+#    a cable in the hand no part is a target.
+#  - While the side panel is on, only it can be picked: that starts taking the PC apart.
 # COC_BaseScript creates it with the Free Build inventory (_create_free_build_pcs).
 extends "res://Scripts/coc1/Coc11Bench.gd"
 
@@ -43,10 +45,30 @@ func _aim() -> String:
 	if stage and String(stage.get("looked")) == "cabinet":
 		return "cabinet"
 	var cam: Camera3D = host.player_camera
-	if cam == null:
+	if cam == null or (_held == "" and (_hand_busy() or _on_power_button(cam))):
 		return ""
 	var part := _aim_pc(cam.global_position, -cam.global_transform.basis.z.normalized())
 	return "pc:" + part if part != "" else ""
+
+
+## Something else is in the hand: a tool or cable from the inventory, the USB drive...
+func _hand_busy() -> bool:
+	var inv = host.get("_free_inventory")
+	return (inv != null and String(inv.equipped) != "") or host._free_busy_reason("part") != ""
+
+
+## The crosshair is on the case's power button. The side panel's box covers it, so Interact took the
+## panel out and a finished PC could not be turned on.
+func _on_power_button(cam: Camera3D) -> bool:
+	var button := host.get_node_or_null("AssemblyArea/Power_Button_Main_PC") as Node3D
+	if button == null or host.hovered_server_button != "POWER_BUTTON_MAIN_PC":
+		return false
+	var to := button.global_position - cam.global_position
+	var fwd := -cam.global_transform.basis.z.normalized()
+	return to.length() < 5.0 and (to - fwd * to.dot(fwd)).length() < POWER_REACH
+
+
+const POWER_REACH := 0.4        # world units between the crosshair and the middle of the power button
 
 
 func _wanted_parts() -> Array:
@@ -55,6 +77,8 @@ func _wanted_parts() -> Array:
 		return []
 	if _held != "":
 		return [_held]
+	if sm.is_part_installed("CasePanel"):
+		return ["CasePanel"]
 	var out: Array = []
 	for p in host._assembly_dependencies:
 		if sm.is_part_installed(p):
@@ -99,7 +123,10 @@ func _free_status() -> void:
 	elif _looked.begins_with("pc:"):
 		var p := _looked.substr(3)
 		var check: Dictionary = host.can_remove_part_assembly(p)
-		if bool(check["allowed"]):
+		if p == "CasePanel":
+			text = "Interact with the Side Panel to start PC disassembly"
+			colour = Color(1.0, 0.9, 0.3)
+		elif bool(check["allowed"]):
 			text = "Press [E] to take out the %s" % _name(p)
 			colour = Color(1.0, 0.9, 0.3)
 		else:
@@ -148,6 +175,13 @@ func try_interact() -> bool:
 		_take_out_free(_looked.substr(3))
 		return true
 	return false
+
+
+## The hands are emptied without a word (the part goes into the inventory: FreeInventory).
+func let_go() -> String:
+	var part := _held
+	_held = ""
+	return part
 
 
 ## The cabinet window: a part goes straight into the hand(s). False (with the reason) when it cannot.

@@ -54,7 +54,9 @@ const M_POWER_POS = [0.275, 0.358, 0.042, 0.028]
 const M_BUTTON_POS = [0.10, 0.60, 0.28, 0.10]
 
 # Display sizes
-const TESTER_HEIGHT = 380.0
+const MAX_HEIGHT    = 380.0
+var tester_height := MAX_HEIGHT
+var plug_drop := 100.0          # from the plugs' starting place down to the tester
 const TESTER_GAP    = 100.0
 
 # ── State ─────────────────────────────────────────────────────────────────────
@@ -122,25 +124,32 @@ func _build_ui():
 
 	# ── Calculate sizes from actual image aspect ratios ──
 	var m_ratio = float(master_tex.get_width()) / float(master_tex.get_height())
-	var m_width = TESTER_HEIGHT * m_ratio
 	var r_ratio = float(remote_tex.get_width()) / float(remote_tex.get_height())
-	var r_width = TESTER_HEIGHT * r_ratio
+	var plug_part = r_ratio * (229.0 / 1024.0) / (141.0 / 320.0)      # a plug's height, as a part of the tester's
+	if Global.mobile_ui != null:
+		# Phones: zoomed out so the whole of it shows, the plugs to drag above and the labels below.
+		plug_drop = 70.0
+		tester_height = minf(MAX_HEIGHT, (vp.y - plug_drop - 104.0) / (1.0 + plug_part))
+	var m_width = tester_height * m_ratio
+	var r_width = tester_height * r_ratio
 
 	var total_width = m_width + TESTER_GAP + r_width
 	var start_x = (vp.x - total_width) / 2.0
-	var start_y = (vp.y - TESTER_HEIGHT) / 2.0 + 40.0  # offset down for plug space
+	var start_y = (vp.y - tester_height) / 2.0 + 40.0  # offset down for plug space
+	if Global.mobile_ui != null:
+		start_y = 36.0 + tester_height * plug_part + plug_drop
 
 	# ── MASTER UNIT ───────────────────────────────────────────────────────────
 	_master_container = Control.new()
 	_master_container.position = Vector2(start_x, start_y)
-	_master_container.size = Vector2(m_width, TESTER_HEIGHT)
+	_master_container.size = Vector2(m_width, tester_height)
 	add_child(_master_container)
 
 	# 1. Slot background (matching beige casing color)
 	_slot_x = m_width * (231.0 / 1010.0)
-	_slot_y = TESTER_HEIGHT * (850.0 / 1557.0)
+	_slot_y = tester_height * (850.0 / 1557.0)
 	_slot_w = m_width * (115.0 / 1010.0)
-	_slot_h = TESTER_HEIGHT * (50.0 / 1557.0)
+	_slot_h = tester_height * (50.0 / 1557.0)
 	
 	var slot_bg = ColorRect.new()
 	slot_bg.color = Color(0.957, 0.937, 0.89) # Perfect casing beige
@@ -168,18 +177,18 @@ func _build_ui():
 	master_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	master_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	master_img.position = Vector2.ZERO
-	master_img.size = Vector2(m_width, TESTER_HEIGHT)
+	master_img.size = Vector2(m_width, tester_height)
 	master_img.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_master_container.add_child(master_img)
 
 	# Master LEDs (9 total: 1-8 + G)
 	for i in range(M_LEDS.size()):
-		var led = _create_led_overlay(m_width, TESTER_HEIGHT, M_LEDS[i])
+		var led = _create_led_overlay(m_width, tester_height, M_LEDS[i])
 		_master_container.add_child(led)
 		_master_leds.append(led)
 
 	# Power LED
-	_power_led = _create_led_overlay(m_width, TESTER_HEIGHT, M_POWER_POS)
+	_power_led = _create_led_overlay(m_width, tester_height, M_POWER_POS)
 	_master_container.add_child(_power_led)
 
 	# ON button (clickable overlay positioned directly over the switch slot)
@@ -223,7 +232,7 @@ func _build_ui():
 	# ── REMOTE UNIT ───────────────────────────────────────────────────────────
 	_remote_container = Control.new()
 	_remote_container.position = Vector2(start_x + m_width + TESTER_GAP, start_y)
-	_remote_container.size = Vector2(r_width, TESTER_HEIGHT)
+	_remote_container.size = Vector2(r_width, tester_height)
 	add_child(_remote_container)
 
 	var remote_img = TextureRect.new()
@@ -231,13 +240,13 @@ func _build_ui():
 	remote_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	remote_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	remote_img.position = Vector2.ZERO
-	remote_img.size = Vector2(r_width, TESTER_HEIGHT)
+	remote_img.size = Vector2(r_width, tester_height)
 	remote_img.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_remote_container.add_child(remote_img)
 
 	# Remote LEDs (9 total: 1-8 + G)
 	for i in range(R_LEDS.size()):
-		var led = _create_led_overlay(r_width, TESTER_HEIGHT, R_LEDS[i])
+		var led = _create_led_overlay(r_width, tester_height, R_LEDS[i])
 		_remote_container.add_child(led)
 		_remote_leds.append(led)
 
@@ -247,7 +256,7 @@ func _build_ui():
 	master_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	master_label.add_theme_font_size_override("font_size", 16)
 	master_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
-	master_label.position = Vector2(start_x, start_y + TESTER_HEIGHT + 8)
+	master_label.position = Vector2(start_x, start_y + tester_height + 8)
 	master_label.size = Vector2(m_width, 24)
 	master_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(master_label)
@@ -257,7 +266,7 @@ func _build_ui():
 	remote_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	remote_label.add_theme_font_size_override("font_size", 16)
 	remote_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
-	remote_label.position = Vector2(start_x + m_width + TESTER_GAP, start_y + TESTER_HEIGHT + 8)
+	remote_label.position = Vector2(start_x + m_width + TESTER_GAP, start_y + tester_height + 8)
 	remote_label.size = Vector2(r_width, 24)
 	remote_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(remote_label)
@@ -275,7 +284,7 @@ func _build_ui():
 	add_child(_plug_a)
 	var port_a_cx = start_x + m_width * 0.50
 	start_x_pos_a = port_a_cx - plug_w_a / 2.0
-	start_y_pos_a = start_y - plug_h_a - 100
+	start_y_pos_a = start_y - plug_h_a - plug_drop
 	_plug_a.position = Vector2(start_x_pos_a, start_y_pos_a)
 	_plug_a.gui_input.connect(func(event): _on_plug_gui_input(event, "A"))
 
@@ -287,7 +296,7 @@ func _build_ui():
 	add_child(_plug_b)
 	var port_b_cx = start_x + m_width + TESTER_GAP + r_width * 0.50
 	start_x_pos_b = port_b_cx - plug_w_b / 2.0
-	start_y_pos_b = start_y - plug_h_b - 100
+	start_y_pos_b = start_y - plug_h_b - plug_drop
 	_plug_b.position = Vector2(start_x_pos_b, start_y_pos_b)
 	_plug_b.gui_input.connect(func(event): _on_plug_gui_input(event, "B"))
 
@@ -298,7 +307,7 @@ func _build_ui():
 	instruction.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	instruction.add_theme_font_size_override("font_size", 14)
 	instruction.add_theme_color_override("font_color", Color(0.0, 0.85, 1.0, 0.9))
-	instruction.position = Vector2(0, start_y + TESTER_HEIGHT + 35)
+	instruction.position = Vector2(0, start_y + tester_height + 35)
 	instruction.size = Vector2(vp.x, 24)
 	instruction.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(instruction)
@@ -522,14 +531,14 @@ func _insert_plug(end: String):
 		pulse_tween = _plug_a_pulse_tween
 		_plug_a_inserted = true
 		plug_visible_h = plug.get_child(0).size.y
-		target_y = target_container.position.y + TESTER_HEIGHT * (120.0 / 1557.0) - plug_visible_h
+		target_y = target_container.position.y + tester_height * (120.0 / 1557.0) - plug_visible_h
 	else:
 		plug = _plug_b
 		target_container = _remote_container
 		pulse_tween = _plug_b_pulse_tween
 		_plug_b_inserted = true
 		plug_visible_h = plug.get_child(0).size.y
-		target_y = target_container.position.y + TESTER_HEIGHT * (255.0 / 1536.0) - plug_visible_h
+		target_y = target_container.position.y + tester_height * (255.0 / 1536.0) - plug_visible_h
 
 	# Stop pulse animation
 	if pulse_tween and pulse_tween.is_valid():

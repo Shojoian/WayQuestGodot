@@ -43,6 +43,12 @@ func _update_phase_title():
 			phase_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 			phase_label.offset_top = 10
 			phase_label.offset_bottom = 50
+			if Global.mobile_ui != null:
+				# Phones: at the left, clear of the wire slots at the top middle
+				phase_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+				phase_label.offset_left = 28
+				phase_label.offset_top = 24
+				phase_label.offset_bottom = 64
 		else:
 			var vbox = $Background/VBoxContainer
 			vbox.add_child(phase_label)

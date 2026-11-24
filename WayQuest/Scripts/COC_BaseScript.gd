@@ -1992,6 +1992,43 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 	if not vbox: return
 	for c in vbox.get_children(): c.queue_free()
 
+	for t in _coc_task_rows():
+		var item_hbox = HBoxContainer.new()
+		item_hbox.add_theme_constant_override("separation", 10)
+
+		var icon_box = PanelContainer.new()
+		icon_box.custom_minimum_size = Vector2(30, 30)
+		var ib_style = StyleBoxFlat.new()
+		ib_style.bg_color = Color(0.18, 0.25, 0.22, 0.9) if t["done"] else Color(0.2, 0.22, 0.26, 0.9)
+		ib_style.border_color = Color(0.3, 0.9, 0.4) if t["done"] else Color(0.4, 0.45, 0.5)
+		ib_style.border_width_left = 1
+		ib_style.border_width_top = 1
+		ib_style.border_width_right = 1
+		ib_style.border_width_bottom = 1
+		ib_style.set_corner_radius_all(4)
+		icon_box.add_theme_stylebox_override("panel", ib_style)
+
+		var icon_lbl = Label.new()
+		icon_lbl.text = "✓" if t["done"] else ""
+		icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		icon_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		icon_lbl.add_theme_color_override("font_color", Color(0.3, 1.0, 0.5))
+		icon_lbl.add_theme_font_size_override("font_size", 14)
+		icon_box.add_child(icon_lbl)
+		item_hbox.add_child(icon_box)
+
+		var lbl = Label.new()
+		lbl.text = t["desc"]
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.6) if t["done"] else Color(0.85, 0.88, 0.92))
+		item_hbox.add_child(lbl)
+
+		vbox.add_child(item_hbox)
+
+## The steps of the COC 1.1 to 4.6 mission that is running, in the order of its Task Progress: {desc, done}.
+func _coc_task_rows() -> Array:
 	var tasks: Array = []
 	if is_coc1_1:
 		for i in range(_COC1_1_STEP_COUNT):
@@ -2039,11 +2076,11 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 			tasks.append({"desc": task_names_coc2_1[i], "done": _coc2_1_row_done(i)})
 	elif is_coc2_2:
 		var task_names_coc2_2 = [
-			"Connect RJ45 Cable to Router & PC Socket",
+			"Connect the RJ45 Cable: Router (Point A), then PC Socket (Point B)",
 			"Turn ON UPS & Main PC Power",
 			"Open WaysBrowser & Enter 192.168.0.1",
 			"Login with Admin Credentials (admin / admin)",
-			"Configure Wireless SSID & Security Key",
+			_coc2_2_wireless_row(),
 		"Set Up the WAN Connection (Static IP)",
 		"Security: Firewall, Remote Access, Admin Password",
 			"Verify IP Configuration in CMD (ipconfig)"
@@ -2187,41 +2224,50 @@ func _refresh_checklist_items_unified(panel: PanelContainer) -> void:
 		]
 		for i in range(task_names_coc4_6.size()):
 			tasks.append({"desc": task_names_coc4_6[i], "done": _coc4_6_tasks_status[i]})
+	return tasks
 
-	for t in tasks:
-		var item_hbox = HBoxContainer.new()
-		item_hbox.add_theme_constant_override("separation", 10)
 
-		var icon_box = PanelContainer.new()
-		icon_box.custom_minimum_size = Vector2(30, 30)
-		var ib_style = StyleBoxFlat.new()
-		ib_style.bg_color = Color(0.18, 0.25, 0.22, 0.9) if t["done"] else Color(0.2, 0.22, 0.26, 0.9)
-		ib_style.border_color = Color(0.3, 0.9, 0.4) if t["done"] else Color(0.4, 0.45, 0.5)
-		ib_style.border_width_left = 1
-		ib_style.border_width_top = 1
-		ib_style.border_width_right = 1
-		ib_style.border_width_bottom = 1
-		ib_style.set_corner_radius_all(4)
-		icon_box.add_theme_stylebox_override("panel", ib_style)
+## COC missions go in the order of their Task Progress. True, with a "Finish first" message, when a step
+## before step `i` is still open. Never in Free Build.
+func _too_early(i: int) -> bool:
+	if is_free_build:
+		return false
+	var rows := _coc_task_rows()
+	for k in mini(i, rows.size()):
+		if not rows[k]["done"]:
+			_say_finish_first(rows[k]["desc"])
+			return true
+	return false
 
-		var icon_lbl = Label.new()
-		icon_lbl.text = "✓" if t["done"] else ""
-		icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		icon_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		icon_lbl.add_theme_color_override("font_color", Color(0.3, 1.0, 0.5))
-		icon_lbl.add_theme_font_size_override("font_size", 14)
-		icon_box.add_child(icon_lbl)
-		item_hbox.add_child(icon_box)
 
-		var lbl = Label.new()
-		lbl.text = t["desc"]
-		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.add_theme_font_size_override("font_size", 11)
-		lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.6) if t["done"] else Color(0.85, 0.88, 0.92))
-		item_hbox.add_child(lbl)
+func _say_finish_first(step: String) -> void:
+	GameAudio.play("error", -8.0)
+	var text := "Finish first: " + (step.substr(3) if step.substr(1, 2) == ". " else step)
+	for ov in [_monitor_overlay, pc1_monitor_overlay, pc2_monitor_overlay]:
+		if ov and is_instance_valid(ov) and not ov.is_queued_for_deletion():
+			var roots: Array = ov.find_children("*MonitorRoot", "Control", true, false)
+			if not roots.is_empty():
+				_show_free_toast(text, 3.5, roots[0])
+				return
+	_show_free_toast(text, 3.5)
+	var toast := get_node_or_null("UI/FreeBuildToast") as Control
+	if toast and Global.mobile_ui != null:
+		toast.offset_top = 160.0          # phones: below the Task Progress at the top middle
 
-		vbox.add_child(item_hbox)
+
+## Row of the Task Progress that each power switch belongs to: switching it on waits for the rows before it.
+const _POWER_ROWS := {
+	12: {"ups_main": 1, "pc_main": 2},
+	13: {"ups_main": 1, "pc_main": 2},
+	22: {"ups_main": 1, "pc_main": 1},
+	24: {"ups_2": 5, "pc_2": 5},
+	35: {"ups_2": 1, "pc_2": 1},
+}
+
+func _power_too_early(which: String) -> bool:
+	var rows: Dictionary = _POWER_ROWS.get(Global.active_simulator_quest, {})
+	return not is_free_build and rows.has(which) and _too_early(rows[which])
+
 
 func _refresh_checklist_items(panel: PanelContainer) -> void:
 	if is_coc3_3:
@@ -2519,9 +2565,11 @@ func _place_task_tracker_behind_windows(target_root: Control = null) -> void:
 
 	_update_task_tracker_position()
 
-## COC 1.1 Task Progress rows: prep (spec card, tools), cables, chair, take apart,
-## thermal paste, rebuild, cables back, 5S / 3Rs cleanup. Shared by the tracker and the unified checklist.
-const _COC1_1_STEP_COUNT := 9
+## COC 1.1 Task Progress rows: prep (spec card, tools), cables, take apart, parts on Table 2, rebuild 7 parts,
+## thermal paste, cooler and side panel, cables back, 5S / 3Rs cleanup. Shared by the tracker and the unified checklist.
+const _COC1_1_STEP_COUNT := 10
+## The parts that go in before the thermal paste, the CPU cooler and the side panel.
+const _COC1_1_FIRST_PARTS := ["Motherboard", "CPU", "RAM_000", "RAM_001", "PSU", "SSD", "HDD"]
 
 func _coc1_1_step_text(i: int) -> String:
 	var installed_count = 0
@@ -2534,10 +2582,15 @@ func _coc1_1_step_text(i: int) -> String:
 		1: return "Gather Tools from the Toolbox"
 		2: return "Unplug Power Cable & Disconnect VGA Cable"
 		3: return ("Take Apart the PC (%d/9)" % (9 if _coc1_1_phase >= 3 else 9 - installed_count)) if _coc1_1_bench else "Sit on Assembly Chair at Workstation"
-		4: return ("Put Each Part on TABLE_2 (%d/9)" % _coc1_1_bench.placed_count()) if _coc1_1_bench else "Disassemble PC Components (%d/9)" % (9 if _coc1_1_phase >= 3 else 9 - installed_count)
-		5: return "Apply Thermal Paste before the CPU Cooler"
-		6: return "Reassemble PC Components (%d/9)" % (installed_count if _coc1_1_phase >= 3 else 0)
-		7: return "Reconnect VGA Cable & Plug In Power Cable"
+		4: return ("Put Each Part on Table 2 (%d/9)" % _coc1_1_bench.placed_count()) if _coc1_1_bench else "Disassemble PC Components (%d/9)" % (9 if _coc1_1_phase >= 3 else 9 - installed_count)
+		5: return "Reassemble PC Components (%d/%d)" % [_coc1_1_first_parts_in(), _COC1_1_FIRST_PARTS.size()]
+		6: return "Apply Thermal Paste on the CPU"
+		7:
+			var last_in := 0
+			for p in ["CPUCooler", "CasePanel"]:
+				if sm and _coc1_1_phase >= 3 and sm.is_part_installed(p): last_in += 1
+			return "Install the CPU Cooler & Side Panel (%d/2)" % last_in
+		8: return "Reconnect VGA Cable & Plug In Power Cable"
 		_: return "5S & 3Rs: Return Tools & Sort the Waste"
 
 func _coc1_1_step_done(i: int) -> bool:
@@ -2553,10 +2606,19 @@ func _coc1_1_step_done(i: int) -> bool:
 			if not _coc1_1_table_done:
 				_coc1_1_table_done = (_coc1_1_phase >= 3 and not _coc1_1_bench.holding()) if _coc1_1_bench else _coc1_1_phase >= 3
 			return _coc1_1_table_done
-		5: return prep != null and prep.paste_applied
-		6: return _coc1_1_phase >= 4
-		7: return _coc1_1_phase >= 5 or (_coc1_1_vga_reconnected and _coc1_1_power_reconnected)
+		5: return _coc1_1_phase >= 4 or _coc1_1_first_parts_in() == _COC1_1_FIRST_PARTS.size()
+		6: return prep != null and prep.paste_applied
+		7: return _coc1_1_phase >= 4
+		8: return _coc1_1_phase >= 5 or (_coc1_1_vga_reconnected and _coc1_1_power_reconnected)
 		_: return _coc1_1_phase >= 5 or (prep != null and prep.cleanup_done)
+
+## How many of the first 7 parts are back in the PC (0 until the rebuild has started).
+func _coc1_1_first_parts_in() -> int:
+	var sm = get_state_manager()
+	if sm == null or _coc1_1_phase < 3:
+		return 0
+	return _COC1_1_FIRST_PARTS.filter(func(p): return sm.is_part_installed(p)).size()
+
 
 ## Compact list: the header counts the finished steps, and only the last finished step plus the
 ## next three are shown.
@@ -3144,6 +3206,7 @@ func _process(delta: float) -> void:
 		is_near_chair = false
 		is_near_chairs3 = false
 		is_near_rj45 = false
+		is_near_usb = false      # the USB drive on the desk is not part of this mission
 
 		# Reset RJ45 port flags by default unless aiming directly at specific nodes
 		is_near_router = false
@@ -3172,11 +3235,11 @@ func _process(delta: float) -> void:
 					is_near_pc_port = true
 					is_looking_at_pc_port = true
 					if status_label:
-						status_label.text = "Press [E] to plug cable into PC LAN Port"
+						status_label.text = "Press [E] to plug cable into PC LAN Port" if rj45_main_router_plugged else "Plug the cable into the Router (Point A) first"
 						status_label.modulate = Color(0.3, 0.9, 1.0)
 
 			# Check Router aiming (AssemblyArea/Router/RJ45 SOCKET ROUTER)
-			if router_target and not Global.pc_ethernet_connected:
+			if router_target and not Global.pc_ethernet_connected and not rj45_main_router_plugged:
 				var r_pos = router_target.global_position
 				var dist = player_body.global_position.distance_to(r_pos)
 				var to_r = (r_pos - cam_pos).normalized()
@@ -3541,7 +3604,8 @@ func _process(delta: float) -> void:
 					hovered_server_button = ""
 
 				var sp = get_node_or_null("UI/StatusPanel")
-				if sp: sp.visible = (status_label.text != "")
+				# Phones: the mission's own lines and warnings show too (Coc44Prep)
+				if sp: sp.visible = (status_label.text != "") or (Global.mobile_ui != null and coc_prompt_text != "")
 			elif hovered_server_button == "" and not is_coc4_5:
 				if not is_looking_at_power_cable and _hovered_cleaning_tool == "" and not _hovered_side_panel and not _hovered_case_for_reinstall:
 					status_label.text = ""
@@ -3671,12 +3735,10 @@ func _process(delta: float) -> void:
 				hovered_server_button = "MAIN_PC_MONITOR"
 				var status_label = get_node_or_null("UI/StatusPanel/StatusLabel") as Label
 				if status_label:
-					if Global.is_pc_power_on:
-						status_label.text = "Press [E] to Interact with Monitor Screen"
-						status_label.modulate = Color.GREEN
-					else:
-						status_label.text = "Turn on the PC power button first!"
-						status_label.modulate = Color.RED
+					# The words and colour of the room's own prompt: two different ones took turns every frame,
+					# so a red and a yellow text showed over each other.
+					status_label.text = "Press [E] to Interact with Monitor Screen" if Global.is_pc_power_on else "PC must be powered on first"
+					status_label.modulate = Color(1.0, 0.9, 0.2)
 
 func _setup_power_cable_colliders() -> void:
 	var power_cable_area = get_node_or_null("AssemblyArea/PowerCable_Plug_Area")
@@ -4775,6 +4837,8 @@ func _free_busy_reason(starting: String) -> String:
 
 
 func _is_carrying_cable() -> bool:
+	if _free_inventory and is_holding_lan_cable:
+		return true
 	var cm = get_node_or_null("CableManager")
 	return cm != null and int(cm.get("current_state")) == 1      # CableState.CABLE_HELD
 
@@ -5182,6 +5246,27 @@ func _restore_desk_tool_model(tool_name: String) -> void:
 	# Collected tools stay in inventory and are NOT restored to table on unequip!
 	pass
 
+## COC 4.4 on phones: the tool bar sits at the bottom edge (its dialog box goes to the top left, Coc44Prep).
+func _low_tool_bar(bar: Control) -> void:
+	if is_coc4_4 and Global.mobile_ui != null:
+		bar.offset_top = -71.0
+		bar.offset_bottom = -8.0
+
+
+## COC 4 on phones: alerts and messages at the top left, below the dialog line there, clear of the Task Progress.
+func _to_top_left(panel: Control) -> void:
+	if Global.mobile_ui == null:
+		return
+	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	panel.offset_left = 10.0
+	panel.offset_right = 290.0
+	panel.offset_top = 92.0
+	panel.offset_bottom = 92.0
+	panel.pivot_offset = Vector2.ZERO
+	for l in panel.find_children("*", "Label", true, false):
+		(l as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
 func _update_cleaning_hotbar_ui() -> void:
 	var ui_node = get_node_or_null("UI")
 	if not ui_node: return
@@ -5282,6 +5367,7 @@ func _update_cleaning_hotbar_ui() -> void:
 		bar_panel.offset_right = total_width * 0.5
 		bar_panel.offset_top = -185.0
 		bar_panel.offset_bottom = -122.0
+		_low_tool_bar(bar_panel)
 
 		var bar_style = StyleBoxFlat.new()
 		bar_style.bg_color = Color(0.06, 0.09, 0.14, 0.88)
@@ -5371,11 +5457,13 @@ func _update_cleaning_hotbar_ui() -> void:
 	bar_panel.anchor_right = 0.5
 	bar_panel.anchor_top = 1.0
 	bar_panel.anchor_bottom = 1.0
-	var total_width = 4 * 115.0 + 30.0
+	var slot_w := 124.0 if Global.mobile_ui != null else 110.0      # phones: "Microfiber Cloth" on one line
+	var total_width = 4 * slot_w + 50.0
 	bar_panel.offset_left = -total_width * 0.5
 	bar_panel.offset_right = total_width * 0.5
 	bar_panel.offset_top = -185.0
 	bar_panel.offset_bottom = -122.0
+	_low_tool_bar(bar_panel)
 
 	var bar_style = StyleBoxFlat.new()
 	bar_style.bg_color = Color(0.06, 0.09, 0.14, 0.88)
@@ -5405,13 +5493,13 @@ func _update_cleaning_hotbar_ui() -> void:
 		var is_selected = (slot_idx == _coc4_4_selected_hotbar_slot and is_collected and _active_cleaning_tool == item_name)
 
 		var slot_btn = Button.new()
-		slot_btn.custom_minimum_size = Vector2(110, 50)
+		slot_btn.custom_minimum_size = Vector2(slot_w, 50)
 		slot_btn.mouse_filter = Control.MOUSE_FILTER_STOP if is_collected else Control.MOUSE_FILTER_IGNORE
 		slot_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if is_collected else Control.CURSOR_ARROW
 		slot_btn.flat = true
 
 		var slot_panel = PanelContainer.new()
-		slot_panel.custom_minimum_size = Vector2(110, 50)
+		slot_panel.custom_minimum_size = Vector2(slot_w, 50)
 		slot_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 		var style = StyleBoxFlat.new()
@@ -5458,7 +5546,7 @@ func _update_cleaning_hotbar_ui() -> void:
 
 		var name_lbl = Label.new()
 		name_lbl.text = item_name if is_collected else "Empty"
-		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		name_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF if Global.mobile_ui != null else TextServer.AUTOWRAP_WORD_SMART
 		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		name_lbl.add_theme_font_size_override("font_size", 11)
 		name_lbl.add_theme_color_override("font_color", Color(0.35, 0.42, 0.50) if not is_collected else (Color(1.0, 1.0, 1.0) if is_selected else Color(0.90, 0.93, 0.96)))
@@ -5940,6 +6028,9 @@ func _update_cleaning_progress_hud() -> void:
 		p_lbl.anchor_bottom = 1.0
 		p_lbl.offset_top = -220.0
 		p_lbl.offset_bottom = -195.0
+		if is_coc4_4 and Global.mobile_ui != null:
+			p_lbl.offset_top = -100.0
+			p_lbl.offset_bottom = -76.0
 		p_lbl.grow_horizontal = Control.GROW_DIRECTION_BOTH
 		p_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		p_lbl.add_theme_color_override("font_color", Color(0.3, 0.9, 1.0))
@@ -6043,6 +6134,7 @@ func _show_5s_cleaning_completion_banner() -> void:
 	sub.add_theme_font_size_override("font_size", 12)
 	vbox.add_child(sub)
 
+	_to_top_left(banner)
 	ui_node.add_child(banner)
 
 	get_tree().create_timer(3.5).timeout.connect(func():
@@ -6647,7 +6739,7 @@ func _show_coc4_4_quest_complete_modal() -> void:
 
 func _show_coc4_4_notification(message_text: String) -> void:
 	# Filter notifications: allow warnings and task completions
-	var is_warning = message_text.contains("Avoid") or message_text.contains("first") or message_text.contains("no power") or message_text.contains("Reconnect") or message_text.contains("Do not") or message_text.contains("damage") or message_text.contains("⚠️") or message_text.contains("electronic")
+	var is_warning = message_text.contains("Avoid") or message_text.contains("first") or message_text.contains("no power") or message_text.contains("Reconnect") or message_text.contains("Do not") or message_text.contains("damage") or message_text.contains("⚠️") or message_text.contains("electronic") or message_text.begins_with("Not this tool")
 	if not is_warning:
 		return
 
@@ -6704,6 +6796,7 @@ func _show_coc4_4_notification(message_text: String) -> void:
 	toast.modulate.a = 0.0
 	toast.scale = Vector2(0.9, 0.9)
 	toast.pivot_offset = Vector2(260, 27)
+	_to_top_left(toast)
 
 	var tween = create_tween().set_parallel(true)
 	tween.tween_property(toast, "modulate:a", 1.0, 0.3).set_trans(Tween.TRANS_SINE)
@@ -7408,6 +7501,11 @@ func _handle_interact() -> void:
 	# Job ticket, route board, repeater and the other room steps of COC 2 (Coc2Kit)
 	if _coc2_stage and _coc2_stage.try_interact():
 		return
+	# Free Build: with a LAN cable in the hand only its sockets answer (FreePcs, and the switch and PC ports)
+	if _free_inventory and is_holding_lan_cable and not is_crimping_mode:
+		if not _coc3_stage.try_interact() and hovered_server_button in _coc3_stage.PORTS:
+			_handle_server_room_click()
+		return
 	# Free Build: a part in the hands, or a part of the main PC under the crosshair when FreePcs has no
 	# target of its own there (power buttons, screens, cabinet) (FreeBench)
 	if _free_bench and (_free_bench.holding() or (_free_bench.has_target() and String(_coc3_stage.looked) == "")) and _free_bench.try_interact():
@@ -7423,6 +7521,9 @@ func _handle_interact() -> void:
 			return
 		# Taking parts out, setting them on TABLE_2, picking them up and fitting them (Coc11Bench)
 		if _coc1_1_bench and _coc1_1_bench.try_interact():
+			return
+		# The spec card and the tools come before the cables
+		if _coc1_1_targeted_cable_type != "" and _too_early(2):
 			return
 		# VGA Cable Unplug
 		if _coc1_1_targeted_cable_type == "vga":
@@ -7540,7 +7641,8 @@ func _input(event: InputEvent) -> void:
 			Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 			if event is InputEventMouseButton:
 				return
-	elif is_coc2_1 and not is_crimping_mode and _coc2_1_rj45_cooldown <= 0.0:
+	elif is_coc2_1 and not is_crimping_mode and _coc2_1_rj45_cooldown <= 0.0 and not (_coc2_stage and String(_coc2_stage.looked) != ""):
+		# (the clipboard under the crosshair comes first: the crimping table beside it took every press)
 		if _is_near_coc2_1_chair or (is_near_rj45 and is_looking_at_rj45):
 			if (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_E) or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not _is_mobile()) or (_is_mobile() and event.is_action_pressed("interact") and not event.is_echo()):
 				enter_crimping_mode()
@@ -7772,6 +7874,8 @@ var _coc1_1_flash_timer := 0.0
 ## out each time a part is removed or installed, holds the thermal paste pointed at the crosshair and
 ## squeezes while it goes on. Taking a part puts the paste down. Other missions keep the base rule.
 func _update_arms_visibility() -> void:
+	if _free_bench and not _free_bench.holding() and _held_part_view and not is_assembly_mode:
+		_held_part_view.show_part_in_hand("", null)      # put away for a tool or a cable
 	if is_coc2_1 and _coc2_stage and _coc2_stage.tool_out():
 		_set_arms_visible(true, "grab")     # the cutter while cutting and stripping (Coc21Job)
 		return
@@ -7873,6 +7977,8 @@ func _coc1_1_missing_dep(part: String) -> String:
 	if not sm:
 		return ""
 	var deps: Array = ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD"] if part == "CasePanel" else _assembly_dependencies.get(part, [])
+	if part == "CPUCooler":
+		deps = _COC1_1_FIRST_PARTS          # thermal paste, the cooler and the side panel come last
 	for d in deps:
 		if not sm.is_part_installed(d):
 			return d
@@ -7883,7 +7989,7 @@ func _coc1_1_next_reassembly_part() -> String:
 	var sm = get_state_manager()
 	if not sm:
 		return ""
-	for p in ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD", "CasePanel"]:
+	for p in _COC1_1_FIRST_PARTS + ["CPUCooler", "CasePanel"]:
 		if not sm.is_part_installed(p) and _coc1_1_missing_dep(p) == "":
 			return p
 	return ""
@@ -7942,21 +8048,8 @@ func _try_reassemble_coc1_1() -> void:
 	if not sm: return
 
 	var part_to_install = _targeted_assembly_part
-	var core_parts = ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD", "CasePanel"]
 	if part_to_install == "":
-		for p in core_parts:
-			if not sm.is_part_installed(p):
-				var deps = _assembly_dependencies.get(p, [])
-				var ok = true
-				if p == "CasePanel":
-					for req in ["Motherboard", "CPU", "CPUCooler", "RAM_000", "RAM_001", "PSU", "SSD", "HDD"]:
-						if not sm.is_part_installed(req): ok = false; break
-				else:
-					for d in deps:
-						if not sm.is_part_installed(d): ok = false; break
-				if ok:
-					part_to_install = p
-					break
+		part_to_install = _coc1_1_next_reassembly_part()
 
 	if part_to_install != "":
 		# Find component data in inventory
@@ -8170,7 +8263,7 @@ func _on_part_snapped(pname: String) -> void:
 
 	if (pname == "CasePanel" or all_installed) and _coc1_1_phase == 3:
 		_coc1_1_phase = 4 # Transition to Phase 4: Reconnect Power Cable & VGA Cable
-		exit_assembly_mode() # Stand player up / return camera view to rear table!
+		_coc1_1_leave_seat()
 
 		# Re-enable socket area colliders so raycasts hit socket targets during Phase 4
 		var remove_vga = get_node_or_null("AssemblyArea/Remove_Vga_Cable")
@@ -8253,8 +8346,18 @@ func install_selected_part() -> void:
 
 	if all_installed and _coc1_1_phase == 3:
 		_coc1_1_phase = 4
-		exit_assembly_mode()
+		_coc1_1_leave_seat()
 		_update_task_tracker_coc1_1()
+
+
+## The rebuild is done standing: there is no seat to leave. Standing up from one that was never taken put
+## the camera down at the player's feet, so the player seemed to shrink.
+func _coc1_1_leave_seat() -> void:
+	if is_assembly_mode:
+		exit_assembly_mode()
+	else:
+		clear_all_holograms()
+		update_hud()
 
 ## Both cables are back in. The 5S / 3Rs cleanup comes next (Coc11Prep); the mission completes
 ## from _coc1_1_cleanup_finished once it is done.
@@ -8472,6 +8575,8 @@ func _toggle_ups(ups_name: String, ups_index: int) -> void:
 	_arm_action(&"Push")
 	if is_coc1_1:
 		return
+	if ups_index == 2 and not _get_ups_power(2) and _power_too_early("ups_2"):
+		return
 	super._toggle_ups(ups_name, ups_index)
 	if is_coc2_3 and ups_index == 2 and _get_ups_power(2):
 		_coc2_3_tasks_status[0] = true
@@ -8525,6 +8630,8 @@ func open_pause_menu() -> void:
 
 func _toggle_pc(pc_name: String, pc_index: int) -> void:
 	_arm_action(&"Push")
+	if pc_index == 2 and not _get_pc_power(2) and _power_too_early("pc_2"):
+		return
 	super._toggle_pc(pc_name, pc_index)
 	if is_coc4_1:
 		_check_coc4_1_task1_hook()
@@ -8534,6 +8641,8 @@ func _toggle_pc(pc_name: String, pc_index: int) -> void:
 func _toggle_ups_main() -> void:
 	_arm_action(&"Push")
 	if is_coc1_1:
+		return
+	if not ups_main_power_on and _power_too_early("ups_main"):
 		return
 	super._toggle_ups_main()
 	if is_coc1_2:
@@ -8576,6 +8685,8 @@ func _press_power_button() -> void:
 		if status_label:
 			status_label.text = "⚠️ No Power! Turn ON the UPS Main Power switch first."
 			status_label.modulate = Color.RED
+		return
+	if not Global.is_pc_power_on and _power_too_early("pc_main"):
 		return
 
 	Global.is_pc_power_on = not Global.is_pc_power_on
@@ -8928,6 +9039,8 @@ func _handle_server_room_click() -> bool:
 				if status_label:
 					status_label.text = "⚠️ No Power! Turn ON UPS2 first."
 					status_label.modulate = Color.RED
+				return true
+			if not _get_pc_power(2) and _power_too_early("pc_2"):
 				return true
 			var new_pc2_state = not _get_pc_power(2)
 			_set_pc_power(2, new_pc2_state)
@@ -9965,6 +10078,10 @@ func _coc4_5_make_window(root: Control, win_name: String, title: String, win_siz
 		existing.name = win_name + "_old"
 		existing.queue_free()
 
+	if Global.mobile_ui != null and _task_tracker_panel and is_instance_valid(_task_tracker_panel):
+		# Phones: beside the Task Progress, not over it
+		var room: float = _task_tracker_panel.get_global_rect().position.x - root.global_position.x - 8.0
+		offset.x = maxf(minf(offset.x, room - (root.size.x + win_size.x) * 0.5), 8.0 - (root.size.x - win_size.x) * 0.5)
 	var win = PanelContainer.new()
 	win.name = win_name
 	win.anchor_left = 0.5
@@ -10091,7 +10208,7 @@ func _update_coc4_5_tray(root: Control = null) -> void:
 			tray.text = "🖧  Internet access"
 			tray.add_theme_color_override("font_color", Color(0.85, 1.0, 0.9))
 
-# ---------------- Command Prompt (physical keyboard only) ----------------
+# ---------------- Command Prompt ----------------
 func _show_coc4_5_terminal_window(root: Control) -> void:
 	if not root: return
 	var made = _coc4_5_make_window(root, "COC4_5_CmdWin", "Command Prompt", Vector2(720, 430), Vector2(-60, -20))
@@ -10135,7 +10252,6 @@ func _show_coc4_5_terminal_window(root: Control) -> void:
 	line.flat = true
 	line.caret_blink = true
 	line.context_menu_enabled = false
-	line.virtual_keyboard_enabled = false
 	line.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
 	line.add_theme_color_override("caret_color", Color(0.9, 0.9, 0.9))
 	line.add_theme_font_size_override("font_size", 13)
@@ -10150,28 +10266,29 @@ func _show_coc4_5_terminal_window(root: Control) -> void:
 		_handle_coc4_5_cmd_command(txt, output)
 		_update_coc4_5_tray(root)
 		if is_instance_valid(line):
-			line.call_deferred("grab_focus")
+			line.call_deferred("edit")
 	)
 
-	# Any click on the window focuses the prompt and brings to front
+	# Any click on the window focuses the prompt and brings to front; edit() also opens the phone's keyboard
+	line.keep_editing_on_text_submit = true
 	_coc4_5_connect_window_focus(win, win)
 	win.gui_input.connect(func(ev: InputEvent):
 		if ev is InputEventMouseButton and ev.pressed:
 			_coc4_5_bring_to_front(win)
-			line.call_deferred("grab_focus")
+			line.call_deferred("edit")
 	)
 	term_bg.gui_input.connect(func(ev: InputEvent):
 		if ev is InputEventMouseButton and ev.pressed:
 			_coc4_5_bring_to_front(win)
-			line.call_deferred("grab_focus")
+			line.call_deferred("edit")
 	)
 	output.gui_input.connect(func(ev: InputEvent):
 		if ev is InputEventMouseButton and ev.pressed:
 			_coc4_5_bring_to_front(win)
-			line.call_deferred("grab_focus")
+			line.call_deferred("edit")
 	)
 	line.focus_entered.connect(func(): _coc4_5_bring_to_front(win))
-	line.call_deferred("grab_focus")
+	line.call_deferred("edit")
 
 func _coc4_5_ping_text(target: String, mode: String) -> String:
 	var s = "\nPinging %s with 32 bytes of data:\n" % target
@@ -10232,6 +10349,8 @@ func _handle_coc4_5_cmd_command(raw_cmd: String, output_rtl: RichTextLabel) -> v
 			output_rtl.append_text("\nError: unrecognized or incomplete command line.\n\nUSAGE:\n    ipconfig [/all | /renew]\n")
 
 	elif main_op == "ping":
+		if _too_early(3):
+			return
 		if parts.size() < 2:
 			output_rtl.append_text("\nUsage: ping [-t] [-a] [-n count] [-l size] [-f] [-i TTL] [-v TOS]\n            [-r count] [-s count] [[-j host-list] | [-k host-list]]\n            [-w timeout] [-R] [-S srcaddr] [-c compartment] [-p]\n            [-4] [-6] target_name\n")
 			return
@@ -10262,6 +10381,7 @@ func _handle_coc4_5_cmd_command(raw_cmd: String, output_rtl: RichTextLabel) -> v
 # ---------------- Web Browser ----------------
 func _show_coc4_5_browser_window(root: Control) -> void:
 	if not root: return
+	if _too_early(4): return
 	var made = _coc4_5_make_window(root, "COC4_5_BrowserWin", "WayBrowser", Vector2(780, 500), Vector2(40, 0))
 	var body: VBoxContainer = made["body"]
 	var online = _get_coc4_5_network_state() == 2 and _coc4_5_tasks_status[3]
@@ -12918,6 +13038,8 @@ func _open_bios_interface() -> void:
 	_bios_overlay.name = "BIOSOverlay"
 	_bios_overlay.anchor_left = 0.05
 	_bios_overlay.anchor_right = 0.70 if is_coc1_3 else 0.95   # COC 1.3: leave room for Task Progress
+	if is_coc1_3 and Global.mobile_ui != null:
+		_bios_overlay.anchor_left = 0.145      # phones: clear of Exit Monitor at the top left
 	_bios_overlay.anchor_top = 0.16 # Lowered so "PC BUILDING" text on BIOS SCREEN background is visible!
 	_bios_overlay.anchor_bottom = 0.96
 
@@ -13234,6 +13356,8 @@ func _get_max_index_for_active_tab() -> int:
 		_: return 0
 
 func _activate_current_bios_item() -> void:
+	if is_coc1_3 and _bios_active_tab <= 3 and _too_early(4 + _bios_active_tab):
+		return      # Main, Advanced, Boot, Security in the order of the Task Progress
 	# COC 1.3: clock, spec sheet check and SATA mode (Coc13Bios)
 	if is_coc1_3 and _coc1_3_bios and _coc1_3_bios.activate(_bios_active_tab, _bios_selected_index):
 		return
@@ -13360,6 +13484,8 @@ func _open_bios_option_picker(item_name: String, options: Array, current_val: St
 		vbox.add_child(btn)
 
 func _open_bios_save_confirm_dialog() -> void:
+	if is_coc1_3 and _too_early(8):
+		return
 	if _bios_save_confirm_dialog and is_instance_valid(_bios_save_confirm_dialog):
 		return
 
@@ -15326,6 +15452,8 @@ func _open_coc1_5_drivers_folder(root: Control, res_banner: Label, update_res: C
 	)
 
 func _open_coc1_5_gpu_installer(root: Control, update_res: Callable, flicker_overlay: ColorRect) -> void:
+	if _too_early(1):
+		return
 	if _coc1_5_task2_gpu_installed:
 		_show_coc1_5_alert("ℹ️ ALREADY INSTALLED", "Display driver is already installed on this workstation.")
 		return
@@ -15435,6 +15563,8 @@ func _open_coc1_5_gpu_installer(root: Control, update_res: Callable, flicker_ove
 	)
 
 func _open_coc1_5_lan_installer(root: Control, update_net: Callable) -> void:
+	if _too_early(2):
+		return
 	if _coc1_5_task3_lan_installed:
 		_show_coc1_5_alert("ℹ️ ALREADY INSTALLED", "Network LAN driver is already installed on this workstation.")
 		return
@@ -15620,6 +15750,8 @@ func _open_coc1_5_utility_folder(root: Control, shortcuts_vbox: Container, updat
 	)
 
 func _open_coc1_5_office_installer(root: Control, shortcuts_vbox: Container, update_shortcuts: Callable) -> void:
+	if _too_early(3):
+		return
 	if _coc1_5_task4_office_installed:
 		_show_coc1_5_alert("ℹ️ ALREADY INSTALLED", "WaysOffice suite is already installed on this workstation.")
 		return
@@ -15746,6 +15878,8 @@ func _open_coc1_5_office_installer(root: Control, shortcuts_vbox: Container, upd
 	)
 
 func _open_coc1_5_archive_installer(root: Control) -> void:
+	if _too_early(4):
+		return
 	if _coc1_5_task5_archive_installed:
 		_show_coc1_5_alert("ℹ️ ALREADY INSTALLED", "WinArchiver utility is already installed on this workstation.")
 		return
@@ -15857,6 +15991,8 @@ func _open_coc1_5_archive_installer(root: Control) -> void:
 	)
 
 func _open_coc1_5_device_manager(root: Control) -> void:
+	if _too_early(5):
+		return
 	_coc1_5_device_manager_opened = true
 	_update_task_tracker_coc1_5()
 	# The WaysOS-style Device Manager (Coc15Setup)
@@ -16139,6 +16275,9 @@ func enter_crimping_mode() -> void:
 		return
 	if is_free_build and _rj45_distance() > CRIMP_RANGE:
 		return          # too far from the crimping table
+	if _free_inventory and _free_inventory.crimp_refusal() != "":
+		_show_free_toast(_free_inventory.crimp_refusal(), 3.5)
+		return
 	if is_coc2_1:
 		if _coc2_1_rj45_cooldown > 0.0:
 			return
@@ -16696,6 +16835,10 @@ func exit_crimping_mode() -> void:
 		return
 	await super.exit_crimping_mode()
 
+## ...and its button is not offered meanwhile.
+func _crimping_stand_up_shown() -> bool:
+	return (is_coc2_1 and _coc2_stage and _coc2_stage.tool_out()) or super._crimping_stand_up_shown()
+
 ## COC 2.1: the cable menu only takes the type on the job ticket (Coc21Job).
 func _on_cable_type_selected(is_straight: bool) -> void:
 	if is_coc2_1 and _coc2_stage and not _coc2_stage.check_type(is_straight):
@@ -16752,7 +16895,32 @@ func _on_crimping_completed(success: bool) -> void:
 			if is_crimping_mode and _coc2_stage:
 				_coc2_stage.restart_wiring()
 		return
+	if success and _free_inventory:
+		_free_crimped()
+		return
 	super._on_crimping_completed(success)
+
+
+## Free Build: the crimped cable is a LAN cable of the inventory, of the type that was chosen, and goes
+## into the hand. The table is ready for the next one (the story's one-time cable is not used here).
+func _free_crimped() -> void:
+	if not crimping_logged:
+		crimping_logged = true
+		_log_activity_to_server("RJ45 Crimping", float(Time.get_ticks_msec() - crimping_start_ticks) / 1000.0)
+	if active_crimping_game:
+		active_crimping_game.queue_free()
+		active_crimping_game = null
+	await exit_crimping_mode()
+	_setup_held_lan_cable_model()
+	_free_inventory.crimped("crossover" if Global.selected_cable_type == "crossover" else "straight")
+	_show_free_toast("LAN cable made: it is in your inventory and in your hand.", 3.5)
+
+
+## Free Build, a LAN cable in the hand: the room's other prompts (power buttons, screens) stay quiet.
+func _show_server_room_hover_prompt() -> void:
+	if _free_inventory and is_holding_lan_cable:
+		return
+	super._show_server_room_hover_prompt()
 
 # ==========================================
 # COC 2.2 — Configure Router / Wireless Access Point GUI Setup & Logic
@@ -16788,21 +16956,19 @@ func _interact_rj45_socket(target_type: String) -> void:
 	var cm = get_node_or_null("CableManager")
 	Global.play_click()
 	
+	# The player plugs both ends: Point A into the router, then Point B into the PC
 	if target_type == "router":
-		rj45_main_router_plugged = true
-		var r_sock = get_node_or_null("AssemblyArea/Router/RJ45 SOCKET ROUTER")
-		if not r_sock: r_sock = get_node_or_null("Router/RJ45 SOCKET ROUTER")
-		if r_sock: r_sock.visible = true; for c in r_sock.get_children(): c.visible = true
-		var r_cable = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main")
-		if not r_cable: r_cable = get_node_or_null("Router/RJ45_TO_PC_Main")
-		if r_cable: r_cable.visible = true; for c in r_cable.get_children(): c.visible = true
-
-		if cm:
-			if cm.current_state == 1:
-				cm.transition_to_state(2)
-			elif cm.current_state == 3:
-				cm.transition_to_state(4)
-	elif target_type == "pc":
+		if not rj45_main_router_plugged:
+			_coc2_2_plug_router_end()
+			GameAudio.play("place", -8.0)
+			var hint := get_node_or_null("UI/FreeBuildToast")
+			if hint:
+				hint.queue_free()      # "Finish first" is done
+		return
+	if not rj45_main_router_plugged:
+		_say_finish_first("Plug the RJ45 cable into the Router (Point A)")
+		return
+	if target_type == "pc":
 		rj45_main_pc_plugged = true
 		var pc_sock = get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main_PC_Socket")
 		if not pc_sock: pc_sock = get_node_or_null("Router/RJ45_TO_PC_Main_PC_Socket")
@@ -16814,7 +16980,7 @@ func _interact_rj45_socket(target_type: String) -> void:
 			elif cm.current_state == 2:
 				cm.transition_to_state(4)
 
-	# In COC 2.2, when plugging cable to PC or router, link is established and completed!
+	# Both ends are in: the link is up
 	rj45_main_router_plugged = true
 	rj45_main_pc_plugged = true
 	Global.pc_ethernet_connected = true
@@ -16909,6 +17075,23 @@ func _setup_coc2_2_environment() -> void:
 				_update_task_tracker_coc2_2()
 	)
 
+## Point A goes into the router, the other end stays in the player's hand.
+func _coc2_2_plug_router_end() -> void:
+	rj45_main_router_plugged = true
+	var socket := get_node_or_null("AssemblyArea/Router/RJ45 SOCKET ROUTER") as Node3D
+	if socket:
+		socket.visible = true
+		for c in socket.get_children():
+			if "visible" in c: c.visible = true
+	var start := get_node_or_null("AssemblyArea/Router/RJ45_TO_PC_Main") as Node3D
+	if start:
+		start.visible = true
+		for c in start.get_children():
+			if "visible" in c: c.visible = not String(c.name).begins_with("RJ45Cable_Start_To_PC_Main_Curve")
+	var cm = get_node_or_null("CableManager")
+	if cm:
+		cm.transition_to_state(2) # CableState.CONNECTED_ROUTER
+
 func _create_task_tracker_ui_coc2_2() -> void:
 	if _is_coc2_2_completed:
 		return
@@ -16961,11 +17144,11 @@ func _create_task_tracker_ui_coc2_2() -> void:
 	_task_tracker_vbox.add_child(header)
 
 	var steps_text = [
-		"Connect RJ45 Cable to Router & PC Socket",
+		"Connect the RJ45 Cable: Router (Point A), then PC Socket (Point B)",
 		"Turn ON UPS & Main PC Power",
 		"Open WaysBrowser & Enter 192.168.0.1",
 		"Login with Admin Credentials (admin / admin)",
-		"Configure Wireless SSID & Security Key",
+		_coc2_2_wireless_row(),
 		"Set Up the WAN Connection (Static IP)",
 		"Security: Firewall, Remote Access, Admin Password",
 		"Verify IP Configuration in CMD (ipconfig)"
@@ -17013,6 +17196,10 @@ func _create_task_tracker_ui_coc2_2() -> void:
 
 	_update_task_tracker_coc2_2()
 
+## The values to type are in the task itself, so the player can follow along.
+func _coc2_2_wireless_row() -> String:
+	return "Wireless: SSID %s, WPA2-PSK, Key %s" % [_coc2_2_ssid, _coc2_2_wpa_key]
+
 func _update_task_tracker_coc2_2() -> void:
 	if _is_coc2_2_completed:
 		var tl = get_node_or_null("COC2_2_TaskTrackerLayer")
@@ -17035,11 +17222,11 @@ func _update_task_tracker_coc2_2() -> void:
 	if not vbox: return
 
 	var task_names = [
-		"Connect RJ45 Cable to Router & PC Socket",
+		"Connect the RJ45 Cable: Router (Point A), then PC Socket (Point B)",
 		"Turn ON UPS & Main PC Power",
 		"Open WaysBrowser & Enter 192.168.0.1",
 		"Login with Admin Credentials (admin / admin)",
-		"Configure Wireless SSID & Security Key",
+		_coc2_2_wireless_row(),
 		"Set Up the WAN Connection (Static IP)",
 		"Security: Firewall, Remote Access, Admin Password",
 		"Verify IP Configuration in CMD (ipconfig)"
@@ -17241,14 +17428,16 @@ func _setup_coc2_2_desktop(root: Control) -> void:
 
 func _open_waysbrowser_gui(root: Control) -> void:
 	var existing = root.get_node_or_null("WaysBrowserWindow")
+	if existing and _COC1_UI.bring_back(existing): return
 	if existing: existing.queue_free()
 
 	var win = PanelContainer.new()
 	win.name = "WaysBrowserWindow"
 	win.custom_minimum_size = Vector2(760, 480)
-	win.anchor_left = 0.5
+	var across := 0.355 if Global.mobile_ui != null and not is_free_build else 0.5      # phones: beside the Task Progress, which has the SSID and the key
+	win.anchor_left = across
 	win.anchor_top = 0.5
-	win.anchor_right = 0.5
+	win.anchor_right = across
 	win.anchor_bottom = 0.5
 	win.offset_left = -380
 	win.offset_top = -240
@@ -17297,9 +17486,6 @@ func _open_waysbrowser_gui(root: Control) -> void:
 	b_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_bar.add_child(b_title)
 
-	var is_maximized: bool = false
-	var is_minimized: bool = false
-
 	# Window Controls: Minimize, Maximize, Close
 	var min_btn = Button.new()
 	min_btn.text = " − "
@@ -17314,44 +17500,7 @@ func _open_waysbrowser_gui(root: Control) -> void:
 	close_btn.custom_minimum_size = Vector2(28, 24)
 	close_btn.pressed.connect(func(): win.queue_free())
 
-	min_btn.pressed.connect(func():
-		is_minimized = not is_minimized
-		if is_minimized:
-			win.custom_minimum_size = Vector2(300, 40)
-			win.offset_left = -150
-			win.offset_top = 200
-			win.offset_right = 150
-			win.offset_bottom = 240
-		else:
-			win.custom_minimum_size = Vector2(760, 480)
-			win.offset_left = -380
-			win.offset_top = -240
-			win.offset_right = 380
-			win.offset_bottom = 240
-	)
-
-	max_btn.pressed.connect(func():
-		is_maximized = not is_maximized
-		if is_maximized:
-			win.anchor_left = 0.0
-			win.anchor_top = 0.0
-			win.anchor_right = 1.0
-			win.anchor_bottom = 1.0
-			win.offset_left = 20
-			win.offset_top = 40
-			win.offset_right = -20
-			win.offset_bottom = -20
-		else:
-			win.anchor_left = 0.5
-			win.anchor_top = 0.5
-			win.anchor_right = 0.5
-			win.anchor_bottom = 0.5
-			win.custom_minimum_size = Vector2(760, 480)
-			win.offset_left = -380
-			win.offset_top = -240
-			win.offset_right = 380
-			win.offset_bottom = 240
-	)
+	_COC1_UI.window_controls(win, tb_panel, min_btn, max_btn)
 
 	title_bar.add_child(min_btn)
 	title_bar.add_child(max_btn)
@@ -17557,6 +17706,7 @@ func _render_waysbrowser_page(url: String, content_panel: PanelContainer) -> voi
 			grid.add_child(l1)
 			var in_ssid = LineEdit.new()
 			in_ssid.text = _coc2_2_curr_ssid
+			in_ssid.text_changed.connect(func(t): _coc2_2_curr_ssid = t)      # kept when the page is drawn again
 			in_ssid.custom_minimum_size.x = 260
 			grid.add_child(in_ssid)
 
@@ -17570,6 +17720,7 @@ func _render_waysbrowser_page(url: String, content_panel: PanelContainer) -> voi
 			sec_opt.add_item("Open / None")
 			sec_opt.name = "SecurityMode"
 			sec_opt.select(_coc2_2_curr_security)
+			sec_opt.item_selected.connect(func(i): _coc2_2_curr_security = i)
 			grid.add_child(sec_opt)
 
 			# Key
@@ -17578,6 +17729,7 @@ func _render_waysbrowser_page(url: String, content_panel: PanelContainer) -> voi
 			grid.add_child(l3)
 			var in_key = LineEdit.new()
 			in_key.text = _coc2_2_curr_wpa_key
+			in_key.text_changed.connect(func(t): _coc2_2_curr_wpa_key = t)
 			in_key.custom_minimum_size.x = 260
 			grid.add_child(in_key)
 
@@ -17634,7 +17786,7 @@ func _render_waysbrowser_page(url: String, content_panel: PanelContainer) -> voi
 
 			# 1. Router IP
 			var l_rip = Label.new(); l_rip.text = "Router IP Address:"; grid.add_child(l_rip)
-			var in_rip = LineEdit.new(); in_rip.name = "RouterIP"; in_rip.text = _coc2_2_curr_router_ip; in_rip.custom_minimum_size.x = 240; grid.add_child(in_rip)
+			var in_rip = LineEdit.new(); in_rip.name = "RouterIP"; in_rip.text = _coc2_2_curr_router_ip; in_rip.text_changed.connect(func(t): _coc2_2_curr_router_ip = t); in_rip.custom_minimum_size.x = 240; grid.add_child(in_rip)
 
 			# 2. Subnet Mask
 			var l_sub = Label.new(); l_sub.text = "Subnet Mask:"; grid.add_child(l_sub)
@@ -17642,15 +17794,15 @@ func _render_waysbrowser_page(url: String, content_panel: PanelContainer) -> voi
 
 			# 3. DHCP Enable
 			var l_dh = Label.new(); l_dh.text = "DHCP Server State:"; grid.add_child(l_dh)
-			var chk_dhcp = CheckBox.new(); chk_dhcp.text = " Enable DHCP Server"; chk_dhcp.button_pressed = _coc2_2_curr_dhcp_enabled; grid.add_child(chk_dhcp)
+			var chk_dhcp = CheckBox.new(); chk_dhcp.text = " Enable DHCP Server"; chk_dhcp.button_pressed = _coc2_2_curr_dhcp_enabled; chk_dhcp.toggled.connect(func(on): _coc2_2_curr_dhcp_enabled = on); grid.add_child(chk_dhcp)
 
 			# 4. Start IP
 			var l_sip = Label.new(); l_sip.text = "Start IP Address:"; grid.add_child(l_sip)
-			var in_start = LineEdit.new(); in_start.text = _coc2_2_curr_dhcp_start; in_start.custom_minimum_size.x = 240; grid.add_child(in_start)
+			var in_start = LineEdit.new(); in_start.text = _coc2_2_curr_dhcp_start; in_start.text_changed.connect(func(t): _coc2_2_curr_dhcp_start = t); in_start.custom_minimum_size.x = 240; grid.add_child(in_start)
 
 			# 5. End IP
 			var l_eip = Label.new(); l_eip.text = "End IP Address:"; grid.add_child(l_eip)
-			var in_end = LineEdit.new(); in_end.text = _coc2_2_curr_dhcp_end; in_end.custom_minimum_size.x = 240; grid.add_child(in_end)
+			var in_end = LineEdit.new(); in_end.text = _coc2_2_curr_dhcp_end; in_end.text_changed.connect(func(t): _coc2_2_curr_dhcp_end = t); in_end.custom_minimum_size.x = 240; grid.add_child(in_end)
 
 			var l_msg = Label.new()
 			l_msg.text = ""
@@ -17697,15 +17849,19 @@ func _render_waysbrowser_page(url: String, content_panel: PanelContainer) -> voi
 		show_wlan_page.call()
 
 func _open_coc2_2_cmd(root: Control) -> void:
+	if is_coc2_2 and _too_early(7):
+		return
 	var existing = root.get_node_or_null("CMDWindow_COC2_2")
+	if existing and _COC1_UI.bring_back(existing): return
 	if existing: existing.queue_free()
 
 	var win = PanelContainer.new()
 	win.name = "CMDWindow_COC2_2"
 	win.custom_minimum_size = Vector2(720, 440)
-	win.anchor_left = 0.5
+	var across := 0.355 if Global.mobile_ui != null and not is_free_build else 0.5      # phones: beside the Task Progress
+	win.anchor_left = across
 	win.anchor_top = 0.5
-	win.anchor_right = 0.5
+	win.anchor_right = across
 	win.anchor_bottom = 0.5
 	win.offset_left = -360
 	win.offset_top = -220
@@ -17754,9 +17910,6 @@ func _open_coc2_2_cmd(root: Control) -> void:
 	t_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_bar.add_child(t_lbl)
 
-	var is_maximized: bool = false
-	var is_minimized: bool = false
-
 	# Window Controls: Minimize, Maximize, Close
 	var min_btn = Button.new()
 	min_btn.text = " − "
@@ -17774,44 +17927,7 @@ func _open_coc2_2_cmd(root: Control) -> void:
 		win.queue_free()
 	)
 
-	min_btn.pressed.connect(func():
-		is_minimized = not is_minimized
-		if is_minimized:
-			win.custom_minimum_size = Vector2(300, 40)
-			win.offset_left = -150
-			win.offset_top = 200
-			win.offset_right = 150
-			win.offset_bottom = 240
-		else:
-			win.custom_minimum_size = Vector2(720, 440)
-			win.offset_left = -360
-			win.offset_top = -220
-			win.offset_right = 360
-			win.offset_bottom = 220
-	)
-
-	max_btn.pressed.connect(func():
-		is_maximized = not is_maximized
-		if is_maximized:
-			win.anchor_left = 0.0
-			win.anchor_top = 0.0
-			win.anchor_right = 1.0
-			win.anchor_bottom = 1.0
-			win.offset_left = 20
-			win.offset_top = 40
-			win.offset_right = -20
-			win.offset_bottom = -20
-		else:
-			win.anchor_left = 0.5
-			win.anchor_top = 0.5
-			win.anchor_right = 0.5
-			win.anchor_bottom = 0.5
-			win.custom_minimum_size = Vector2(720, 440)
-			win.offset_left = -360
-			win.offset_top = -220
-			win.offset_right = 360
-			win.offset_bottom = 220
-	)
+	_COC1_UI.window_controls(win, tb_panel, min_btn, max_btn)
 
 	title_bar.add_child(min_btn)
 	title_bar.add_child(max_btn)
@@ -18704,8 +18820,12 @@ func _open_coc2_3_network_connections_window(root: Control) -> void:
 	)
 
 func _open_coc2_3_wifi_drawer(root: Control) -> void:
+	if is_coc2_3 and _too_early(3):
+		return
 	var existing = root.get_node_or_null("WifiDrawer_COC2_3")
-	if existing: existing.queue_free()
+	if existing:
+		existing.name = "WifiDrawer_Closing"
+		existing.queue_free()
 
 	var drawer = PanelContainer.new()
 	drawer.name = "WifiDrawer_COC2_3"
@@ -18791,7 +18911,7 @@ func _open_coc2_3_wifi_drawer(root: Control) -> void:
 
 	var status_lbl = Label.new()
 	if _coc2_3_wifi_connected:
-		status_lbl.text = "Connected, secured"
+		status_lbl.text = "✔ Connected, secured"
 		status_lbl.add_theme_color_override("font_color", Color(0.3, 0.95, 0.4))
 	else:
 		status_lbl.text = "Secured (WPA2-PSK)"
@@ -18829,7 +18949,7 @@ func _open_coc2_3_wifi_drawer(root: Control) -> void:
 				_coc2_3_tasks_status[2] = true
 				_update_task_tracker_coc2_3()
 				_refresh_checklist_items_unified_active()
-				drawer.queue_free()
+				_open_coc2_3_wifi_drawer(root)      # the same drawer, now "Connected, secured"
 
 				# Auto-close/hide parent Network Connections window so desktop is clean before opening CMD
 				var ncpa_win = root.get_node_or_null("NetworkConnectionsWin_COC2_3")
@@ -18849,6 +18969,8 @@ func _open_coc2_3_wifi_drawer(root: Control) -> void:
 		ap_vbox.add_child(auth_box)
 
 func _open_coc2_3_cmd(root: Control) -> void:
+	if is_coc2_3 and _too_early(4):
+		return
 	var existing = root.get_node_or_null("CMDWindow_COC2_3")
 	if existing and is_instance_valid(existing):
 		root.move_child(existing, root.get_child_count() - 1)
@@ -20019,6 +20141,10 @@ func _open_coc2_4_main_pc_cmd(root: Control) -> void:
 		if _coc2_pc and _coc2_pc.intercept_cmd(norm_cmd, console_out, "169.254.77.12", "255.255.0.0"):
 			return
 
+		if is_coc2_4 and _too_early({"ipconfig": 2, "ipconfig/all": 2, "ipconfigall": 2, "ping192.168.0.1": 3, "ping192.168.0.101": 4}.get(norm_cmd, 0)):
+			console_out.text += "\nC:\\Users\\User>"
+			return
+
 		if norm_cmd in ["ipconfig/all", "ipconfig", "ipconfigall"]:
 			_coc2_4_main_pc_ipconfig_done = true
 			_coc2_4_tasks_status[1] = true
@@ -20171,6 +20297,10 @@ func _open_coc2_4_pc2_cmd(root: Control) -> void:
 		var norm_cmd = cmd.to_lower().replace(" ", "")
 		cmd_input.clear()
 		console_out.text += cmd + "\n"
+
+		if is_coc2_4 and _too_early({"ipconfig": 6, "ipconfig/all": 6, "ipconfigall": 6, "ping192.168.0.1": 7, "ping192.168.0.100": 8}.get(norm_cmd, 0)):
+			console_out.text += "\nC:\\Users\\User>"
+			return
 
 		if norm_cmd in ["ipconfig/all", "ipconfig", "ipconfigall"]:
 			_coc2_4_pc2_ipconfig_done = true
@@ -23556,6 +23686,8 @@ func _open_pc1_cmd_window() -> void:
 	super._open_pc1_cmd_window()
 
 func _open_pc1_add_roles_wizard() -> void:
+	if _coc3_stage and _coc3_stage.too_early(_coc3_stage.role_row()):
+		return
 	if not (is_coc3_2 or is_coc3_4 or _coc3_new_job()):
 		super._open_pc1_add_roles_wizard()
 		return
@@ -24434,6 +24566,8 @@ func _start_coc3_2_post_promotion_boot_sequence() -> void:
 	_update_task_tracker_coc3_2()
 
 func _open_coc3_1_ncpa(root: Control) -> void:
+	if is_coc3_1 and _too_early(5):
+		return
 	# Task 6: Opening ncpa.cpl completes Task 6 (index 5)
 	if not _coc3_1_tasks_status[5]:
 		_coc3_1_tasks_status[5] = true
@@ -24753,6 +24887,8 @@ func _show_coc3_1_ip_warning(root: Control, custom_msg: String = "") -> void:
 	root.add_child(warn_win)
 
 func _open_coc3_1_ipv4_properties(root: Control) -> void:
+	if is_coc3_1 and _too_early(6):
+		return
 	var existing = root.get_node_or_null("IPv4PropertiesWindow_COC3_1")
 	if existing and is_instance_valid(existing):
 		root.move_child(existing, root.get_child_count() - 1)
@@ -25105,6 +25241,8 @@ func _open_coc3_1_ipv4_properties(root: Control) -> void:
 	body_vbox.add_child(btn_hbox)
 
 func _open_coc3_1_cmd(root: Control) -> void:
+	if is_coc3_1 and _too_early(7):
+		return
 	if not is_coc3_1:      # the later jobs share this console; their server already has its address
 		_coc3_1_ip = "192.168.2.2"
 		_coc3_1_subnet = "255.255.255.0"
@@ -29124,6 +29262,8 @@ func _open_pc2_sysdm_window() -> void:
 	if not is_coc3_5:
 		super._open_pc2_sysdm_window()
 		return
+	if _too_early(3):
+		return
 	super._open_pc2_sysdm_window()
 	if pc2_monitor_overlay and is_instance_valid(pc2_monitor_overlay):
 		var root = pc2_monitor_overlay.get_node_or_null("PC2MonitorRoot")
@@ -31094,6 +31234,8 @@ func _open_coc4_1_configure_dialog(root: Control, parent_win: Control, refresh_c
 	_place_task_tracker_behind_windows(root)
 
 func _open_coc4_1_create_restore_dialog(root: Control, parent_win: Control) -> void:
+	if is_coc4_1 and _too_early(3):
+		return
 	var dlg = PanelContainer.new()
 	dlg.name = "COC41_CreateRestoreDialog"
 	dlg.anchor_left = 0.5
@@ -31276,6 +31418,8 @@ func _open_coc4_1_create_restore_dialog(root: Control, parent_win: Control) -> v
 	_place_task_tracker_behind_windows(root)
 
 func _open_coc4_1_regedit_uac(root: Control) -> void:
+	if is_coc4_1 and _too_early(4):
+		return
 	# If Registry Editor is already open and visible, bring it to front without re-triggering UAC
 	var existing_win = root.get_node_or_null("COC41_RegeditWindow")
 	if existing_win and is_instance_valid(existing_win) and existing_win.visible:
@@ -35366,6 +35510,8 @@ func _open_coc4_3_cleanmgr_main_window(root: Control) -> void:
 # TASK 3 — DRIVE OPTIMIZATION (dfrgui)
 # ------------------------------------------------------------------------------
 func _open_coc4_3_dfrgui_window(root: Control) -> void:
+	if is_coc4_3 and _too_early(2):
+		return
 	_close_coc4_3_start_menu(root)
 	var existing = root.get_node_or_null("COC43_DfrguiWindow")
 	if existing and is_instance_valid(existing):
@@ -35951,6 +36097,8 @@ func _render_coc4_3_vtp_view(content_margin: MarginContainer) -> void:
 		q_scan_btn.text = "Quick scan"
 		q_scan_btn.custom_minimum_size = Vector2(110, 28)
 		q_scan_btn.pressed.connect(func():
+			if is_coc4_3 and _too_early(3):
+				return
 			q_scan_btn.disabled = true
 			scan_lbl.text = "Quick scan in progress...\nFiles scanned: 34,812  |  Estimated time remaining: 00:00:02"
 			scan_lbl.add_theme_color_override("font_color", Color(0.0, 0.4, 0.8))

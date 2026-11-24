@@ -89,6 +89,8 @@ func _fill_sites(list: VBoxContainer) -> void:
 
 
 func _open_add_site() -> void:
+	if too_early(1):
+		return
 	var screen := pc_root(1)
 	var body := form(screen, "COC36_AddSite", "Add Website", Vector2(460, 370))
 	var site := form_field(body, "Site name:", "SiteName")
@@ -132,6 +134,8 @@ func _fill_records(list: VBoxContainer) -> void:
 
 
 func _open_new_host() -> void:
+	if too_early(2):
+		return
 	var screen := pc_root(1)
 	var body := form(screen, "COC36_NewHost", "New Host", Vector2(420, 280))
 	var name_field := form_field(body, "Name (uses parent domain circuit.local):", "HostName")
@@ -163,6 +167,8 @@ func pc2_entries() -> Array:
 
 
 func open_browser() -> void:
+	if too_early(4):
+		return
 	var screen := pc_root(2)
 	host._open_waysbrowser_gui(screen)
 	var address := screen.find_child("URLInput", true, false) as LineEdit
@@ -200,6 +206,8 @@ func render_page(typed: String, panel: PanelContainer) -> bool:
 
 func run_cmd(line: String) -> String:
 	if line == "nslookup " + WEB_NAME:
+		if too_early(3):
+			return "Finish the jobs on PC 1 first.\n"
 		var out := "Server:  pc1.circuit.local\nAddress:  %s\n\n" % SERVER_IP
 		if not dns_done:
 			return out + "*** pc1.circuit.local can't find %s: Non-existent domain\n" % WEB_NAME

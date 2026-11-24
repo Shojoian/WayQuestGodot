@@ -21,6 +21,23 @@ func setup_stage(h: Node, mission: String, rows: Array) -> void:
 	_build_tracker()
 
 
+## The steps go in the order of the Task Progress. True, with a message, when a step before step `i` is
+## not done yet. Never in Free Build.
+func too_early(i: int) -> bool:
+	if host.is_free_build:
+		return false
+	for k in mini(i, _rows.size()):
+		if not row_done(k):
+			host._say_finish_first(_tracker_rows[k].text if is_instance_valid(_tracker_rows[k]) else String(_rows[k]))
+			return true
+	return false
+
+
+## The step that installs the server role (Add roles and features).
+func role_row() -> int:
+	return 0
+
+
 ## Marks which rows are done. The mission overrides this.
 func row_done(_i: int) -> bool:
 	return false

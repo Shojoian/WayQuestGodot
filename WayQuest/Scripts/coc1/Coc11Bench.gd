@@ -280,16 +280,16 @@ func _status(phase: int) -> void:
 		colour = Color(1.0, 0.4, 0.4) if _say_error else Color(0.3, 0.95, 0.4)
 	elif _held != "" and _held_to_table:
 		if _looked.begins_with("table"):
-			text = "Press [E] to put the %s on TABLE_2" % _name(_held)
+			text = "Press [E] to put the %s on Table 2" % _name(_held)
 			colour = Color(0.3, 0.95, 0.4)
 		else:
-			text = "Carry the %s to TABLE_2 and put it on the table." % _name(_held)
+			text = "Carry the %s to Table 2 and put it on the table." % _name(_held)
 	elif _held != "":
 		var missing: String = host._coc1_1_missing_dep(_held)
 		if _looked.begins_with("table"):
-			text = "Press [E] to put the %s back on TABLE_2" % _name(_held)
+			text = "Press [E] to put the %s back on Table 2" % _name(_held)
 		elif missing != "":
-			text = "The %s goes in after the %s: put it back on TABLE_2." % [_name(_held), _name(missing)]
+			text = "The %s goes in after the %s: put it back on Table 2." % [_name(_held), _name(missing)]
 			colour = Color(1.0, 0.75, 0.3)
 		elif _looked == "pc:" + _held:
 			text = "Press [E] to install the %s" % _name(_held)
@@ -312,7 +312,7 @@ func _status(phase: int) -> void:
 				colour = Color(1.0, 0.9, 0.3)
 		if text == "":
 			var next: String = host._coc1_1_next_reassembly_part()
-			text = "Pick up the %s from TABLE_2 and install it." % _name(next) if next != "" else "Pick up a part from TABLE_2 and install it."
+			text = "Pick up the %s from Table 2 and install it." % _name(next) if next != "" else "Pick up a part from Table 2 and install it."
 	if label.text != text:
 		label.text = text
 	label.modulate = colour
@@ -344,11 +344,11 @@ func try_interact() -> bool:
 		if _looked.begins_with("table"):
 			_put_on_table()
 		elif _held_to_table:
-			_say("Your hands are full: put the %s on TABLE_2 first." % _name(_held), true)
+			_say("Your hands are full: put the %s on Table 2 first." % _name(_held), true)
 		elif _looked == "pc:" + _held:
 			_install()
 		else:
-			_say("Your hands are full: install the %s or put it back on TABLE_2." % _name(_held), true)
+			_say("Your hands are full: install the %s or put it back on Table 2." % _name(_held), true)
 		return true
 	if phase == 2:
 		if _looked.begins_with("pc:"):
@@ -368,7 +368,7 @@ func try_interact() -> bool:
 		_pick_up(_looked.substr(6))
 		return true
 	if _looked.begins_with("pc:") or _looked == "":
-		_say("Pick up a part from TABLE_2 first.")
+		_say("Pick up a part from Table 2 first.")
 		return true
 	return false
 
@@ -392,7 +392,7 @@ func _take_out(part: String) -> void:
 	_held = part
 	_held_to_table = true
 	host._arm_action(&"Pull")
-	_say("Took out the %s. Put it on TABLE_2." % _name(part))
+	_say("Took out the %s. Put it on Table 2." % _name(part))
 
 
 ## The RAM sticks sit on the motherboard, so they come out before it.
@@ -413,7 +413,7 @@ func _put_on_table() -> void:
 		_placed[_held] = true
 	host._arm_action(&"Place")
 	GameAudio.play("place", -8.0)
-	_say("%s is on TABLE_2." % _name(_held))
+	_say("%s is on Table 2." % _name(_held))
 	_held = ""
 	_held_to_table = false
 	_refresh_table()
@@ -452,7 +452,7 @@ func _install() -> void:
 	var part := _held
 	var missing: String = host._coc1_1_missing_dep(part)
 	if missing != "":
-		_say("The %s goes in after the %s. Put the %s back on TABLE_2." % [_name(part), _name(missing), _name(part)], true)
+		_say("The %s goes in after the %s. Put the %s back on Table 2." % [_name(part), _name(missing), _name(part)], true)
 		return
 	var prep = host._coc1_1_prep
 	if prep and prep.has_method("can_pick_part") and not prep.can_pick_part(part):

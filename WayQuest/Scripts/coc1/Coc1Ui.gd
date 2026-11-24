@@ -162,6 +162,7 @@ static func skin_windows(overlay: Node, skip: Node = null, force: Array = []) ->
 					(n as Control).add_theme_stylebox_override(state, tb)
 				(n as Control).add_theme_color_override("font_color", TEXT)
 				(n as Control).add_theme_color_override("font_readonly_color", TEXT)
+				(n as Control).add_theme_color_override("font_uneditable_color", TEXT)
 				(n as Control).add_theme_color_override("font_placeholder_color", DIM)
 				(n as Control).add_theme_color_override("caret_color", TEXT)
 
@@ -278,8 +279,9 @@ static func _style_cmd(win: Control, input: LineEdit) -> void:
 	# The same size as the COC 2.4 console, only a close button in the title bar
 	win.custom_minimum_size = CMD_SIZE
 	if is_equal_approx(win.anchor_left, 0.5) and is_equal_approx(win.anchor_right, 0.5):
-		win.offset_left = -CMD_SIZE.x * 0.5
-		win.offset_right = CMD_SIZE.x * 0.5
+		var shift := _beside_tracker(win, CMD_SIZE.x)
+		win.offset_left = -CMD_SIZE.x * 0.5 + shift
+		win.offset_right = CMD_SIZE.x * 0.5 + shift
 		win.offset_top = -CMD_SIZE.y * 0.5
 		win.offset_bottom = CMD_SIZE.y * 0.5
 	for n in win.find_children("*", "", true, false):
@@ -303,7 +305,7 @@ static func _style_cmd(win: Control, input: LineEdit) -> void:
 			(n as Control).add_theme_constant_override("outline_size", 0)
 	input.placeholder_text = ""
 	for b in win.find_children("*", "Button", true, false):
-		if (b as Button).text.strip_edges() in CMD_HIDDEN:
+		if (b as Button).text.strip_edges() in CMD_HIDDEN and not b.has_meta("window_control"):
 			(b as Button).visible = false
 		else:
 			_cmd_button(b as Button, text)
@@ -324,6 +326,76 @@ static func _style_cmd(win: Control, input: LineEdit) -> void:
 		input.reparent(row)
 		input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(enter)
+
+
+## Phones: how far a centred window of this width moves left so it does not cover the Task Progress.
+static func _beside_tracker(win: Control, width: float) -> float:
+	var screen := win.get_parent() as Control
+	if Global.mobile_ui == null or screen == null:
+		return 0.0
+	for p in screen.find_children("*Tracker*", "PanelContainer", true, false):
+		var left: float = (p as Control).get_global_rect().position.x - screen.global_position.x
+		if (p as Control).is_visible_in_tree() and left > screen.size.x * 0.5:
+			left = minf(left, screen.size.x - Global.mobile_ui.TRACKER_W - 8.0)      # its full width, once it is laid out
+			return clampf(left - 8.0 - (screen.size.x + width) * 0.5, 8.0 - (screen.size.x - width) * 0.5, 0.0)
+	return 0.0
+
+
+## Minimize leaves only the title bar `bar`, at the bottom left above the taskbar. Maximize fills the screen
+## between Exit Monitor and the taskbar. Pressing the same button again puts the window back.
+static func window_controls(win: Control, bar: Control, min_btn: Button, max_btn: Button) -> void:
+	win.set_meta("window_mode", "")
+	min_btn.set_meta("window_control", true)
+	max_btn.set_meta("window_control", true)
+	min_btn.pressed.connect(_window_mode.bind(win, bar, "min"))
+	max_btn.pressed.connect(_window_mode.bind(win, bar, "max"))
+
+
+## Opening a minimized window again brings it back as it was. False when it was not minimized.
+static func bring_back(win: Control) -> bool:
+	if win.is_queued_for_deletion() or win.get_meta("window_mode", "") != "min":
+		return false
+	_window_mode(win, win.get_meta("window_bar"), "min")
+	win.move_to_front()
+	return true
+
+
+static func _window_mode(win: Control, bar: Control, mode: String) -> void:
+	var was: String = win.get_meta("window_mode")
+	if was == "":
+		win.set_meta("window_back", [win.anchor_left, win.anchor_top, win.anchor_right, win.anchor_bottom,
+			win.offset_left, win.offset_top, win.offset_right, win.offset_bottom, win.custom_minimum_size])
+	elif was == "min":
+		for c in win.get_meta("window_hidden"):
+			if is_instance_valid(c):
+				c.visible = true
+	var back: Array = win.get_meta("window_back")
+	win.custom_minimum_size = back[8]
+	for side in 4:
+		win.set_anchor_and_offset(side, back[side], back[4 + side], true)
+	mode = "" if mode == was else mode
+	win.set_meta("window_mode", mode)
+	win.set_meta("window_bar", bar)
+	if mode == "":
+		return
+	win.custom_minimum_size = Vector2.ZERO
+	var screen := win.get_parent() as Control
+	if mode == "min":
+		var hidden: Array = bar.get_parent().get_children().filter(func(c): return c is Control and c != bar and c.visible)
+		for c in hidden:
+			c.visible = false
+		win.set_meta("window_hidden", hidden)
+		var h := win.get_combined_minimum_size().y
+		win.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		win.position = Vector2(10, screen.size.y * 0.925 - h - 6)
+		win.size = Vector2(320, h)
+		return
+	var top := 0.0
+	for b in screen.get_parent().find_children("*", "Button", true, false):
+		if (b as Button).is_visible_in_tree() and (b as Button).text.contains("Exit Monitor"):
+			top = (b as Button).get_global_rect().end.y - screen.global_position.y + 6.0
+	for side in 4:
+		win.set_anchor_and_offset(side, [0.0, 0.0, 1.0, 0.925][side], top if side == SIDE_TOP else 0.0, true)
 
 
 ## Buttons inside the console: flat dark grey.

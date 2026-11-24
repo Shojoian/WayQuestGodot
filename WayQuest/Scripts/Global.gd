@@ -251,6 +251,8 @@ var ambience_enabled: bool = true   # room ambience and background noises
 var show_loading_tips: bool = true  # tips on the loading screen
 ## Phones: Settings > UI Size (0 Small, 1 Normal, 2 Large, 3 Largest). See MobileUI.gd.
 var ui_size: int = 1
+## Phones: Settings > Joystick lock. On: the joystick stays in its place. Off: it jumps to where the finger lands.
+var joystick_lock: bool = true
 ## The MobileUI node on phones (null on PCs).
 var mobile_ui: Node = null
 var mouse_sensitivity: float = 0.003 # Range: 0.001 (slow) – 0.010 (fast)
@@ -376,6 +378,7 @@ func save_settings() -> void:
 			"ambience_enabled":  ambience_enabled,
 			"show_loading_tips": show_loading_tips,
 			"ui_size":           ui_size,
+			"joystick_lock":     joystick_lock,
 			"speech_volume":     speech_volume,
 			"music_volume":      music_volume,
 			"sfx_volume":        sfx_volume,
@@ -403,6 +406,7 @@ func load_settings() -> void:
 	ambience_enabled  = bool(parsed.get("ambience_enabled",   ambience_enabled))
 	show_loading_tips = bool(parsed.get("show_loading_tips",  show_loading_tips))
 	ui_size           = clampi(int(parsed.get("ui_size",      ui_size)), 0, 3)
+	joystick_lock     = bool(parsed.get("joystick_lock",      joystick_lock))
 	if mobile_ui:
 		mobile_ui.call("apply_size")
 	speech_volume     = float(parsed.get("speech_volume",     speech_volume))

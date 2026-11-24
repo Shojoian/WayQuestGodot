@@ -61,7 +61,7 @@ func setup(pool: Array, count: int, points_per_correct: float = 10.0) -> void:
 
 
 func _ready() -> void:
-	layer = 100
+	layer = 250          # above the Completed banners (200) and PC screens (100), which wait behind it
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_ui()
 	_started_ms = Time.get_ticks_msec()
@@ -298,7 +298,7 @@ func _build_ui() -> void:
 	add_child(root)
 
 	var dim := ColorRect.new()
-	dim.color = Color(0.0, 0.02, 0.06, 0.72)
+	dim.color = Color(0.012, 0.027, 0.07)       # opaque: a Completed banner may be waiting behind it
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	root.add_child(dim)
@@ -308,15 +308,12 @@ func _build_ui() -> void:
 	root.add_child(center)
 
 	_panel = PanelContainer.new()
-	var vp := get_viewport().get_visible_rect().size
 	# Phones held sideways: wide panel, answers in a 2 x 2 grid of tall buttons, and the result line
 	# beside the Next button, so a question fits without scrolling.
 	var phone: bool = Global.mobile_ui != null and not Global.is_portrait
 	_phone = phone
-	_panel.custom_minimum_size = Vector2(minf(980.0 if phone else 680.0, vp.x - 32.0), 0.0)
-	if phone:
-		_panel.custom_minimum_size.x = vp.x - 80.0
-		dim.color = Color(0.012, 0.027, 0.07, 0.92)
+	_fit_width()
+	get_viewport().size_changed.connect(_fit_width)      # the phone's scale changes when a PC screen closes behind the quiz
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.08, 0.1, 0.15, 0.97)
 	style.set_border_width_all(3)
@@ -470,6 +467,11 @@ func _build_ui() -> void:
 		PhoneStyle.button(_continue_btn, &"primary", 18)
 		PhoneStyle.button(_retry_btn, &"default", 17)
 		_result_title.add_theme_font_override("font", PhoneStyle.font(800))
+
+
+func _fit_width() -> void:
+	var across := get_viewport().get_visible_rect().size.x
+	_panel.custom_minimum_size = Vector2(across - 80.0 if _phone else minf(680.0, across - 32.0), 0.0)
 
 
 func _make_action_button(text: String) -> Button:

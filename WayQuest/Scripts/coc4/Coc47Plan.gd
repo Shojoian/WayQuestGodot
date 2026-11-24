@@ -33,6 +33,20 @@ func setup(h: Node) -> void:
 	open_pc.call_deferred(2)
 
 
+## Phones: no Exit Monitor here (the whole job is on this screen). Pause takes its place, so the player can
+## still leave the mission.
+func open_pc(pc: int) -> void:
+	super.open_pc(pc)
+	var leave := pc_root(pc).get_node_or_null("ExitMonitorButton") as Button
+	if Global.mobile_ui == null or leave == null or leave.has_meta(&"screen_pause"):
+		return
+	leave.set_meta(&"screen_pause", true)
+	leave.text = " Pause "
+	UITheme.button(leave, &"secondary", 15)
+	leave.pressed.disconnect(close_pc)
+	leave.pressed.connect(func(): host.open_pause_menu())
+
+
 func row_done(i: int) -> bool:
 	return [schedule_done, restarted, backup_done][i]
 
@@ -44,8 +58,8 @@ func idle_text() -> String:
 func pc_entries() -> Array:
 	return [
 		["📅", "Maintenance Schedule", open_schedule],
-		["⚙", "Settings", func(): host._coc4_pc.settings()._open_settings(pc_root(2))],
-		["🖥", "Control Panel", func(): host._coc4_pc.control_panel(pc_root(2), "Backup and Restore (Windows 7)", "Back up your computer", "OpenBackup", open_backup)],
+		["⚙", "Settings", func(): if not too_early(1): host._coc4_pc.settings()._open_settings(pc_root(2))],
+		["🖥", "Control Panel", func(): if not too_early(2): host._coc4_pc.control_panel(pc_root(2), "Backup and Restore (Windows 7)", "Back up your computer", "OpenBackup", open_backup)],
 	]
 
 

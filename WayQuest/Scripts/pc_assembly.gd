@@ -1731,6 +1731,14 @@ func _on_cable_type_selected(is_straight: bool) -> void:
 	if not Global.is_tutorial_mode:
 		_ensure_crimping_game_instantiated()
 
+func _crimping_stand_up_shown() -> bool:
+	var game = active_crimping_game
+	if game == null or not is_instance_valid(game) or not game.is_visible_in_tree():
+		return false
+	var btn := game.find_child("StandUpButton", true, false) as CanvasItem
+	return btn != null and btn.is_visible_in_tree()
+
+
 func exit_crimping_mode() -> void:
 	is_crimping_mode = false
 	Global.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
@@ -2648,7 +2656,8 @@ func _process(delta: float) -> void:
 		
 		set_mobile_show_dpad(show_dpad)
 		set_mobile_show_sprint(show_dpad)
-		set_mobile_show_stand_up(is_assembly_mode or is_crimping_mode)
+		# The crimping game has its own big red Stand Up button: not a second one at the bottom
+		set_mobile_show_stand_up(is_assembly_mode or (is_crimping_mode and not _crimping_stand_up_shown()))
 		set_mobile_show_place_part(is_holding_component)
 		
 		var interact_visible := false

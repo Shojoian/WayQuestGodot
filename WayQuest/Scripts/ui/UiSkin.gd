@@ -5,6 +5,8 @@
 #     inventory window get the drawn panels,
 #   - an emoji at the start of a button becomes the matching line icon; other pictograph emoji at the
 #     start of a button or label go (they looked different on every phone).
+#   - check boxes of the missions' windows and forms are grey rows with black text (the drawn blue
+#     button behind them hid the dark text).
 # The simulated PC screens (WaysOS) keep their own look and desktop icons.
 extends Node
 
@@ -57,12 +59,45 @@ func _process(delta: float) -> void:
 func _on_node_added(node: Node) -> void:
 	if node is Button or node is Label:
 		_emoji.call_deferred(node)               # after its script set the text
+	if node is CheckBox:
+		_grey_check.call_deferred(node)
 	if node is Control and (PANELS.has(String(node.name)) or String(node.name).contains("TaskTracker")):
 		_panel.call_deferred(node)
 	elif node is PanelContainer and node.get_parent() is CanvasLayer and String(node.get_parent().name).contains("TaskTracker"):
 		_panel.call_deferred(node)              # a mission's own Task Progress layer
 	elif node is PanelContainer and node.get_parent() is QuestTracker:
 		_panel.call_deferred(node)              # the story quests' tracker (it stayed see-through on phones)
+
+
+## A check box looks the same ticked, pointed at or not: only its tick changes.
+func _grey_check(c) -> void:       # untyped: a freed node must reach the validity check
+	if not is_instance_valid(c) or not c.is_inside_tree() or _own_screen(c):
+		return
+	var row := StyleBoxFlat.new()
+	row.bg_color = Color(0.86, 0.87, 0.89)
+	row.border_color = Color(0.6, 0.63, 0.68)
+	row.set_border_width_all(1)
+	row.set_corner_radius_all(6)
+	row.content_margin_left = 8
+	row.content_margin_right = 8
+	row.content_margin_top = 4
+	row.content_margin_bottom = 4
+	for st in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
+		c.add_theme_stylebox_override(st, row)
+	for col in [&"font_color", &"font_hover_color", &"font_pressed_color", &"font_hover_pressed_color", &"font_focus_color"]:
+		c.add_theme_color_override(col, Color.BLACK)
+	c.add_theme_color_override(&"font_disabled_color", Color(0.35, 0.37, 0.4))
+
+
+## The game's own menus (Settings, sign-in) keep their check boxes.
+func _own_screen(n: Node) -> bool:
+	var p := n.get_parent()
+	while p:
+		var sc: Script = p.get_script()
+		if sc and sc.resource_path.get_file() in ["settings.gd", "login.gd", "pause_menu.gd"]:
+			return true
+		p = p.get_parent()
+	return false
 
 
 func _panel(c) -> void:            # untyped: a freed node must reach the validity check
@@ -80,6 +115,10 @@ func _panel(c) -> void:            # untyped: a freed node must reach the validi
 			s.set_content_margin(side, maxf(old.get_content_margin(side), 0.0))
 	c.add_theme_stylebox_override("panel", s)
 	if kind == &"tracker":
+		if Global.mobile_ui != null:
+			# Phones: the same padding on every tracker, the title inside the drawn title band (32 px tall).
+			for m in [[SIDE_LEFT, 12.0], [SIDE_TOP, 5.0], [SIDE_RIGHT, 12.0], [SIDE_BOTTOM, 10.0]]:
+				s.set_content_margin(m[0], m[1])
 		c.set_meta(&"uiskin_box", s)
 		_trackers.append(weakref(c))
 

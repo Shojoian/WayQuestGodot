@@ -56,6 +56,8 @@ static func _build_rules() -> void:
 	_both("press Space or click", "tap")
 	_both("press Space to proceed", "tap the dialogue to continue")
 	_both("press Space", "tap the dialogue")
+	_rule("\\s*\\(or hold the left mouse\\)", "")
+	_both("hold the left mouse", "hold the Interact button")
 	_both("right-click or click", "tap")
 	_both("double-click", "double-tap")
 	_both("left-click", "tap")

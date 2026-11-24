@@ -547,7 +547,7 @@ func _open_quest_list_screen() -> void:
 	filter_hbox.add_theme_constant_override("separation", 8)
 	filter_scroll.add_child(filter_hbox)
 
-	var filters = ["All Quests", "COC 1", "COC 2", "COC 3", "COC 4", "Mission"]
+	var filters = ["All Quests", "COC 1", "COC 2", "COC 3", "COC 4"]
 	for f_name in filters:
 		var f_btn = Button.new()
 		f_btn.text = f_name

@@ -44,7 +44,7 @@ func setup(h: Node) -> void:
 
 func _process(_delta: float) -> void:
 	var ws := _host.get_node_or_null("UI/FreeBuildWorkshop")
-	(_root.get_node("ActivitiesButton") as Control).visible = _window == null and not _host._any_monitor_open() and not (ws and ws.is_open())
+	(_root.get_node("ActivitiesButton") as Control).visible = _window == null and not _host._any_monitor_open() and not (ws and ws.is_open()) and not _host.is_crimping_mode
 	_process_layer()
 
 

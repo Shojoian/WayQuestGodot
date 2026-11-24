@@ -9,7 +9,7 @@ extends RefCounted
 const LONG_PRESS_MS := 120
 const GRAB_HEIGHT := 56.0            # the top of the window, title bar or not
 const CLOSE_TEXTS := ["✕", "X", "×"]
-const FIXED := ["Tracker", "StartMenu", "Completed", "Completion", "Toast", "Restart", "Taskbar"]
+const FIXED := ["Coc14Wizard", "Tracker", "StartMenu", "Completed", "Completion", "Toast", "Restart", "Taskbar"]
 
 
 ## Makes every not-yet-handled window under `overlay` draggable by its title bar.

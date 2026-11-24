@@ -12,6 +12,10 @@
 # COC_BaseScript creates this node in _apply_coc2_props and calls the hooks below.
 extends "res://Scripts/coc2/Coc2Kit.gd"
 
+## The fist hid the whole cutter: it is larger, in front of the thumb (socket space), and both hands are lifted.
+const CUTTER_IN_FRONT := Vector3(-0.096, 0.03, 0.02)
+const CUTTER_ENLARGE := 1.5
+const CUT_RAISE := Vector3(0, 0.07, 0)
 const CUTTER_MODEL := "res://assets/TOOLS/Models_2/CableCutterStripper.glb"
 const LAN_MODEL := "res://assets/RJ45 Assets/RJ45-Crimpt.glb"
 const HOLD_SECONDS := 1.2
@@ -38,7 +42,7 @@ var run_done := false
 
 var _lan_in_hand: Node3D = null  # the finished cable, carried to the router and the outlet
 var _router_plugged := false
-const LEFT_SETTLE := 0.35        # seconds the left hand takes to close on the cable
+const LEFT_SETTLE := 0.6        # seconds the left hand takes to close on the cable
 var _left_settle := 0.0
 var _left_grip := Vector3.ZERO
 var _cutter_tip := Vector3.ZERO  # the cutter's jaws, in its own space
@@ -212,11 +216,17 @@ func start_cut(done: Callable) -> void:
 	add_child(_cutter)
 	var info := hold_in_hand(_cutter, 1.6)
 	_cutter.transform = Transform3D(Basis(Vector3.BACK, PI)) * _cutter.transform   # blades up, grip in the fist
+	_cutter.transform = Transform3D(_cutter.transform.basis * CUTTER_ENLARGE, _cutter.position + CUTTER_IN_FRONT)
 	if not info.is_empty():
 		var box: AABB = host.get("_arms_node")._items_aabb(_cutter)
 		var axis: Vector3 = info["axis"]
 		_cutter_tip = (info["top"] as Vector3) - axis * absf(box.size.dot(axis.abs())) * 0.9
 	add_left_hand()
+	var arms = host.get("_arms_node")
+	if arms:
+		arms.hold_raise = CUT_RAISE
+		if _left_arm:
+			_left_arm.position = CUT_RAISE * float(arms.view_scale)      # the left hand does not follow the raise
 	_left_settle = LEFT_SETTLE
 	_build_wire()
 
@@ -347,6 +357,10 @@ func _build_cut_panel() -> void:
 	_cut_panel.offset_right = 464
 	_cut_panel.offset_top = 40
 	_cut_panel.offset_bottom = 174
+	if Global.mobile_ui != null:
+		_cut_panel.offset_right = 300         # phones: below the Task Progress, at the left edge
+		_cut_panel.offset_top = 170
+		_cut_panel.offset_bottom = 304
 	var sb := UI.flat(Color.WHITE)
 	sb.set_content_margin_all(14)
 	sb.set_border_width_all(1)
@@ -510,6 +524,7 @@ func _finish_cut() -> void:
 	var arms = host.get("_arms_node")
 	if arms:
 		arms.set_work(&"")
+		arms.hold_raise = Vector3.ZERO
 	if _cutter:
 		_cutter.queue_free()
 		_cutter = null

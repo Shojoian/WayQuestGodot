@@ -1,10 +1,10 @@
 # Scripts/quiz/quiz_scheduler.gd
 # Autoload "QuizScheduler": the quiz after every finished COC mission.
-# The questions come from a hidden bank of 100 (data/quiz_questions.json). Each player has their own
-# shuffled deck of it: every finished mission takes the next few cards, so the quizzes are random
-# but no question comes back until all 100 have been asked; then the deck is shuffled again.
-# The quiz opens by itself at the first calm moment (no popup or dialogue on screen), pauses the
-# game and resumes it once the result is saved (it is sent to the server in the background).
+# The questions come from a hidden bank (data/quiz_questions.json): 5 of the finished mission's own,
+# shuffled, or 10 mixed ones of the whole COC after its last mission.
+# The quiz opens as soon as the mission is finished, in front of the Completed banner, pauses the
+# game and resumes it once the result is saved (it is sent to the server in the background). One left
+# over when the game was closed opens at the first calm moment (no popup or dialogue on screen).
 extends Node
 
 signal quiz_started
@@ -15,6 +15,9 @@ const OverlayScript := preload("res://Scripts/quiz/quiz_overlay.gd")
 @export var enabled: bool = true
 ## Questions per post-mission quiz.
 @export var questions_per_quiz: int = 5
+## The last mission of each COC asks this many, mixed from all of that COC.
+@export var questions_last_mission: int = 10
+const LAST_OF_COC := [16, 25, 39, 49]
 @export var question_file: String = "res://data/quiz_questions.json"
 ## A quiz needs a signed-in player so the points can be saved to their account.
 @export var require_login: bool = true
@@ -49,17 +52,9 @@ func _process(delta: float) -> void:
 	_poll = 0.0
 	if not enabled or _active or not AuthManager.is_logged_in() or Global.is_tutorial_mode:
 		return
-	var deck := _load_deck()
-	var waiting: Array = deck.get("pending", [])
-	if waiting.is_empty() or not _is_safe_moment():
+	if (_load_deck().get("pending", []) as Array).is_empty() or not _is_safe_moment():
 		return
-	var by_id := _questions_by_id()
-	var questions: Array = []
-	for id in waiting:
-		if by_id.has(String(id)):
-			questions.append(by_id[String(id)])
-	deck["pending"] = []
-	_save_deck(deck)
+	var questions := _take_pending()
 	if not questions.is_empty():
 		_begin_overlay(questions)
 
@@ -82,40 +77,53 @@ func _on_mission_completed(quest_id: int) -> void:
 		return                              # a retry: this mission already gave its quiz
 	if not (deck.get("pending", []) as Array).is_empty():
 		_save_deck(deck)
+		_open_after_mission.call_deferred()
 		return                              # one quiz at a time: the waiting one is shown first
 	quizzed.append(str(quest_id))
-	deck["pending"] = _draw_for_mission(quest_id, questions_per_quiz)
+	deck["pending"] = _draw_for_mission(quest_id)
 	_save_deck(deck)
+	_open_after_mission.call_deferred()
 
 
-## The quiz after a mission asks about that mission: its own questions first (tagged "COC 1.1" in
-## the bank), then others of the same COC (1.x), then general ones, until there are `n`. Missions
-## without their own questions (1.6, 2.5, 3.6 to 3.9, 4.7 to 4.9) take their COC's and general ones.
-func _draw_for_mission(quest_id: int, n: int) -> Array:
-	var tag := "COC %d.%d" % [quest_id / 10, quest_id % 10]
-	var family := "COC %d." % (quest_id / 10)
-	var own: Array = []
-	var same_coc: Array = []
-	var general: Array = []
-	for q in _load_questions():
-		if not (q is Dictionary) or String(q.get("id", "")) == "":
-			continue
-		var coc := String(q.get("coc", ""))
-		if coc == tag:
-			own.append(String(q["id"]))
-		elif coc.begins_with(family):
-			same_coc.append(String(q["id"]))
-		elif coc == "General":
-			general.append(String(q["id"]))
-	own.shuffle()
-	same_coc.shuffle()
-	general.shuffle()
+## Right after a mission, once the code that puts up its Completed banner is through: the quiz covers
+## the banner, so the player answers first. The banner used to sit on top of the quiz, frozen by the
+## quiz's pause, and the player was stuck.
+func _open_after_mission() -> void:
+	if not enabled or _active:
+		return
+	var questions := _take_pending()
+	if not questions.is_empty():
+		_begin_overlay(questions, true)
+
+
+## The waiting questions, taken off the player's deck.
+func _take_pending() -> Array:
+	var deck := _load_deck()
+	var by_id := _questions_by_id()
+	var questions: Array = []
+	for id in deck.get("pending", []):
+		if by_id.has(String(id)):
+			questions.append(by_id[String(id)])
+	deck["pending"] = []
+	_save_deck(deck)
+	return questions
+
+
+## The quiz after a mission asks about that mission only (tagged "COC 1.1" in the bank). The last
+## mission of a COC has none of its own and mixes the questions of the whole COC.
+func _draw_for_mission(quest_id: int) -> Array:
+	var last: bool = quest_id in LAST_OF_COC
+	var tag := ("COC %d." % (quest_id / 10)) if last else "COC %d.%d" % [quest_id / 10, quest_id % 10]
+	var n := questions_last_mission if last else questions_per_quiz
+	var pool := _load_questions().filter(func(q): return q is Dictionary and String(q.get("id", "")) != "" and String(q.get("coc", "")).begins_with(tag))
+	pool.shuffle()
 	var out: Array = []
-	for group in [own, same_coc, general]:
-		for id in group:
-			if out.size() >= n:
-				return out
-			out.append(id)
+	var graded := {}            # the server takes one answer per graded question
+	for q in pool:
+		var key := String(q.get("grade_as", q["id"]))
+		if out.size() < n and not graded.has(key):
+			graded[key] = true
+			out.append(String(q["id"]))
 	return out
 
 
@@ -220,11 +228,12 @@ func _save_deck(deck: Dictionary) -> void:
 
 # ── Overlay ─────────────────────────────────────────────────────────────────
 
-func _begin_overlay(questions: Array) -> void:
+func _begin_overlay(questions: Array, after_mission := false) -> void:
 	questions = _with_server_twins(questions)
 	_active = true
 	_prev_paused = get_tree().paused
-	_prev_mouse_mode = Input.mouse_mode
+	# After a mission the Completed banner is next, and its button needs the mouse.
+	_prev_mouse_mode = Input.MOUSE_MODE_VISIBLE if after_mission else Input.mouse_mode
 	_release_game_inputs()
 	get_tree().paused = true
 	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
