@@ -786,8 +786,8 @@ func _wayfinder_node_campus_px(nid: int) -> Vector2:
 	var v := (norm.y - 0.041) / (0.958 - 0.041)
 	var raw_px := Vector2(b.position.x + u * b.size.x, b.position.y + v * b.size.y)
 
-	# Snap the 360° node dot onto the nearest walkway just like WayNavi's GPS dot.
-	var near := campus_data.walkways_near(raw_px, 25.0)
+	# Snap 360° nodes onto the closest pathway so hand-placed nodes align with walkways.
+	var near := campus_data.walkways_near(raw_px, Guide.SNAP_MAX_M)
 	if not near.is_empty():
 		var best_w: Dictionary = near[0]
 		for w in near:

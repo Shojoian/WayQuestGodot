@@ -750,7 +750,9 @@ func _align_to_forward_path(node_id: int, from_id: int) -> void:
 			target_angle = wrapf(back_angle + 180.0, 0.0, 360.0)
 			
 	if target_angle != -999.0:
-		var rad = deg_to_rad(90.0 - target_angle)
+		var node_data: Dictionary = nodes_data.get(node_id, {})
+		var node_heading := float(node_data["heading"]) if (node_data.has("heading") and node_data["heading"] != null) else 0.0
+		var rad = deg_to_rad(90.0 - (target_angle - node_heading))
 		var look_dir = Vector3(-cos(rad), 0.0, sin(rad))
 		if look_dir.length_squared() > 0.01:
 			var target_transform = Transform3D.IDENTITY.looking_at(look_dir, Vector3.UP)
@@ -1851,8 +1853,8 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 			is_dragging = true
-			target_yaw -= event.relative.x * look_sensitivity
-			target_pitch = clamp(target_pitch - event.relative.y * look_sensitivity, -85.0, 85.0)
+			target_yaw += event.relative.x * look_sensitivity
+			target_pitch = clamp(target_pitch + event.relative.y * look_sensitivity, -85.0, 85.0)
 
 	# --- MOBILE TOUCH SUPPORT (with pinch-to-zoom) ---
 	if event is InputEventScreenTouch:
@@ -1890,8 +1892,8 @@ func _input(event: InputEvent) -> void:
 			var total_move = event.position.distance_to(start_pos)
 			if total_move > 15.0:
 				is_dragging = true
-			target_yaw -= event.relative.x * look_sensitivity
-			target_pitch = clamp(target_pitch - event.relative.y * look_sensitivity, -85.0, 85.0)
+			target_yaw += event.relative.x * look_sensitivity
+			target_pitch = clamp(target_pitch + event.relative.y * look_sensitivity, -85.0, 85.0)
 
 	if event is InputEventKey and event.pressed:
 		match event.keycode:
