@@ -32,9 +32,13 @@ func _ready() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(CFG_PATH) == OK:
 		enabled = bool(cfg.get_value("voice", "enabled", true))
-	var voices := DisplayServer.tts_get_voices_for_language("en")
-	if not voices.is_empty():
-		_voice = voices[0]
+	var g := get_node_or_null("/root/Global")
+	if g != null and g.has_method("get_female_voice"):
+		_voice = str(g.get_female_voice())
+	if _voice == "":
+		var voices := DisplayServer.tts_get_voices_for_language("en")
+		if not voices.is_empty():
+			_voice = voices[0]
 
 
 func set_enabled(on: bool) -> void:
