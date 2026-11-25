@@ -1228,10 +1228,9 @@ func edge_restricted(pts: PackedVector2Array) -> bool:
 	return false
 
 
-## False when `p` lies inside a solid or restricted footprint (a wall GPS has
-## pushed the walker into). The smallest containing footprint decides, so a
-## shed standing in the field still counts as a building.
-func walkable_at(p: Vector2) -> bool:
+## Smallest footprint dictionary containing `p`, or an empty Dictionary when `p`
+## is outside every mapped footprint.
+func smallest_footprint_at(p: Vector2) -> Dictionary:
 	var best: Dictionary = {}
 	var best_area := INF
 	for b in buildings:
@@ -1242,6 +1241,14 @@ func walkable_at(p: Vector2) -> bool:
 		if a < best_area:
 			best_area = a
 			best = b
+	return best
+
+
+## False when `p` lies inside a solid or restricted footprint (a wall GPS has
+## pushed the walker into). The smallest containing footprint decides, so a
+## shed standing in the field still counts as a building.
+func walkable_at(p: Vector2) -> bool:
+	var best := smallest_footprint_at(p)
 	return best.is_empty() or is_walkable(best)
 
 

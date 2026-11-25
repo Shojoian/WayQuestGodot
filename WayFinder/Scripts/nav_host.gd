@@ -786,6 +786,12 @@ func _wayfinder_node_campus_px(nid: int) -> Vector2:
 	var v := (norm.y - 0.041) / (0.958 - 0.041)
 	var raw_px := Vector2(b.position.x + u * b.size.x, b.position.y + v * b.size.y)
 
+	# Keep 360° nodes inside walkable open areas (e.g. Field, covered courts) at
+	# their exact admin-dashboard position rather than pulling them to a side path.
+	var fp := campus_data.smallest_footprint_at(raw_px)
+	if not fp.is_empty() and campus_data.is_walkable(fp):
+		return raw_px
+
 	# Snap 360° nodes onto the closest pathway so hand-placed nodes align with walkways.
 	var near := campus_data.walkways_near(raw_px, Guide.SNAP_MAX_M)
 	if not near.is_empty():
