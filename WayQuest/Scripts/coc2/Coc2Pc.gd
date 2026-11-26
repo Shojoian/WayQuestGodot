@@ -196,7 +196,7 @@ func open_ipv4(root: Control, adapter: String, static_ip: bool) -> void:
 			return
 		ipv4_done = true
 		_mark_task()
-		win.queue_free()
+		UI.success(win, "The IPv4 settings match the job sheet.")
 	)
 
 

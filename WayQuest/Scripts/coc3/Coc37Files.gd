@@ -114,7 +114,7 @@ func _open_new_folder() -> void:
 			note.text = "The job needs two folders: Students and Faculty."
 			return
 		made[folder] = true
-		screen.get_node("COC37_NewFolder").queue_free()
+		UI.success(screen.get_node("COC37_NewFolder"), "The folder %s was created." % folder)
 		_refresh_folders()
 		_job_progress()
 	)
@@ -135,7 +135,7 @@ func _open_props(folder: String) -> void:
 		note.text = problem
 		set_right[folder] = problem == ""
 		if problem == "":
-			screen.get_node("COC37_Props").queue_free()
+			UI.success(screen.get_node("COC37_Props"), "The sharing and permissions of %s are set." % folder)
 			_refresh_folders()
 			_job_progress()
 	)

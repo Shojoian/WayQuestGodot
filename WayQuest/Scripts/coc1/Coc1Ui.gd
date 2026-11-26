@@ -153,6 +153,8 @@ static func skin_windows(overlay: Node, skip: Node = null, force: Array = []) ->
 				_skin_popup((n as OptionButton).get_popup())
 			elif n is Button and not n.has_meta("coc15_btn"):
 				_skin_button(n as Button)
+			elif n is Button:
+				_grey_if_blue(n as Button)       # a picked tab the mission restyled after the skin
 			elif (n is TextEdit or n is LineEdit) and not n.has_meta("coc15_btn"):
 				n.set_meta("coc15_btn", true)
 				var tb := flat(Color.WHITE)
@@ -165,6 +167,95 @@ static func skin_windows(overlay: Node, skip: Node = null, force: Array = []) ->
 				(n as Control).add_theme_color_override("font_uneditable_color", TEXT)
 				(n as Control).add_theme_color_override("font_placeholder_color", DIM)
 				(n as Control).add_theme_color_override("caret_color", TEXT)
+
+
+## A form whose answers were right says so, and closes only on that OK: it used to vanish at once and
+## the player could not tell it had worked (Debug 2, COC 2.4 and 3.1). The step is already ticked.
+static func success(win: Control, text: String = "Your settings were saved.") -> void:
+	if not is_instance_valid(win) or win.has_meta("success_shown"):
+		return
+	win.set_meta("success_shown", true)
+	var root := win.get_parent() as Control
+	if root == null:
+		win.queue_free()
+		return
+	var shade := Control.new()
+	shade.name = "SuccessShade"
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP      # the form behind waits for the OK
+	shade.process_mode = Node.PROCESS_MODE_ALWAYS       # room forms pause the game (Coc2Kit.open_window)
+	root.add_child(shade)
+	var box := PanelContainer.new()
+	box.name = "SuccessDialog"
+	var sb := flat(Color(0.97, 0.97, 0.98))
+	sb.set_border_width_all(2)
+	sb.border_color = Color(0.13, 0.55, 0.28)
+	sb.shadow_color = Color(0, 0, 0, 0.35)
+	sb.shadow_size = 12
+	sb.set_content_margin_all(18)
+	box.add_theme_stylebox_override("panel", sb)
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	box.add_child(v)
+	var title := label("✓  Successful", 17, Color(0.1, 0.5, 0.25))
+	v.add_child(title)
+	var msg := label(text, 13)
+	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	msg.custom_minimum_size.x = 300
+	v.add_child(msg)
+	var ok := flat_button(" OK ", Color.WHITE, ACCENT, 14)
+	ok.name = "SuccessOK"
+	ok.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ok.custom_minimum_size = Vector2(120, 34)
+	ok.size_flags_horizontal = Control.SIZE_SHRINK_END
+	v.add_child(ok)
+	shade.add_child(box)
+	ok.pressed.connect(func():
+		Global.play_click()
+		shade.queue_free()
+		if is_instance_valid(win):
+			win.queue_free())
+	win.tree_exiting.connect(func():
+		if is_instance_valid(shade):
+			shade.queue_free())
+	GameAudio.play("toggle_on", -8.0)
+
+
+## Forms show the picked tab or option in grey, not dark blue (Debug 2, COC 4.1 System Protection).
+static func _grey_if_blue(b: Button) -> void:
+	var sb := b.get_theme_stylebox("normal") as StyleBoxFlat
+	if sb == null:
+		return
+	var c := sb.bg_color
+	if c.a < 0.5 or c.get_luminance() > 0.4 or c.b < c.r + 0.06:
+		return
+	var g := flat(Color(0.72, 0.74, 0.78))      # still reads as the picked one next to the light tabs
+	g.set_border_width_all(1)
+	g.border_color = Color(0.55, 0.58, 0.63)
+	g.corner_radius_top_left = sb.corner_radius_top_left
+	g.corner_radius_top_right = sb.corner_radius_top_right
+	g.corner_radius_bottom_left = sb.corner_radius_bottom_left
+	g.corner_radius_bottom_right = sb.corner_radius_bottom_right
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		b.add_theme_stylebox_override(state, g)
+	for col in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(col, TEXT)
+
+
+## The console scrolls down by itself when a command prints, so the player never scrolls after Enter (Debug 2).
+static func _follow_output(win: Control) -> void:
+	for n in win.find_children("*", "", true, false):
+		if n is RichTextLabel:
+			(n as RichTextLabel).scroll_following = true
+		elif n is TextEdit:
+			var te := n as TextEdit
+			te.get_v_scroll_bar().changed.connect(func(): te.scroll_vertical = te.get_v_scroll_bar().max_value)
+		elif n is ScrollContainer:
+			var sc := n as ScrollContainer
+			sc.get_v_scroll_bar().changed.connect(func(): sc.scroll_vertical = int(sc.get_v_scroll_bar().max_value))
 
 
 static func _skin_button(b: Button) -> void:
@@ -304,6 +395,7 @@ static func _style_cmd(win: Control, input: LineEdit) -> void:
 			(n as Control).add_theme_color_override("caret_color", text)
 			(n as Control).add_theme_constant_override("outline_size", 0)
 	input.placeholder_text = ""
+	_follow_output(win)
 	for b in win.find_children("*", "Button", true, false):
 		if (b as Button).text.strip_edges() in CMD_HIDDEN and not b.has_meta("window_control"):
 			(b as Button).visible = false

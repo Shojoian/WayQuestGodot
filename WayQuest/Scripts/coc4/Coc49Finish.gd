@@ -440,7 +440,7 @@ func _open_inspection() -> void:
 				note.text = "A fault is still open: fix it before you hand the PC back."
 				return
 		inspected = true
-		win.queue_free()
+		UI.success(win, "Every line of the inspection passed.")
 		_job_progress()
 	)
 	body.add_child(ok)
@@ -466,7 +466,7 @@ func _open_labels() -> void:
 				return
 			used[picked] = true
 		labelled = true
-		win.queue_free()
+		UI.success(win, "The storage labels are right.")
 		_job_progress()
 	)
 	body.add_child(ok)
@@ -484,7 +484,7 @@ func _open_audit() -> void:
 			note.text = "5S only lasts when someone checks it every week."
 			return
 		audit_set = true
-		win.queue_free()
+		UI.success(win, "The weekly 5S audit was saved.")
 		_job_progress()
 	)
 	body.add_child(ok)

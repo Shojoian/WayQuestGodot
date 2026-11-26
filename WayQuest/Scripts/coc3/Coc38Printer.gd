@@ -9,12 +9,12 @@ const PRINTER_IP := "192.168.2.20"
 const SHARE := "CircuitPrinter"
 const PATH := "\\\\PC_1\\CircuitPrinter"
 const ROWS := [
-	"Room: Plug the cable into the switch, then the printer",
+	"Room: plug the LAN cable into the server switch, then into the printer",
 	"Room: Press the printer's power button",
 	"PC 1: Server Manager > Add roles: Print and Document Services",
-	"PC 1: Tools > Print Management > Add Printer: 192.168.2.20, CircuitPrinter",
+	"PC 1: Tools > Print Management > Add Printer: IP 192.168.2.20, share name CircuitPrinter",
 	"PC 2: Start > Printers > Connect: \\\\PC_1\\CircuitPrinter",
-	"PC 2: Print Test Page",
+	"PC 2: Printers > CircuitPrinter > Print Test Page",
 	"Room: Collect the page at the printer",
 ]
 
@@ -226,7 +226,7 @@ func _open_add_printer() -> void:
 			note.text = "The job shares it as CircuitPrinter."
 		else:
 			added = true
-			screen.get_node("COC38_AddPrinter").queue_free()
+			UI.success(screen.get_node("COC38_AddPrinter"), "The printer was added and shared as CircuitPrinter.")
 			var list := screen.find_child("PrinterList", true, false) as VBoxContainer
 			if list:
 				_fill_printers(list)

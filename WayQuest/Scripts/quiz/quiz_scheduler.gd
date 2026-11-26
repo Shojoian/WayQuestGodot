@@ -62,6 +62,8 @@ func _process(delta: float) -> void:
 ## A mission was finished for the first time: the next cards of the player's deck become their quiz.
 ## Retrying a mission the player already got a quiz for gives no new quiz.
 func _on_mission_completed(quest_id: int) -> void:
+	if quest_id >= 11 and quest_id <= 49 and quest_id % 10 != 0:
+		GameAudio.vibrate(400)              # phones buzz when a COC mission is done (Debug 2)
 	if not enabled or Global.is_tutorial_mode:
 		return
 	if require_login and not AuthManager.is_logged_in():
@@ -240,6 +242,7 @@ func _begin_overlay(questions: Array, after_mission := false) -> void:
 	_overlay = OverlayScript.new()
 	_overlay.name = "RandomQuizOverlay"
 	_overlay.setup(questions, questions.size(), float(pool_meta.get("points_per_correct", 10)))
+	_overlay.after_mission = after_mission
 	_overlay.finished.connect(_on_overlay_finished)
 	get_tree().root.add_child(_overlay)
 	quiz_started.emit()

@@ -35,11 +35,12 @@ const LEVELS := [
 	# fxaa: our own edge smoothing (mobile_fxaa.gdshader), ~2 ms; the built-in one needs Forward+.
 	# sharpen: brings back the detail the smaller 3D picture loses when stretched (same pass, ~1 ms).
 	# still: the 3D resolution while the camera and the fingers rest (sharper edges when the player
-	# looks at a part); 0 = no change. Moving drops straight back to "scale".
+	# looks at a part); 0 = no change. Moving drops straight back to "scale". Off on every level: each
+	# switch rebuilt the 3D buffers, a short freeze at every first step or tap (Debug 2, Poco X4 Pro / SD695).
 	{"name": "Low", "scale": 0.5, "min": 0.45, "shading": "vertex", "glow": false, "adjust": false, "fxaa": false, "sharpen": 0.9, "still": 0.0},     # ~65 fps
-	{"name": "Medium", "scale": 0.55, "min": 0.48, "shading": "vertex", "glow": false, "adjust": true, "fxaa": true, "sharpen": 0.9, "still": 0.65},  # ~55-60 fps
-	{"name": "High", "scale": 0.5, "min": 0.45, "shading": "full", "glow": false, "adjust": true, "fxaa": true, "sharpen": 0.8, "still": 0.75},       # ~48-52 fps
-	{"name": "Ultra", "scale": 0.55, "min": 0.48, "shading": "full", "glow": true, "adjust": true, "fxaa": true, "sharpen": 0.7, "still": 0.9},       # ~40 fps
+	{"name": "Medium", "scale": 0.55, "min": 0.48, "shading": "vertex", "glow": false, "adjust": true, "fxaa": true, "sharpen": 0.9, "still": 0.0},  # ~55-60 fps
+	{"name": "High", "scale": 0.5, "min": 0.45, "shading": "full", "glow": false, "adjust": true, "fxaa": true, "sharpen": 0.8, "still": 0.0},       # ~48-52 fps
+	{"name": "Ultra", "scale": 0.55, "min": 0.48, "shading": "full", "glow": true, "adjust": true, "fxaa": true, "sharpen": 0.7, "still": 0.0},       # ~40 fps
 ]
 const STILL_AFTER := 0.35       # seconds of no camera move and no touch before "still" counts
 var _level := -1
@@ -575,8 +576,8 @@ func _light_effects(node: Node) -> void:
 func _touch_scroll(c: Control) -> void:
 	if c is ScrollContainer:
 		var sc := c as ScrollContainer
-		if sc.scroll_deadzone < 12:
-			sc.scroll_deadzone = 12
+		if sc.scroll_deadzone < 24:
+			sc.scroll_deadzone = 24      # a finger moves a little during a tap (Debug 2)
 		return
 	if c.mouse_filter != Control.MOUSE_FILTER_STOP or c is LineEdit or c is TextEdit or c is Range or c is ItemList or c is Tree:
 		return

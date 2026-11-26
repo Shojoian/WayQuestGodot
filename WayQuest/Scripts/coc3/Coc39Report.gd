@@ -5,10 +5,10 @@
 extends "res://Scripts/coc3/Coc3Stage.gd"
 
 const ROWS := [
-	"PC 1: Tools > Group Policy > Edit Default Domain Policy: 8 characters, complex, 42 days",
-	"PC 1: New GPO: StudentsPolicy, block USB, link to the domain",
+	"PC 1: Tools > Group Policy Management > Default Domain Policy: length 8 characters, complexity on, max age 42 days",
+	"PC 1: Group Policy Management > New GPO: StudentsPolicy, block USB storage, link to circuit.local",
 	"Exit the screen and go to PC 2. Start > Command Prompt: gpupdate /force",
-	"PC 1: Tools > Server Health: start the stopped service",
+	"PC 1: Tools > Server Health: start the Print Spooler service",
 	"Room: Inspect every line of the clipboard checklist",
 	"Room: Fill in and sign the report at the clipboard",
 ]
@@ -315,7 +315,7 @@ func _open_checklist() -> void:
 			msg.text = "A fault is still open: fix it before the server goes live."
 			return
 		checklist_done = true
-		win.queue_free()
+		UI.success(win, "Every line of the checklist passed.")
 		_job_progress()
 	)
 	body.add_child(ok)

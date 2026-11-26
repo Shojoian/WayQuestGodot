@@ -90,4 +90,10 @@ static func move_by(win: Control, delta: Vector2) -> void:
 	var pos := win.position + delta
 	pos.x = clampf(pos.x, 80.0 - win.size.x, screen.x - 80.0)
 	pos.y = clampf(pos.y, 0.0, screen.y - 40.0)
+	var moved := pos - win.position
 	win.position = pos
+	# A menu opened from the window moves with it (Server Manager > Tools, Debug 2: COC 3.6 and 3.7)
+	if String(win.name).begins_with("ServerManager") and win.get_parent():
+		for c in win.get_parent().get_children():
+			if c is Control and c != win and c.name == &"ToolsMenuPopup":
+				(c as Control).position += moved

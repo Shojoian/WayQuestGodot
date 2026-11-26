@@ -2,7 +2,7 @@
 # Pop-quiz overlay. Created in code by QuizScheduler (no .tscn needed). It:
 #   1. takes the whole question pool, shuffles it and picks a few questions (also shuffling the
 #      answer order of each question),
-#   2. lets the player answer them (mouse/touch, or keys 1-4), showing right/wrong,
+#   2. lets the player answer them (mouse/touch, or keys 1-4, then Confirm), showing right/wrong,
 #   3. calculates the score and points,
 #   4. hands the result to QuizSyncManager and waits for it to be saved (or queued offline),
 #   5. emits `finished(result)`; the scheduler then resumes the game.
@@ -17,6 +17,9 @@ signal postponed
 ## Set by the scheduler when this quiz came from the Quiz Bank.
 var quiz_id: String = ""
 var allow_later: bool = false
+## Set by the scheduler for the quiz right after a mission: it opens with 3 s of "Mission Complete!".
+var after_mission: bool = false
+const COMPLETE_SPLASH_S := 3.0
 var _later_btn: Button
 
 const BONUS_FOR_PERFECT := 0      # the server pays each question's XP and nothing extra
@@ -49,6 +52,9 @@ var _continue_btn: Button
 ## Phones held sideways (MobileUI): drawn like the mobile UI concept.
 var _phone := false
 var _choice_chips: Array[PanelContainer] = []
+## The answer tapped but not confirmed yet (-1: none).
+var _picked: int = -1
+var _splash: Control
 
 
 ## pool: array of {id, question, choices[], answer(index), category?, points?}
@@ -66,6 +72,42 @@ func _ready() -> void:
 	_build_ui()
 	_started_ms = Time.get_ticks_msec()
 	_show_question()
+	if after_mission:
+		_show_complete_splash()
+
+
+## The mission is done first ("Mission Complete!"), the questions come 3 s later.
+func _show_complete_splash() -> void:
+	_panel.visible = false
+	var box := VBoxContainer.new()
+	box.name = "CompleteSplash"
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	box.add_theme_constant_override("separation", 14)
+	var big := Label.new()
+	big.text = "✓  MISSION COMPLETE!"
+	big.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	big.add_theme_font_override("font", PhoneStyle.font(800))
+	big.add_theme_font_size_override("font_size", 40)
+	big.add_theme_color_override("font_color", PhoneStyle.GOOD)
+	box.add_child(big)
+	var small := Label.new()
+	small.text = "Get ready for the mission quiz…"
+	small.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	small.add_theme_font_override("font", PhoneStyle.font(600))
+	small.add_theme_font_size_override("font_size", 20)
+	small.add_theme_color_override("font_color", PhoneStyle.MUTED)
+	box.add_child(small)
+	_splash = box
+	(_panel.get_parent().get_parent() as Control).add_child(box)
+	GameAudio.play("toggle_on", -6.0)      # the buzz comes from QuizScheduler, also when there is no quiz
+	await get_tree().create_timer(COMPLETE_SPLASH_S, true).timeout
+	if is_instance_valid(_splash):
+		_splash.queue_free()
+	_splash = null
+	_panel.visible = true
+	_started_ms = Time.get_ticks_msec()
 
 
 func _input(event: InputEvent) -> void:
@@ -77,7 +119,13 @@ func _input(event: InputEvent) -> void:
 		return
 	if _result_box.visible or _answered:
 		return
+	if _splash != null:
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if (event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER) and _picked >= 0:
+			_check(_picked)
+			get_viewport().set_input_as_handled()
+			return
 		var idx := int(event.keycode) - int(KEY_1)
 		if idx >= 0 and idx < _choice_buttons.size() and _choice_buttons[idx].visible:
 			_on_choice(idx)
@@ -156,6 +204,7 @@ func _show_question() -> void:
 			dots += ("●" if d <= _index else "○") + " "
 		_progress.text = "Question %d of %d  ·  %s" % [_index + 1, _questions.size(), dots.strip_edges()]
 	_question_label.text = q["question"]
+	_picked = -1
 	for i in _choice_buttons.size():
 		var btn := _choice_buttons[i]
 		btn.visible = i < q["choices"].size()
@@ -163,16 +212,37 @@ func _show_question() -> void:
 		btn.text = "%d.   %s" % [i + 1, q["choices"][i]] if btn.visible else ""
 		if _phone and btn.visible:
 			btn.text = String(q["choices"][i])          # the number is in the chip
-			_set_chip(i, PhoneStyle.ACCENT)
-		if _phone:
-			_style_choice(btn, Color(0.102, 0.18, 0.353, 0.92), Color(0.353, 0.6, 1.0, 0.6))
-		else:
-			_style_choice(btn, Color(0.08, 0.14, 0.28, 0.9), Color(0.0, 0.7, 1.0, 0.45))
+		_style_plain(i)
 	_feedback.text = ""
 	_next_btn.visible = false
 
 
+func _style_plain(i: int) -> void:
+	if _phone:
+		_set_chip(i, PhoneStyle.ACCENT)
+		_style_choice(_choice_buttons[i], Color(0.102, 0.18, 0.353, 0.92), Color(0.353, 0.6, 1.0, 0.6))
+	else:
+		_style_choice(_choice_buttons[i], Color(0.08, 0.14, 0.28, 0.9), Color(0.0, 0.7, 1.0, 0.45))
+
+
+## A tap only picks the answer (it can still change); Confirm checks it, so a stray tap never answers.
 func _on_choice(i: int) -> void:
+	if _answered:
+		return
+	if _picked >= 0:
+		_style_plain(_picked)
+	_picked = i
+	if _phone:
+		_set_chip(i, Color(1.0, 0.82, 0.3))
+	_style_choice(_choice_buttons[i], Color(0.16, 0.3, 0.6, 0.97), Color(1.0, 0.82, 0.3, 1.0))
+	_feedback.text = "Tap Confirm to lock in your answer" if _phone else "Click Confirm (or press Enter) to lock in your answer"
+	_feedback.add_theme_color_override("font_color", Color(0.75, 0.82, 0.92))
+	_next_btn.text = "CONFIRM  ✓" if _phone else "Confirm  ✓"
+	_next_btn.visible = true
+	Global.play_click()
+
+
+func _check(i: int) -> void:
 	if _answered:
 		return
 	_answered = true
@@ -202,6 +272,10 @@ func _on_choice(i: int) -> void:
 func _on_next() -> void:
 	if _finished_questions:
 		return                       # a fast double-click must not submit the result twice
+	if not _answered:
+		if _picked >= 0:
+			_check(_picked)          # the Confirm button
+		return
 	Global.play_click()
 	if _index < _questions.size() - 1:
 		_index += 1

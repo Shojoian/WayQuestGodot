@@ -11,21 +11,21 @@ const ROWS := [
 	"Main PC > Start > Windows Administrative Tools > Event Viewer",
 	"Test the part that Event Viewer points to",
 	"Table 2 > Clipboard > Write down the faulty part",
-	"Start > Shut down, UPS_Main > Off, then Main PC > Unplug > Open > Clip the strap",
-	"Faulty part > E-WASTE bin, then new part > Main PC",
-	"Main PC > Unclip the strap > Close > Plug in, UPS_Main > On, then Main PC > On",
+	"Start > Shut down, UPS_Main > Off, unplug the Main PC, remove the side panel, clip the strap to the case",
+	"Take out the faulty part > E-WASTE bin, then Table 2 > new part > Main PC",
+	"Unclip the strap, put the side panel back, plug in, UPS_Main > On, then Main PC > On",
 	"Final test of the new part",
 ]
 ## What rows 5 and 10 say once Event Viewer has been read.
 const TEST_ROW := {
 	"ram": "Memory error: Start > Windows Administrative Tools > Windows Memory Diagnostic",
 	"hdd": "Disk error: Start > Command Prompt > chkdsk c:",
-	"psu": "Power error: Start > Shut down, then Multimeter > PSU",
+	"psu": "Power error: Start > Shut down, UPS_Main > Off, unplug, open the case, then Table 2 > Multimeter > PSU",
 }
 const FINAL_ROW := {
 	"ram": "Main PC > WaysStress > Pass the test",
 	"hdd": "Main PC > WaysStress > Pass the test",
-	"psu": "Multimeter > Test the new PSU",
+	"psu": "Table 2 > Multimeter > test the new PSU (the case stays open)",
 }
 const FAULTS := {
 	"ram": {
@@ -121,11 +121,43 @@ func refresh_tracker() -> void:
 	super.refresh_tracker()
 	if log_read and _tracker_rows.size() == ROWS.size() and is_instance_valid(_tracker_rows[4]):
 		_tracker_rows[4].text = TEST_ROW[fault]
-		_tracker_rows[9].text = FINAL_ROW[fault]
+		# A new PSU is tested with the multimeter while the case is still open, then the PC is closed (Debug 2)
+		_tracker_rows[8].text = FINAL_ROW[fault] if fault == "psu" else ROWS[8]
+		_tracker_rows[9].text = ROWS[8] if fault == "psu" else FINAL_ROW[fault]
 
+
+## Rows stay ticked once done: unclipping the strap or turning the PC off later unticked rows the player had
+## finished, and the folded tracker went back to them (Debug 2).
+var _done_rows := {}
 
 func row_done(i: int) -> bool:
-	return [ticket_read, ppe.all_on(), pc_on or log_read, log_read, tested, diagnosed, (panel_off and ppe.clipped) or old_out, old_binned and spare_in, spare_in and not panel_off and pc_on, _final_test_done()][i]
+	if _done_rows.has(i):
+		return true
+	var closed: bool = spare_in and not panel_off and pc_on
+	var rows := [ticket_read, ppe.all_on(), pc_on or log_read, log_read, tested, diagnosed, (panel_off and ppe.clipped) or old_out, old_binned and spare_in, closed, _final_test_done()]
+	if fault == "psu":
+		rows[8] = psu_retested
+		rows[9] = closed and psu_retested
+	var done: bool = rows[i]
+	if done and fault != "":
+		_done_rows[i] = true
+	return done
+
+
+## The model to pick up next blinks blue (Debug 2).
+func flash_target() -> Node3D:
+	if targets.is_empty():
+		return null
+	match String(targets[0][0]):
+		"ticket": return clip
+		"ppe":
+			var boxes: Array = host.coc1_only_models("ToolBox.glb")
+			return boxes[0] as Node3D if not boxes.is_empty() else null
+		"strap": return _strap
+		"meter": return _meter
+		"spares": return get_node_or_null("COC48_Spare_" + fault) as Node3D
+		"old": return host.parts_map.get(FAULTS[fault]["node"]) as Node3D if fault != "" else null
+	return null
 
 
 ## A new PSU is proved with the multimeter; RAM and HDD jobs end in WaysStress.
@@ -297,6 +329,7 @@ func room_action(id: String) -> void:
 			hand(&"Plug")
 			unplugged = false
 			power_cable(true)
+			_empty_hands()
 			_job_progress()
 		"power":
 			hand(&"Push")
@@ -319,7 +352,10 @@ func room_action(id: String) -> void:
 			_job_progress()
 		"panel_back":
 			panel_off = false
-			place_panel(func(): side_panel(true))
+			_put_meter_back()
+			place_panel(func():
+				side_panel(true)
+				_empty_hands())
 			_job_progress()
 		"old":
 			old_out = true
@@ -339,6 +375,16 @@ func room_action(id: String) -> void:
 			spare_in = true
 			_fit_part()
 			_job_progress()
+
+
+## Nothing stays in the hands once the side panel or the power cable is in (Debug 2).
+func _empty_hands() -> void:
+	_put_meter_back()
+	if _held == null and _follow == null:
+		remove_left_hand()
+	var arms = host.get("_arms_node")
+	if arms:
+		arms.hold_raise = Vector3.ZERO
 
 
 func _leave_hands(part: Node3D) -> void:
@@ -481,7 +527,7 @@ func _open_diagnosis() -> void:
 			return
 		diagnosed = true
 		_put_meter_back()
-		win.queue_free()
+		UI.success(win, "Your findings were saved.")
 		_job_progress()
 	)
 	body.add_child(ok)

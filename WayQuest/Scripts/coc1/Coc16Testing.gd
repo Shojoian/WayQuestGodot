@@ -347,6 +347,7 @@ func _test_usb() -> void:
 			state.text = "✓ USB drive (E:) found"
 			state.add_theme_color_override("font_color", UITheme.GOOD)
 			GameAudio.play("tick", -8.0)
+			GameAudio.vibrate(120)      # phones: a buzz for each port that finds the drive (Debug 2)
 			found[port] = true
 			if found.size() == USB_PORTS.size():
 				_pass_device("usb")

@@ -2881,6 +2881,9 @@ func _is_holding_anything_for_arms() -> bool:
 		return true
 	if Global.is_rj45_crimped and not Global.pc_ethernet_connected:
 		return true
+	# The RJ45 cable in the hand (COC 3.1 starts with it): the arms hid it a second after the start (Debug 2)
+	if is_holding_lan_cable and _held_lan_cable_mesh and is_instance_valid(_held_lan_cable_mesh) and _held_lan_cable_mesh.visible:
+		return true
 	return _is_holding_tool_item()
 
 func _update_power_button_hover() -> void:
@@ -6608,6 +6611,9 @@ func _show_pc1_restart_required_prompt() -> void:
 	later_btn.text = "Restart Later"
 	later_btn.custom_minimum_size = Vector2(95, 28)
 	later_btn.pressed.connect(func(): dialog.queue_free())
+	# COC 3.2: a real server restarts after the domain controller promotion; "Restart Later" left no way to
+	# restart, and the player had to configure it again (Debug 2)
+	later_btn.visible = Global.active_simulator_quest != 32
 	btn_hbox.add_child(later_btn)
 	
 	vbox.add_child(btn_hbox)

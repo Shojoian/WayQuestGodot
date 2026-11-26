@@ -41,8 +41,11 @@ func open_pc(pc: int) -> void:
 	if Global.mobile_ui == null or leave == null or leave.has_meta(&"screen_pause"):
 		return
 	leave.set_meta(&"screen_pause", true)
-	leave.text = " Pause "
-	UITheme.button(leave, &"secondary", 15)
+	Global.mobile_ui.pause_icon(leave)      # the round pause icon, as in the room (Debug 2)
+	leave.offset_left = -89
+	leave.offset_right = -24
+	leave.offset_top = 24
+	leave.offset_bottom = 89
 	leave.pressed.disconnect(close_pc)
 	leave.pressed.connect(func(): host.open_pause_menu())
 
@@ -86,7 +89,7 @@ func open_schedule() -> void:
 				note.text = "Check this line against the lab rule: " + String(SCHEDULE[i][0])
 				return
 		schedule_done = true
-		screen.get_node("COC47_Schedule").queue_free()
+		UI.success(screen.get_node("COC47_Schedule"), "The maintenance schedule was saved.")
 		_job_progress()
 	)
 
@@ -111,6 +114,6 @@ func open_backup() -> void:
 			note.text = "Turn on the schedule, or the backup never runs."
 		else:
 			backup_done = true
-			screen.get_node("COC47_Backup").queue_free()
+			UI.success(screen.get_node("COC47_Backup"), "The backup will run every Sunday at 7:00 PM.")
 			_job_progress()
 	)

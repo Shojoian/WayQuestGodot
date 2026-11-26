@@ -48,6 +48,7 @@ const TYPING_FONT := 20
 const CRIMP_TRACKER_W := 300.0
 ## Half the width of the dialog box at the bottom: between the joystick and the right-hand buttons.
 const STATUS_HALF := 262.0
+const STATUS_LOWER := 22.0
 
 const FIT_EVERY := 0.3
 const META_DONE := &"mobile_ui_done"
@@ -63,6 +64,9 @@ const TRACKER_W := 440.0
 const TRACKER_HEAD_FONT := 17
 const TRACKER_FONT := 16
 const LIST_FONT_MIN := 11      # an open list of many steps is written no smaller than this
+const TASKBAR_TOP := 0.925     # the WaysOS taskbar is the bottom 7.5 % of a PC screen (WallpaperStartButton)
+const META_NO_TASKBAR := &"mobile_ui_no_taskbar"     # a window on a screen with no taskbar (setup screens)
+const META_TOP_FRAC := &"mobile_ui_top_frac"         # the window starts this far down the screen (0..1)
 
 var factor: float = 1.0
 var auto_factor: float = 1.0
@@ -277,8 +281,8 @@ func _adapt(n) -> void:            # untyped: a freed node must reach the validi
 			c.custom_minimum_size.x = maxf(c.custom_minimum_size.x, MIN_SLIDER)
 	elif c is ScrollContainer:
 		var sc := c as ScrollContainer
-		if sc.scroll_deadzone < 12:
-			sc.scroll_deadzone = 12          # a tap on a button in a list is not read as a scroll
+		if sc.scroll_deadzone < 24:
+			sc.scroll_deadzone = 24          # a tap on a button in a list is not read as a scroll (Debug 2: 12 was too touchy)
 	elif c is SpinBox:
 		c.custom_minimum_size.y = maxf(c.custom_minimum_size.y, MIN_FIELD)
 	_swap_font(c)
@@ -291,6 +295,9 @@ func _adapt(n) -> void:            # untyped: a freed node must reach the validi
 	if c.name == &"StatusPanel" and c.anchor_left == 0.5 and c.anchor_right == 0.5:
 		c.offset_left = maxf(c.offset_left, -STATUS_HALF)      # its ends ran under the joystick and Jump
 		c.offset_right = minf(c.offset_right, STATUS_HALF)
+		if is_equal_approx(c.anchor_top, 1.0) and c.offset_bottom <= -40.0:
+			c.offset_top += STATUS_LOWER        # a little lower: it sat too high (Debug 2)
+			c.offset_bottom += STATUS_LOWER
 	if c is Panel or c is PanelContainer:
 		_panels.append(weakref(c))
 	if c is PanelContainer and (c.name == &"TaskProgressTracker" or c.get_parent() is QuestTracker):
@@ -651,10 +658,14 @@ func _process(delta: float) -> void:
 		var tp = (w as WeakRef).get_ref()
 		if tp != null and (tp as CanvasItem).is_visible_in_tree():
 			_place_tracker(tp)
+			# Every frame: the game puts a PC-screen tracker back at its PC spot when a window comes to the
+			# front, and the 0.3 s fix showed as a jump on each tap (Debug 2, COC 4.5).
+			_keep_inside(tp)
 	_t += delta
 	if _t < FIT_EVERY:
 		return
 	_t = 0.0
+	_pause_on_screens()
 	var keep: Array = []
 	for w in _panels:
 		var p = (w as WeakRef).get_ref()
@@ -673,11 +684,72 @@ func _process(delta: float) -> void:
 		live.append(w)
 		if (t as CanvasItem).is_visible_in_tree():
 			_fold(t)
-			_keep_inside(t)
 			var lf := int((t as Node).get_meta(META_LIST_FONT, TRACKER_FONT))
 			if not bool((t as Node).get_meta(META_FOLDED, true)) and lf > LIST_FONT_MIN and (t as Control).get_combined_minimum_size().y > _list_room(t) + 1.0:
 				_list_font(t, lf - 1)
 	_trackers = live
+
+
+## A PC screen with no Exit Monitor button (the jobs done wholly on the screen: 1.4, 3.2 to 3.4, the end of 4.6)
+## gets a Pause button in its place: a phone has no Esc key (Debug 2). The tracker moves below it (_clear_of_exit).
+func _pause_on_screens() -> void:
+	for w in _pc_screens:
+		var sc = (w as WeakRef).get_ref()
+		if sc == null or not (sc as Control).is_visible_in_tree():
+			continue
+		var mine := (sc as Node).get_node_or_null("MobilePauseButton") as Button
+		var other := false
+		for b in (sc as Node).find_children("*", "Button", true, false):
+			if b != mine and (b as Button).is_visible_in_tree() and ((b as Button).text.contains("Exit Monitor") or b.has_meta(&"screen_pause")):
+				other = true
+				break
+		if other:
+			if mine:
+				mine.visible = false
+			continue
+		if mine == null:
+			mine = Button.new()
+			mine.name = "MobilePauseButton"
+			mine.set_meta(&"screen_pause", true)
+			mine.anchor_left = 1.0
+			mine.anchor_right = 1.0
+			mine.offset_left = -89.0
+			mine.offset_right = -24.0
+			mine.offset_top = 24.0
+			mine.offset_bottom = 89.0
+			mine.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+			pause_icon(mine)
+			mine.pressed.connect(func():
+				var scene := get_tree().current_scene
+				if scene and scene.has_method("open_pause_menu"):
+					scene.open_pause_menu())
+			(sc as Node).add_child(mine)
+		mine.visible = true
+		if mine.get_index() != (sc as Node).get_child_count() - 1:
+			(sc as Node).move_child(mine, -1)
+
+
+## The round pause icon of the room (HudPolish), on a Button (Debug 2: an icon, not a text button).
+static func pause_icon(b: Button) -> void:
+	b.text = ""
+	b.custom_minimum_size = Vector2(65, 65)
+	b.set_meta(META_SKIP, true)
+	for state in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
+		b.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	var bg := Panel.new()
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var sb := UITheme.panel(40, Color(0.035, 0.07, 0.16, 0.82), Color(0.0, 0.85, 1.0, 0.55), 0)
+	sb.shadow_size = 8
+	bg.add_theme_stylebox_override("panel", sb)
+	b.add_child(bg)
+	var bars := UITheme.label("❚❚", 20, UITheme.TEXT)
+	bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bars.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bars.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bars.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	b.add_child(bars)
+	b.tooltip_text = "Pause"
 
 
 ## A tracker drawn on a PC screen keeps its PC spot, but the phone's bigger text makes it wider, so
@@ -800,11 +872,31 @@ func _fit(p: Control) -> void:
 	var avail := Rect2(
 		Vector2(_safe.left + 8.0, _safe.top + 8.0),
 		vis - Vector2(_safe.left + _safe.right + 16.0, _safe.top + _safe.bottom + 16.0))
+	# A window on a PC screen stays above the WaysOS taskbar (Debug 2): it moves up, or shrinks when taller.
+	var screen := _pc_screen_of(p)
+	if screen:
+		var sr := screen.get_global_rect()
+		var bar := sr.position.y + sr.size.y * (1.0 if p.has_meta(META_NO_TASKBAR) else TASKBAR_TOP) - 4.0
+		if (p.size.x >= sr.size.x * 0.95 and p.size.y >= sr.size.y * 0.85) or p.get_global_rect().position.y >= bar - 1.0:
+			screen = null          # the desktop, a full-screen app, or a part of the taskbar itself
+		else:
+			avail.size.y = minf(avail.size.y, bar - avail.position.y)
+			if p.has_meta(META_TOP_FRAC):          # e.g. under the logo drawn in the setup screen (COC 1.4)
+				var top := sr.position.y + sr.size.y * float(p.get_meta(META_TOP_FRAC))
+				avail.size.y -= maxf(0.0, top - avail.position.y)
+				avail.position.y = maxf(avail.position.y, top)
+	# A form in the room starts below the folded Task Progress at the top middle (Debug 2, 2.5 Repeater Setup).
+	var under := -1.0 if screen else _tracker_bottom_over(p)
+	if under > avail.position.y:
+		avail.size.y -= under - avail.position.y
+		avail.position.y = under
 	var fits := p.size.x <= avail.size.x and p.size.y <= avail.size.y
 	if fits:
 		if p.has_meta(META_FIT):
 			p.remove_meta(META_FIT)
 			p.scale = Vector2.ONE
+		if screen or under > 0.0:
+			_shift_into(p, avail)
 		return
 	# Full-screen panels (backdrops) are as big as the screen on purpose.
 	if p.size.x >= vis.x - 1.0 and p.size.y >= vis.y - 1.0:
@@ -814,9 +906,40 @@ func _fit(p: Control) -> void:
 	p.set_meta(META_FIT, true)
 	p.pivot_offset = p.size * 0.5
 	p.scale = Vector2(s, s)
-	if parent is Container:
+	_shift_into(p, avail)
+
+
+## The bottom (+ a gap) of a folded room Task Progress drawn above the form p and across it, or -1.
+func _tracker_bottom_over(p: Control) -> float:
+	if not p.has_meta(&"coc15_light") or p.get_parent() is Container:
+		return -1.0      # only the mission forms (UI.light_window), never menus or the quest board
+	var r := p.get_global_rect()
+	for w in _trackers:
+		var t = (w as WeakRef).get_ref()
+		if t == null or not (t as CanvasItem).is_visible_in_tree() or not bool((t as Node).get_meta(META_FOLDED, true)):
+			continue
+		if _pc_screen_of(t as Node) != null or (t as Node).is_ancestor_of(p):
+			continue
+		var tr := (t as Control).get_global_rect()
+		if tr.position.x < r.end.x and r.position.x < tr.end.x and tr.get_center().y < r.get_center().y:
+			return tr.end.y + 8.0
+	return -1.0
+
+
+## The PC screen (a "...MonitorRoot") a control is drawn on, or null.
+func _pc_screen_of(c: Node) -> Control:
+	var n := c.get_parent()
+	while n != null:
+		if n is Control and String(n.name).ends_with("MonitorRoot"):
+			return n as Control
+		n = n.get_parent()
+	return null
+
+
+func _shift_into(p: Control, avail: Rect2) -> void:
+	if p.get_parent() is Container:
 		return                                # e.g. CenterContainer: it keeps the panel centred
-	var r := p.get_global_rect()             # includes the new scale
+	var r := p.get_global_rect()             # includes the scale
 	var shift := Vector2.ZERO
 	if r.position.x < avail.position.x:
 		shift.x = avail.position.x - r.position.x

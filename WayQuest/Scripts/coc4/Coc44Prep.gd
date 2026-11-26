@@ -371,24 +371,11 @@ func _cable_in_hand() -> void:
 		arms.hold_item(_rj45, "lan_cable")
 
 
-## COC 4.6: the USB drive on the thumb, its connector forward, with the hand lifted above the dialog box
-## (inside the fist none of it showed).
-const USB_ON_THUMB := Vector3(-0.05, 0.02, 0.02)      # socket space
-const USB_ENLARGE := 1.3
-const USB_RAISE := Vector3(-0.04, 0.12, -0.02)
-
-
+## COC 4.6: the Recovery USB is held the way COC 1.3 holds its USB drive (the plain "usb" grip of
+## _attach_held_item, no lift). Debug 2: the thumb grip used here before looked different.
 func _usb_in_hand() -> void:
 	var usb = host.get("_coc4_6_held_usb_mesh")
 	_usb = usb if usb and is_instance_valid(usb) else null
-	var arms = host.get("_arms_node")
-	if arms == null:
-		return
-	if _usb and not _usb.has_meta("coc4_in_hand"):
-		_usb.set_meta("coc4_in_hand", true)
-		arms.hold_item(_usb, "usb")
-		_usb.transform = Transform3D(_usb.transform.basis * USB_ENLARGE, _usb.position + USB_ON_THUMB)
-	arms.hold_raise = USB_RAISE if _usb else Vector3.ZERO
 
 
 var _rj45: Node3D = null

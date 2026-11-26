@@ -109,7 +109,7 @@ func _open_add_site() -> void:
 			note.text = "The host name is the address people will type: www.circuit.local"
 		else:
 			site_done = true
-			screen.get_node("COC36_AddSite").queue_free()
+			UI.success(screen.get_node("COC36_AddSite"), "The CircuitSite website was added on port 80.")
 			var list := screen.find_child("SiteList", true, false) as VBoxContainer
 			if list:
 				_fill_sites(list)
@@ -148,7 +148,7 @@ func _open_new_host() -> void:
 			note.text = "The website runs on the server, PC 1: 192.168.2.2"
 		else:
 			dns_done = true
-			screen.get_node("COC36_NewHost").queue_free()
+			UI.success(screen.get_node("COC36_NewHost"), "The host record www.circuit.local was created.")
 			var list := screen.find_child("RecordList", true, false) as VBoxContainer
 			if list:
 				_fill_records(list)

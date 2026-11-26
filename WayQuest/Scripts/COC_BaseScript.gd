@@ -370,7 +370,36 @@ var _power_cable_interacted: bool = false
 var _free_build_start_ms: int = 0
 var _free_build_logged: bool = false
 
+## Phones: the PC screen pictures and the things picked up later are read in the background when the mission
+## opens and kept until it closes, so entering a screen or picking a thing up does not stop the game while they
+## load (Debug 2: short freezes "when models load"). Each was loaded on the spot, and again after being freed.
+const _PRELOAD := ["res://assets/Screens/MAIN SCREEN.png", "res://assets/Screens/BOOT SCREEN.png", "res://assets/Screens/LOADING SCREEN.png", "res://assets/Screens/WELCOME SCREEN.png", "res://assets/Screens/Server_Loading_Screen.png", "res://assets/TOOLS/USB.glb", "res://assets/RJ45 Assets/RJ45-Crimpt.glb", "res://assets/RJ45 Assets/rj45.glb"]
+var _preloaded: Array = []
+var _preloading: Array = []
+
+func _preload_mission_assets() -> void:
+	if Global.mobile_ui == null:
+		return
+	var paths: Array = _PRELOAD.duplicate()
+	if Global.active_simulator_quest == 13:
+		paths.append("res://assets/Screens/BIOS SCREEN.png")
+	if Global.active_simulator_quest == 21 or is_free_build:
+		paths.append("res://minigames/rj45_crimper/crimping_game.tscn")
+	for path in paths:
+		if ResourceLoader.exists(path) and ResourceLoader.load_threaded_request(path) == OK:
+			_preloading.append(path)
+
+func _collect_preloads() -> void:
+	for path in _preloading.duplicate():
+		var status := ResourceLoader.load_threaded_get_status(path)
+		if status == ResourceLoader.THREAD_LOAD_LOADED:
+			_preloaded.append(ResourceLoader.load_threaded_get(path))
+			_preloading.erase(path)
+		elif status != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			_preloading.erase(path)
+
 func _ready() -> void:
+	_preload_mission_assets.call_deferred()
 	COC11_BENCH.rename_table_parts(self)     # the TABLE_2 models of COC 1.1 get names of their own
 	is_free_build = Global.is_free_build
 	Global.coc_mission_started_ms = Time.get_ticks_msec()
@@ -570,6 +599,8 @@ func _strip_monitor_hover() -> void:
 		if overlay == null or not is_instance_valid(overlay):
 			continue
 		for b in overlay.find_children("*", "Button", true, false):
+			if not b.has_meta("keeps_screen") and (b as Button).text.contains("Exit Monitor"):
+				_hook_exit_button(b as Button)
 			if b.has_meta("coc_no_hover"):
 				continue
 			b.set_meta("coc_no_hover", true)
@@ -613,6 +644,116 @@ func _any_monitor_open() -> bool:
 		if overlay != null and is_instance_valid(overlay):
 			return true
 	return false
+
+# ------------------------------------------------------------------------------
+# Exit Monitor keeps the open apps (Debug 2)
+# ------------------------------------------------------------------------------
+## Leaving a PC screen hides it instead of freeing it, and the next time the player uses that PC it comes back as
+## it was, with the same windows open. It runs just before each Exit Monitor (button or Esc): the overlay vars are
+## swapped for a throwaway layer, so the mission's own exit code frees that one and runs as it always did. A PC
+## turned off or unplugged meanwhile starts fresh.
+const _OVERLAY_VARS := ["_monitor_overlay", "pc1_monitor_overlay", "pc2_monitor_overlay"]
+const _SCREEN_STATE_VARS := ["pc1_screen_stage", "pc2_screen_stage"]
+var _kept_screens := {}       # root name ("PC1MonitorRoot", ...) -> what to bring back
+
+func _power_now() -> Array:
+	var out := [Global.is_pc_power_on]
+	for p in ["ups_main_power_on", "ups2_power_on", "pc1_power_on", "pc2_power_on", "_coc4_6_pc_powered_on"]:
+		out.append(get(p))
+	return out
+
+func _screen_root_of(ov: Node) -> Control:
+	for c in ov.get_children():
+		if c is Control and String(c.name).ends_with("MonitorRoot"):
+			return c
+	return null
+
+func _keep_screen_before_exit() -> void:
+	if is_free_build or not (_is_coc1_mission() or _is_coc2_mission() or _is_coc3_mission() or _is_coc4_mission()) or (_quest_completed_window != null and is_instance_valid(_quest_completed_window)):
+		return
+	for var_name in _OVERLAY_VARS:
+		var ov = get(var_name)
+		if ov == null or not is_instance_valid(ov) or not (ov is CanvasLayer) or ov.is_queued_for_deletion() or not ov.visible:
+			continue          # validity first: "is" on a freed instance is an error
+		var root := _screen_root_of(ov)
+		if root == null:
+			continue
+		for c in root.get_children():
+			if "Completion" in String(c.name) or "Completed" in String(c.name):
+				return          # the job is over: the exit code refuses or ends it as before
+		var slots := []
+		for v2 in _OVERLAY_VARS:
+			if get(v2) == ov:
+				slots.append(v2)
+		var refs := {}
+		for prop in get_property_list():
+			if prop["usage"] & PROPERTY_USAGE_SCRIPT_VARIABLE:
+				var v = get(prop["name"])
+				if is_instance_valid(v) and v is Node and ov.is_ancestor_of(v) and v != _task_tracker_panel:
+					refs[prop["name"]] = v
+		var state := {}
+		for s in _SCREEN_STATE_VARS:
+			if s in self:
+				state[s] = get(s)
+		var dummy := CanvasLayer.new()
+		dummy.name = String(ov.name) + "_Left"
+		add_child(dummy)
+		for v2 in slots:
+			set(v2, dummy)
+		# The Task Progress stays in the room while the screen is away
+		var ui := get_node_or_null("UI")
+		if ui and _task_tracker_panel and is_instance_valid(_task_tracker_panel) and ov.is_ancestor_of(_task_tracker_panel):
+			_task_tracker_panel.reparent(ui, false)
+		ov.visible = false
+		root.visible = false
+		ov.process_mode = Node.PROCESS_MODE_DISABLED
+		_kept_screens[String(root.name)] = {"ov": ov, "slots": slots, "refs": refs, "state": state, "power": _power_now()}
+		return
+
+## Brings the screen kept for that root back, if any. False: build it as usual.
+func _resume_kept_screen(root_name: String, move_tracker: bool = true) -> bool:
+	var k: Dictionary = _kept_screens.get(root_name, {})
+	_kept_screens.erase(root_name)
+	if k.is_empty() or not is_instance_valid(k["ov"]):
+		return false
+	var ov: CanvasLayer = k["ov"]
+	if k["power"] != _power_now() or is_free_build:
+		ov.queue_free()          # the PC went off or lost power meanwhile: it boots again
+		return false
+	var root := _screen_root_of(ov)
+	ov.process_mode = Node.PROCESS_MODE_INHERIT
+	ov.visible = true
+	root.visible = true
+	for v2 in k["slots"]:
+		set(v2, ov)
+	for name in k["refs"]:
+		var cur = get(name)
+		if (cur == null or not is_instance_valid(cur)) and is_instance_valid(k["refs"][name]):
+			set(name, k["refs"][name])
+	for s in k["state"]:
+		set(s, k["state"][s])
+	Global.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	var aim := find_child("Crosshair", true, false) as Control
+	if aim:
+		aim.visible = false
+	if move_tracker and _task_tracker_panel and is_instance_valid(_task_tracker_panel) and _task_tracker_panel.get_parent() != root:
+		for c in root.get_children():
+			if c != _task_tracker_panel and String(c.name).begins_with("TaskProgressTracker"):
+				c.name = "TaskProgressTracker_Old"
+				c.queue_free()
+		_task_tracker_panel.reparent(root, false)
+	if move_tracker:
+		_place_task_tracker_behind_windows(root)
+	return true
+
+func _hook_exit_button(b: Button) -> void:
+	b.set_meta("keeps_screen", true)
+	var theirs := b.pressed.get_connections()
+	for c in theirs:
+		b.pressed.disconnect(c["callable"])
+	b.pressed.connect(_keep_screen_before_exit)      # first, so the exit code then frees the throwaway layer
+	for c in theirs:
+		b.pressed.connect(c["callable"], c["flags"])
 
 const _COC1_WINDOW_DRAG := preload("res://Scripts/coc1/Coc1WindowDrag.gd")
 const _COC1_UI := preload("res://Scripts/coc1/Coc1Ui.gd")
@@ -2124,32 +2265,32 @@ func _coc_task_rows() -> Array:
 			tasks.append({"desc": task_names_coc3_1[i], "done": _coc3_1_tasks_status[i] if i < _coc3_1_tasks_status.size() else false})
 	elif is_coc3_2:
 		var task_names_coc3_2 = [
-			"1. Open Server Manager & Launch Add Roles Wizard",
-			"2. Install AD DS & DNS Server Roles",
-			"3. Configure New Forest Root Domain (circuit.local)",
-			"4. Set DSRM Password & Complete Promotion",
-			"5. Restart Server & Log in as Domain Administrator"
+			"1. Server Manager > Add roles and features",
+			"2. Tick Active Directory Domain Services and DNS Server, then Install",
+			"3. Flag (!) > Promote this server: Add a new forest, circuit.local",
+			"4. Type a DSRM password twice, Next, then Install",
+			"5. Restart Now, then check AD DS in Server Manager"
 		]
 		for i in range(task_names_coc3_2.size()):
 			tasks.append({"desc": task_names_coc3_2[i], "done": _coc3_2_tasks_status[i]})
 	elif is_coc3_3:
 		var task_names_coc3_3 = [
-			"1. Open Active Directory Users and Computers",
-			"2. Navigate to Users Container (circuit.local)",
-			"3. Create New User Account (student1)",
-			"4. Set Password (Password123) & Set to Never Expire",
-			"5. Complete Account Creation & Verify in ADUC",
-			"6. Create the Students Group & Add student1"
+			"1. Server Manager > Tools > Active Directory Users and Computers",
+			"2. In that window open circuit.local > Users",
+			"3. New User: First name student1, User logon name student1",
+			"4. Password: Password123 (twice), untick must change, tick never expires",
+			"5. Click Finish, then find student1 in Users",
+			"6. New Group: Students, then add student1 to it"
 		]
 		for i in range(task_names_coc3_3.size()):
 			tasks.append({"desc": task_names_coc3_3[i], "done": _coc3_3_tasks_status[i]})
 	elif is_coc3_4:
 		var task_names_coc3_4 = [
-			"1. Install the DHCP Role, then Open DHCP Manager",
-			"2. Launch New Scope Wizard under IPv4 (Scope1)",
-			"3. Define IP Pool Range (192.168.2.10 – 192.168.2.50)",
-			"4. Configure Gateway (192.168.2.1) & DNS (192.168.2.2)",
-			"5. Activate DHCP Scope & Verify Status"
+			"1. Server Manager > Add roles: DHCP Server, then Tools > DHCP",
+			"2. In DHCP: IPv4 > New Scope, name it Scope1",
+			"3. Start IP 192.168.2.10, End IP 192.168.2.50, mask 255.255.255.0",
+			"4. Router (gateway) 192.168.2.1, DNS server 192.168.2.2",
+			"5. Yes, activate the scope, Finish, then check it says Active"
 		]
 		for i in range(task_names_coc3_4.size()):
 			tasks.append({"desc": task_names_coc3_4[i], "done": _coc3_4_tasks_status[i]})
@@ -2157,20 +2298,20 @@ func _coc_task_rows() -> Array:
 		var task_names_coc3_5 = [
 			"1. Connect LAN Cable to PC 2 & Server Switch",
 			"2. Power ON UPS 2 & PC 2",
-			"3. Verify DHCP IP Lease (192.168.2.10 in CMD)",
-			"4. Open System Properties & Join Domain (circuit.local)",
-			"5. Authenticate Domain Join (Administrator)",
-			"6. Restart PC 2 & Log in as Domain User (student1)"
+			"3. PC 2: Command Prompt > ipconfig shows 192.168.2.10",
+			"4. Start > System Properties (sysdm.cpl) > Change: Domain circuit.local",
+			"5. Sign in to join: Administrator / Password123",
+			"6. Restart PC 2, then log in: student1 / Password123"
 		]
 		for i in range(task_names_coc3_5.size()):
 			tasks.append({"desc": task_names_coc3_5[i], "done": _coc3_5_row_done(i)})
 	elif is_coc4_1:
 		var task_names_coc4_1 = [
 			"Room: turn on UPS 2, then PC 2, and enter the desktop",
-			"Open System Protection via System Properties (sysdm.cpl)",
-			"Configure Protection Settings on Drive (C:)",
-			"Create Restore Point ('Before_Maintenance_RP')",
-			"Open Registry Editor & Export Full Backup ('Registry_Backup')"
+			"Start > System Properties (sysdm.cpl) > System Protection tab",
+			"Local Disk (C:) > Configure: Turn on system protection, OK",
+			"Click Create, type Before_Maintenance_RP, then Create",
+			"Start > Registry Editor > File > Export: All, file name Registry_Backup"
 		]
 		for i in range(task_names_coc4_1.size()):
 			tasks.append({"desc": task_names_coc4_1[i], "done": _coc4_1_tasks_status[i]})
@@ -2180,7 +2321,7 @@ func _coc_task_rows() -> Array:
 			"Click Create a system image on the left",
 			"Choose On a hard disk: Backup Drive (D:), then Next",
 			"Check the drives listed, then click Start backup",
-			"Wait for the backup, choose No, then click Close"
+			"Wait for the backup; asked for a repair disc, choose No, then Close"
 		]
 		for i in range(task_names_coc4_2.size()):
 			tasks.append({"desc": task_names_coc4_2[i], "done": _coc4_2_tasks_status[i]})
@@ -2804,13 +2945,13 @@ func _update_task_tracker_coc1_2() -> void:
 # ------------------------------------------------------------------------------
 ## COC 1.1 and Free Build are built standing (Coc11Bench / FreeBench): no "Sit down" prompt there.
 func can_sit_at_chair() -> bool:
-	if _free_bench or (is_coc1_1 and _coc1_1_bench):
-		return false
+	if _free_bench or (is_coc1_1 and _coc1_1_bench) or is_coc1_2:
+		return false      # COC 1.2 has no seated work: the main chair is blocked (Debug 2)
 	return super.can_sit_at_chair()
 
 
 func enter_assembly_mode() -> void:
-	if is_coc4_5 or is_coc4_6:
+	if is_coc4_5 or is_coc4_6 or is_coc1_2:
 		return
 	if _free_blocked("seat"):
 		return
@@ -2878,7 +3019,20 @@ func _coc2_keep_tracker_behind() -> void:
 		elif is_coc2_4:
 			_update_task_tracker_coc2_4()
 
+## COC 3.1 starts with the RJ45 cable in the hand. The hand fits the whole cable model in 16 cm, so its plug
+## was a dot between the fingers: it is drawn bigger (Debug 2).
+const _COC3_1_CABLE_ENLARGE := 2.6
+func _coc3_1_cable_in_view() -> void:
+	var held: bool = is_holding_lan_cable and _held_lan_cable_mesh != null and is_instance_valid(_held_lan_cable_mesh) and _held_lan_cable_mesh.visible
+	if held and not _held_lan_cable_mesh.has_meta("coc31_big"):
+		_held_lan_cable_mesh.set_meta("coc31_big", true)
+		_held_lan_cable_mesh.scale *= _COC3_1_CABLE_ENLARGE
+
 func _process(delta: float) -> void:
+	if not _preloading.is_empty():
+		_collect_preloads()
+	if is_coc3_1:
+		_coc3_1_cable_in_view()
 	if is_coc2_2 or is_coc2_3 or is_coc2_4:
 		_coc2_keep_tracker_behind()
 	if _is_coc_mission():
@@ -6423,6 +6577,7 @@ func _create_task_tracker_ui_coc4_4() -> void:
 
 	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
 	if old:
+		old.name = "TaskProgressTracker_Old"      # frees the name at once: the new one must be TaskProgressTracker, not @PanelContainer@ (MobileUI folds it)
 		old.queue_free()
 
 	var ui_node = get_node_or_null("UI")
@@ -6468,7 +6623,7 @@ func _create_task_tracker_ui_coc4_4() -> void:
 		"Main PC case: remove the side panel",
 		"Table 2: pick up all 4 cleaning tools",
 		"Main PC: clip the ESD strap to the case (stay close or it comes off)",
-		"Clean to 100%: brush on CPU and board, air duster on PSU and HDD, cloth inside the case, spray on the side",
+		"Clean to 100%: brush CPU/board, duster PSU/HDD, cloth case, spray side" if Global.mobile_ui != null else "Clean to 100%: brush on CPU and board, air duster on PSU and HDD, cloth inside the case, spray on the side",      # phones: a shorter line, the tracker covered the PC (Debug 2)
 		"Main PC: unclip the strap, then put the side panel back",
 		"Back of the Main PC: plug in the power, turn on UPS_Main, then the Main PC"
 	]
@@ -6534,7 +6689,7 @@ func _update_task_tracker_coc4_4() -> void:
 		"Main PC case: remove the side panel",
 		"Table 2: pick up all 4 cleaning tools",
 		"Main PC: clip the ESD strap to the case (stay close or it comes off)",
-		"Clean to 100%: brush on CPU and board, air duster on PSU and HDD, cloth inside the case, spray on the side",
+		"Clean to 100%: brush CPU/board, duster PSU/HDD, cloth case, spray side" if Global.mobile_ui != null else "Clean to 100%: brush on CPU and board, air duster on PSU and HDD, cloth inside the case, spray on the side",      # phones: a shorter line, the tracker covered the PC (Debug 2)
 		"Main PC: unclip the strap, then put the side panel back",
 		"Back of the Main PC: plug in the power, turn on UPS_Main, then the Main PC"
 	]
@@ -7705,6 +7860,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event is InputEventKey:
 			var key_evt = event as InputEventKey
 			if key_evt and key_evt.pressed and key_evt.keycode == KEY_ESCAPE:
+				if not is_coc1_4 and not ((is_coc4_5 and _coc4_5_tasks_status[4]) or (is_coc4_6 and _coc4_6_tasks_status[4])):
+					_keep_screen_before_exit()      # Esc leaves like Exit Monitor: the open apps stay
 				if is_coc2_4:
 					_monitor_overlay.queue_free()
 					_monitor_overlay = null
@@ -7791,6 +7948,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					if _is_coc3_1_completed or (root and (root.has_node("COC3_1_CompletionModal") or root.has_node("ModalInputBlocker"))):
 						get_viewport().set_input_as_handled()
 						return
+					_keep_screen_before_exit()      # Esc leaves like Exit Monitor: the open apps stay
 					_close_pc1_monitor_overlay()
 					if not _is_coc3_1_completed:
 						var ch = get_node_or_null("UI/Crosshair")
@@ -8007,6 +8165,10 @@ func _try_reassemble_coc1_1() -> void:
 		return
 	# Thermal paste in hand goes on the CPU instead (Coc11Prep)
 	if _coc1_1_prep and _coc1_1_prep.intercept_reassemble():
+		return
+	# Built standing (Coc11Bench): a part goes in only from the hand. The seated "install the next part" below
+	# fitted a part the player was still holding, e.g. on a second tap during the thermal paste (Debug 2).
+	if _coc1_1_bench:
 		return
 
 	# Case 1: Player is actively holding/dragging a component (same mechanism as Left Click)
@@ -9283,6 +9445,8 @@ func _close_coc4_5_monitor_overlay() -> void:
 func _launch_coc4_5_monitor_ui() -> void:
 	if not _coc4_5_tasks_status[1] or not Global.is_pc_power_on:
 		return
+	if _resume_kept_screen("PC1MonitorRoot"):
+		return
 
 	if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
 		pc1_monitor_overlay.queue_free()
@@ -9658,6 +9822,7 @@ func _create_task_tracker_ui_coc4_5() -> void:
 
 	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
 	if old:
+		old.name = "TaskProgressTracker_Old"      # frees the name at once: the new one must be TaskProgressTracker, not @PanelContainer@ (MobileUI folds it)
 		old.queue_free()
 
 	var ui_node = get_node_or_null("UI")
@@ -9708,7 +9873,7 @@ func _create_task_tracker_ui_coc4_5() -> void:
 		"Press the router's power button and wait 5 seconds",
 		"Turn on UPS_Main and the Main PC, then Start > Command Prompt: ipconfig /renew",
 		"Command Prompt: ping 192.168.1.1 and ping 8.8.8.8",
-		"Start > WaysBrowser: check internet access"
+		"Start > WaysBrowser: open www.waysearch.com"
 	]
 
 	_task_step_labels.clear()
@@ -9775,7 +9940,7 @@ func _update_task_tracker_coc4_5() -> void:
 		"Press the router's power button and wait 5 seconds",
 		"Turn on UPS_Main and the Main PC, then Start > Command Prompt: ipconfig /renew",
 		"Command Prompt: ping 192.168.1.1 and ping 8.8.8.8",
-		"Start > WaysBrowser: check internet access"
+		"Start > WaysBrowser: open www.waysearch.com"
 	]
 
 	for i in range(task_names.size()):
@@ -10675,6 +10840,8 @@ func _show_coc4_5_quest_complete_modal(root: Control = null) -> void:
 
 # --- PHASE 2 — Monitor UI Flow: ServerScene PC_2 Reference Monitor UI ---
 func _launch_phase2_monitor_ui() -> void:
+	if _resume_kept_screen("PC2MonitorRoot"):
+		return
 	if _monitor_overlay and is_instance_valid(_monitor_overlay):
 		_monitor_overlay.queue_free()
 
@@ -11930,7 +12097,7 @@ func _create_drive_card(title: String, subtitle: String, fill_ratio: float, icon
 # ------------------------------------------------------------------------------
 # ASSESSMENT ERROR DIALOGS & RUFUS ABORT CONFIRMATION
 # ------------------------------------------------------------------------------
-func _show_assessment_error_popup(title_text: String, msg_text: String) -> void:
+func _show_assessment_error_popup(title_text: String, msg_text: String, on_ok: Callable = Callable()) -> void:
 	if _error_dialog_window and is_instance_valid(_error_dialog_window):
 		_error_dialog_window.queue_free()
 
@@ -11997,8 +12164,31 @@ func _show_assessment_error_popup(title_text: String, msg_text: String) -> void:
 	ok_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	ok_btn.pressed.connect(func():
 		_error_dialog_window.queue_free()
+		if on_ok.is_valid():
+			on_ok.call()
 	)
 	vbox.add_child(ok_btn)
+
+## COC 1.3: a mistake at Save & Exit starts the BIOS steps again from the Main tab (Debug 2): every BIOS setting
+## back to its factory value, the BIOS rows unticked, and the BIOS open again on Main.
+func _coc1_3_restart_bios() -> void:
+	if not is_coc1_3:
+		return
+	_saved_bios_boot_mode = "UEFI"
+	_saved_bios_boot_1st = "Hard Drive: SSD 120GB"
+	_saved_bios_boot_2nd = "USB: WaysOS_BOOT (16GB)"
+	_saved_bios_boot_3rd = "CD/DVD-ROM Drive"
+	_saved_bios_secure_boot = "Enabled"
+	if _coc1_3_bios:
+		_coc1_3_bios.restore_defaults()
+		_coc1_3_bios.commit()
+		_coc1_3_bios.spec_checked = false
+	_coc1_3_step = 4
+	_bios_active_tab = 0
+	_bios_selected_index = 0
+	_update_task_tracker_coc1_3()
+	_refresh_checklist_items_unified_active()
+	_open_bios_interface()
 
 func _try_close_rufus_window() -> void:
 	if _is_flashing_in_progress and _flashing_progress_pct >= 30.0 and _flashing_progress_pct <= 80.0:
@@ -12793,6 +12983,7 @@ func _create_task_tracker_ui_coc1_3(parent: Control = null) -> void:
 
 	var old = root.get_node_or_null("TaskProgressTracker")
 	if old:
+		old.name = "TaskProgressTracker_Old"      # frees the name at once: the new one must be TaskProgressTracker, not @PanelContainer@ (MobileUI folds it)
 		old.queue_free()
 
 	_task_tracker_panel = PanelContainer.new()
@@ -12898,6 +13089,8 @@ func _create_task_tracker_ui_coc1_3(parent: Control = null) -> void:
 ## COC 1.3 rows: USB, UPS, PC, BIOS key, Main (clock + spec check), Advanced (AHCI), Boot, Security, F10.
 ## _coc1_3_step counts USB, UPS, PC, BIOS key, Boot (5), Security (6) and saved (7).
 func _coc1_3_row_done(i: int) -> bool:
+	if i > 0 and not _coc1_3_row_done(i - 1):
+		return false          # in order only: a later row never shows done before an earlier one (Debug 2)
 	match i:
 		4: return _coc1_3_bios != null and (_coc1_3_bios.main_done() or _coc1_3_step >= 7)
 		5: return _coc1_3_bios != null and (_coc1_3_bios.sata_done() or _coc1_3_step >= 7)
@@ -13573,22 +13766,24 @@ func _on_bios_save_confirmed() -> void:
 	var is_secure_boot_ok = (_saved_bios_secure_boot == "Disabled")
 	var coc1_3_error: Array = _coc1_3_bios.save_error() if (is_coc1_3 and _coc1_3_bios) else []
 
+	var again := "\n\nThe BIOS starts again from the Main tab." if is_coc1_3 else ""
+	var restart: Callable = _coc1_3_restart_bios if is_coc1_3 else Callable()
 	if not coc1_3_error.is_empty():
-		_show_assessment_error_popup(coc1_3_error[0], coc1_3_error[1])
+		_show_assessment_error_popup(coc1_3_error[0], coc1_3_error[1] + again, restart)
 	elif not is_boot_1st_ok:
 		_show_assessment_error_popup(
 			"❌ BOOT ORDER ERROR",
-			"System booted from Hard Drive (SSD). You must set USB: WaysOS_BOOT as the 1st Boot Priority to start installation."
+			"System booted from Hard Drive (SSD). You must set USB: WaysOS_BOOT as the 1st Boot Priority to start installation." + again, restart
 		)
 	elif not is_boot_mode_ok:
 		_show_assessment_error_popup(
 			"❌ BOOT MODE MISMATCH",
-			"The USB installer was created using MBR scheme. Please set Boot Mode to Legacy or UEFI-CSM."
+			"The USB installer was created using MBR scheme. Please set Boot Mode to Legacy or UEFI-CSM." + again, restart
 		)
 	elif not is_secure_boot_ok:
 		_show_assessment_error_popup(
 			"⚠️ SECURE BOOT VIOLATION",
-			"Invalid signature detected. Please disable Secure Boot in the Security Tab to allow booting from unverified USB media."
+			"Invalid signature detected. Please disable Secure Boot in the Security Tab to allow booting from unverified USB media." + again, restart
 		)
 	else:
 		_coc1_3_step = 7
@@ -13832,6 +14027,9 @@ func _create_coc1_4_wizard_window(root: Control, title_text: String) -> void:
 
 	_coc1_4_wizard_window = PanelContainer.new()
 	_coc1_4_wizard_window.name = "Coc14WizardWindow"
+	# Phones: the setup screen has no taskbar, and the form starts under the WaysOS logo of the picture (Debug 2)
+	_coc1_4_wizard_window.set_meta(&"mobile_ui_no_taskbar", true)
+	_coc1_4_wizard_window.set_meta(&"mobile_ui_top_frac", 0.32)
 	_coc1_4_wizard_window.anchor_left = 0.5
 	_coc1_4_wizard_window.anchor_right = 0.5
 	_coc1_4_wizard_window.anchor_top = 0.5
@@ -15071,6 +15269,8 @@ func _update_task_tracker_coc1_5() -> void:
 		_coc1_5_setup.on_progress()
 
 func _launch_coc1_5_monitor_ui() -> void:
+	if _resume_kept_screen("PC2MonitorRoot"):
+		return
 	if _monitor_overlay and is_instance_valid(_monitor_overlay):
 		_monitor_overlay.queue_free()
 
@@ -16521,6 +16721,7 @@ func _create_task_tracker_ui_coc2_1() -> void:
 
 	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
 	if old:
+		old.name = "TaskProgressTracker_Old"      # frees the name at once: the new one must be TaskProgressTracker, not @PanelContainer@ (MobileUI folds it)
 		old.queue_free()
 
 	var ui_node = get_node_or_null("UI")
@@ -17106,6 +17307,7 @@ func _create_task_tracker_ui_coc2_2() -> void:
 
 	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
 	if old:
+		old.name = "TaskProgressTracker_Old"      # frees the name at once: the new one must be TaskProgressTracker, not @PanelContainer@ (MobileUI folds it)
 		old.queue_free()
 
 	var ui_node = get_node_or_null("UI")
@@ -17259,6 +17461,8 @@ func _update_task_tracker_coc2_2() -> void:
 	_update_task_tracker_position()
 
 func _launch_coc2_2_monitor_ui() -> void:
+	if _resume_kept_screen("PC2MonitorRoot"):
+		return
 	# Mark Task 2 complete on accessing monitor
 	_coc2_2_tasks_status[1] = true
 	_update_task_tracker_coc2_2()
@@ -17956,6 +18160,7 @@ func _open_coc2_2_cmd(root: Control) -> void:
 	var verify_btn = Button.new()
 	verify_btn.text = " Complete Verification "
 	verify_btn.name = "CompleteVerifyBtn"
+	verify_btn.visible = false      # the mission completes by itself once the last command is right
 	verify_btn.pressed.connect(func():
 		if _coc2_2_wlan_configured and _coc2_2_tasks_status[5] and _check_coc2_2_completion():
 			if is_instance_valid(win): win.queue_free()
@@ -17986,11 +18191,11 @@ func _open_coc2_2_cmd(root: Control) -> void:
 		if norm_cmd == "ipconfig/all" or norm_cmd == "ipconfig" or norm_cmd == "ipconfigall":
 			ran_ipconfig = true
 			if _coc2_2_wlan_configured:
-				console_out.text += "\nEthernet adapter Ethernet 1:\n   Connection-specific DNS Suffix  . : ways.local\n   IPv4 Address. . . . . . . . . . . : 192.168.0.100(Preferred)\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.0.1\n   DHCP Server . . . . . . . . . . . : 192.168.0.1\n\n[SUCCESS] Configuration verified successfully! Quest 2.2 completing in 3 seconds...\n\nC:\\Users\\User>"
+				console_out.text += "\nEthernet adapter Ethernet 1:\n   Connection-specific DNS Suffix  . : ways.local\n   IPv4 Address. . . . . . . . . . . : 192.168.0.100(Preferred)\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\n   Default Gateway . . . . . . . . . : 192.168.0.1\n   DHCP Server . . . . . . . . . . . : 192.168.0.1\n\n[SUCCESS] Configuration verified successfully! Quest 2.2 complete!\n\nC:\\Users\\User>"
 				_coc2_2_tasks_status[5] = true
 				_update_task_tracker_coc2_2()
 				cmd_input.editable = false
-				get_tree().create_timer(3.0).timeout.connect(func():
+				get_tree().create_timer(1.0).timeout.connect(func():
 					if not _is_coc2_2_completed and _check_coc2_2_completion():
 						if is_instance_valid(win): win.queue_free()
 				)
@@ -18005,7 +18210,7 @@ func _open_coc2_2_cmd(root: Control) -> void:
 					_coc2_2_tasks_status[5] = true
 					_update_task_tracker_coc2_2()
 					cmd_input.editable = false
-					get_tree().create_timer(3.0).timeout.connect(func():
+					get_tree().create_timer(1.0).timeout.connect(func():
 						if not _is_coc2_2_completed and _check_coc2_2_completion():
 							if is_instance_valid(win): win.queue_free()
 					)
@@ -18289,6 +18494,7 @@ func _create_task_tracker_ui_coc2_3() -> void:
 
 	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
 	if old:
+		old.name = "TaskProgressTracker_Old"      # frees the name at once: the new one must be TaskProgressTracker, not @PanelContainer@ (MobileUI folds it)
 		old.queue_free()
 
 	var ui_node = get_node_or_null("UI")
@@ -18424,6 +18630,8 @@ func _update_task_tracker_coc2_3() -> void:
 	_update_task_tracker_position()
 
 func _launch_coc2_3_monitor_ui() -> void:
+	if _resume_kept_screen("PC2MonitorRoot"):
+		return
 	# Mark Task 2 complete on accessing monitor
 	_coc2_3_tasks_status[1] = true
 	_update_task_tracker_coc2_3()
@@ -19121,15 +19329,14 @@ func _open_coc2_3_cmd(root: Control) -> void:
 					ran_ping = true
 					console_out.text += "\nPinging 192.168.0.1 with 32 bytes of data:\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\nReply from 192.168.0.1: bytes=32 time<1ms TTL=64\n\nPing statistics for 192.168.0.1:\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss)\n\nC:\\Users\\User>"
 					
-					# Mark Task 4 completed [✓] in Task Progress HUD and reveal verification button
+					# Mark Task 4 completed [✓] in Task Progress HUD; the mission completes by itself
 					_coc2_3_tasks_status[3] = true
 					_update_task_tracker_coc2_3()
 					_refresh_checklist_items_unified_active()
-					verify_btn.visible = true
 					cmd_input.editable = false
 
-					# Auto complete after 3 seconds delay matching COC 2.2 standard
-					get_tree().create_timer(3.0).timeout.connect(func():
+					# Auto complete after 1 second (the quiz then opens with 3 s of Mission Complete)
+					get_tree().create_timer(1.0).timeout.connect(func():
 						if not _is_coc2_3_completed:
 							if is_instance_valid(win): win.queue_free()
 							_show_coc2_3_completion_modal()
@@ -19494,6 +19701,7 @@ func _create_task_tracker_ui_coc2_4() -> void:
 
 	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
 	if old:
+		old.name = "TaskProgressTracker_Old"      # frees the name at once: the new one must be TaskProgressTracker, not @PanelContainer@ (MobileUI folds it)
 		old.queue_free()
 
 	var ui_node = get_node_or_null("UI")
@@ -19657,6 +19865,8 @@ func _ensure_main_pc_cables_visible() -> void:
 		if mesh_node: mesh_node.visible = true
 
 func _launch_coc2_4_main_pc_monitor_ui() -> void:
+	if _resume_kept_screen("PCMainMonitorRoot"):
+		return
 	if _monitor_overlay and is_instance_valid(_monitor_overlay):
 		_monitor_overlay.queue_free()
 
@@ -19847,6 +20057,8 @@ func _setup_coc2_4_main_pc_desktop(root: Control) -> void:
 		])
 
 func _launch_coc2_4_pc2_monitor_ui() -> void:
+	if _resume_kept_screen("PC2MonitorRoot"):
+		return
 	if _monitor_overlay and is_instance_valid(_monitor_overlay):
 		_monitor_overlay.queue_free()
 
@@ -20177,9 +20389,8 @@ func _open_coc2_4_main_pc_cmd(root: Control) -> void:
 				all_tasks_done = false
 				break
 		if all_tasks_done:
-			verify_btn.visible = true
 			cmd_input.editable = false
-			get_tree().create_timer(3.0).timeout.connect(func():
+			get_tree().create_timer(1.0).timeout.connect(func():
 				if not _is_coc2_4_completed:
 					if is_instance_valid(win): win.queue_free()
 					_show_coc2_4_completion_modal()
@@ -20334,9 +20545,8 @@ func _open_coc2_4_pc2_cmd(root: Control) -> void:
 				all_tasks_done = false
 				break
 		if all_tasks_done:
-			verify_btn.visible = true
 			cmd_input.editable = false
-			get_tree().create_timer(3.0).timeout.connect(func():
+			get_tree().create_timer(1.0).timeout.connect(func():
 				if not _is_coc2_4_completed:
 					if is_instance_valid(win): win.queue_free()
 					_show_coc2_4_completion_modal()
@@ -21312,6 +21522,7 @@ func _create_task_tracker_ui_coc3_1() -> void:
 
 	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
 	if old:
+		old.name = "TaskProgressTracker_Old"      # frees the name at once: the new one must be TaskProgressTracker, not @PanelContainer@ (MobileUI folds it)
 		old.queue_free()
 
 	var ui_node = get_node_or_null("UI")
@@ -21474,6 +21685,7 @@ func _create_task_tracker_ui_coc3_2() -> void:
 
 	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
 	if old:
+		old.name = "TaskProgressTracker_Old"      # frees the name at once: the new one must be TaskProgressTracker, not @PanelContainer@ (MobileUI folds it)
 		old.queue_free()
 
 	var ui_node = get_node_or_null("UI")
@@ -21512,11 +21724,11 @@ func _create_task_tracker_ui_coc3_2() -> void:
 	_task_tracker_vbox.add_child(header)
 
 	var task_names = [
-		"Open Server Manager & Add Roles Wizard",
-		"Install AD DS & DNS Server Roles",
-		"Configure New Forest Root Domain (circuit.local)",
-		"Set DSRM Password & Complete Promotion",
-		"Verify Domain Controller Installation"
+		"Server Manager > Add roles and features",
+		"Tick Active Directory Domain Services and DNS Server, then Install",
+		"Flag (!) > Promote this server: Add a new forest, circuit.local",
+		"Type a DSRM password twice, Next, then Install",
+		"Restart Now, then check AD DS in Server Manager"
 	]
 
 	_task_step_labels.clear()
@@ -21581,11 +21793,11 @@ func _update_task_tracker_coc3_2() -> void:
 	if not vbox: return
 
 	var task_names = [
-		"Open Server Manager & Add Roles Wizard",
-		"Install AD DS & DNS Server Roles",
-		"Configure New Forest Root Domain (circuit.local)",
-		"Set DSRM Password & Complete Promotion",
-		"Verify Domain Controller Installation"
+		"Server Manager > Add roles and features",
+		"Tick Active Directory Domain Services and DNS Server, then Install",
+		"Flag (!) > Promote this server: Add a new forest, circuit.local",
+		"Type a DSRM password twice, Next, then Install",
+		"Restart Now, then check AD DS in Server Manager"
 	]
 
 	for i in range(task_names.size()):
@@ -21630,6 +21842,7 @@ func _create_task_tracker_ui_coc3_3() -> void:
 
 	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
 	if old:
+		old.name = "TaskProgressTracker_Old"      # frees the name at once: the new one must be TaskProgressTracker, not @PanelContainer@ (MobileUI folds it)
 		old.queue_free()
 
 	var ui_node = get_node_or_null("UI")
@@ -21668,12 +21881,12 @@ func _create_task_tracker_ui_coc3_3() -> void:
 	_task_tracker_vbox.add_child(header)
 
 	var task_names = [
-		"Open Active Directory Users and Computers",
-		"Navigate to Users Container (circuit.local)",
-		"Create New User Account (student1)",
-		"Set Password (Password123) & Set to Never Expire",
-		"Complete Account Creation & Verify in ADUC",
-		"Create the Students Group & Add student1"
+		"Server Manager > Tools > Active Directory Users and Computers",
+		"In that window open circuit.local > Users",
+		"New User: First name student1, User logon name student1",
+		"Password: Password123 (twice), untick must change, tick never expires",
+		"Click Finish, then find student1 in Users",
+		"New Group: Students, then add student1 to it"
 	]
 
 	_task_step_labels.clear()
@@ -21738,12 +21951,12 @@ func _update_task_tracker_coc3_3() -> void:
 	if not vbox: return
 
 	var task_names = [
-		"Open Active Directory Users and Computers",
-		"Navigate to Users Container (circuit.local)",
-		"Create New User Account (student1)",
-		"Set Password (Password123) & Set to Never Expire",
-		"Complete Account Creation & Verify in ADUC",
-		"Create the Students Group & Add student1"
+		"Server Manager > Tools > Active Directory Users and Computers",
+		"In that window open circuit.local > Users",
+		"New User: First name student1, User logon name student1",
+		"Password: Password123 (twice), untick must change, tick never expires",
+		"Click Finish, then find student1 in Users",
+		"New Group: Students, then add student1 to it"
 	]
 
 	for i in range(task_names.size()):
@@ -21813,6 +22026,7 @@ func _create_task_tracker_ui_coc3_4() -> void:
 
 	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
 	if old:
+		old.name = "TaskProgressTracker_Old"      # frees the name at once: the new one must be TaskProgressTracker, not @PanelContainer@ (MobileUI folds it)
 		old.queue_free()
 
 	var ui_node = get_node_or_null("UI")
@@ -21851,11 +22065,11 @@ func _create_task_tracker_ui_coc3_4() -> void:
 	_task_tracker_vbox.add_child(header)
 
 	var task_names = [
-		"Install the DHCP Role, then Open DHCP Manager",
-		"Launch New Scope Wizard under IPv4 (Scope1)",
-		"Define IP Pool Range (192.168.2.10 – 192.168.2.50)",
-		"Configure Gateway (192.168.2.1) & DNS (192.168.2.2)",
-		"Activate DHCP Scope & Verify Status"
+		"Server Manager > Add roles: DHCP Server, then Tools > DHCP",
+		"In DHCP: IPv4 > New Scope, name it Scope1",
+		"Start IP 192.168.2.10, End IP 192.168.2.50, mask 255.255.255.0",
+		"Router (gateway) 192.168.2.1, DNS server 192.168.2.2",
+		"Yes, activate the scope, Finish, then check it says Active"
 	]
 
 	_task_step_labels.clear()
@@ -21920,11 +22134,11 @@ func _update_task_tracker_coc3_4() -> void:
 	if not vbox: return
 
 	var task_names = [
-		"Install the DHCP Role, then Open DHCP Manager",
-		"Launch New Scope Wizard under IPv4 (Scope1)",
-		"Define IP Pool Range (192.168.2.10 – 192.168.2.50)",
-		"Configure Gateway (192.168.2.1) & DNS (192.168.2.2)",
-		"Activate DHCP Scope & Verify Status"
+		"Server Manager > Add roles: DHCP Server, then Tools > DHCP",
+		"In DHCP: IPv4 > New Scope, name it Scope1",
+		"Start IP 192.168.2.10, End IP 192.168.2.50, mask 255.255.255.0",
+		"Router (gateway) 192.168.2.1, DNS server 192.168.2.2",
+		"Yes, activate the scope, Finish, then check it says Active"
 	]
 
 	for i in range(task_names.size()):
@@ -21994,6 +22208,7 @@ func _create_task_tracker_ui_coc3_5() -> void:
 
 	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
 	if old:
+		old.name = "TaskProgressTracker_Old"      # frees the name at once: the new one must be TaskProgressTracker, not @PanelContainer@ (MobileUI folds it)
 		old.queue_free()
 
 	var ui_node = get_node_or_null("UI")
@@ -22034,10 +22249,10 @@ func _create_task_tracker_ui_coc3_5() -> void:
 	var task_names = [
 		"Connect LAN Cable to PC 2 & Server Switch",
 		"Power ON UPS 2 & PC 2",
-		"Verify DHCP Lease via Command Prompt (ipconfig /all)",
-		"Open System Properties & Join Domain (circuit.local)",
-		"Authorize Domain Join with Domain Admin Credentials",
-		"Restart PC 2 & Log in as Domain User (circuit\\student1)"
+		"PC 2: Command Prompt > ipconfig /all shows 192.168.2.10",
+		"Start > System Properties (sysdm.cpl) > Change: Domain circuit.local",
+		"Sign in to join: Administrator / Password123",
+		"Restart PC 2, then log in: circuit\\student1 / Password123"
 	]
 
 	_task_step_labels.clear()
@@ -22104,10 +22319,10 @@ func _update_task_tracker_coc3_5() -> void:
 	var task_names = [
 		"Connect LAN Cable to PC 2 & Server Switch",
 		"Power ON UPS 2 & PC 2",
-		"Verify DHCP Lease via Command Prompt (ipconfig /all)",
-		"Open System Properties & Join Domain (circuit.local)",
-		"Authorize Domain Join with Domain Admin Credentials",
-		"Restart PC 2 & Log in as Domain User (circuit\\student1)"
+		"PC 2: Command Prompt > ipconfig /all shows 192.168.2.10",
+		"Start > System Properties (sysdm.cpl) > Change: Domain circuit.local",
+		"Sign in to join: Administrator / Password123",
+		"Restart PC 2, then log in: circuit\\student1 / Password123"
 	]
 
 	for i in range(task_names.size()):
@@ -22206,6 +22421,8 @@ func _check_coc3_1_task4_hook() -> void:
 		)
 
 func _launch_coc3_1_pc1_monitor_ui() -> void:
+	if _resume_kept_screen("PC1MonitorRoot"):
+		return
 	_start_coc3_1_pc1_screen_sequence()
 
 func _launch_coc3_2_pc1_monitor_ui() -> void:
@@ -25209,7 +25426,7 @@ func _open_coc3_1_ipv4_properties(root: Control) -> void:
 			if ncpa_win and is_instance_valid(ncpa_win):
 				ncpa_win.queue_free()
 
-			win.queue_free()
+			_COC1_UI.success(win, "PC 1 now has the static IP 192.168.2.2.")
 		else:
 			# Keep Task 6 unchecked and display "Invalid IP Configuration" warning dialog
 			_coc3_1_tasks_status[6] = false
@@ -25239,6 +25456,35 @@ func _open_coc3_1_ipv4_properties(root: Control) -> void:
 	)
 	btn_hbox.add_child(cancel_btn)
 	body_vbox.add_child(btn_hbox)
+
+	# Phones: the address and the DNS side by side, so the window fits above the taskbar at full size
+	# (Debug 2: it was scaled down to fit and its text was tiny)
+	if Global.mobile_ui != null:
+		desc_lbl.visible = false
+		var cols := HBoxContainer.new()
+		cols.add_theme_constant_override("separation", 22)
+		var left := VBoxContainer.new()
+		var right := VBoxContainer.new()
+		for col in [left, right]:
+			col.add_theme_constant_override("separation", 8)
+			cols.add_child(col)
+		var at: int = radio_auto.get_index()
+		body_vbox.add_child(cols)
+		body_vbox.move_child(cols, at)
+		var sep := body_vbox.get_child(radio_dns_auto.get_index() - 1)
+		if sep is HSeparator:
+			sep.queue_free()
+		for n in [radio_auto, radio_static, ip_margin]:
+			n.reparent(left, false)
+		for n in [radio_dns_auto, radio_dns_static, dns_margin]:
+			n.reparent(right, false)
+		win.custom_minimum_size = Vector2(0, 0)
+		win.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		win.grow_vertical = Control.GROW_DIRECTION_BOTH
+		win.offset_left = -10
+		win.offset_right = 10
+		win.offset_top = -10
+		win.offset_bottom = 10
 
 func _open_coc3_1_cmd(root: Control) -> void:
 	if is_coc3_1 and _too_early(7):
@@ -25869,12 +26115,12 @@ func _show_coc3_3_warning_dialog(parent_win: Control, title_text: String, msg_te
 	_dismiss_coc3_3_warning_toast()
 
 	var target_parent: Node = null
-	if parent_win and is_instance_valid(parent_win):
-		target_parent = parent_win
-	elif pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
+	if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):
 		target_parent = pc1_monitor_overlay.get_node_or_null("PC1MonitorRoot")
 		if not target_parent:
 			target_parent = pc1_monitor_overlay
+	if not target_parent and parent_win and is_instance_valid(parent_win):
+		target_parent = parent_win      # on the screen, never inside the wizard: it was drawn over its text
 	if not target_parent:
 		target_parent = get_node_or_null("UI")
 	if not target_parent:
@@ -25885,7 +26131,8 @@ func _show_coc3_3_warning_dialog(parent_win: Control, title_text: String, msg_te
 		old.queue_free()
 
 	# Authentic Centered Windows Modal Dialog
-	var modal_backdrop = PanelContainer.new()
+	# A plain Control: a PanelContainer stretched the dialog over the whole window or screen (Debug 2, 3.3 and 3.4)
+	var modal_backdrop = Control.new()
 	modal_backdrop.name = "COC3_3_WarningDialog"
 	modal_backdrop.anchors_preset = Control.PRESET_FULL_RECT
 	modal_backdrop.anchor_left = 0.0
@@ -25898,12 +26145,16 @@ func _show_coc3_3_warning_dialog(parent_win: Control, title_text: String, msg_te
 	modal_backdrop.offset_bottom = 0.0
 	modal_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 
-	var bd_style = StyleBoxFlat.new()
-	bd_style.bg_color = Color(0, 0, 0, 0.5)
-	modal_backdrop.add_theme_stylebox_override("panel", bd_style)
+	var dim_rect = ColorRect.new()
+	dim_rect.color = Color(0, 0, 0, 0.4)
+	dim_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	modal_backdrop.add_child(dim_rect)
 
 	var dlg = PanelContainer.new()
 	dlg.name = "DialogBox"
+	dlg.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	dlg.grow_vertical = Control.GROW_DIRECTION_BOTH
 	dlg.custom_minimum_size = Vector2(420, 160)
 	dlg.anchors_preset = Control.PRESET_CENTER
 	dlg.anchor_left = 0.5
@@ -27334,7 +27585,8 @@ func _show_coc3_4_warning_dialog(parent_win: Control, title_text: String, msg_te
 		old.queue_free()
 
 	# Authentic Centered Windows Modal Dialog
-	var modal_backdrop = PanelContainer.new()
+	# A plain Control: a PanelContainer stretched the dialog over the whole window or screen (Debug 2, 3.3 and 3.4)
+	var modal_backdrop = Control.new()
 	modal_backdrop.name = "COC3_4_WarningDialog"
 	modal_backdrop.anchors_preset = Control.PRESET_FULL_RECT
 	modal_backdrop.anchor_left = 0.0
@@ -27347,12 +27599,16 @@ func _show_coc3_4_warning_dialog(parent_win: Control, title_text: String, msg_te
 	modal_backdrop.offset_bottom = 0.0
 	modal_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 
-	var bd_style = StyleBoxFlat.new()
-	bd_style.bg_color = Color(0, 0, 0, 0.5)
-	modal_backdrop.add_theme_stylebox_override("panel", bd_style)
+	var dim_rect = ColorRect.new()
+	dim_rect.color = Color(0, 0, 0, 0.4)
+	dim_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	modal_backdrop.add_child(dim_rect)
 
 	var dlg = PanelContainer.new()
 	dlg.name = "DialogBox"
+	dlg.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	dlg.grow_vertical = Control.GROW_DIRECTION_BOTH
 	dlg.custom_minimum_size = Vector2(420, 160)
 	dlg.anchors_preset = Control.PRESET_CENTER
 	dlg.anchor_left = 0.5
@@ -30248,6 +30504,7 @@ func _create_task_tracker_ui_coc4_1() -> void:
 
 	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
 	if old:
+		old.name = "TaskProgressTracker_Old"      # frees the name at once: the new one must be TaskProgressTracker, not @PanelContainer@ (MobileUI folds it)
 		old.queue_free()
 
 	var ui_node = get_node_or_null("UI")
@@ -30288,10 +30545,10 @@ func _create_task_tracker_ui_coc4_1() -> void:
 
 	var task_names = [
 		"Room: turn on UPS 2, then PC 2, and enter the desktop",
-		"Open System Protection via System Properties (sysdm.cpl)",
-		"Configure Protection Settings on Drive (C:)",
-		"Create Restore Point ('Before_Maintenance_RP')",
-		"Open Registry Editor & Export Full Backup ('Registry_Backup')"
+		"Start > System Properties (sysdm.cpl) > System Protection tab",
+		"Local Disk (C:) > Configure: Turn on system protection, OK",
+		"Click Create, type Before_Maintenance_RP, then Create",
+		"Start > Registry Editor > File > Export: All, file name Registry_Backup"
 	]
 
 	_task_step_labels.clear()
@@ -30350,10 +30607,10 @@ func _update_task_tracker_coc4_1() -> void:
 
 	var task_names = [
 		"Room: turn on UPS 2, then PC 2, and enter the desktop",
-		"Open System Protection via System Properties (sysdm.cpl)",
-		"Configure Protection Settings on Drive (C:)",
-		"Create Restore Point ('Before_Maintenance_RP')",
-		"Open Registry Editor & Export Full Backup ('Registry_Backup')"
+		"Start > System Properties (sysdm.cpl) > System Protection tab",
+		"Local Disk (C:) > Configure: Turn on system protection, OK",
+		"Click Create, type Before_Maintenance_RP, then Create",
+		"Start > Registry Editor > File > Export: All, file name Registry_Backup"
 	]
 
 	for i in range(task_names.size()):
@@ -31209,6 +31466,7 @@ func _open_coc4_1_configure_dialog(root: Control, parent_win: Control, refresh_c
 	)
 
 	ok_btn.pressed.connect(func():
+		var was_on: bool = _coc4_1_c_protection_on
 		if radio_on.button_pressed:
 			_coc4_1_c_protection_on = true
 			if not _coc4_1_tasks_status[2]:
@@ -31217,7 +31475,10 @@ func _open_coc4_1_configure_dialog(root: Control, parent_win: Control, refresh_c
 		else:
 			_coc4_1_c_protection_on = false
 		refresh_callback.call()
-		dlg.queue_free()
+		if _coc4_1_c_protection_on and not was_on:
+			_COC1_UI.success(dlg, "System protection is now on for Local Disk (C:).")
+		else:
+			dlg.queue_free()
 	)
 
 	cancel_btn.pressed.connect(func(): dlg.queue_free())
@@ -32491,6 +32752,7 @@ func _create_task_tracker_ui_coc4_2() -> void:
 
 	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
 	if old:
+		old.name = "TaskProgressTracker_Old"      # frees the name at once: the new one must be TaskProgressTracker, not @PanelContainer@ (MobileUI folds it)
 		old.queue_free()
 
 	var ui_node = get_node_or_null("UI")
@@ -32535,7 +32797,7 @@ func _create_task_tracker_ui_coc4_2() -> void:
 		"Click Create a system image on the left",
 		"Choose On a hard disk: Backup Drive (D:), then Next",
 		"Check the drives listed, then click Start backup",
-		"Wait for the backup, choose No, then click Close"
+		"Wait for the backup; asked for a repair disc, choose No, then Close"
 	]
 
 	_task_step_labels.clear()
@@ -32598,7 +32860,7 @@ func _update_task_tracker_coc4_2() -> void:
 		"Click Create a system image on the left",
 		"Choose On a hard disk: Backup Drive (D:), then Next",
 		"Check the drives listed, then click Start backup",
-		"Wait for the backup, choose No, then click Close"
+		"Wait for the backup; asked for a repair disc, choose No, then Close"
 	]
 
 	for i in range(task_names.size()):
@@ -34393,6 +34655,7 @@ func _create_task_tracker_ui_coc4_3() -> void:
 
 	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
 	if old:
+		old.name = "TaskProgressTracker_Old"      # frees the name at once: the new one must be TaskProgressTracker, not @PanelContainer@ (MobileUI folds it)
 		old.queue_free()
 
 	var ui_node = get_node_or_null("UI")
@@ -36582,6 +36845,7 @@ func _create_task_tracker_ui_coc4_6() -> void:
 
 	var old = tracker_layer.get_node_or_null("TaskProgressTracker")
 	if old:
+		old.name = "TaskProgressTracker_Old"      # frees the name at once: the new one must be TaskProgressTracker, not @PanelContainer@ (MobileUI folds it)
 		old.queue_free()
 
 	var ui_node = get_node_or_null("UI")
@@ -36754,6 +37018,8 @@ func _update_task_tracker_coc4_6() -> void:
 
 func _launch_coc4_6_monitor_ui() -> void:
 	if not _coc4_6_pc_powered_on:
+		return
+	if _resume_kept_screen("PC1MonitorRoot"):
 		return
 
 	if pc1_monitor_overlay and is_instance_valid(pc1_monitor_overlay):

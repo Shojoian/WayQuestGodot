@@ -64,6 +64,9 @@ func _overlay(pc: int) -> CanvasLayer:
 func open_pc(pc: int) -> void:
 	if monitor_open():
 		return
+	if host._resume_kept_screen("PC%dMonitorRoot" % pc):
+		place_tracker()          # the screen left with Exit Monitor comes back as it was (Debug 2)
+		return
 	var ov := CanvasLayer.new()
 	ov.layer = 90
 	host.add_child(ov)
@@ -121,6 +124,7 @@ func close_pc() -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE and monitor_open() and not done:
+		host._keep_screen_before_exit()      # Esc leaves like Exit Monitor: the open apps stay
 		close_pc()
 		get_viewport().set_input_as_handled()
 
