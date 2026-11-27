@@ -1514,7 +1514,8 @@
         "To speed up the USB port"
       ],
       "answer": 2,
-      "grade_as": "c13-01"
+      "quiz_id": 900500,
+      "db_id": 904100
     },
     {
       "id": "c22-05",
@@ -1528,7 +1529,8 @@
         "It is the PC's MAC address"
       ],
       "answer": 1,
-      "grade_as": "c21-01"
+      "quiz_id": 900501,
+      "db_id": 904101
     },
     {
       "id": "c23-05",
@@ -1542,7 +1544,8 @@
         "A MAC filter"
       ],
       "answer": 2,
-      "grade_as": "c21-02"
+      "quiz_id": 900502,
+      "db_id": 904102
     },
     {
       "id": "c24-05",
@@ -1556,7 +1559,8 @@
         "Between the router and the internet"
       ],
       "answer": 3,
-      "grade_as": "c21-03"
+      "quiz_id": 900503,
+      "db_id": 904103
     },
     {
       "id": "c31-05",
@@ -1570,7 +1574,8 @@
         "The DNS server deletes both"
       ],
       "answer": 2,
-      "grade_as": "c32-01"
+      "quiz_id": 900504,
+      "db_id": 904104
     },
     {
       "id": "c32-05",
@@ -1584,7 +1589,8 @@
         "Formatting its drive"
       ],
       "answer": 2,
-      "grade_as": "c33-01"
+      "quiz_id": 900505,
+      "db_id": 904105
     },
     {
       "id": "c33-05",
@@ -1598,7 +1604,8 @@
         "So permissions can be given to many users at once"
       ],
       "answer": 3,
-      "grade_as": "c34-01"
+      "quiz_id": 900506,
+      "db_id": 904106
     },
     {
       "id": "c34-05",
@@ -1612,7 +1619,8 @@
         "How long a client may keep its IP address"
       ],
       "answer": 3,
-      "grade_as": "c35-01"
+      "quiz_id": 900507,
+      "db_id": 904107
     },
     {
       "id": "c35-05",
@@ -1626,7 +1634,8 @@
         "Reinstall the operating system"
       ],
       "answer": 0,
-      "grade_as": "c31-01"
+      "quiz_id": 900508,
+      "db_id": 904108
     },
     {
       "id": "c36-01",
@@ -1640,7 +1649,8 @@
         "Host websites"
       ],
       "answer": 3,
-      "grade_as": "c31-02"
+      "quiz_id": 900509,
+      "db_id": 904109
     },
     {
       "id": "c36-02",
@@ -1654,7 +1664,8 @@
         "Links a disk to a drive letter"
       ],
       "answer": 0,
-      "grade_as": "c31-03"
+      "quiz_id": 900510,
+      "db_id": 904110
     },
     {
       "id": "c36-03",
@@ -1668,7 +1679,8 @@
         "diskpart"
       ],
       "answer": 0,
-      "grade_as": "c31-04"
+      "quiz_id": 900511,
+      "db_id": 904111
     },
     {
       "id": "c36-04",
@@ -1682,7 +1694,8 @@
         "80"
       ],
       "answer": 3,
-      "grade_as": "c32-02"
+      "quiz_id": 900512,
+      "db_id": 904112
     },
     {
       "id": "c36-05",
@@ -1696,7 +1709,8 @@
         "The user's password"
       ],
       "answer": 0,
-      "grade_as": "c32-03"
+      "quiz_id": 900513,
+      "db_id": 904113
     },
     {
       "id": "c37-01",
@@ -1710,7 +1724,8 @@
         "Only read files"
       ],
       "answer": 1,
-      "grade_as": "c32-04"
+      "quiz_id": 900514,
+      "db_id": 904114
     },
     {
       "id": "c37-02",
@@ -1724,7 +1739,8 @@
         "Always the NTFS permission"
       ],
       "answer": 0,
-      "grade_as": "c33-02"
+      "quiz_id": 900515,
+      "db_id": 904115
     },
     {
       "id": "c37-03",
@@ -1738,7 +1754,8 @@
         "The folder was deleted"
       ],
       "answer": 0,
-      "grade_as": "c33-03"
+      "quiz_id": 900516,
+      "db_id": 904116
     },
     {
       "id": "c37-04",
@@ -1752,7 +1769,8 @@
         "It makes the folder open faster"
       ],
       "answer": 2,
-      "grade_as": "c33-04"
+      "quiz_id": 900517,
+      "db_id": 904117
     },
     {
       "id": "c37-05",
@@ -1766,7 +1784,8 @@
         "\\\\PC_1\\Students"
       ],
       "answer": 3,
-      "grade_as": "c34-02"
+      "quiz_id": 900518,
+      "db_id": 904118
     },
     {
       "id": "c38-01",
@@ -1780,7 +1799,8 @@
         "Print and Document Services"
       ],
       "answer": 3,
-      "grade_as": "c34-03"
+      "quiz_id": 900519,
+      "db_id": 904119
     },
     {
       "id": "c38-02",
@@ -1794,7 +1814,8 @@
         "So it does not need power"
       ],
       "answer": 2,
-      "grade_as": "c34-04"
+      "quiz_id": 900520,
+      "db_id": 904120
     },
     {
       "id": "c38-03",
@@ -1808,7 +1829,8 @@
         "By joining the printer to the domain"
       ],
       "answer": 0,
-      "grade_as": "c35-02"
+      "quiz_id": 900521,
+      "db_id": 904121
     },
     {
       "id": "c38-04",
@@ -1822,7 +1844,8 @@
         "Delete the print queue"
       ],
       "answer": 2,
-      "grade_as": "c35-03"
+      "quiz_id": 900522,
+      "db_id": 904122
     },
     {
       "id": "c38-05",
@@ -1836,7 +1859,8 @@
         "The user's password"
       ],
       "answer": 1,
-      "grade_as": "c35-04"
+      "quiz_id": 900523,
+      "db_id": 904123
     },
     {
       "id": "c41-05",
@@ -1850,7 +1874,8 @@
         "Once when the PC is bought, never again"
       ],
       "answer": 0,
-      "grade_as": "c42-01"
+      "quiz_id": 900524,
+      "db_id": 904124
     },
     {
       "id": "c42-05",
@@ -1864,7 +1889,8 @@
         "A system image and recovery media"
       ],
       "answer": 3,
-      "grade_as": "c43-01"
+      "quiz_id": 900525,
+      "db_id": 904125
     },
     {
       "id": "c43-05",
@@ -1878,7 +1904,8 @@
         "So the PC boots from USB"
       ],
       "answer": 0,
-      "grade_as": "c44-01"
+      "quiz_id": 900526,
+      "db_id": 904126
     },
     {
       "id": "c45-05",
@@ -1892,7 +1919,8 @@
         "It did not get an address from a DHCP server"
       ],
       "answer": 3,
-      "grade_as": "c46-01"
+      "quiz_id": 900527,
+      "db_id": 904127
     },
     {
       "id": "c46-05",
@@ -1906,7 +1934,8 @@
         "That the USB drive was formatted"
       ],
       "answer": 0,
-      "grade_as": "c45-01"
+      "quiz_id": 900528,
+      "db_id": 904128
     },
     {
       "id": "c47-01",
@@ -1920,7 +1949,8 @@
         "Only when the PC breaks"
       ],
       "answer": 0,
-      "grade_as": "c41-01"
+      "quiz_id": 900529,
+      "db_id": 904129
     },
     {
       "id": "c47-02",
@@ -1934,7 +1964,8 @@
         "Never"
       ],
       "answer": 2,
-      "grade_as": "c41-02"
+      "quiz_id": 900530,
+      "db_id": 904130
     },
     {
       "id": "c47-03",
@@ -1948,7 +1979,8 @@
         "Backups are blocked on drive C:"
       ],
       "answer": 2,
-      "grade_as": "c41-03"
+      "quiz_id": 900531,
+      "db_id": 904131
     },
     {
       "id": "c47-04",
@@ -1962,7 +1994,8 @@
         "So users are not interrupted"
       ],
       "answer": 3,
-      "grade_as": "c42-02"
+      "quiz_id": 900532,
+      "db_id": 904132
     },
     {
       "id": "c47-05",
@@ -1976,7 +2009,8 @@
         "They fix security holes and bugs"
       ],
       "answer": 3,
-      "grade_as": "c42-03"
+      "quiz_id": 900533,
+      "db_id": 904133
     },
     {
       "id": "c48-01",
@@ -1990,7 +2024,8 @@
         "Event Viewer"
       ],
       "answer": 3,
-      "grade_as": "c44-02"
+      "quiz_id": 900534,
+      "db_id": 904134
     },
     {
       "id": "c48-02",
@@ -2004,7 +2039,8 @@
         "Keyboard"
       ],
       "answer": 2,
-      "grade_as": "c44-03"
+      "quiz_id": 900535,
+      "db_id": 904135
     },
     {
       "id": "c48-03",
@@ -2018,7 +2054,8 @@
         "nslookup"
       ],
       "answer": 0,
-      "grade_as": "c44-04"
+      "quiz_id": 900536,
+      "db_id": 904136
     },
     {
       "id": "c48-04",
@@ -2032,7 +2069,8 @@
         "A thermometer"
       ],
       "answer": 1,
-      "grade_as": "c44-05"
+      "quiz_id": 900537,
+      "db_id": 904137
     },
     {
       "id": "c48-05",
@@ -2046,7 +2084,8 @@
         "The recyclable paper bin"
       ],
       "answer": 0,
-      "grade_as": "c45-02"
+      "quiz_id": 900538,
+      "db_id": 904138
     }
   ]
 }

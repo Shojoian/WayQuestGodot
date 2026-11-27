@@ -1,7 +1,9 @@
 # Scripts/quiz/quiz_scheduler.gd
 # Autoload "QuizScheduler": the quiz after every finished COC mission.
-# The questions come from a hidden bank (data/quiz_questions.json): 5 of the finished mission's own,
-# shuffled, or 10 mixed ones of the whole COC after its last mission.
+# The questions come from the bank the ICT Faculty teachers keep on the website (admin-approved),
+# downloaded while signed in and saved on the device; before the first download, the copy shipped with
+# the game (data/quiz_questions.json). 5 of the finished mission's own, shuffled, or 10 mixed ones of the
+# whole COC after its last mission.
 # The quiz opens as soon as the mission is finished, in front of the Completed banner, pauses the
 # game and resumes it once the result is saved (it is sent to the server in the background). One left
 # over when the game was closed opens at the first calm moment (no popup or dialogue on screen).
@@ -23,6 +25,10 @@ const LAST_OF_COC := [16, 25, 39, 49]
 @export var require_login: bool = true
 ## Questions from the end of the previous round of the deck that may not open the next round.
 const NO_REPEAT_ACROSS_SHUFFLES := 10
+## The approved bank on the website, and where the last download is kept (shared by every player on the device).
+const BANK_PATH := "/coc_quiz_bank.php"
+const BANK_CACHE := "user://quiz_bank_cache.json"
+var _bank_http: HTTPRequest = null
 
 var pool_meta: Dictionary = {}
 var _active: bool = false
@@ -42,6 +48,78 @@ const _GAME_ACTIONS := [
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	Global.mission_completed.connect(_on_mission_completed)
+	AuthManager.login_succeeded.connect(func(_user): refresh_bank())
+	refresh_bank.call_deferred()
+
+
+# ── The bank from the website ───────────────────────────────────────────────
+
+## Downloads the approved bank (needs a sign-in). On any failure the saved or shipped questions stay.
+func refresh_bank() -> void:
+	if _bank_http != null or not AuthManager.is_logged_in():
+		return
+	_bank_http = HTTPRequest.new()
+	_bank_http.timeout = 15.0
+	_bank_http.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_bank_http)
+	_bank_http.request_completed.connect(_on_bank_reply)
+	var url := Global.api_base + BANK_PATH + "?token=" + AuthManager.get_token().uri_encode()
+	if _bank_http.request(url, AuthManager.auth_headers()) != OK:
+		_bank_http.queue_free()
+		_bank_http = null
+
+
+func _on_bank_reply(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	_bank_http.queue_free()
+	_bank_http = null
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		print("[QuizBank] not updated (result %d, HTTP %d): keeping the saved questions" % [result, code])
+		return
+	var reply: Variant = JSON.parse_string(body.get_string_from_utf8())
+	var questions := bank_from_reply(reply)
+	if questions.is_empty():
+		print("[QuizBank] the reply had no usable questions: keeping the saved ones")
+		return
+	var f := FileAccess.open(BANK_CACHE, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify({"version": int((reply as Dictionary).get("version", 0)), "questions": questions}))
+	print("[QuizBank] version %d, %d questions saved" % [int((reply as Dictionary).get("version", 0)), questions.size()])
+
+
+## The server's questions in the game's own format. A question that came with the game keeps its id
+## ("c11-01"), so the players' decks stay valid; one a teacher added is "srv-<question_id>". A question
+## without exactly four answers and a right one A-D is left out (the quiz always shows four).
+func bank_from_reply(reply: Variant) -> Array:
+	if not (reply is Dictionary) or not bool(reply.get("success", false)) or not (reply.get("questions") is Array):
+		return []
+	var shipped := {}
+	for q in _shipped_questions():
+		if q is Dictionary and int(q.get("db_id", 0)) > 0:
+			shipped[int(q["db_id"])] = q
+	var out: Array = []
+	for s in reply["questions"]:
+		if not (s is Dictionary):
+			continue
+		var choices: Array = s.get("choices", []) if s.get("choices") is Array else []
+		var answer := "ABCD".find(String(s.get("answer", "")).strip_edges().to_upper())
+		var db_id := int(s.get("question_id", 0))
+		if db_id <= 0 or choices.size() != 4 or answer < 0 or String(s.get("question", "")).strip_edges() == "" \
+				or String(s.get("coc", "")).strip_edges() == "" or choices.any(func(c): return String(c).strip_edges() == ""):
+			continue
+		var came_with: Dictionary = shipped.get(db_id, {})
+		out.append({
+			"id": String(came_with.get("id", "srv-%d" % db_id)),
+			"coc": String(s["coc"]).strip_edges(),
+			"category": String(came_with.get("category", "")),
+			"question": String(s["question"]),
+			"choices": choices.map(func(c): return String(c)),
+			"answer": answer,
+			"points": int(s.get("points", 10)),
+			"quiz_id": int(s.get("quiz_id", 0)),
+			"db_id": db_id,
+			"active": bool(s.get("active", true)),
+		})
+	return out
 
 
 ## A quiz waiting to be shown (also one left over when the game was closed) opens at a calm moment.
@@ -311,7 +389,21 @@ func _questions_by_id() -> Dictionary:
 	return out
 
 
+## The questions a quiz can use: the last downloaded bank, else the shipped copy. Disabled ones are left out.
 func _load_questions() -> Array:
+	var shipped := _shipped_questions()      # also reads pool_meta
+	var saved := _saved_bank()
+	return (saved if not saved.is_empty() else shipped).filter(func(q): return q is Dictionary and bool(q.get("active", true)))
+
+
+func _saved_bank() -> Array:
+	if not FileAccess.file_exists(BANK_CACHE):
+		return []
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(BANK_CACHE))
+	return parsed.get("questions", []) if parsed is Dictionary and parsed.get("questions") is Array else []
+
+
+func _shipped_questions() -> Array:
 	if not FileAccess.file_exists(question_file):
 		return []
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(question_file))

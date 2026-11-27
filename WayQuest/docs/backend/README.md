@@ -33,10 +33,10 @@ The questions have to exist in the database so the server can grade them:
 mysql -h <host> -u <user> -p WayQuest < docs/backend/seed_quiz_bank.sql
 ```
 
-It adds the 100 bank questions as one-question quizzes (`quiz_id` 900400 to 900499, titles start with `[Bank]`), 30 one-question job quizzes
-(900300 to 900329) and their 130 questions (ids 904000+ and 903000+). It is safe to run again. The ids start at 900000 so they never collide with, or overwrite, quizzes that teachers create on the website (teacher-made quizzes keep working exactly as before; the game lists them in the class quiz screen and submits them through `quiz_submit.php`). If you imported an earlier version of this file (ids 100-125 and 300-323), those old `[Bank]` rows are unused now. It uses teacher
-`28` (`Teacher Test`) as the owner; change `TEACHER_ID` in `tools/gen_quiz_seed.py` and regenerate if
-needed. The game hides `[Bank]` quizzes from the class quiz list. If your teacher web page lists every
+It adds the 139 bank questions as one-question quizzes (`quiz_id` 900400 to 900538, titles start with `[Bank]`), 30 one-question job quizzes
+(900300 to 900329) and their 130 questions (ids 904000+ and 903000+). It is safe to run again. The ids start at 900000 so they never collide with, or overwrite, quizzes that teachers create on the website (teacher-made quizzes keep working exactly as before; the game lists them in the class quiz screen and submits them through `quiz_submit.php`). If you imported an earlier version of this file (ids 100-125 and 300-323), those old `[Bank]` rows are unused now. Every bank
+quiz belongs to the first admin account (`SET @admin` at the top of the file). Import it once, before teachers
+edit questions on the website: running it again puts the game's text back over approved teacher edits. The game hides `[Bank]` quizzes from the class quiz list. If your teacher web page lists every
 quiz, filter titles that start with `[Bank]` there too.
 
 After editing `data/quiz_questions.json` or `data/random_quests.json` (add new entries at the END of
