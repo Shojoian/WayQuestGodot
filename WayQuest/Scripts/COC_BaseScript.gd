@@ -560,6 +560,8 @@ func _ready() -> void:
 	_apply_coc2_props()
 	_apply_coc3_props()
 	_apply_coc4_props()
+	if is_free_build and Global.is_random_quest:
+		_place_random_quest_tools()
 	if _is_coc_mission():
 		get_tree().node_added.connect(_on_coc_node_added)
 		var hand_holds: Node = load("res://Scripts/tools/HandHoldsRunner.gd").new()
@@ -4928,6 +4930,31 @@ func _create_free_build_workshop() -> void:
 		add_child(rq)
 		rq.setup(self, Global.is_random_quest)
 
+## Random Quests: the brush, the air duster and the cloth placed for COC 4 lie on the tool desk, each in a
+## pick-up area with the name the cleaning code looks for (the old models are gone from the scene, so
+## nothing here could clean the PC's parts any more).
+const _RQ_TOOLS := {"ESD_Brush": "Brush2", "Air_Duster": "Air_Sprayer", "Microfiber_Cloth2": "Microfiber_Cloth"}
+
+func _place_random_quest_tools() -> void:
+	for model_name in _RQ_TOOLS:
+		var model := get_node_or_null(NodePath(model_name)) as Node3D
+		if model == null or has_node(NodePath(_RQ_TOOLS[model_name])):
+			continue
+		_set_node_tree_visible_recursive(model, true)
+		var box := AABB()
+		for m in model.find_children("*", "MeshInstance3D", true, false):
+			var b: AABB = (m as MeshInstance3D).global_transform * (m as MeshInstance3D).get_aabb()
+			box = b if box.size == Vector3.ZERO else box.merge(b)
+		var area := Area3D.new()
+		area.name = _RQ_TOOLS[model_name]
+		add_child(area)
+		area.global_position = box.get_center()
+		var shape := CollisionShape3D.new()
+		shape.shape = BoxShape3D.new()
+		(shape.shape as BoxShape3D).size = box.size.max(Vector3.ONE * 0.3)      # thin tools stay easy to aim at
+		area.add_child(shape)
+		model.reparent(area)      # leaves the desk with its area (_hide_desk_tool_model)
+
 ## Called when every dirt zone reaches 100%: celebrate, put the tools away and re-dust the PC.
 func _free_check_cleaning_done() -> void:
 	if _free_cleaning_celebrating:
@@ -5148,6 +5175,10 @@ func _pickup_cleaning_tool(tool_name: String) -> void:
 		var new_path: String = (_coc3_stage if _free_inventory else _coc4_prep).held_tool_path(friendly_name)
 		if new_path != "":
 			glb_path = new_path
+	elif is_free_build and Global.is_random_quest:
+		var new_file: String = load("res://Scripts/coc4/Coc44Prep.gd").TOOL_FILES.get(friendly_name, "")
+		if new_file != "":
+			glb_path = _COC4_MODEL_FOLDER + new_file      # the same tool as on the desk
 
 	var loaded_model: Node3D = null
 	if glb_path != "" and ResourceLoader.exists(glb_path):
@@ -5267,7 +5298,7 @@ func _pickup_cleaning_tool(tool_name: String) -> void:
 		if _viewmodel_node.get_parent() != player_camera and arms_vm and friendly_name != "Side Panel":
 			# In the fist: the hand sizes, turns and places the tool from its own mesh bounds.
 			loaded_model.transform = Transform3D.IDENTITY
-			var hold_key: String = "COC4_Brush" if (is_coc4_4 or _free_inventory) and "Brush" in tool_name else tool_name
+			var hold_key: String = "COC4_Brush" if (is_coc4_4 or is_free_build) and "Brush" in tool_name else tool_name
 			var info := arms_vm.hold_item(_viewmodel_node, hold_key)
 			if not info.is_empty():
 				_tool_in_hand = true
@@ -7827,7 +7858,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 
-	if is_coc4_4 or is_free_build:
+	if is_coc4_4 or (is_free_build and not is_assembly_mode):      # seated (Random Quests) the number keys choose parts
 		if _coc4_4_tasks_status[1] and not _coc4_4_tasks_status[3]:
 			if event is InputEventKey and event.pressed:
 				var k = (event as InputEventKey).keycode

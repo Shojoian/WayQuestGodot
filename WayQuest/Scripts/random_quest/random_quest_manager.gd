@@ -3,7 +3,8 @@
 # problem taken from the COC topics in data/random_quests.json. A marker with an animated fault
 # (smoke, sparks, flicker, shake, overheat, blinking link light, swinging loose cable) appears at the
 # PC / UPS / switch / workbench. The player walks to it, presses Interact, picks the right diagnosis
-# and then holds a button to carry out the repair, which plays its own animation. Points are saved
+# and then does the repair: for real with the room's own systems (random_quest_repairs.gd) when the
+# job has a "repair", else by holding a button while an animation plays. Points are saved
 # to the quiz history (profile) and synced to the account like a pop quiz.
 #
 # Two ways to run:
@@ -15,16 +16,20 @@ class_name RandomQuestManager
 signal job_started(problem: Dictionary)
 signal job_finished(result: Dictionary)
 
-enum State { IDLE, ARRIVING, BRIEFING, FAULT, DIAGNOSE, REPAIR, DONE }
+enum State { IDLE, ARRIVING, BRIEFING, FAULT, DIAGNOSE, REPAIR, DONE, WORK }
 
+const REPAIRS := preload("res://Scripts/random_quest/random_quest_repairs.gd")
 const DATA_PATH := "res://data/random_quests.json"
 const FLOOR_Y := 2.665
 const INSPECT_RANGE := 9.0           # Interact opens the job from about 2.5 m (it was 3.7 m)
 const GIVER_SPEED := 6.5
 ## The diagnosis opens by itself when the player walks up to the fault marker.
 const AUTO_INSPECT_RANGE := 7.0
+const WORK_MARKER_RANGE := 8.0       # during a real repair the marker only shows from further away
 const TALK_DISTANCE := 7.0           # the giver stops this far from the player (about 2 m), fully in view
 const GIVER_HEIGHT := 6.2
+## Every job is handed out once before any comes back; a new round skips this many of the last ones.
+const ROUND_GAP := 8
 
 const GIVERS := {
 	"sophie": {"name": "Ms. Sophie", "role": "Teacher", "color": Color(0.2, 0.75, 1.0)},
@@ -40,11 +45,17 @@ var jobs_done: int = 0
 var points_total: int = 0
 
 var _problems: Array = []
-var _recent: Array = []
+var _seen: Array = []                # job ids handed out in this round, oldest first
 var _rng := RandomNumberGenerator.new()
 var _next_job_in: float = 0.0
 var _job_started_ms: int = 0
-var _wrongs: int = 0
+var _job_serial: int = 0             # counts the jobs, so a timer of an old job never ends a new one
+## The graded attempt of this job: recorded at the first answer when it is wrong, else when it is fixed.
+var _attempt: Dictionary = {}
+## The right diagnosis was given: opening the job again goes on with the repair.
+var _diagnosed: bool = false
+var _work: RefCounted                # the repair being done for real (State.WORK), see random_quest_repairs.gd
+var _work_spot: Vector3 = Vector3.INF
 ## The choices are shown in a new random order each job: button i shows choices[_choice_order[i]].
 var _choice_order: Array[int] = []
 ## The first choice the player picked (index into problem["choices"]). Only this one is graded.
@@ -87,6 +98,7 @@ var _skip_btn: Button
 var _next_btn: Button
 var _path_dots: Array[MeshInstance3D] = []
 var _path_active: bool = false
+var _path_to: Vector3 = Vector3.ZERO
 var _path_flow_offset: float = 0.0
 var _speech: PanelContainer
 var _speech_name: Label
@@ -115,12 +127,14 @@ func setup(host_node: Node3D, is_dedicated: bool) -> void:
 	_touch = Global.is_mobile or OS.has_feature("mobile")
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_load_problems()
+	_load_seen()
 	_build_hud()
 	_next_job_in = 2.5 if dedicated else _rng.randf_range(90.0, 240.0)
 
 
 func _exit_tree() -> void:
 	TTSManager.stop()
+	_end_work()
 	_clear_path()
 	if _brief_frozen:
 		get_tree().paused = _brief_was_paused
@@ -144,6 +158,27 @@ func _load_problems() -> void:
 				_problems.append(p)
 
 
+## The jobs the account has already answered (QuizHistory), so a new visit goes on with the others.
+func _load_seen() -> void:
+	_seen = []
+	if not Global.is_logged_in():
+		return
+	var known := _problems.map(func(p): return String(p["id"]))
+	var done := QuizHistory.entries()
+	done.reverse()                       # oldest first
+	for e in done:
+		for a in e.get("answers", []):
+			if known.has(String(a.get("id", ""))):
+				_mark_seen(String(a["id"]))
+
+
+func _mark_seen(id: String) -> void:
+	_seen.erase(id)
+	_seen.append(id)
+	if _seen.size() >= _problems.size():                # all of them: a new round
+		_seen = _seen.slice(_seen.size() - mini(ROUND_GAP, _problems.size() - 1))
+
+
 # --------------------------------------------------------------------------------------------------
 # Public
 func is_job_active() -> bool:
@@ -160,18 +195,15 @@ func start_job(problem_id: String = "") -> bool:
 			if String(p["id"]) == problem_id:
 				chosen = p
 	else:
-		var pool: Array = _problems.filter(func(p): return not _recent.has(String(p["id"])))
-		if pool.is_empty():
-			_recent.clear()
-			pool = _problems
+		var pool: Array = _problems.filter(func(p): return not _seen.has(String(p["id"])))
 		chosen = pool[_rng.randi() % pool.size()]
 	if chosen.is_empty():
 		return false
 	problem = chosen
-	_recent.append(String(chosen["id"]))
-	if _recent.size() > 8:
-		_recent.pop_front()
-	_wrongs = 0
+	_mark_seen(String(chosen["id"]))
+	_job_serial += 1
+	_attempt = {}
+	_diagnosed = false
 	_first_pick = -1
 	_choice_order = []
 	for i in (chosen.get("choices", []) as Array).size():
@@ -192,7 +224,7 @@ func start_job(problem_id: String = "") -> bool:
 
 # --------------------------------------------------------------------------------------------------
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed(&"skip_job") and not event.is_echo() and state in [State.ARRIVING, State.BRIEFING, State.FAULT]:
+	if event.is_action_pressed(&"skip_job") and not event.is_echo() and (state in [State.ARRIVING, State.BRIEFING, State.FAULT] or (state == State.WORK and _is_calm())):
 		skip_job()
 
 
@@ -223,6 +255,8 @@ func _process(delta: float) -> void:
 					_open_dialog()
 		State.REPAIR:
 			_update_repair(delta)
+		State.WORK:
+			_update_work(delta)
 		State.DONE:
 			_walk_giver_away(delta)
 	if _leaving and state != State.DONE:
@@ -422,6 +456,7 @@ func _enter_briefing() -> void:
 	_speech_name.text = "%s  ·  %s" % [g["name"], g["role"]]
 	_speech_name.add_theme_color_override("font_color", g["color"])
 	_speech_text.text = String(problem["intro"])
+	_speech_ok.visible = true            # the last job's thank-you hid it
 	_speech.visible = true
 	_speech_ok.grab_focus.call_deferred()
 	_look_at_giver()
@@ -824,6 +859,9 @@ func _open_dialog() -> void:
 			b.text = "%s   %s" % ["ABCD"[i], String(choices[src])]
 		else:
 			b.visible = false
+	if _diagnosed:                       # "Not now" during the repair: no second diagnosis
+		_dlg_feedback.text = "You already found the problem. Finish the repair."
+		_begin_repair()
 	_refresh_card()
 
 
@@ -852,11 +890,15 @@ func _on_choice(index: int) -> void:
 		return
 	Global.play_click()
 	var picked: int = _choice_order[index] if index < _choice_order.size() else index
+	var right := picked == int(problem["answer"])
 	if _first_pick < 0:
 		_first_pick = picked
-	var right := picked == int(problem["answer"])
+		if not right:
+			_record_attempt()            # now, so skipping or leaving cannot hide it
+			_refresh_card()              # this job pays nothing now
 	var b: Button = _choice_buttons[index]
 	if right:
+		_diagnosed = true
 		for c in _choice_buttons:
 			c.disabled = true
 		b.modulate = Color(0.5, 1.0, 0.6)
@@ -865,7 +907,6 @@ func _on_choice(index: int) -> void:
 		GameAudio.play("toggle_on", -6.0)
 		_begin_repair()
 	else:
-		_wrongs += 1
 		b.disabled = true
 		b.modulate = Color(1.0, 0.45, 0.45)
 		_dlg_feedback.text = "✘  Not quite, so this job earns no points. You can still fix it.  Hint: %s" % problem.get("hint", "")
@@ -881,13 +922,59 @@ func _on_choice(index: int) -> void:
 
 
 func _begin_repair() -> void:
+	_work = REPAIRS.make(host, problem, _touch)
+	if _work != null:
+		_start_work()
+		return
 	state = State.REPAIR
-	_fix_progress = 0.0
 	_dlg_choices.visible = false
 	_dlg_repair.visible = true
 	_dlg_fix_label.text = "🔧  %s" % problem.get("fix_label", "Repair")
-	_dlg_bar.value = 0.0
+	_dlg_bar.value = clampf(_fix_progress, 0.0, 1.0) * 100.0
 	_start_tool_prop()
+
+
+## The repair is done in the room: the dialog closes and the card says what to do next.
+func _start_work() -> void:
+	state = State.WORK
+	_close_dialog(false)
+	_work_spot = Vector3.INF
+	_work.call("start")
+	_show_toast("✔  That is the diagnosis. Now do it: %s." % problem.get("fix_label", "repair it"), 4.0)
+	_refresh_card()
+
+
+func _update_work(delta: float) -> void:
+	if _work == null or get_tree().paused:
+		return
+	var done: bool = _work.call("step", delta)
+	if String(_work.get("message")) != "":
+		_show_toast("⚠  " + String(_work.get("message")), 5.0)
+		_work.set("message", "")
+		GameAudio.play("error", -8.0)
+	if done:
+		_end_work()
+		_complete_job()
+		return
+	_card_line.text = String(_work.call("text"))
+	if _beacon:
+		# Out of the way of the hands: the ring and the smoke covered what is being repaired
+		_beacon.visible = _beacon_distance() > WORK_MARKER_RANGE and not bool(_work.call("hides_marker"))
+	var to: Vector3 = _work.call("spot")
+	if not to.is_equal_approx(_work_spot):
+		_work_spot = to
+		if to == Vector3.INF:
+			_clear_path()
+		else:
+			_draw_path_to(to)
+
+
+func _end_work() -> void:
+	if _work:
+		_work.call("stop")
+	_work = null
+	if _beacon and is_instance_valid(_beacon):
+		_beacon.visible = true
 
 
 func _update_repair(delta: float) -> void:
@@ -917,41 +1004,19 @@ func _complete_job() -> void:
 	state = State.DONE
 	_holding = false
 	_clear_path()
-	_close_dialog(false)
+	if _dialog and _dialog.visible:
+		_close_dialog(false)             # a real repair closed it before it began
 	_success_burst()
-	# Only a right first diagnosis earns points. The server grades the letter sent below (the first
-	# pick) and pays the graded job's fixed XP, so this matches what the profile will show.
-	var graded := _server_job(problem)
-	var pts: int = int(graded.get("points", 10)) if _wrongs == 0 else 0
+	if _attempt.is_empty():
+		_record_attempt()
+	var pts: int = int(_attempt["points"])
 	points_total += pts
 	_last_points = pts
 	jobs_done += 1
-	_streak = _streak + 1 if _wrongs == 0 else 0
+	_streak = _streak + 1 if _first_right() else 0
 	_best_streak = maxi(_best_streak, _streak)
 	GameAudio.play("success", -4.0)
 	GameAudio.vibrate(80)
-	var result := {
-		"session_id": Crypto.new().generate_random_bytes(12).hex_encode(),
-		"points": pts,
-		"bonus": 0,
-		"correct": 1 if _wrongs == 0 else 0,
-		"total": 1,
-		"time_seconds": (Time.get_ticks_msec() - _job_started_ms) / 1000.0,
-		"finished_at": int(Time.get_unix_time_from_system()),
-		"quiz_id": int(graded.get("quiz_id", 0)),
-		"user_id": Global.logged_in_user_id,
-		"answers": [{
-			"id": String(problem["id"]),
-			"db_id": int(graded.get("db_id", 0)),
-			"letter": _server_letter(graded),
-			"coc": String(problem["coc"]),
-			"category": "Random Quest",
-			"correct": _wrongs == 0,
-		}],
-	}
-	if Global.is_logged_in():
-		QuizHistory.record(result)
-		QuizSyncManager.submit(result)
 	var secs := (Time.get_ticks_msec() - _job_started_ms) / 1000.0
 	var pts_text := ("+%d points" % pts) if pts > 0 else "Fixed, but no points (first diagnosis was wrong)"
 	_show_toast("✅  %s   ·   %d s%s%s" % [pts_text, int(secs), ("   ·   🔥 streak x%d" % _streak) if _streak >= 2 else "", "\n(log in to save points)" if pts > 0 and not Global.is_logged_in() else ""], 4.0)
@@ -975,10 +1040,55 @@ func _complete_job() -> void:
 	if fading:
 		var tw := create_tween().set_parallel(true)
 		tw.tween_property(fading, "scale", Vector3.ZERO, 0.6)
-		tw.chain().tween_callback(_clear_fault)
+		tw.chain().tween_callback(_end_fade.bind(fading.get_instance_id()))
 	_refresh_card()
-	job_finished.emit(result)
-	get_tree().create_timer(3.0).timeout.connect(_finish_job)
+	job_finished.emit(_attempt)
+	get_tree().create_timer(3.0).timeout.connect(_finish_job.bind(_job_serial))
+
+
+## The marker of a finished job has shrunk away. After Next Job, _beacon may be the new job's already.
+func _end_fade(id: int) -> void:
+	if is_instance_valid(_beacon) and _beacon.get_instance_id() == id:
+		_clear_fault()
+		return
+	var old := instance_from_id(id) as Node
+	if old:
+		old.queue_free()
+
+
+## Only a right first diagnosis counts.
+func _first_right() -> bool:
+	return _first_pick == int(problem.get("answer", -1))
+
+
+## Writes this job's one graded attempt to the profile and sends it. The server grades the letter (the
+## first pick) and pays the graded job's fixed XP, so the points here match what the profile will show.
+## Every job pays every time: earning points by playing on is what this mode is for.
+func _record_attempt() -> void:
+	var graded := _server_job(problem)
+	var right := _first_right()
+	_attempt = {
+		"session_id": Crypto.new().generate_random_bytes(12).hex_encode(),
+		"points": int(graded.get("points", 10)) if right else 0,
+		"bonus": 0,
+		"correct": 1 if right else 0,
+		"total": 1,
+		"time_seconds": (Time.get_ticks_msec() - _job_started_ms) / 1000.0,
+		"finished_at": int(Time.get_unix_time_from_system()),
+		"quiz_id": int(graded.get("quiz_id", 0)),
+		"user_id": Global.logged_in_user_id,
+		"answers": [{
+			"id": String(problem["id"]),
+			"db_id": int(graded.get("db_id", 0)),
+			"letter": _server_letter(graded),
+			"coc": String(problem["coc"]),
+			"category": "Random Quest",
+			"correct": right,
+		}],
+	}
+	if Global.is_logged_in():
+		QuizHistory.record(_attempt)
+		QuizSyncManager.submit(_attempt)
 
 
 ## The job the server grades for `p`: itself, or the job named by its "grade_as". A job the server
@@ -999,11 +1109,12 @@ func _server_letter(graded: Dictionary) -> String:
 	var right := int(graded["answer"])
 	if String(graded["id"]) == String(problem["id"]):
 		return "ABCD"[_first_pick if _first_pick >= 0 else right]
-	return "ABCD"[right if _wrongs == 0 else (right + 1) % 4]
+	return "ABCD"[right if _first_right() else (right + 1) % 4]
 
 
-func _finish_job() -> void:
-	if state != State.DONE:
+## `serial`: the job this ends (the timer of a job that Next Job already ended does nothing).
+func _finish_job(serial: int = -1) -> void:
+	if state != State.DONE or (serial >= 0 and serial != _job_serial):
 		return
 	_clear_path()
 	_leaving = true
@@ -1013,7 +1124,17 @@ func _finish_job() -> void:
 	_refresh_card()
 
 
-## "Skip job": drop the current job without points and (in the dedicated mode) get a new one soon.
+## "Next Job": also right after a job, while the giver is still saying thank you.
+func _on_next_job() -> void:
+	Global.play_click()
+	if state == State.DONE:
+		TTSManager.stop()
+		_speech.visible = false
+		_finish_job()
+	start_job()
+
+
+## "Skip job": drop the current job without points (a wrong answer already given stays recorded) and (in the dedicated mode) get a new one soon.
 func skip_job() -> void:
 	if state in [State.IDLE, State.DONE]:
 		return
@@ -1022,6 +1143,7 @@ func skip_job() -> void:
 	_clear_path()
 	if _dialog and _dialog.visible:
 		_close_dialog(false)
+	_end_work()
 	_speech.visible = false
 	_unfreeze_after_briefing()
 	_clear_fault()
@@ -1124,9 +1246,7 @@ func _build_hud() -> void:
 	UITheme.button(_next_btn, &"primary", int(12 * big))
 	_next_btn.custom_minimum_size.y = 52 if _touch else 0
 	_next_btn.visible = false
-	_next_btn.pressed.connect(func():
-		Global.play_click()
-		start_job())
+	_next_btn.pressed.connect(_on_next_job)
 	row.add_child(_next_btn)
 
 	var bottom_wrap := VBoxContainer.new()
@@ -1286,6 +1406,10 @@ func _refresh_card() -> void:
 		return
 	_card.visible = (state != State.IDLE or dedicated) and not (_touch and _speech != null and _speech.visible)
 	_card_stats.text = "Jobs done: %d    Points: %d%s" % [jobs_done, points_total, ("    🔥 x%d" % _streak) if _streak >= 2 else ""]
+	if not problem.is_empty() and state != State.DONE:
+		# What this job pays, so the longer real repairs are worth taking; nothing after a wrong first answer
+		var missed := _first_pick >= 0 and not _first_right()
+		_card_stats.text += "    This job: %d points" % (0 if missed else int(_server_job(problem).get("points", 10)))
 	match state:
 		State.IDLE:
 			_card_title.text = "🔧  Random Quests"
@@ -1303,7 +1427,7 @@ func _refresh_card() -> void:
 			_card_line.text = "Listen to the problem."
 			_skip_btn.visible = true
 			if _next_btn: _next_btn.visible = false
-		State.FAULT, State.DIAGNOSE, State.REPAIR:
+		State.FAULT, State.DIAGNOSE, State.REPAIR, State.WORK:
 			_card_title.text = "🔧  %s   (%s)" % [problem["title"], problem["coc"]]
 			_skip_btn.visible = true
 			if _next_btn: _next_btn.visible = false
@@ -1331,6 +1455,7 @@ func _show_toast(msg: String, seconds: float) -> void:
 func _draw_path_to(target: Vector3) -> void:
 	_clear_path()
 	_path_active = true
+	_path_to = target
 	_path_flow_offset = 0.0
 	var pl := _player()
 	if pl == null or host == null:
@@ -1383,7 +1508,7 @@ func _animate_path(delta: float) -> void:
 		return
 	var start := pl.global_position
 	start.y = FLOOR_Y + 0.05
-	var end := _beacon.global_position
+	var end := _path_to
 	end.y = start.y
 	var dir := end - start
 	var dist := dir.length()

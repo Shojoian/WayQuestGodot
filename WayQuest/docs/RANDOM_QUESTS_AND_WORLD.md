@@ -3,7 +3,7 @@
 ## Random Quests (new mode)
 Mode select → **Random Quests** (`Global.is_random_quest = true`, same room as Free Build).
 `Scripts/random_quest/random_quest_manager.gd` runs the jobs; the problems live in `data/random_quests.json`
-(24 problems, at least one per COC 1.1 to 4.6). Add a problem by appending an object with the same keys.
+(30 problems, at least one for each of COC 1.1 to 1.5, 2.1 to 2.4, 3.1 to 3.5 and 4.1 to 4.6). Add a problem by appending an object with the same keys.
 
 A job runs like this:
 1. **Giver arrives**: Sophie, John or Marie (the problem names one) walks in from a clear spot and briefs you.
@@ -11,9 +11,31 @@ A job runs like this:
    `smoke`, `sparks`, `flicker`, `shake`, `overheat`, `blink` (link light), `unplug` (swinging cable).
 3. **Inspect**: walk close, press Interact (E) or tap *Inspect*, answer the diagnosis question.
    Wrong answers show a hint and the giver looks worried; the job pays its fixed XP when done.
-4. **Repair**: hold the button (or the Interact key) while a repair animation plays
-   (`wrench`, `cable`, `clean`, `swap`). The giver cheers when it is done.
+4. **Repair**: done for real in the room when the job has a `repair` (see below), else hold the button (or the
+   Interact key) while a repair animation plays (`wrench`, `cable`, `clean`, `swap`). The giver cheers when it is done.
 5. Each job is a one-question quiz in the database; XP is graded and paid by the server (see docs/backend/README.md). Answers are recorded with category *Random Quest*.
+
+Scoring rules:
+- Only the first answer is graded. A wrong one is recorded at once, so *Skip job* or leaving does not hide it.
+- *Not now* during the repair keeps the diagnosis and the progress: opening the job again goes on with the repair.
+- Every job is handed out once before any repeats, also across visits (from `QuizHistory`); a new round leaves out the last `ROUND_GAP` jobs.
+- Points are meant to be farmed here: every job pays each time its first answer is right, with no daily or one-time limit.
+- *Next Job* works as soon as a job is done.
+
+Real repairs (`Scripts/random_quest/random_quest_repairs.gd`, `State.WORK`): the dialog closes, the job card says the next
+step, and the path leads there. Put one of these in a job as `"repair"`:
+
+| `repair` | What the player does | Jobs | Points |
+|---|---|---|---|
+| `parts` | Sits at the workstation, takes the parts in `repair_parts` out of the PC (side panel first) and puts everything back | `rq-13-a`, `rq-14-b` (RAM) | 30 |
+| `dust` | Takes the brush or the air sprayer from the tool desk and cleans every dust zone; the side panel is off meanwhile | `rq-44-a` | 30 |
+| `crimp` | Makes a straight-through cable at the crimping table; a crossover is refused. The new cable goes to the job, so the table is ready again | `rq-21-a` | 50 |
+| `power_cycle` | Turns UPS_Main off, waits 8 s, turns it on again; too early starts over | `rq-45-b` | 20 |
+
+They pay more than the 10 to 15 points of the hold-button jobs, because they take longer. The server pays its own XP per
+job, so the database needs `docs/backend/update_random_quests.sql`. A `parts` job does not log a *PC Assembly*; crimping still
+logs *RJ45 Crimping* once per visit, as always. If the room cannot do a repair (a missing node), the hold button is used instead.
+The brush, air duster and cloth placed for COC 4 lie on the tool desk in this mode (`_place_random_quest_tools`).
 
 Jobs only run in the Random Quests mode (plain Free Build has none). *Skip job* drops the current one.
 New NPC animation clips for this: `cheer`, `worry`, `point` (in `LowPolyHumanoid`).

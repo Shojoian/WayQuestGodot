@@ -53,12 +53,16 @@ Godot.exe --headless --path . --script res://tools/gen_quiz_seed.gd --log-file g
 The server only grades questions it has rows for. A new question or job can skip the import: give it
 `"grade_as": "<id of an existing one in the same COC>"`. The game then sends that existing
 question's ids, with its right letter when the player is right and a wrong letter otherwise, so the
-XP and score on the account are correct; the server's own log shows the stand-in's title. Example:
-`rq-21-b` has `"grade_as": "rq-21-a"`.
+XP and score on the account are correct; the server's own log shows the stand-in's title. No job uses
+it right now; a new COC 2.1 job could have `"grade_as": "rq-21-a"`.
 
 Other edits that need no server change: shuffling and random order (the game always sends the
 letter of the original JSON order), and rewording question or choice text. Only moving which choice
 is correct for a question the server has (or adding one without `grade_as`) needs a new import.
+A changed `coc` tag counts in the game at once, but the website groups by the server's copy: update that too
+(`update_random_quests.sql` does it for the six Random Quest jobs that were moved to the right COC). The same goes for a
+job's `points`: the server pays its own `xp_reward`, so that file also raises the XP of the five real repairs.
+Step-by-step for the backend: `BACKEND_UPDATE_GUIDE.md`.
 Activity XP (`exp_log.php`) only accepts its own names: PC Assembly, RJ45 Crimping, OS Installation,
 quest 1, quest 2 (and rj45 / assembly / os).
 
