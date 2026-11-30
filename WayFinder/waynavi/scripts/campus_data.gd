@@ -61,6 +61,7 @@ var named_by_overlay_count := 0
 var extra_places: Array[Dictionary] = []
 ## Pathways drawn in the web admin: {id, name, a: [lat, lng], b: [lat, lng]}.
 var admin_paths: Array = []
+var base_paths_override: Array = []
 var node_labels: Dictionary = {}
 var paths: Array[Dictionary] = []
 var nodes: Dictionary = {}
@@ -323,6 +324,37 @@ func _parse_map_geojson(geo: Dictionary) -> void:
 ## pathway_latest.geojson: edges carry {id, from, to, distance_m, kind:"pathway"};
 ## the rest of the file is drawing leftovers (unnamed points and rings).
 func _parse_pathways_geojson(geo: Dictionary) -> void:
+	if not base_paths_override.is_empty():
+		var idx := 0
+		for bp in base_paths_override:
+			if typeof(bp) != TYPE_DICTIONARY or typeof(bp.get("a")) != TYPE_ARRAY or typeof(bp.get("b")) != TYPE_ARRAY:
+				continue
+			var a_ll: Array = bp["a"]
+			var b_ll: Array = bp["b"]
+			if a_ll.size() < 2 or b_ll.size() < 2:
+				continue
+			var pa := geo_to_px(float(a_ll[0]), float(a_ll[1]))
+			var pb := geo_to_px(float(b_ll[0]), float(b_ll[1]))
+			var a_id := "BP_%d_%d" % [roundi(pa.x), roundi(pa.y)]
+			var b_id := "BP_%d_%d" % [roundi(pb.x), roundi(pb.y)]
+			if not nodes.has(a_id):
+				nodes[a_id] = {"id": a_id, "type": "waypoint", "pos": pa, "pois": PackedStringArray()}
+			if not nodes.has(b_id):
+				nodes[b_id] = {"id": b_id, "type": "waypoint", "pos": pb, "pois": PackedStringArray()}
+			if a_id == b_id:
+				continue
+			idx += 1
+			var qa: Vector2 = nodes[a_id]["pos"]
+			var qb: Vector2 = nodes[b_id]["pos"]
+			paths.append({
+				"id": "bp_%d" % idx,
+				"from": a_id,
+				"to": b_id,
+				"dist": qa.distance_to(qb) * metres_per_pixel(),
+				"pts": PackedVector2Array([qa, qb]),
+			})
+		return
+
 	var edges: Array = []
 	for f in geo.get("features", []):
 		if typeof(f) != TYPE_DICTIONARY:
@@ -1061,7 +1093,20 @@ static func names_overlay_from_registry(json: String) -> String:
 		if typeof(p) == TYPE_DICTIONARY and bool(p.get("is_active", true)) \
 				and typeof(p.get("a")) == TYPE_ARRAY and typeof(p.get("b")) == TYPE_ARRAY:
 			walks.append({"id": int(p.get("id", 0)), "name": str(p.get("name", "")), "a": p["a"], "b": p["b"]})
-	return JSON.stringify({"buildings": list, "paths": walks}, "  ")
+	var base_walks: Array = []
+	for bp in doc.get("base_paths", []):
+		if typeof(bp) == TYPE_DICTIONARY and typeof(bp.get("a")) == TYPE_ARRAY and typeof(bp.get("b")) == TYPE_ARRAY:
+			base_walks.append({"a": bp["a"], "b": bp["b"]})
+	var base_bldgs: Array = []
+	for bb in doc.get("base_buildings", []):
+		if typeof(bb) == TYPE_DICTIONARY and typeof(bb.get("pts")) == TYPE_ARRAY:
+			base_bldgs.append({
+				"sid": str(bb.get("sid", "")),
+				"code": str(bb.get("code", "")),
+				"name": str(bb.get("name", "")),
+				"pts": bb["pts"],
+			})
+	return JSON.stringify({"buildings": list, "paths": walks, "base_paths": base_walks, "base_buildings": base_bldgs}, "  ")
 
 
 ## Hand-made names from the printed campus map (`data/building_names.json`).
@@ -1081,6 +1126,34 @@ func _apply_name_overlay(dir: String) -> void:
 	var walks: Variant = doc.get("paths", [])
 	if typeof(walks) == TYPE_ARRAY:
 		admin_paths = walks
+	var base_walks: Variant = doc.get("base_paths", [])
+	if typeof(base_walks) == TYPE_ARRAY:
+		base_paths_override = base_walks
+	var base_bldgs: Variant = doc.get("base_buildings", [])
+	if typeof(base_bldgs) == TYPE_ARRAY and not (base_bldgs as Array).is_empty():
+		var rebuilt: Array[Dictionary] = []
+		var next_id := 1
+		for bb in base_bldgs:
+			if typeof(bb) != TYPE_DICTIONARY or typeof(bb.get("pts")) != TYPE_ARRAY:
+				continue
+			var pts := PackedVector2Array()
+			for ll in bb["pts"]:
+				if typeof(ll) == TYPE_ARRAY and (ll as Array).size() >= 2:
+					pts.append(geo_to_px(float(ll[0]), float(ll[1])))
+			if pts.size() < 3:
+				continue
+			rebuilt.append({
+				"id": next_id,
+				"code": str(bb.get("code", "")),
+				"name": str(bb.get("name", "")),
+				"area_m2": _polygon_area(pts) * pow(metres_per_pixel(), 2.0),
+				"is_new": false,
+				"pts": pts,
+				"center": _polygon_center(pts),
+			})
+			next_id += 1
+		if not rebuilt.is_empty():
+			buildings = rebuilt
 	var list: Variant = doc.get("buildings", [])
 	if typeof(list) != TYPE_ARRAY:
 		return

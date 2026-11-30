@@ -15,12 +15,9 @@ extends Control
 var _unmuted := Vector2(100, 100) # music, sfx levels to restore after Mute All
 var _about: Control
 
-# offline photos: what is on disk, what is still queued, and what failed this run
-var _http: HTTPRequest
-var _queue: Array[String] = []
+# offline photos: what is on disk and total known places (synced via Global)
 var _saved := 0
 var _total := 0
-var _failed := 0
 
 func _ready() -> void:
 	%BtnBack.pressed.connect(_go_back)
@@ -40,6 +37,7 @@ func _ready() -> void:
 	check_haptics.toggled.connect(func(on: bool): Global.haptics_enabled = on)
 	check_contrast.toggled.connect(func(on: bool): Global.high_contrast = on)
 
+	Global.photo_preload_progress.connect(_on_preload_progress)
 	_count_saved()
 	_show_offline()
 
@@ -119,24 +117,19 @@ func _show_about() -> void:
 # --- offline photos -----------------------------------------------------------
 
 ## Every place photo the app knows about (the splash screen loads the places).
-func _photo_paths() -> Array[String]:
-	var out: Array[String] = []
-	for node in Global.nodes_data.values():
-		var p := str(node.get("photo_path", ""))
-		if p != "" and not out.has(p):
-			out.append(p)
-	return out
-
 func _count_saved() -> void:
-	var paths := _photo_paths()
-	_total = paths.size()
-	_saved = 0
-	for p in paths:
-		if Global.has_image_in_disk_cache(p):
-			_saved += 1
+	var counts := Global.get_photo_cache_counts()
+	_saved = counts.x
+	_total = counts.y
+
+func _on_preload_progress(cached_count: int, total_count: int) -> void:
+	_saved = cached_count
+	_total = total_count
+	_show_offline()
 
 func _show_offline() -> void:
-	var busy := not _queue.is_empty()
+	var busy := Global.is_photo_preload_busy()
+	var failed := Global.bg_photo_failed_count
 	var done := _total > 0 and _saved == _total
 	cache_progress.value = 100.0 * _saved / _total if _total > 0 else 0.0
 	cache_info.text = "Saved: %d / %d photos" % [_saved, _total] if _total > 0 else "Places not loaded"
@@ -148,42 +141,16 @@ func _show_offline() -> void:
 		btn_download.text = "Connect to the internet first"
 	elif done:
 		btn_download.text = "Campus Photos Downloaded"
-	elif _failed > 0:
-		btn_download.text = "%d failed, tap to retry" % _failed
+	elif failed > 0:
+		btn_download.text = "%d failed, tap to retry" % failed
 	else:
 		btn_download.text = "Download Campus Photos"
 
 func _on_download_photos() -> void:
-	if not _queue.is_empty():
+	if Global.is_photo_preload_busy():
 		return
-	for p in _photo_paths():
-		if not Global.has_image_in_disk_cache(p):
-			_queue.append(p)
-	_failed = 0
-	if _http == null:
-		_http = HTTPRequest.new()
-		_http.timeout = 25.0
-		add_child(_http)
-		_http.request_completed.connect(_on_photo_downloaded)
-	_next_photo()
-
-func _next_photo() -> void:
-	while not _queue.is_empty():
-		if _http.request(Global.get_pano_url(_queue[0])) == OK:
-			break
-		_queue.pop_front()
-		_failed += 1
+	Global.preload_all_photos_in_background()
 	_show_offline()
-
-func _on_photo_downloaded(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-	var path: String = _queue.pop_front()
-	# same 4 KB floor the disk cache uses to reject error pages
-	if result == HTTPRequest.RESULT_SUCCESS and code == 200 and body.size() > 4096:
-		Global.save_image_to_disk_cache(path, body)
-		_saved += 1
-	else:
-		_failed += 1
-	_next_photo()
 
 func _go_back() -> void:
 	Global.save_settings()

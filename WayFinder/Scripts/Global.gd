@@ -57,13 +57,32 @@ func cache_texture_in_memory(photo_path: String, tex: Texture2D) -> void:
 		if oldest_key != photo_path:
 			image_cache.erase(oldest_key)
 
-func save_image_to_disk_cache(photo_path: String, bytes: PackedByteArray) -> void:
-	if not DirAccess.dir_exists_absolute(CACHE_DIR):
-		DirAccess.make_dir_recursive_absolute(CACHE_DIR)
-	var disk_path = CACHE_DIR + photo_path
-	var f = FileAccess.open(disk_path, FileAccess.WRITE)
-	if f:
-		f.store_buffer(bytes)
+func is_valid_image_bytes(bytes: PackedByteArray) -> bool:
+	# Reject tiny responses (e.g. HTML error pages) and verify JPEG/PNG/WebP magic bytes.
+	if bytes.size() < 4096:
+		return false
+	var is_jpg := bytes[0] == 0xFF and bytes[1] == 0xD8 and bytes[2] == 0xFF
+	var is_png := bytes[0] == 0x89 and bytes[1] == 0x50 and bytes[2] == 0x4E and bytes[3] == 0x47
+	var is_webp := bytes.size() >= 12 and bytes.slice(0, 4).get_string_from_ascii() == "RIFF" and bytes.slice(8, 12).get_string_from_ascii() == "WEBP"
+	return is_jpg or is_png or is_webp
+
+func save_image_to_disk_cache(photo_path: String, bytes: PackedByteArray) -> bool:
+	if photo_path == "" or not is_valid_image_bytes(bytes):
+		return false
+	var disk_path := CACHE_DIR + photo_path
+	var parent_dir := disk_path.get_base_dir()
+	if not DirAccess.dir_exists_absolute(parent_dir):
+		DirAccess.make_dir_recursive_absolute(parent_dir)
+	var tmp_path := disk_path + ".tmp"
+	var f := FileAccess.open(tmp_path, FileAccess.WRITE)
+	if not f:
+		return false
+	f.store_buffer(bytes)
+	f.close()
+	if DirAccess.rename_absolute(tmp_path, disk_path) != OK:
+		DirAccess.remove_absolute(tmp_path)
+		return false
+	return true
 
 func load_image_from_disk_cache(photo_path: String) -> Texture2D:
 	if image_cache.has(photo_path):
@@ -83,17 +102,23 @@ func load_image_from_disk_cache(photo_path: String) -> Texture2D:
 	return null
 
 func has_image_in_disk_cache(photo_path: String) -> bool:
+	if photo_path == "":
+		return false
 	var disk_path = CACHE_DIR + photo_path
 	if not FileAccess.file_exists(disk_path):
 		return false
 	var f = FileAccess.open(disk_path, FileAccess.READ)
-	if f:
-		var sz = f.get_length()
-		f.close()
-		# Corrupted downloads or 404 HTML error responses are typically under 4KB
-		if sz < 4096:
-			DirAccess.remove_absolute(disk_path)
-			return false
+	if not f:
+		return false
+	var sz = f.get_length()
+	var header := f.get_buffer(12)
+	f.close()
+	var is_jpg := header.size() >= 3 and header[0] == 0xFF and header[1] == 0xD8 and header[2] == 0xFF
+	var is_png := header.size() >= 4 and header[0] == 0x89 and header[1] == 0x50 and header[2] == 0x4E and header[3] == 0x47
+	var is_webp := header.size() >= 12 and header.slice(0, 4).get_string_from_ascii() == "RIFF" and header.slice(8, 12).get_string_from_ascii() == "WEBP"
+	if sz < 4096 or not (is_jpg or is_png or is_webp):
+		DirAccess.remove_absolute(disk_path)
+		return false
 	return true
 
 func save_json_caches() -> void:
@@ -168,6 +193,10 @@ var _bg_photo_http: HTTPRequest = null
 var _bg_photo_queue: Array[String] = []
 var _bg_photo_busy: bool = false
 var _bg_photo_current_path: String = ""
+var bg_photo_failed_count: int = 0
+
+func is_photo_preload_busy() -> bool:
+	return _bg_photo_busy or not _bg_photo_queue.is_empty()
 
 func get_photo_cache_counts() -> Vector2i:
 	var seen := {}
@@ -215,6 +244,7 @@ func clear_all_caches() -> void:
 func preload_all_photos_in_background() -> void:
 	if _bg_photo_busy:
 		return
+	bg_photo_failed_count = 0
 	_bg_photo_queue.clear()
 	for node in nodes_data.values():
 		var p := str(node.get("photo_path", ""))
@@ -242,13 +272,14 @@ func _pump_bg_photo_sync() -> void:
 	_bg_photo_current_path = _bg_photo_queue.pop_front()
 	var err = _bg_photo_http.request(get_pano_url(_bg_photo_current_path))
 	if err != OK:
+		bg_photo_failed_count += 1
 		_bg_photo_busy = false
 		_bg_photo_current_path = ""
 		_pump_bg_photo_sync()
 
 func _on_bg_photo_received(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-	if result == HTTPRequest.RESULT_SUCCESS and response_code == 200 and body.size() > 4096 and _bg_photo_current_path != "":
-		save_image_to_disk_cache(_bg_photo_current_path, body)
+	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200 or not save_image_to_disk_cache(_bg_photo_current_path, body):
+		bg_photo_failed_count += 1
 	var counts := get_photo_cache_counts()
 	photo_preload_progress.emit(counts.x, counts.y)
 	_bg_photo_busy = false

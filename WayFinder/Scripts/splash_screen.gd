@@ -195,6 +195,26 @@ func _start_preloading() -> void:
 	)
 	nodes_req.request(Global.api_base_url + "api.php")
 
+	var waynavi_req := HTTPRequest.new()
+	waynavi_req.timeout = 8.0
+	add_child(waynavi_req)
+	waynavi_req.request_completed.connect(func(res: int, code: int, _hdrs: PackedStringArray, body: PackedByteArray):
+		if is_instance_valid(waynavi_req):
+			waynavi_req.queue_free()
+		if res != HTTPRequest.RESULT_SUCCESS or code != 200:
+			return
+		var text := CampusData.names_overlay_from_registry(body.get_string_from_utf8())
+		if text == "":
+			return
+		if FileAccess.file_exists(CampusData.NAMES_CACHE) and FileAccess.get_file_as_string(CampusData.NAMES_CACHE) == text:
+			return
+		var f := FileAccess.open(CampusData.NAMES_CACHE, FileAccess.WRITE)
+		if f != null:
+			f.store_string(text)
+			f.close()
+	)
+	waynavi_req.request(CampusData.NAMES_URL + "&cb=" + str(int(Time.get_unix_time_from_system())))
+
 func _on_nodes_fetched(req: HTTPRequest, result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	if is_instance_valid(req):
 		req.queue_free()

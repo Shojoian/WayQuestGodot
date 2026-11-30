@@ -269,7 +269,7 @@ func _sync_names() -> void:
 	http.timeout = 8.0
 	add_child(http)
 	http.request_completed.connect(_on_names_done.bind(http))
-	if http.request(CampusData.NAMES_URL) != OK:
+	if http.request(CampusData.NAMES_URL + "&cb=" + str(int(Time.get_unix_time_from_system()))) != OK:
 		http.queue_free()
 
 
