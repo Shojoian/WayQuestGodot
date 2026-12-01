@@ -26,9 +26,10 @@ func _ready() -> void:
 	Global.load_json_caches()
 
 	# Ask for GPS on first open, not only when WayNavi is opened.
+	# Note: JNISingleton.has_method() always returns false in Godot 4 for Java plugin methods.
 	if Engine.has_singleton("WayFinderSensors"):
 		var sensors := Engine.get_singleton("WayFinderSensors")
-		if sensors.has_method("requestLocationPermission"):
+		if sensors != null:
 			sensors.call("requestLocationPermission")
 
 	# Start fully invisible
@@ -197,7 +198,7 @@ func _start_preloading() -> void:
 
 	var waynavi_req := HTTPRequest.new()
 	waynavi_req.timeout = 8.0
-	add_child(waynavi_req)
+	Global.add_child(waynavi_req)
 	waynavi_req.request_completed.connect(func(res: int, code: int, _hdrs: PackedStringArray, body: PackedByteArray):
 		if is_instance_valid(waynavi_req):
 			waynavi_req.queue_free()
@@ -213,7 +214,8 @@ func _start_preloading() -> void:
 			f.store_string(text)
 			f.close()
 	)
-	waynavi_req.request(CampusData.NAMES_URL + "&cb=" + str(int(Time.get_unix_time_from_system())))
+	if waynavi_req.request(CampusData.NAMES_URL + "&cb=" + str(int(Time.get_unix_time_from_system()))) != OK:
+		waynavi_req.queue_free()
 
 func _on_nodes_fetched(req: HTTPRequest, result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	if is_instance_valid(req):

@@ -336,6 +336,9 @@ var tutorial_backup_asm_mgr: Dictionary = {}
 var active_pano_spheres: Array = []
 var view_mode: String = ""
 var initial_nav_mode: String = "wayfinder"
+var resume_cached_mode: bool = false
+var cached_nav_session: Dictionary = {}
+const NAV_SESSION_CACHE_PATH := "user://nav_session_cache.json"
 var player_position: Vector3 = Vector3.ZERO
 
 # --- OS / BIOS SIMULATION STATE VARIABLES ---
@@ -908,3 +911,26 @@ func change_scene_smooth(target_path: String, fade_out_time: float = 0.4, fade_i
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN).finished
 	
 	fade_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func save_nav_session(session: Dictionary) -> void:
+	cached_nav_session = session.duplicate(true)
+	var f := FileAccess.open(NAV_SESSION_CACHE_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(cached_nav_session))
+
+
+func load_nav_session() -> Dictionary:
+	if cached_nav_session.is_empty() and FileAccess.file_exists(NAV_SESSION_CACHE_PATH):
+		var f := FileAccess.open(NAV_SESSION_CACHE_PATH, FileAccess.READ)
+		if f != null:
+			var parsed: Variant = JSON.parse_string(f.get_as_text())
+			if parsed is Dictionary:
+				cached_nav_session = parsed
+	return cached_nav_session
+
+
+func clear_nav_session() -> void:
+	cached_nav_session = {}
+	if FileAccess.file_exists(NAV_SESSION_CACHE_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(NAV_SESSION_CACHE_PATH))

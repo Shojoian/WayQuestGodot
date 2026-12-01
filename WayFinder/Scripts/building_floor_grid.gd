@@ -98,15 +98,15 @@ func configure_section(offices: Array[Dictionary], active_office_id: String = ""
 		_office_map[o_key] = {"office": o, "info": o_info}
 		_office_order.append(o_key)
 
-		var wrap := VBoxContainer.new()
-		wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		wrap.add_theme_constant_override("separation", 4)
-		add_child(wrap)
+		var grid_wrap := VBoxContainer.new()
+		grid_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid_wrap.add_theme_constant_override("separation", 4)
+		add_child(grid_wrap)
 
 		var hdr := HBoxContainer.new()
 		hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		hdr.add_theme_constant_override("separation", 8)
-		wrap.add_child(hdr)
+		grid_wrap.add_child(hdr)
 
 		var bld_lbl := Label.new()
 		bld_lbl.text = str(o.get("name", ""))
@@ -130,7 +130,7 @@ func configure_section(offices: Array[Dictionary], active_office_id: String = ""
 
 		var frame := _build_building_frame(o_info, o, o_key)
 		if frame != null:
-			wrap.add_child(frame)
+			grid_wrap.add_child(frame)
 
 	_add_status_label()
 	set_highlighted_office_room(active_office_id, highlight_room)

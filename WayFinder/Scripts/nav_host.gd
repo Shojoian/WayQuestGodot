@@ -75,8 +75,14 @@ func _ready() -> void:
 	_build_switcher_ui()
 	Global.orientation_changed.connect(_on_orientation_changed)
 
+	var session := Global.load_nav_session()
 	var start_mode := Global.initial_nav_mode if Global.initial_nav_mode in ["wayfinder", "waynavi"] else "wayfinder"
+	if Global.resume_cached_mode and session.get("mode", "") in ["wayfinder", "waynavi"]:
+		start_mode = str(session["mode"])
+	Global.resume_cached_mode = false
 	set_mode(start_mode, false)
+	if not session.is_empty():
+		call_deferred("_restore_nav_session", session)
 	if not Global.has_seen_intro or Global.replay_intro:
 		Global.replay_intro = false
 		call_deferred("_start_onboarding_tutorial")
@@ -400,6 +406,8 @@ func _setup_startup_gps_listener() -> void:
 	if gps_node != null:
 		# Keep GpsService alive even while WayNavi UI is paused in 360° mode.
 		gps_node.process_mode = Node.PROCESS_MODE_ALWAYS
+		if gps_node.has_signal("fix_changed") and not gps_node.fix_changed.is_connected(_on_startup_gps_fix):
+			gps_node.fix_changed.connect(_on_startup_gps_fix)
 	var voice_node := waynavi.get("_voice") as Node
 	if voice_node != null:
 		# Keep VoiceGuide and its AudioStreamPlayers alive while WayNavi UI is paused in 360° mode.
@@ -415,12 +423,18 @@ func _try_initial_gps_snap() -> void:
 		return
 	if not is_instance_valid(wayfinder) or not is_instance_valid(waynavi):
 		return
-	if wayfinder.nodes_data.is_empty():
+	if wayfinder.nodes_data.is_empty() or waynavi.get("data") == null:
 		return
-	var src := waynavi.get("map") as CampusMapView
-	if src == null or not src.gps_valid or not bool(waynavi.get("_on_campus")):
+	var gps_node := waynavi.get("gps") as Node
+	if gps_node == null or not gps_node.has_method("current"):
 		return
-	var nid := _find_nearest_wayfinder_node_to_px(src.gps_px)
+	var fix: Dictionary = gps_node.current()
+	if not bool(fix.get("valid", false)) or str(fix.get("source", "")) == "demo":
+		return
+	var px: Vector2 = waynavi.data.geo_to_px(float(fix.get("lat", 0.0)), float(fix.get("lng", 0.0)))
+	if waynavi.data.distance_to_campus_m(px) > 250.0:
+		return
+	var nid := _find_nearest_wayfinder_node_to_px(px)
 	if nid == -1:
 		return
 	_initial_gps_snapped = true
@@ -808,6 +822,7 @@ func _on_wayfinder_map_pressed() -> void:
 
 
 func _exit_tree() -> void:
+	_save_nav_session()
 	var vp := get_viewport()
 	if vp:
 		vp.disable_3d = false
@@ -818,6 +833,74 @@ func _exit_tree() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		_handle_back()
+	elif what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_save_nav_session()
+
+
+func _save_nav_session() -> void:
+	var session := {
+		"mode": _active_mode,
+		"node_id": -1,
+		"yaw": 0.0,
+		"pitch": 0.0,
+		"wf_dest_id": -1,
+		"wn_dest_id": "",
+		"wn_dest_name": "",
+		"wn_dest_node": "",
+		"wn_target_room": "",
+	}
+	if is_instance_valid(wayfinder):
+		var nid: int = wayfinder.loading_node_id if wayfinder.loading_node_id != -1 else wayfinder.current_node_id
+		session["node_id"] = nid
+		session["yaw"] = wayfinder.target_yaw
+		session["pitch"] = wayfinder.target_pitch
+		if wayfinder.route_navigator and not wayfinder.route_navigator.route.is_empty():
+			session["wf_dest_id"] = wayfinder.route_navigator.destination_id
+	if is_instance_valid(waynavi):
+		var dest_val = waynavi.get("_dest")
+		if dest_val is Dictionary and not dest_val.is_empty() and not bool(waynavi.get("_arrived")):
+			session["wn_dest_id"] = str(dest_val.get("id", ""))
+			session["wn_dest_name"] = str(dest_val.get("name", ""))
+			session["wn_dest_node"] = str(dest_val.get("node", ""))
+			session["wn_target_room"] = str(waynavi.get("_target_room"))
+	Global.save_nav_session(session)
+
+
+func _restore_nav_session(session: Dictionary) -> void:
+	var restored_nid := -1
+	var nid := int(session.get("node_id", -1))
+	if is_instance_valid(wayfinder) and nid != -1 and wayfinder.nodes_data.has(nid):
+		_initial_gps_snapped = true
+		restored_nid = nid
+		if nid != wayfinder.current_node_id:
+			wayfinder.load_location(nid)
+		wayfinder.target_yaw = float(session.get("yaw", wayfinder.target_yaw))
+		wayfinder.target_pitch = float(session.get("pitch", wayfinder.target_pitch))
+		var wf_dest := int(session.get("wf_dest_id", -1))
+		if wf_dest != -1 and wf_dest != restored_nid and wayfinder.nodes_data.has(wf_dest) and wayfinder.route_navigator:
+			wayfinder.route_navigator.start_route(wf_dest, restored_nid)
+	var wn_dest_id := str(session.get("wn_dest_id", ""))
+	var wn_dest_name := str(session.get("wn_dest_name", ""))
+	var wn_dest_node := str(session.get("wn_dest_node", ""))
+	var wn_target_room := str(session.get("wn_target_room", ""))
+	if wn_dest_id != "" and is_instance_valid(waynavi) and waynavi.get("data") != null:
+		var d: CampusData = waynavi.data
+		var office: Dictionary = {}
+		for o in d.offices:
+			if str(o.get("id", "")) == wn_dest_id or (wn_dest_name != "" and str(o.get("name", "")) == wn_dest_name):
+				office = o
+				break
+		if office.is_empty() and wn_dest_node != "" and d.nodes.has(wn_dest_node):
+			office = {
+				"id": wn_dest_id,
+				"name": wn_dest_name if wn_dest_name != "" else "Destination",
+				"node": wn_dest_node,
+				"pos": d.nodes[wn_dest_node]["pos"],
+			}
+		if not office.is_empty() and waynavi.has_method("_select_office"):
+			waynavi._select_office(office, true)
+			if wn_target_room != "" and waynavi.has_method("set_target_room"):
+				waynavi.set_target_room(wn_target_room)
 
 
 func _handle_back() -> void:
@@ -873,8 +956,12 @@ func set_mode(mode: String, animate: bool = true) -> void:
 		waynavi_layer.visible = not is_360
 		waynavi.visible = not is_360
 		waynavi.process_mode = Node.PROCESS_MODE_DISABLED if is_360 else Node.PROCESS_MODE_INHERIT
-		if is_360 and "follow_360" in waynavi:
-			waynavi.follow_360 = true
+		if "follow_360" in waynavi:
+			waynavi.follow_360 = is_360
+		if not is_360:
+			var gps_fix_dict = waynavi.get("_gps_fix")
+			if gps_fix_dict is Dictionary and not gps_fix_dict.is_empty() and waynavi.has_method("_on_gps_fix"):
+				waynavi._on_gps_fix(gps_fix_dict)
 	if is_360:
 		_last_synced_360_nid = -1
 		if is_instance_valid(wayfinder) and wayfinder.route_navigator and wayfinder.route_navigator.has_method("set_voice_enabled"):

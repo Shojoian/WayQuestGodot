@@ -182,6 +182,7 @@ var _evac_areas: Array = []
 var _evac_on := false
 var _evac_btn: Button
 var _evac_http: HTTPRequest
+var _evac_flash_tween: Tween = null
 ## Key of the walkway the route's first (partial) leg runs along.
 var _route_start_edge := ""
 ## The magnet's walkway counts as the route within this of the drawn line
@@ -249,6 +250,7 @@ func _ready() -> void:
 	arrival_tick.timeout.connect(_on_arrival_tick)
 	add_child(arrival_tick)
 	var poll := Timer.new()
+	poll.process_mode = Node.PROCESS_MODE_ALWAYS
 	poll.wait_time = NAMES_POLL_S
 	poll.autostart = true
 	poll.timeout.connect(_sync_names)
@@ -266,6 +268,7 @@ func _process(delta: float) -> void:
 ## is open, otherwise once the route is cleared.
 func _sync_names() -> void:
 	var http := HTTPRequest.new()
+	http.process_mode = Node.PROCESS_MODE_ALWAYS
 	http.timeout = 8.0
 	add_child(http)
 	http.request_completed.connect(_on_names_done.bind(http))
@@ -733,7 +736,9 @@ func _build_ui() -> void:
 	_recenter_btn.visible = false
 	_zoom_col.add_child(_recenter_btn)
 	# evacuation areas stay hidden until this is pressed
-	_evac_btn = _map_tool(ICON_SAFETY, "Safety", "Evacuation areas", _toggle_evac)
+	_evac_btn = _map_tool(ICON_SAFETY, "Evacuation area", "Evacuation areas", _toggle_evac)
+	_evac_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_evac_btn.add_theme_font_size_override("font_size", 13)
 	_zoom_col.add_child(_evac_btn)
 	_zoom_col.add_child(_map_tool(ICON_PIN, "Find Me", "Show where I am", _locate))
 	# zoom in / out share one tile, split by a thin gap
@@ -1302,7 +1307,39 @@ func _show_destination_only(target: String) -> void:
 
 ## The door a building is walked to. The choice is sticky (DoorPick) so passing
 ## a four-door building does not make the route jump entrance three times.
+func _open_building_interior_node(office: Dictionary) -> String:
+	if data == null or not office.has("pos"):
+		return ""
+	var pos: Vector2 = office["pos"]
+	var open_b: Dictionary = {}
+	for b in data.buildings:
+		var pts: PackedVector2Array = b["pts"]
+		if pts.size() >= 3 and (b["center"] == pos or Geometry2D.is_point_in_polygon(pos, pts)):
+			var surface := str(b.get("surface", "solid"))
+			if surface == "open" or surface == "covered_open":
+				open_b = b
+			break
+	if open_b.is_empty():
+		return ""
+	var bpts: PackedVector2Array = open_b["pts"]
+	var center: Vector2 = open_b["center"]
+	var best := ""
+	var best_d2 := INF
+	for nid in data.nodes:
+		var np: Vector2 = data.nodes[nid]["pos"]
+		if not Geometry2D.is_point_in_polygon(np, bpts):
+			continue
+		var d2 := np.distance_squared_to(center)
+		if d2 < best_d2:
+			best_d2 = d2
+			best = str(nid)
+	return best
+
+
 func _resolve_door(office: Dictionary) -> String:
+	var interior := _open_building_interior_node(office)
+	if interior != "":
+		return interior
 	var ents: Array = office.get("entrances", [])
 	if ents.is_empty():
 		return str(office["node"])
@@ -2344,8 +2381,11 @@ func _check_arrival(immediate: bool = false) -> void:
 	# the circle: the walker has to be at the door itself
 	if _magnet.engaged() and not _magnet_on_route():
 		acc = 0.0
-	var d: float = _walker_px().distance_to(data.nodes[_goal_node]["pos"]) \
-		* data.metres_per_pixel()
+	var walker := _walker_px()
+	var mpp := data.metres_per_pixel()
+	var d: float = walker.distance_to(data.nodes[_goal_node]["pos"]) * mpp
+	if _open_building_interior_node(_dest) == "":
+		d = minf(d, _distance_to_entrance_paths_m(walker, mpp))
 	var left := _remaining_m() if _route_total > 0.0 else INF
 	var inside := Guide.arrival_hit(d, acc)
 	if not inside and _snapped and left <= Guide.ARRIVE_ROUTE_LEFT_M:
@@ -2357,6 +2397,28 @@ func _check_arrival(immediate: bool = false) -> void:
 	_arrive_streak = Guide.arrival_update(_arrive_streak, inside)
 	if inside and (immediate or _arrive_streak >= Guide.ARRIVE_FIXES):
 		_set_arrived()
+
+
+func _distance_to_entrance_paths_m(walker: Vector2, mpp: float) -> float:
+	var best_px := INF
+	var doors: Array = []
+	var ent_list: Variant = _dest.get("entrances", _dest.get("entrance_nodes", []))
+	if ent_list is Array:
+		for ent in ent_list:
+			var eid := str(ent)
+			doors.append(eid)
+			if data.nodes.has(eid):
+				best_px = minf(best_px, walker.distance_to(data.nodes[eid]["pos"]))
+	if not doors.is_empty():
+		for p in data.paths:
+			if not bool(p.get("entrance", false)):
+				continue
+			if str(p.get("from", "")) in doors or str(p.get("to", "")) in doors:
+				var pts: PackedVector2Array = p["pts"]
+				for i in range(1, pts.size()):
+					var closest := Geometry2D.get_closest_point_to_segment(walker, pts[i - 1], pts[i])
+					best_px = minf(best_px, walker.distance_to(closest))
+	return best_px * mpp
 
 
 ## Fires once: card, toast and a short buzz. The step list is retired because
@@ -2462,7 +2524,7 @@ func _on_evac_done(result: int, code: int, _headers: PackedStringArray,
 	if _evac_http != null:
 		_evac_http.queue_free()
 		_evac_http = null
-	_evac_btn.text = "Safety"
+	_evac_btn.text = "Evacuation area"
 	var areas: Variant = null
 	if result == HTTPRequest.RESULT_SUCCESS and code == 200:
 		areas = data.evac_areas_from_json(body.get_string_from_utf8())
@@ -2481,10 +2543,13 @@ func _on_evac_done(result: int, code: int, _headers: PackedStringArray,
 
 
 func _set_evac_visible(on: bool) -> void:
+	if _evac_flash_tween != null and _evac_flash_tween.is_valid():
+		_evac_flash_tween.kill()
 	_evac_on = on
 	# a light green: C_GOOD was unreadable on the blue glass button
 	for state in ["font_color", "font_hover_color", "font_pressed_color"]:
 		_evac_btn.add_theme_color_override(state, C_EVAC_ON if on else C_TEXT)
+	map.evac_alpha = 1.0
 	map.evac_areas = _evac_areas if on else []
 	map.queue_redraw()
 	if on and not map.follow:
@@ -2522,6 +2587,28 @@ func _find_nearest_evac() -> void:
 	_select_office({"id": "evac_%d" % int(best["id"]), "name": str(best["name"]),
 		"node": best_node, "pos": best["center"], "poly": best["poly"]}, true)
 	_voice.say("Going to " + str(best["name"]), true)
+	_flash_and_hide_evac()
+
+
+func _flash_and_hide_evac() -> void:
+	if not _evac_on or map == null:
+		return
+	if _evac_flash_tween != null and _evac_flash_tween.is_valid():
+		_evac_flash_tween.kill()
+	map.evac_alpha = 1.0
+	_evac_flash_tween = create_tween()
+	for _i in 2:
+		_evac_flash_tween.tween_method(func(a: float) -> void:
+			map.evac_alpha = a
+			map.queue_redraw(), 1.0, 0.15, 0.22)
+		_evac_flash_tween.tween_method(func(a: float) -> void:
+			map.evac_alpha = a
+			map.queue_redraw(), 0.15, 1.0, 0.22)
+	_evac_flash_tween.tween_method(func(a: float) -> void:
+		map.evac_alpha = a
+		map.queue_redraw(), 1.0, 0.0, 0.35)
+	_evac_flash_tween.tween_callback(func() -> void:
+		_set_evac_visible(false))
 
 
 ## The walkway vertex an area is walked to: for a drawn area, the vertex inside
@@ -2716,6 +2803,7 @@ func _gps_detail() -> String:
 func _clear_route(stop_voice: bool = true) -> void:
 	var need_reload := _names_stale
 	_names_stale = false
+	var was_evac := str(_dest.get("id", "")).begins_with("evac_")
 	_dest = {}
 	_target_room = ""
 	_route_ids = []
@@ -2753,6 +2841,8 @@ func _clear_route(stop_voice: bool = true) -> void:
 		map.dest_text = ""
 		map.route_progress = 0.0
 		map.queue_redraw()
+	if was_evac and _evac_on:
+		_set_evac_visible(false)
 	if need_reload:
 		_reload_campus_data()
 	else:
@@ -2925,11 +3015,11 @@ func _toast_msg(text: String) -> void:
 	if _toast == null:
 		return
 	_toast.text = text
-	var wrap := _toast.get_parent() as Control
-	if wrap == null:
+	var toast_wrap := _toast.get_parent() as Control
+	if toast_wrap == null:
 		return
-	wrap.modulate.a = 0.0
+	toast_wrap.modulate.a = 0.0
 	var tw := create_tween()
-	tw.tween_property(wrap, "modulate:a", 1.0, 0.15)
+	tw.tween_property(toast_wrap, "modulate:a", 1.0, 0.15)
 	tw.tween_interval(1.6)
-	tw.tween_property(wrap, "modulate:a", 0.0, 0.4)
+	tw.tween_property(toast_wrap, "modulate:a", 0.0, 0.4)

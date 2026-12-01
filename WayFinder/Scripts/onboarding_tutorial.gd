@@ -56,7 +56,7 @@ func _build_steps() -> void:
 		{
 			"mode": "wayfinder",
 			"title": "360° Campus View",
-			"body": "Drag or swipe anywhere to look around 360°, pinch or scroll to zoom, and tap glowing ground arrows to walk between campus spots.",
+			"body": "Drag or swipe anywhere to look around 360°, pinch or scroll to zoom, and tap glowing ground arrows to walk between campus spots.\n\nNote: Campus nodes are still downloading in the background, so loading the 360° node images may take a while.",
 			"hint": "Try dragging to look around, then tap Next.",
 			"target": Callable(self, "_target_none"),
 			"advance_on_press": false,

@@ -25,6 +25,7 @@ func _ready() -> void:
 func _on_start_pressed() -> void:
 	Global.stop_music()
 	Global.initial_nav_mode = "wayfinder"
+	Global.resume_cached_mode = true
 	get_tree().change_scene_to_file("res://scenes/wayquest_nav.tscn")
 
 func _on_modes_pressed() -> void:
@@ -70,5 +71,6 @@ func _add_tutorial_button() -> void:
 func _open_tutorial() -> void:
 	Global.stop_music()
 	Global.initial_nav_mode = "wayfinder"
+	Global.resume_cached_mode = false
 	Global.replay_intro = true
 	get_tree().change_scene_to_file("res://scenes/wayquest_nav.tscn")

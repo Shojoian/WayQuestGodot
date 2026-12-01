@@ -129,6 +129,7 @@ var _rotating := false
 var show_ids := false
 ## Evacuation areas drawn in green ({name, center, poly}); empty hides them.
 var evac_areas: Array = []
+var evac_alpha: float = 1.0
 ## Text for the highlighted destination; empty falls back to the node's own name.
 var dest_text := ""
 
@@ -702,6 +703,11 @@ func _draw() -> void:
 			draw_colored_polygon(PackedVector2Array([a, b, c]), C_CAMPUS)
 		draw_polyline(_closed(data.campus_poly), C_CAMPUS_EDGE, 3.0 / zoom, true)
 
+	# --- open / covered ground with the user inside: draw before walkways so interior paths show
+	for b in data.buildings:
+		if _is_open_with_user_inside(b):
+			_draw_building(b, view_rect_padded, show_image)
+
 	# --- walkways: casing then fill
 	for p in data.paths:
 		var pts: PackedVector2Array = p["pts"]
@@ -718,59 +724,17 @@ func _draw() -> void:
 			draw_polyline(pts, C_PATH_CASE, 9.0 / zoom, true)
 			draw_polyline(pts, C_PATH, 6.0 / zoom, true)
 
-	# --- buildings
+	# --- solid buildings (and open/covered areas when user is outside) hide walkways behind them
 	for b in data.buildings:
-		var pts2: PackedVector2Array = b["pts"]
-		var r2 := Rect2(b["center"], Vector2.ZERO).grow(40.0)
-		if not view_rect_padded.intersects(r2):
-			continue
-		var idx := _tris_for(b["id"], pts2)
-		# A covered court / shed is walk-through: tinted ground with a broken
-		# outline, never a solid block that reads like a wall.
-		var surface := str(b.get("surface", "solid"))
-		var covered := surface == "covered_open"
-		var ground := surface == "open"
-		var fill := C_BLD
-		var edge := C_BLD_EDGE
-		if covered:
-			fill = C_COVERED
-			edge = C_COVERED_EDGE
-		elif ground:
-			fill = C_OPEN_GROUND
-			edge = C_OPEN_GROUND_EDGE
-		if show_image:
-			# over imagery a wash plus a bright edge marks the footprint without
-			# hiding the roof the picture already shows
-			fill = C_SAT_BLD
-			edge = C_SAT_BLD_EDGE
-			if covered:
-				fill = C_SAT_COVERED
-				edge = C_SAT_COVERED_EDGE
-		else:
-			if not covered and not ground:
-				var shadow := PackedVector2Array()
-				for q in pts2:
-					shadow.append(q + Vector2(1.5, 2.5))
-				for i in range(0, idx.size(), 3):
-					draw_colored_polygon(PackedVector2Array([
-						shadow[idx[i]], shadow[idx[i + 1]], shadow[idx[i + 2]]]),
-						Color(0.1, 0.13, 0.18, 0.10))
-		for i in range(0, idx.size(), 3):
-			draw_colored_polygon(PackedVector2Array([
-				pts2[idx[i]], pts2[idx[i + 1]], pts2[idx[i + 2]]]), fill)
-		if show_image:
-			draw_polyline(_closed(pts2), C_SAT_EDGE_CASE, 4.2 / zoom, true)
-		if covered:
-			_closed_dashed(pts2, edge, 1.8 / zoom, 5.5 / zoom)
-		else:
-			draw_polyline(_closed(pts2), edge, (1.8 if show_image else 1.6) / zoom, true)
+		if not _is_open_with_user_inside(b):
+			_draw_building(b, view_rect_padded, show_image)
 
 	# --- evacuation areas (only while the user has them switched on)
 	for ev in evac_areas:
 		var epoly: PackedVector2Array = ev["poly"]
 		if epoly.size() >= 3:
-			draw_colored_polygon(epoly, Color(C_EVAC, 0.3))
-			draw_polyline(_closed(epoly), C_EVAC, 3.0 / zoom, true)
+			draw_colored_polygon(epoly, Color(C_EVAC, 0.3 * evac_alpha))
+			draw_polyline(_closed(epoly), Color(C_EVAC, evac_alpha), 3.0 / zoom, true)
 
 	# --- route (revealed by route_progress, so a new route draws itself on)
 	if route_pts.size() > 1:
@@ -811,18 +775,75 @@ func _draw() -> void:
 	_draw_evac_labels()
 
 
+func _is_open_with_user_inside(b: Dictionary) -> bool:
+	var surface := str(b.get("surface", "solid"))
+	if surface != "open" and surface != "covered_open":
+		return false
+	if not gps_valid:
+		return false
+	var pts: PackedVector2Array = b["pts"]
+	return pts.size() >= 3 and Geometry2D.is_point_in_polygon(gps_px, pts)
+
+
+func _draw_building(b: Dictionary, view_rect_padded: Rect2, show_image: bool) -> void:
+	var pts2: PackedVector2Array = b["pts"]
+	if pts2.is_empty():
+		return
+	var r2 := Rect2(pts2[0], Vector2.ZERO)
+	for q in pts2:
+		r2 = r2.expand(q)
+	if not view_rect_padded.intersects(r2):
+		return
+	var idx := _tris_for(b["id"], pts2)
+	var surface := str(b.get("surface", "solid"))
+	var covered := surface == "covered_open"
+	var ground := surface == "open"
+	var fill := C_BLD
+	var edge := C_BLD_EDGE
+	if covered:
+		fill = C_COVERED
+		edge = C_COVERED_EDGE
+	elif ground:
+		fill = C_OPEN_GROUND
+		edge = C_OPEN_GROUND_EDGE
+	if show_image:
+		fill = C_SAT_BLD
+		edge = C_SAT_BLD_EDGE
+		if covered:
+			fill = C_SAT_COVERED
+			edge = C_SAT_COVERED_EDGE
+	else:
+		if not covered and not ground:
+			var shadow := PackedVector2Array()
+			for q in pts2:
+				shadow.append(q + Vector2(1.5, 2.5))
+			for i in range(0, idx.size(), 3):
+				draw_colored_polygon(PackedVector2Array([
+					shadow[idx[i]], shadow[idx[i + 1]], shadow[idx[i + 2]]]),
+					Color(0.1, 0.13, 0.18, 0.10))
+	for i in range(0, idx.size(), 3):
+		draw_colored_polygon(PackedVector2Array([
+			pts2[idx[i]], pts2[idx[i + 1]], pts2[idx[i + 2]]]), fill)
+	if show_image:
+		draw_polyline(_closed(pts2), C_SAT_EDGE_CASE, 4.2 / zoom, true)
+	if covered:
+		_closed_dashed(pts2, edge, 1.8 / zoom, 5.5 / zoom)
+	else:
+		draw_polyline(_closed(pts2), edge, (1.8 if show_image else 1.6) / zoom, true)
+
+
 ## Names (and the pin of a point area) on top of everything, in screen space.
 func _draw_evac_labels() -> void:
 	for ev in evac_areas:
 		var sp := map_to_screen(ev["center"])
 		if (ev["poly"] as PackedVector2Array).size() < 3:
-			draw_circle(sp, 10.0, Color.WHITE)
-			draw_circle(sp, 7.5, C_EVAC)
+			draw_circle(sp, 10.0, Color(Color.WHITE, evac_alpha))
+			draw_circle(sp, 7.5, Color(C_EVAC, evac_alpha))
 		var text := str(ev["name"])
 		var w := _label_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 		var at := sp + Vector2(-w * 0.5, -14.0)
-		draw_string_outline(_label_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color.WHITE)
-		draw_string(_label_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, C_EVAC.darkened(0.4))
+		draw_string_outline(_label_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(Color.WHITE, evac_alpha))
+		draw_string(_label_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(C_EVAC.darkened(0.4), evac_alpha))
 
 
 func _partial_polyline(pts: PackedVector2Array, t: float, dashed_tail: bool) -> PackedVector2Array:

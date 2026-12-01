@@ -635,13 +635,13 @@ func _dedupe_nodes() -> void:
 		elif _node_rank(cand) == _node_rank(cur) and cand < cur:
 			canonical[root] = cand
 
-	var remap := {}
+	var id_remap := {}
 	for id in ids:
-		remap[str(id)] = canonical[_find_root(parent, str(id))]
+		id_remap[str(id)] = canonical[_find_root(parent, str(id))]
 
 	var merged := {}
 	for id in ids:
-		var keep := str(remap[str(id)])
+		var keep := str(id_remap[str(id)])
 		if keep != str(id):
 			merged[str(id)] = keep
 	for id in merged:
@@ -653,8 +653,8 @@ func _dedupe_nodes() -> void:
 	var kept: Array[Dictionary] = []
 	var seen := {}
 	for p in paths:
-		var a2 := str(remap.get(str(p["from"]), str(p["from"])))
-		var b2 := str(remap.get(str(p["to"]), str(p["to"])))
+		var a2 := str(id_remap.get(str(p["from"]), str(p["from"])))
+		var b2 := str(id_remap.get(str(p["to"]), str(p["to"])))
 		if a2 == b2:
 			continue
 		var mpp := metres_per_pixel()
@@ -679,20 +679,20 @@ func _dedupe_nodes() -> void:
 	# door-node references must follow the merge
 	for b in buildings:
 		if b.has("entrance_nodes"):
-			b["entrance_nodes"] = _remap_ids(b["entrance_nodes"], remap)
+			b["entrance_nodes"] = _remap_ids(b["entrance_nodes"], id_remap)
 	for p in extra_places:
 		if p.has("entrance_nodes"):
-			p["entrance_nodes"] = _remap_ids(p["entrance_nodes"], remap)
+			p["entrance_nodes"] = _remap_ids(p["entrance_nodes"], id_remap)
 	var labels := {}
 	for id in node_labels:
-		labels[str(remap.get(str(id), str(id)))] = node_labels[id]
+		labels[str(id_remap.get(str(id), str(id)))] = node_labels[id]
 	node_labels = labels
 
 
-func _remap_ids(list: Variant, remap: Dictionary) -> PackedStringArray:
+func _remap_ids(list: Variant, id_remap: Dictionary) -> PackedStringArray:
 	var out := PackedStringArray()
 	for id in list:
-		var v := str(remap.get(str(id), str(id)))
+		var v := str(id_remap.get(str(id), str(id)))
 		if not out.has(v):
 			out.append(v)
 	return out
@@ -734,15 +734,18 @@ func _add_admin_paths() -> void:
 		var b_ll: Array = p["b"]
 		if a_ll.size() < 2 or b_ll.size() < 2:
 			continue
-		var a_snap := _snap_to_walkway(geo_to_px(float(a_ll[0]), float(a_ll[1])))
-		if a_snap.is_empty():
-			continue
+		var a_px := geo_to_px(float(a_ll[0]), float(a_ll[1]))
+		var a_snap := _snap_to_walkway(a_px)
 		var b_px := geo_to_px(float(b_ll[0]), float(b_ll[1]))
-		var b_snap := _snap_to_walkway(b_px)
 		n += 1
 		var a_id := "PATH%d_A" % n
 		var b_id := "PATH%d_B" % n
-		_join_walkway(a_id, a_snap, "waypoint")
+		if not a_snap.is_empty() and float(a_snap["d"]) <= join_px:
+			_join_walkway(a_id, a_snap, "waypoint")
+		else:
+			nodes[a_id] = {"id": a_id, "type": "waypoint", "pos": a_px, "pois": PackedStringArray()}
+		# Re-snap B after A's split because _join_walkway removes/appends in `paths`.
+		var b_snap := _snap_to_walkway(b_px)
 		if not b_snap.is_empty() and float(b_snap["d"]) <= join_px:
 			_join_walkway(b_id, b_snap, "waypoint")
 		else:
@@ -1140,6 +1143,8 @@ func _apply_name_overlay(dir: String) -> void:
 			for ll in bb["pts"]:
 				if typeof(ll) == TYPE_ARRAY and (ll as Array).size() >= 2:
 					pts.append(geo_to_px(float(ll[0]), float(ll[1])))
+			while pts.size() >= 4 and pts[0].distance_to(pts[pts.size() - 1]) < 2.0:
+				pts.remove_at(pts.size() - 1)
 			if pts.size() < 3:
 				continue
 			rebuilt.append({
@@ -1508,14 +1513,25 @@ func _simplify(pts: PackedVector2Array, tol: float) -> PackedVector2Array:
 
 ## Node the app should start from when nothing else is known.
 func default_start_node() -> String:
-	var gate := ""
+	var main_gate := ""
+	var front_other := ""
+	var any_gate := ""
 	for id in node_labels:
 		var nm := str(node_labels[id]).to_lower()
-		if nm.contains("entrance") or nm.contains("gate"):
-			gate = str(id)
-			break
-	if gate != "":
-		return gate
+		if nm.contains("front gate"):
+			return str(id)
+		if main_gate == "" and (nm.contains("main gate") or nm.contains("main entrance")):
+			main_gate = str(id)
+		elif front_other == "" and (nm.contains("entrance") or nm.contains("gate")) and not nm.contains("back"):
+			front_other = str(id)
+		elif any_gate == "" and (nm.contains("entrance") or nm.contains("gate")):
+			any_gate = str(id)
+	if main_gate != "":
+		return main_gate
+	if front_other != "":
+		return front_other
+	if any_gate != "":
+		return any_gate
 	if nodes.has("N_G1"):
 		return "N_G1"
 	var best := ""
@@ -2282,4 +2298,4 @@ static func format_time(metres: float) -> String:
 	var mins := int(round(seconds / 60.0))
 	if mins < 60:
 		return "%d min" % mins
-	return "%d h %02d min" % [mins / 60, mins % 60]
+	return "%d h %02d min" % [int(mins / 60.0), mins % 60]

@@ -499,8 +499,7 @@ func fetch_all_nodes():
 		if map_panel and map_panel.visible:
 			_spawn_map_nodes()
 		if nodes_data.size() > 0:
-			var first_id = nodes_data.keys()[0]
-			load_location(first_id)
+			load_location(_default_start_node_id())
 	else:
 		api_loader.request(api_base_url + "api.php")
 
@@ -521,10 +520,29 @@ func _on_api_data_received(_result, response_code, _headers, body):
 			if map_panel and map_panel.visible:
 				_spawn_map_nodes()
 			if nodes_data.size() > 0:
-				var first_id = nodes_data.keys()[0]
-				load_location(first_id)
+				load_location(_default_start_node_id())
 	else:
 		loading_indicator.text = "Could not connect (%d)" % response_code
+
+
+func _default_start_node_id() -> int:
+	if nodes_data.is_empty():
+		return -1
+	var main_gate_id := -1
+	var other_gate_id := -1
+	for nid in nodes_data:
+		var nm := str(nodes_data[nid].get("display_name", "")).strip_edges().to_lower()
+		if nm.contains("front gate"):
+			return int(nid)
+		if main_gate_id == -1 and (nm.contains("main gate") or nm.contains("main entrance")):
+			main_gate_id = int(nid)
+		elif other_gate_id == -1 and (nm.contains("gate") or nm.contains("entrance")) and not nm.contains("back"):
+			other_gate_id = int(nid)
+	if main_gate_id != -1:
+		return main_gate_id
+	if other_gate_id != -1:
+		return other_gate_id
+	return int(nodes_data.keys()[0])
 
 
 func _on_image_downloaded(_result, response_code, _headers, body):

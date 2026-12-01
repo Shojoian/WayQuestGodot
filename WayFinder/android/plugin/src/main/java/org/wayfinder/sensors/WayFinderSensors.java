@@ -11,6 +11,7 @@ import android.hardware.SensorManager;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -195,6 +196,9 @@ public class WayFinderSensors extends GodotPlugin implements SensorEventListener
             return false;
         }
         try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                return lm.isLocationEnabled();
+            }
             return lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
                     || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
         } catch (Exception e) {
@@ -221,6 +225,9 @@ public class WayFinderSensors extends GodotPlugin implements SensorEventListener
         activity.runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    requestProvider(lm, LocationManager.FUSED_PROVIDER);
+                }
                 requestProvider(lm, LocationManager.GPS_PROVIDER);
                 requestProvider(lm, LocationManager.NETWORK_PROVIDER);
             }

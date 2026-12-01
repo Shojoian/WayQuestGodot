@@ -130,6 +130,7 @@ var _loc_denied := false
 var _loc_off := false
 var _loc_poll_s := 0.0
 var _fallback_done := false
+var _grace_started := false
 ## Last time the phone delivered a fix good enough to use.
 var _last_good_ms := 0
 ## The phone is delivering fixes, but all of them fail MAX_ACC_M.
@@ -168,9 +169,17 @@ func start(campus: CampusData, args: PackedStringArray = PackedStringArray()) ->
 		return
 	if mode == "auto" and _start_device():
 		_status("Finding you...")
-		get_tree().create_timer(DEVICE_GRACE_S).timeout.connect(_start_fallback)
+		if _loc_running:
+			_start_grace_timer()
 		return
 	_start_fallback()
+
+
+func _start_grace_timer() -> void:
+	if _grace_started or _fallback_done or _device_live():
+		return
+	_grace_started = true
+	get_tree().create_timer(DEVICE_GRACE_S).timeout.connect(_start_fallback)
 
 
 ## The non-device sources, in `mode` order. Runs once: straight away without the
@@ -400,7 +409,7 @@ func _start_device() -> bool:
 	get_tree().on_request_permissions_result.connect(_on_permission_result)
 	# true when already granted; otherwise Android shows the prompt and the
 	# answer arrives in _on_permission_result
-	if OS.request_permissions():
+	if OS.request_permissions() or bool(_loc.call("hasLocationPermission")):
 		_restart_location()
 	return true
 
@@ -418,7 +427,8 @@ func _on_permission_result(permission: String, granted: bool) -> void:
 		return
 	if granted:
 		_loc_denied = false
-		_loc_running = bool(_loc.call("startLocation"))
+		_restart_location()
+		_start_grace_timer()
 	elif not bool(_loc.call("hasLocationPermission")):
 		_loc_denied = true
 		_status("WayFinder is not allowed to use your location")
