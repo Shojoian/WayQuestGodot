@@ -33,6 +33,8 @@ const MAX_ATTEMPTS_PER_SEND := 3
 const RETRY_DELAYS := [2.0, 5.0]
 ## A result the server keeps rejecting is dropped after this many separate send rounds.
 const MAX_STORED_ROUNDS := 5
+## A job with a "target" (see _top_up) is never sent more often than this.
+const MAX_TOP_UP_SENDS := 5
 
 var _pending: Array = []
 var _in_flight: bool = false
@@ -258,6 +260,10 @@ func _on_completed(net_result: int, code: int, _headers: PackedStringArray, body
 	if msg.to_lower().contains("token"):
 		_auth_failure(result)          # expired session: keep everything until the player signs in again
 		return
+	if int(result.get("paid", 0)) > 0:
+		print("[QuizSync] %s: no more top-ups (%s)" % [_describe(result), msg])
+		_close_top_up(result)          # the job was paid already: keep that, do not try again
+		return
 	if msg.to_lower().contains("not found"):
 		msg += " (the online quiz bank is not set up yet: import docs/backend/seed_quiz_bank.sql)"
 	print("[QuizSync] rejected: ", msg)
@@ -323,7 +329,44 @@ func _handle_failure(result: Dictionary, attempt: int, message: String, retryabl
 		_pump()
 
 
+## Random Quest's real repairs are worth more than the XP the website's database has for them until
+## docs/backend/update_random_quests.sql is run there. Their result says what the job is worth ("target").
+## The server pays every right answer, so the same result is sent again while that brings the total closer
+## to the target. Once the database has the new XP the first reply pays it all and nothing is repeated.
+## True when the result goes out once more. "paid" and "sends" are saved with it, so this goes on after a
+## lost connection or a restart.
+func _top_up(result: Dictionary, response: Dictionary) -> bool:
+	var target := int(result.get("target", 0))
+	if target <= 0 or not response.has("exp_earned"):
+		return false
+	var pay := int(response["exp_earned"])
+	var paid := int(result.get("paid", 0)) + pay
+	var sends := int(result.get("sends", 0)) + 1
+	result["paid"] = paid
+	result["sends"] = sends
+	if pay <= 0 or sends >= MAX_TOP_UP_SENDS or (target - paid) * 2 < pay:
+		response["exp_earned"] = paid      # done: the profile shows one job with all its XP
+		return false
+	if response.has("new_total_xp"):
+		Global.logged_in_xp = int(response["new_total_xp"])
+		Global._save_auth()
+	_in_flight = false
+	result["rounds"] = 0
+	_save_pending()
+	_pump()
+	return true
+
+
+## The server took the job but refuses to take it again: what it paid so far is the result.
+func _close_top_up(result: Dictionary) -> void:
+	result.erase("target")
+	_finish_success(result, {"success": true, "exp_earned": int(result["paid"]), "score": int(result.get("correct", 0)),
+			"total": int(result.get("total", 0)), "new_total_xp": Global.logged_in_xp})
+
+
 func _finish_success(result: Dictionary, response: Dictionary) -> void:
+	if _top_up(result, response):
+		return
 	_in_flight = false
 	_tried_this_round.erase(String(result.get("session_id", "")))
 	_pending.erase(result)

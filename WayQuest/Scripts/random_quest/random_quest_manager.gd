@@ -52,6 +52,7 @@ var _job_started_ms: int = 0
 var _job_serial: int = 0             # counts the jobs, so a timer of an old job never ends a new one
 ## The graded attempt of this job: recorded at the first answer when it is wrong, else when it is fixed.
 var _attempt: Dictionary = {}
+var _shown_points: Dictionary = {}   # session_id -> points counted for a job the server has not answered yet
 ## The right diagnosis was given: opening the job again goes on with the repair.
 var _diagnosed: bool = false
 var _work: RefCounted                # the repair being done for real (State.WORK), see random_quest_repairs.gd
@@ -128,6 +129,7 @@ func setup(host_node: Node3D, is_dedicated: bool) -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_load_problems()
 	_load_seen()
+	QuizSyncManager.sync_succeeded.connect(_on_synced)
 	_build_hud()
 	_next_job_in = 2.5 if dedicated else _rng.randf_range(90.0, 240.0)
 
@@ -1086,9 +1088,25 @@ func _record_attempt() -> void:
 			"correct": right,
 		}],
 	}
+	if right and problem.has("repair"):
+		_attempt["target"] = int(_attempt["points"])      # sent again if the server pays less (QuizSyncManager._top_up)
 	if Global.is_logged_in():
+		_shown_points[_attempt["session_id"]] = int(_attempt["points"])
 		QuizHistory.record(_attempt)
 		QuizSyncManager.submit(_attempt)
+
+
+## The server has paid a job: the card counts its XP, which can differ a little from the job's points.
+func _on_synced(result: Dictionary, response: Dictionary) -> void:
+	var sid := String(result.get("session_id", ""))
+	if not _shown_points.has(sid) or not response.has("exp_earned"):
+		return
+	var earned := int(response["exp_earned"])
+	points_total += earned - int(_shown_points[sid])
+	_shown_points.erase(sid)
+	if state == State.DONE and String(_attempt.get("session_id", "")) == sid:
+		_last_points = earned
+	_refresh_card()
 
 
 ## The job the server grades for `p`: itself, or the job named by its "grade_as". A job the server

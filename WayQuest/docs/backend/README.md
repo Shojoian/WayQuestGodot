@@ -61,7 +61,9 @@ letter of the original JSON order), and rewording question or choice text. Only 
 is correct for a question the server has (or adding one without `grade_as`) needs a new import.
 A changed `coc` tag counts in the game at once, but the website groups by the server's copy: update that too
 (`update_random_quests.sql` does it for the six Random Quest jobs that were moved to the right COC). The same goes for a
-job's `points`: the server pays its own `xp_reward`, so that file also raises the XP of the five real repairs.
+job's `points`: the server pays its own `xp_reward`, so that file also raises the XP of the five real repairs. Until it has
+been run, the game sends those five jobs 2 to 4 times to reach about the same XP, which shows as 2 to 4 rows per job in
+`exp_logs` and `quiz_attempts`.
 Step-by-step for the backend: `BACKEND_UPDATE_GUIDE.md`.
 Activity XP (`exp_log.php`) only accepts its own names: PC Assembly, RJ45 Crimping, OS Installation,
 quest 1, quest 2 (and rj45 / assembly / os).

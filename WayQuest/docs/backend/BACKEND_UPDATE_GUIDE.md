@@ -29,8 +29,9 @@ In the game, Random Quest jobs were changed in two ways. The database must match
 
 No question text, choices or correct answers change. Past attempts and XP already earned stay as they are.
 
-**When:** before, or on the same day as, the new game version is released. Until it is done, the game shows the new points
-(for example +50), then the profile drops to the old number after syncing.
+**When:** any time, it is not urgent. Until it is done, the game sends
+each of the five jobs 2 to 4 times to reach about the same XP, so `exp_logs` and `quiz_attempts` show 2 to 4 rows for one job.
+After the update the game sees the new XP in the reply and sends each job once. No new game version is needed for that.
 
 ## Do not
 

@@ -33,7 +33,9 @@ step, and the path leads there. Put one of these in a job as `"repair"`:
 | `power_cycle` | Turns UPS_Main off, waits 8 s, turns it on again; too early starts over | `rq-45-b` | 20 |
 
 They pay more than the 10 to 15 points of the hold-button jobs, because they take longer. The server pays its own XP per
-job, so the database needs `docs/backend/update_random_quests.sql`. A `parts` job does not log a *PC Assembly*; crimping still
+job. Until `docs/backend/update_random_quests.sql` has been run there it pays the old 12 to 14, so the game sends a real repair
+again until the total is about right (`QuizSyncManager._top_up`: crimping 4 x 14 = 56, RAM 3 x 12 = 36, dust 2 x 14 = 28,
+UPS 2 x 12 = 24). After the SQL the first reply pays everything and it is sent once; nothing has to be taken out. A `parts` job does not log a *PC Assembly*; crimping still
 logs *RJ45 Crimping* once per visit, as always. If the room cannot do a repair (a missing node), the hold button is used instead.
 The brush, air duster and cloth placed for COC 4 lie on the tool desk in this mode (`_place_random_quest_tools`).
 
